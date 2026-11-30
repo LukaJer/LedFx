@@ -86,6 +86,8 @@ def _flash(params: OneshotParams) -> Flash:
 def restarts_effect(effect: Effect, patch: PluginConfig) -> bool:
     """Whether patch restarts the running effect: a colour change on an effect
     that blends colours restarts it, so the change transitions."""
+    if not getattr(effect, "RESTART_ON_COLOR_CHANGE", True):
+        return False
     return bool(getattr(effect.config, "color_blend", True)) and any(
         "color" in key for key in patch.as_dict()
     )

@@ -5,8 +5,10 @@ from typing import Protocol, TypeVar
 import numpy as np
 
 from ledfx.configuration.models import Scene, VirtualConfig
+from ledfx.configuration.plugin import PluginConfig
 from ledfx.effects.tube_band_play import TubeBandPlayEffect
 from ledfx.effects.tube_beat_flash import TubeBeatFlashEffect
+from ledfx.virtuals import restarts_effect
 
 
 class _RenderEffect(Protocol):
@@ -434,3 +436,97 @@ def test_tube_beat_flash_base_pulse_source() -> None:
     decayed_val = float(np.mean(eff_beat.pixels[:, 0]))
     assert decayed_val < peak_val - 20.0
     assert np.allclose(decayed_val, 255.0 * 0.4, atol=5.0)
+
+
+def test_tube_in_place_color_updates_and_independent_flash_brightness() -> None:
+    eff_tbf = _bind_effect(
+        TubeBeatFlashEffect,
+        216,
+        {
+            "base_color": "#000000",
+            "base_brightness": 0.0,
+            "flash_color": "#ff0000",
+            "flash_alt_color": "#00ff00",
+            "flash_2_color": "#0000ff",
+            "flash_brightness": 0.25,
+            "flash_2_brightness": 1.0,
+            "flash_2_enabled": True,
+            "flash_2_element": "ring",
+            "flash_2_trigger": "highs",
+            "flash_2_count": 2,
+            "flash_2_min_gap": 0.03,
+            "trigger_source": "beat",
+            "min_beat_gap": 0.04,
+        },
+    )
+    for k, v in (
+        ("base_color", "#112233"),
+        ("flash_color", "#445566"),
+        ("flash_alt_color", "#778899"),
+        ("flash_2_color", "#aabbcc"),
+    ):
+        assert restarts_effect(eff_tbf, PluginConfig.model_validate({k: v})) is False
+
+    eff_tbf.update_config(
+        {
+            "base_color": "#102030",
+            "flash_color": "#ff0000",
+            "flash_2_color": "#0000ff",
+        }
+    )
+    eff_tbf.render()
+    assert eff_tbf.pixels is not None
+    assert np.allclose(eff_tbf.pixels[0], [0.0, 0.0, 0.0], atol=1.0)
+    eff_tbf.update_config({"base_brightness": 1.0})
+    eff_tbf.render()
+    assert np.allclose(eff_tbf.pixels[0], [16.0, 32.0, 48.0], atol=1.0)
+
+    eff_tbf.update_config({"base_brightness": 0.0})
+    eff_tbf._last_hit_time = 0.0
+    eff_tbf._f2_last_hit_time = 0.0
+    eff_tbf.audio_data_updated(_make_audio_stub(low=0.9, high=0.9, onset=True))
+    eff_tbf.render()
+    assert eff_tbf.pixels is not None
+    red_peak = float(np.max(eff_tbf.pixels[:, 0]))
+    blue_peak = float(np.max(eff_tbf.pixels[:, 2]))
+    assert np.isclose(red_peak, 255.0 * 0.25, atol=15.0)
+    assert np.isclose(blue_peak, 255.0 * 1.0, atol=15.0)
+
+    eff_swap = _bind_effect(
+        TubeBeatFlashEffect,
+        216,
+        {
+            "base_color": "#000000",
+            "base_brightness": 0.0,
+            "flash_color": "#ff0000",
+            "flash_2_color": "#0000ff",
+            "flash_brightness": 1.0,
+            "flash_2_brightness": 0.25,
+            "flash_2_enabled": True,
+            "flash_2_element": "ring",
+            "flash_2_trigger": "highs",
+            "flash_2_count": 2,
+            "flash_2_min_gap": 0.03,
+            "trigger_source": "beat",
+            "min_beat_gap": 0.04,
+        },
+    )
+    eff_swap._last_hit_time = 0.0
+    eff_swap._f2_last_hit_time = 0.0
+    eff_swap.audio_data_updated(_make_audio_stub(low=0.9, high=0.9, onset=True))
+    eff_swap.render()
+    assert eff_swap.pixels is not None
+    assert float(np.max(eff_swap.pixels[:, 0])) > 200.0
+    assert float(np.max(eff_swap.pixels[:, 2])) < 80.0
+
+    eff_bp = _bind_effect(
+        TubeBandPlayEffect,
+        72,
+        {"band": "mids", "mode": "pulse", "base_color": "#111111", "color": "#222222"},
+    )
+    assert restarts_effect(eff_bp, PluginConfig.model_validate({"base_color": "#abcdef"})) is False
+    assert restarts_effect(eff_bp, PluginConfig.model_validate({"color": "#fedcba"})) is False
+    eff_bp.update_config({"base_color": "#00ff00", "base_brightness": 1.0})
+    eff_bp.render()
+    assert eff_bp.pixels is not None
+    assert np.allclose(eff_bp.pixels[0], [0.0, 255.0, 0.0], atol=1.0)

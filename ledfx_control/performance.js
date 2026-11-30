@@ -109,7 +109,7 @@ function hexRgbMax(hex){
 }
 function buildColorPatch(effType, effConfig, colors, opts){
   if(!Array.isArray(colors) || !colors.length) return {};
-  const props = effectsSchema[effType]?.schema?.properties || effConfig || {};
+  const props = { ...(effConfig || {}), ...(effectsSchema[effType]?.schema?.properties || {}) };
   const has = k => Object.prototype.hasOwnProperty.call(props, k);
   const roleMap = opts?.roleMap || 'normal';
   const c0 = colors[0], c1 = colors[Math.floor((colors.length - 1) / 2)], c2 = colors[Math.max(0, colors.length - 2)], c3 = colors[colors.length - 1];
@@ -165,6 +165,12 @@ function buildColorPatch(effType, effConfig, colors, opts){
   if(has('hit_color')) patch.hit_color = cHigh;
   if(has('text_color')) patch.text_color = cHigh;
   if(has('color')) patch.color = cHigh;
+  if(effType === 'tube_beat_flash'){
+    patch.base_color = vBase;
+    patch.flash_color = vFlash;
+    patch.flash_alt_color = vAlt;
+    patch.flash_2_color = vFlash2;
+  }
   if(effType === 'tube_band_play'){
     const band = String(effConfig?.band || 'lows');
     if(band === 'lows' || band === 'beat'){
@@ -201,12 +207,23 @@ async function applyPalette(p, quiet, zoneOverride){
     if(!Object.keys(patch).length){ skip++; continue; }
     const nextCfg = { ...(v.effect.config || {}), ...patch };
     try{
-      await api(`/virtuals/${id}/effects`, {method:'POST', body: JSON.stringify({type:v.effect.type, config:nextCfg})});
+      if(v.active){
+        try{
+          await api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({type:v.effect.type, config:patch})});
+        }catch(_putErr){
+          await api(`/virtuals/${id}/effects`, {method:'POST', body: JSON.stringify({type:v.effect.type, config:nextCfg})});
+        }
+      }else{
+        await api(`/virtuals/${id}/effects`, {method:'POST', body: JSON.stringify({type:v.effect.type, config:nextCfg})});
+      }
       v.effect.config = nextCfg;
       v.active = true;
       activePalettePatch[id] = patch;
       ok++;
-    }catch(e){ skip++; }
+    }catch(e){
+      console.error('applyPalette failed for', id, e);
+      skip++;
+    }
   }
   if(editingSceneId && runIds.some(id => id in sceneDraftVirtuals)){
     for(const id of runIds){

@@ -1,6 +1,6 @@
 import random
 import time
-from typing import Literal, override
+from typing import ClassVar, Literal, override
 
 import numpy as np
 from pydantic import Field
@@ -18,6 +18,7 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
     NAME = "Tube Beat Flash"
     CATEGORY = "Tube"
     USES_MELBANK_RANGE = False
+    RESTART_ON_COLOR_CHANGE: ClassVar[bool] = False
 
     class Config(AudioReactiveEffect.Config):
         # Base Layer
@@ -54,8 +55,8 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         )
         flash_brightness: CoercedFloat = Field(
             1.0,
-            description="Peak brightness of the flashing element(s)",
-            ge=0.1,
+            description="Peak brightness of Flash 1 elements",
+            ge=0.0,
             le=1.0,
         )
         flash_element: Literal["tube", "bar", "ring"] = Field(
@@ -119,6 +120,12 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         flash_2_color: Color = Field(
             "#00e5ff",
             description="Color for the independent Flash 2 layer",
+        )
+        flash_2_brightness: CoercedFloat = Field(
+            1.0,
+            description="Peak brightness of Flash 2 elements",
+            ge=0.0,
+            le=1.0,
         )
         flash_2_element: Literal["tube", "bar", "ring"] = Field(
             "ring",
@@ -565,10 +572,11 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             self._base_beat_env = 0.0
         rest = self._base_rgb * base_bri
 
-        flash_bri = float(self.config.flash_brightness)
-        flash1 = self._flash_rgb * flash_bri
-        flash1_alt = self._flash_alt_rgb * flash_bri
-        flash2 = self._flash2_rgb * flash_bri
+        flash1_bri = float(self.config.flash_brightness)
+        flash2_bri = float(self.config.flash_2_brightness)
+        flash1 = self._flash_rgb * flash1_bri
+        flash1_alt = self._flash_alt_rgb * flash1_bri
+        flash2 = self._flash2_rgb * flash2_bri
         curve = float(self.config.decay_curve)
 
         profile = self._style_profile()[None, None, :]

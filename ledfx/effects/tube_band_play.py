@@ -1,5 +1,5 @@
 import random
-from typing import Literal, override
+from typing import ClassVar, Literal, override
 
 import numpy as np
 from pydantic import Field
@@ -14,6 +14,7 @@ class TubeBandPlayEffect(TubeEffectBase):
     """Band-targeted (beat/bass/mids/highs) ring & band effect with two definable colors."""
 
     NAME = "Tube Band Play"
+    RESTART_ON_COLOR_CHANGE: ClassVar[bool] = False
 
     class Config(TubeEffectBase.Config):
         mirror: bool = Field(

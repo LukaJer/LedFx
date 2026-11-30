@@ -6,7 +6,7 @@ const variantCycleState = {};
 
 function parseSceneVariantName(name){
   const trimmed = String(name || '').trim();
-  const m = trimmed.match(/^(.*?)\s+(X|IX|IV|V?I{1,3}|VI{1,3}|I{1,3})$/i);
+  const m = trimmed.match(/^(.*?)\s+(X|IX|IV|VI{0,3}|I{1,3})$/i);
   if(m){
     const roman = m[2].toUpperCase();
     const rank = ROMAN_RANK[roman];
@@ -235,9 +235,11 @@ function renderScenes(){
     syncSceneDisplay(chosenActive);
     if(activeDeckId) lastDeckScene[activeDeckId] = chosenActive;
   }
-  if(typeof renderSceneEditor === 'function' && !cloningVirtualInEditor && !Object.keys(sceneDraftVirtuals).length){
+  if(typeof renderSceneEditor === 'function' && !cloningVirtualInEditor){
     const edTarget = activeDeckId ? (chosenActive || '') : '';
-    renderSceneEditor(edTarget);
+    if(!activeDeckId || editingSceneId !== edTarget || !Object.keys(sceneDraftVirtuals).length){
+      renderSceneEditor(edTarget);
+    }
   }
   const groups = groupScenesByRoman(ids);
   const scopeKey = activeDeckId || '__main__';
@@ -635,7 +637,7 @@ const EFFECT_FIELD_LAYOUTS = {
       flash_color: 'Flash Color',
       alt_flash_color: 'Alternate Color',
       flash_alt_color: 'Alt Color',
-      flash_brightness: 'Flash Bri',
+      flash_brightness: 'Brightness',
       flash_element: 'Element',
       flash_count: 'Count',
       pick_mode: 'Pattern',
@@ -645,6 +647,7 @@ const EFFECT_FIELD_LAYOUTS = {
       beat_skip: 'Beat Skip',
       flash_2_enabled: 'Enable Flash 2',
       flash_2_color: 'Color',
+      flash_2_brightness: 'Brightness',
       flash_2_element: 'Element',
       flash_2_trigger: 'Frequency',
       flash_2_count: 'Count',
@@ -670,6 +673,7 @@ const EFFECT_FIELD_LAYOUTS = {
         keys: [
           'flash_2_enabled',
           { key: 'flash_2_color', cond: 'flash_2_enabled' },
+          { key: 'flash_2_brightness', cond: 'flash_2_enabled' },
           { key: 'flash_2_element', cond: 'flash_2_enabled' },
           { key: 'flash_2_trigger', cond: 'flash_2_enabled' },
           { key: 'flash_2_count', cond: 'flash_2_enabled' },
@@ -743,7 +747,7 @@ function renderSingleEffectField(vid, k, def, val, labelText, condKey, isDim){
       <input type="range" data-se-input data-num="${def.type==='integer'?'int':'float'}" min="${min}" max="${max}" step="${step}" value="${numVal}" />
     </div>`;
   }
-  const isColor = !isGrad && (def.format === 'color' || (typeof val === 'string' && (k.includes('color') || /^#[0-9a-f]{6}$/i.test(val))));
+  const isColor = !isGrad && (def.type === 'color' || def.format === 'color' || (typeof val === 'string' && (k.includes('color') || /^#[0-9a-f]{6}$/i.test(val))));
   if(isColor){
     const hex = /^#[0-9a-f]{6}$/i.test(String(val)) ? String(val) : '#ffffff';
     return `<div class="se-field${dimCls}" data-vid="${escHtml(vid)}" data-key="${escHtml(k)}"${condAttr}>
@@ -818,7 +822,20 @@ function wireEffectFields(container, draftMap, livePush){
       const shouldPush = typeof livePush === 'function' ? livePush(vid, key, newVal) : !!livePush;
       if(!shouldPush) return;
       if(virtualsCache[vid]?.effect?.config) virtualsCache[vid].effect.config[key] = newVal;
-      const send = () => api(`/virtuals/${vid}/effects`, {method:'PUT', body: JSON.stringify({config:{[key]: newVal}})}).catch(e => toast('Update failed: ' + e.message, true));
+      const send = () => {
+        const draft = draftMap[vid];
+        return api(`/virtuals/${vid}/effects`, {method:'PUT', body: JSON.stringify({type: draft.type, config:{[key]: newVal}})})
+          .catch(() => api(`/virtuals/${vid}/effects`, {method:'POST', body: JSON.stringify({type: draft.type, config: draft.config})}))
+          .then(() => {
+            if(virtualsCache[vid]){
+              virtualsCache[vid].active = true;
+              if(!virtualsCache[vid].effect || virtualsCache[vid].effect.type !== draft.type){
+                virtualsCache[vid].effect = { type: draft.type, config: { ...draft.config } };
+              }
+            }
+          })
+          .catch(e => toast('Update failed: ' + e.message, true));
+      };
       if(immediate){ clearTimeout(sendT); send(); }
       else{ clearTimeout(sendT); sendT = setTimeout(send, 100); }
     };
