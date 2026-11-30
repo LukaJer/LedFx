@@ -624,70 +624,186 @@ function drawGradCanvas(canvas, stops, activeIdx, hoverIdx){
   ctx.restore();
 }
 
-function buildEffectFieldsHtml(vid, type, mergedCfg){
-  const schemaProps = (effectsSchema[type] || {}).schema?.properties || {};
-  const keys = Object.keys(schemaProps).length ? Object.keys(schemaProps) : Object.keys(mergedCfg);
-  return keys.filter(k => !SE_SKIP_KEYS.has(k) && k in mergedCfg).map(k => {
-    const def = schemaProps[k] || {};
-    const val = mergedCfg[k];
-    const isGrad = k === 'gradient' || def.format === 'gradient' || (typeof val === 'string' && val.includes('gradient('));
-    if(isGrad){
-      const curGrad = String(val || '');
-      const matchedPreset = Object.keys(LEDFX_GRADIENTS).find(pn => pn === curGrad || LEDFX_GRADIENTS[pn] === curGrad) || '';
-      const opts = `<option value="">Custom…</option>` + Object.keys(LEDFX_GRADIENTS).map(pn => `<option value="${escHtml(pn)}" ${pn===matchedPreset?'selected':''}>${escHtml(pn)}</option>`).join('');
-      const stops = parseGradientStops(curGrad);
-      return `<div class="se-field se-grad-field" data-vid="${escHtml(vid)}" data-key="${escHtml(k)}" data-orig-grad="${escHtml(curGrad)}">
-        <label><span>${escHtml(k)}</span><span>${escHtml(matchedPreset || 'custom')}</span></label>
-        <canvas class="se-grad-canvas" data-se-grad-canvas></canvas>
-        <div class="se-grad-hint">Drag points <b>left/right</b> to move position (%) &middot; Drag curve dots <b>up/down</b> for brightness &middot; <b>Click</b> colormap to add a color &middot; <b>Right-click</b> a dot to remove</div>
-        <div class="se-grad-stops" data-se-grad-stops>${renderGradStopsHtml(stops)}</div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center">
-          <select data-se-grad-preset style="flex:0 0 140px">${opts}</select>
-          <button type="button" class="btn" data-se-grad-add style="padding:6px 10px;font-size:12px">+ Add Color</button>
-          <button type="button" class="btn" data-se-grad-rev style="padding:6px 10px;font-size:12px">Reverse</button>
-          <button type="button" class="btn" data-se-grad-reset style="padding:6px 10px;font-size:12px" title="Reset gradient to original">Reset</button>
-          <input type="text" data-se-input value="${escHtml(curGrad)}" style="flex:1;min-width:160px;font-size:11px" />
-        </div>
-      </div>`;
-    }
-    if(def.type === 'boolean' || typeof val === 'boolean'){
-      return `<div class="se-field" data-vid="${escHtml(vid)}" data-key="${escHtml(k)}">
-        <label class="se-bool"><span>${escHtml(k)}</span><input type="checkbox" data-se-input ${val?'checked':''} /></label>
-      </div>`;
-    }
-    if(Array.isArray(def.enum) && def.enum.length){
-      const opts = def.enum.map(ev => `<option value="${escHtml(ev)}" ${String(ev)===String(val)?'selected':''}>${escHtml(ev)}</option>`).join('');
-      return `<div class="se-field" data-vid="${escHtml(vid)}" data-key="${escHtml(k)}">
-        <label><span>${escHtml(k)}</span></label>
-        <select data-se-input>${opts}</select>
-      </div>`;
-    }
-    if(def.type === 'number' || def.type === 'integer' || typeof val === 'number'){
-      const min = def.minimum ?? 0;
-      const max = def.maximum ?? (typeof val === 'number' && val > 1 ? Math.max(10, val * 2) : 1);
-      const step = def.type === 'integer' ? 1 : Number(((max - min) / 100 || 0.01).toPrecision(2));
-      const numVal = Number(val ?? min);
-      return `<div class="se-field" data-vid="${escHtml(vid)}" data-key="${escHtml(k)}">
-        <label><span>${escHtml(k)}</span><span data-se-val>${escHtml(numVal)}</span></label>
-        <input type="range" data-se-input data-num="${def.type==='integer'?'int':'float'}" min="${min}" max="${max}" step="${step}" value="${numVal}" />
-      </div>`;
-    }
-    const isColor = !isGrad && (def.format === 'color' || (typeof val === 'string' && (k.includes('color') || /^#[0-9a-f]{6}$/i.test(val))));
-    if(isColor){
-      const hex = /^#[0-9a-f]{6}$/i.test(String(val)) ? String(val) : '#ffffff';
-      return `<div class="se-field" data-vid="${escHtml(vid)}" data-key="${escHtml(k)}">
-        <label><span>${escHtml(k)}</span></label>
-        <div class="se-color-row">
-          <input type="color" data-se-input value="${escHtml(hex)}" />
-          <span class="se-color-hex">${escHtml(hex)}</span>
-        </div>
-      </div>`;
-    }
-    return `<div class="se-field" data-vid="${escHtml(vid)}" data-key="${escHtml(k)}">
-      <label><span>${escHtml(k)}</span></label>
-      <input type="text" data-se-input value="${escHtml(val ?? '')}" />
+const EFFECT_FIELD_LAYOUTS = {
+  tube_beat_flash: {
+    hide: ['background_color', 'background_brightness'],
+    labels: {
+      base_color: 'Base Color',
+      base_brightness: 'Base Bri',
+      base_pulse: 'Base Pulse',
+      base_pulse_source: 'Pulse Frequency',
+      flash_color: 'Flash Color',
+      alt_flash_color: 'Alternate Color',
+      flash_alt_color: 'Alt Color',
+      flash_brightness: 'Flash Bri',
+      flash_element: 'Element',
+      flash_count: 'Count',
+      pick_mode: 'Pattern',
+      flash_style: 'Shape',
+      trigger_source: 'Frequency',
+      min_beat_gap: 'Min Gap',
+      beat_skip: 'Beat Skip',
+      flash_2_enabled: 'Enable Flash 2',
+      flash_2_color: 'Color',
+      flash_2_element: 'Element',
+      flash_2_trigger: 'Frequency',
+      flash_2_count: 'Count',
+      flash_2_decay: 'Decay',
+      flash_2_sensitivity: 'Sensitivity',
+      flash_2_min_gap: 'Min Gap',
+    },
+    groups: [
+      { title: 'Base Layer', sub: 'resting glow across all tubes', keys: ['base_color', 'base_brightness', 'base_pulse', { key: 'base_pulse_source', cond: 'base_pulse' }] },
+      {
+        title: 'Flash 1 · Primary',
+        sub: 'main beat / band flash',
+        keys: [
+          'flash_color', 'alt_flash_color',
+          { key: 'flash_alt_color', cond: 'alt_flash_color' },
+          'flash_brightness', 'flash_element', 'flash_count', 'pick_mode', 'flash_style',
+          'trigger_source', 'sensitivity', 'decay', 'decay_curve', 'attack_hold', 'min_beat_gap', 'beat_skip',
+        ],
+      },
+      {
+        title: 'Flash 2 · Secondary Layer',
+        sub: 'independent element & frequency band',
+        keys: [
+          'flash_2_enabled',
+          { key: 'flash_2_color', cond: 'flash_2_enabled' },
+          { key: 'flash_2_element', cond: 'flash_2_enabled' },
+          { key: 'flash_2_trigger', cond: 'flash_2_enabled' },
+          { key: 'flash_2_count', cond: 'flash_2_enabled' },
+          { key: 'flash_2_decay', cond: 'flash_2_enabled' },
+          { key: 'flash_2_sensitivity', cond: 'flash_2_enabled' },
+          { key: 'flash_2_min_gap', cond: 'flash_2_enabled' },
+        ],
+      },
+      { title: 'Output', sub: 'virtual post-processing', keys: ['mirror', 'flip', 'blur', 'brightness'] },
+    ],
+  },
+  tube_band_play: {
+    hide: ['gradient', 'gradient_roll', 'color_by_intensity', 'reactivity', 'beat_flash', 'background_color', 'background_brightness'],
+    labels: {
+      base_color: 'Base Color',
+      base_brightness: 'Base Bri',
+      color: 'Active Color',
+    },
+    groups: [
+      { title: 'Band & Motion', sub: 'frequency band & ring/side pattern', keys: ['band', 'mode', 'sensitivity', 'decay', 'speed'] },
+      { title: 'Colors', sub: 'two-color resting to active blend', keys: ['base_color', 'base_brightness', 'color'] },
+      { title: 'Output', sub: 'virtual post-processing', keys: ['mirror', 'flip', 'blur', 'brightness'] },
+    ],
+  },
+};
+
+function renderSingleEffectField(vid, k, def, val, labelText, condKey, isDim){
+  const dispLbl = labelText || k.replace(/_/g, ' ');
+  const tipAttr = def.description ? ` title="${escHtml(def.description)}"` : '';
+  const condAttr = condKey ? ` data-se-cond="${escHtml(condKey)}"` : '';
+  const dimCls = isDim ? ' se-field-dim' : '';
+  const isGrad = k === 'gradient' || def.format === 'gradient' || (typeof val === 'string' && val.includes('gradient('));
+  if(isGrad){
+    const curGrad = String(val || '');
+    const matchedPreset = Object.keys(LEDFX_GRADIENTS).find(pn => pn === curGrad || LEDFX_GRADIENTS[pn] === curGrad) || '';
+    const opts = `<option value="">Custom…</option>` + Object.keys(LEDFX_GRADIENTS).map(pn => `<option value="${escHtml(pn)}" ${pn===matchedPreset?'selected':''}>${escHtml(pn)}</option>`).join('');
+    const stops = parseGradientStops(curGrad);
+    return `<div class="se-field se-grad-field${dimCls}" data-vid="${escHtml(vid)}" data-key="${escHtml(k)}"${condAttr} data-orig-grad="${escHtml(curGrad)}">
+      <label${tipAttr}><span>${escHtml(dispLbl)}</span><span>${escHtml(matchedPreset || 'custom')}</span></label>
+      <canvas class="se-grad-canvas" data-se-grad-canvas></canvas>
+      <div class="se-grad-hint">Drag points <b>left/right</b> to move position (%) &middot; Drag curve dots <b>up/down</b> for brightness &middot; <b>Click</b> colormap to add a color &middot; <b>Right-click</b> a dot to remove</div>
+      <div class="se-grad-stops" data-se-grad-stops>${renderGradStopsHtml(stops)}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center">
+        <select data-se-grad-preset style="flex:0 0 140px">${opts}</select>
+        <button type="button" class="btn" data-se-grad-add style="padding:6px 10px;font-size:12px">+ Add Color</button>
+        <button type="button" class="btn" data-se-grad-rev style="padding:6px 10px;font-size:12px">Reverse</button>
+        <button type="button" class="btn" data-se-grad-reset style="padding:6px 10px;font-size:12px" title="Reset gradient to original">Reset</button>
+        <input type="text" data-se-input value="${escHtml(curGrad)}" style="flex:1;min-width:160px;font-size:11px" />
+      </div>
     </div>`;
-  }).join('');
+  }
+  if(def.type === 'boolean' || typeof val === 'boolean'){
+    return `<div class="se-field${dimCls}" data-vid="${escHtml(vid)}" data-key="${escHtml(k)}"${condAttr}>
+      <label class="se-bool"${tipAttr}><span>${escHtml(dispLbl)}</span><input type="checkbox" data-se-input ${val?'checked':''} /></label>
+    </div>`;
+  }
+  if(Array.isArray(def.enum) && def.enum.length){
+    const opts = def.enum.map(ev => `<option value="${escHtml(ev)}" ${String(ev)===String(val)?'selected':''}>${escHtml(ev)}</option>`).join('');
+    return `<div class="se-field${dimCls}" data-vid="${escHtml(vid)}" data-key="${escHtml(k)}"${condAttr}>
+      <label${tipAttr}><span>${escHtml(dispLbl)}</span></label>
+      <select data-se-input>${opts}</select>
+    </div>`;
+  }
+  if(def.type === 'number' || def.type === 'integer' || typeof val === 'number'){
+    const min = def.minimum ?? 0;
+    const max = def.maximum ?? (typeof val === 'number' && val > 1 ? Math.max(10, val * 2) : 1);
+    const step = def.type === 'integer' ? 1 : Number(((max - min) / 100 || 0.01).toPrecision(2));
+    const numVal = Number(val ?? min);
+    return `<div class="se-field${dimCls}" data-vid="${escHtml(vid)}" data-key="${escHtml(k)}"${condAttr}>
+      <label${tipAttr}><span>${escHtml(dispLbl)}</span><span data-se-val>${escHtml(numVal)}</span></label>
+      <input type="range" data-se-input data-num="${def.type==='integer'?'int':'float'}" min="${min}" max="${max}" step="${step}" value="${numVal}" />
+    </div>`;
+  }
+  const isColor = !isGrad && (def.format === 'color' || (typeof val === 'string' && (k.includes('color') || /^#[0-9a-f]{6}$/i.test(val))));
+  if(isColor){
+    const hex = /^#[0-9a-f]{6}$/i.test(String(val)) ? String(val) : '#ffffff';
+    return `<div class="se-field${dimCls}" data-vid="${escHtml(vid)}" data-key="${escHtml(k)}"${condAttr}>
+      <label${tipAttr}><span>${escHtml(dispLbl)}</span></label>
+      <div class="se-color-row">
+        <input type="color" data-se-input value="${escHtml(hex)}" />
+        <span class="se-color-hex">${escHtml(hex)}</span>
+      </div>
+    </div>`;
+  }
+  return `<div class="se-field${dimCls}" data-vid="${escHtml(vid)}" data-key="${escHtml(k)}"${condAttr}>
+    <label${tipAttr}><span>${escHtml(dispLbl)}</span></label>
+    <input type="text" data-se-input value="${escHtml(val ?? '')}" />
+  </div>`;
+}
+
+function buildEffectFieldsHtml(vid, type, mergedCfg){
+  const effMeta = effectsSchema[type] || {};
+  const schemaProps = effMeta.schema?.properties || {};
+  const layout = EFFECT_FIELD_LAYOUTS[type];
+  const hiddenKeys = new Set([
+    ...(Array.isArray(effMeta.hidden_keys) ? effMeta.hidden_keys : []),
+    ...(layout?.hide || []),
+  ]);
+  const keys = Object.keys(schemaProps).length ? Object.keys(schemaProps) : Object.keys(mergedCfg);
+  const activeKeys = keys.filter(k => !SE_SKIP_KEYS.has(k) && !hiddenKeys.has(k) && k in mergedCfg);
+
+  if(!layout){
+    return activeKeys.map(k => renderSingleEffectField(vid, k, schemaProps[k] || {}, mergedCfg[k])).join('');
+  }
+
+  const activeSet = new Set(activeKeys);
+  const used = new Set();
+  const labels = layout.labels || {};
+  const parts = [];
+
+  for(const grp of layout.groups || []){
+    const grpHtml = [];
+    for(const item of grp.keys){
+      const k = typeof item === 'string' ? item : item.key;
+      const condKey = typeof item === 'string' ? '' : (item.cond || '');
+      if(!activeSet.has(k)) continue;
+      used.add(k);
+      const isDim = !!(condKey && !mergedCfg[condKey]);
+      grpHtml.push(renderSingleEffectField(vid, k, schemaProps[k] || {}, mergedCfg[k], labels[k], condKey, isDim));
+    }
+    if(grpHtml.length){
+      parts.push(`<div class="se-group-head"><span>${escHtml(grp.title)}</span>${grp.sub ? `<span class="se-group-sub">— ${escHtml(grp.sub)}</span>` : ''}</div>`);
+      parts.push(...grpHtml);
+    }
+  }
+
+  const extraHtml = activeKeys
+    .filter(k => !used.has(k))
+    .map(k => renderSingleEffectField(vid, k, schemaProps[k] || {}, mergedCfg[k], labels[k]));
+  if(extraHtml.length){
+    parts.push(`<div class="se-group-head"><span>Other</span></div>`);
+    parts.push(...extraHtml);
+  }
+  return parts.join('');
 }
 
 function wireEffectFields(container, draftMap, livePush){
@@ -886,6 +1002,9 @@ function wireEffectFields(container, draftMap, livePush){
         const v = inp.dataset.num === 'int' ? parseInt(inp.value, 10) : Number(inp.value);
         const valEl = field.querySelector('[data-se-val]');
         if(valEl) valEl.textContent = v;
+        container.querySelectorAll(`.se-field[data-vid="${CSS.escape(vid)}"][data-se-cond="${CSS.escape(key)}"]`).forEach(dep => {
+          dep.classList.toggle('se-field-dim', !(v > 0));
+        });
         pushUpdate(v, false);
       });
       inp.addEventListener('change', () => {
@@ -900,7 +1019,12 @@ function wireEffectFields(container, draftMap, livePush){
       });
       inp.addEventListener('change', () => pushUpdate(inp.value, true));
     }else if(inp.type === 'checkbox'){
-      inp.addEventListener('change', () => pushUpdate(inp.checked, true));
+      inp.addEventListener('change', () => {
+        container.querySelectorAll(`.se-field[data-vid="${CSS.escape(vid)}"][data-se-cond="${CSS.escape(key)}"]`).forEach(dep => {
+          dep.classList.toggle('se-field-dim', !inp.checked);
+        });
+        pushUpdate(inp.checked, true);
+      });
     }else{
       inp.addEventListener('change', () => {
         const gc = field.querySelector('[data-se-grad-canvas]');

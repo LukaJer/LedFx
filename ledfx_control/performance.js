@@ -103,7 +103,12 @@ function toGradientString(colors){
   }).join(', ');
   return `linear-gradient(90deg, ${stops})`;
 }
+function hexRgbMax(hex){
+  if(typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) return 255;
+  return Math.max(parseInt(hex.slice(1,3),16), parseInt(hex.slice(3,5),16), parseInt(hex.slice(5,7),16));
+}
 function buildColorPatch(effType, effConfig, colors, opts){
+  if(!Array.isArray(colors) || !colors.length) return {};
   const props = effectsSchema[effType]?.schema?.properties || effConfig || {};
   const has = k => Object.prototype.hasOwnProperty.call(props, k);
   const roleMap = opts?.roleMap || 'normal';
@@ -111,6 +116,17 @@ function buildColorPatch(effType, effConfig, colors, opts){
   const [cLow, cMid, cHigh] = roleMap === 'reverse' ? [c3, c1, c0]
     : roleMap === 'accent' ? [c3, c2, c0]
     : [c0, c1, c3];
+  const brightStops = colors.filter(c => hexRgbMax(c) >= 85);
+  const vis = brightStops.length >= 2 ? brightStops : colors;
+  const seq = roleMap === 'reverse' ? [...vis].reverse() : vis;
+  const vBase = roleMap === 'accent' ? seq[seq.length - 1] : seq[0];
+  const vFlash = roleMap === 'accent' ? seq[0] : seq[seq.length - 1];
+  const vAlt = seq.length >= 4
+    ? (roleMap === 'accent' ? seq[seq.length - 2] : seq[1])
+    : (seq.length === 3 ? seq[1] : vFlash);
+  const vFlash2 = seq.length >= 4
+    ? (roleMap === 'accent' ? seq[1] : seq[seq.length - 2])
+    : (seq.length === 3 ? seq[1] : vFlash);
   const grad = toGradientString(roleMap === 'reverse' ? [...colors].reverse() : colors);
   const patch = {};
   if(has('gradient')) patch.gradient = grad;
@@ -131,15 +147,40 @@ function buildColorPatch(effType, effConfig, colors, opts){
   if(has('color_peak')) patch.color_peak = cHigh;
   if(has('peak_color')) patch.peak_color = cHigh;
   if(has('sparks_color')) patch.sparks_color = cHigh;
+  if(has('sparkle_color')) patch.sparkle_color = vFlash;
+  if(has('low_band')) patch.low_band = cLow;
+  if(has('mid_band')) patch.mid_band = cMid;
+  if(has('high_band')) patch.high_band = cHigh;
+  if(has('color_beat')) patch.color_beat = vFlash;
+  if(has('color_bar')) patch.color_bar = vAlt;
   if(has('center_color')) patch.center_color = cHigh;
   if(has('edge_color')) patch.edge_color = cLow;
   if(has('color_scan')) patch.color_scan = cHigh;
   if(has('strobe_color')) patch.strobe_color = cHigh;
   if(has('pixel_color')) patch.pixel_color = cHigh;
-  if(has('flash_color')) patch.flash_color = cHigh;
+  if(has('base_color')) patch.base_color = vBase;
+  if(has('flash_color')) patch.flash_color = vFlash;
+  if(has('flash_alt_color')) patch.flash_alt_color = vAlt;
+  if(has('flash_2_color')) patch.flash_2_color = vFlash2;
   if(has('hit_color')) patch.hit_color = cHigh;
   if(has('text_color')) patch.text_color = cHigh;
   if(has('color')) patch.color = cHigh;
+  if(effType === 'tube_band_play'){
+    const band = String(effConfig?.band || 'lows');
+    if(band === 'lows' || band === 'beat'){
+      patch.base_color = seq[0];
+      patch.color = seq.length >= 2 ? seq[1] : seq[0];
+    }else if(band === 'mids'){
+      patch.base_color = seq.length >= 4 ? seq[1] : seq[0];
+      patch.color = seq.length >= 4 ? seq[2] : (seq.length === 3 ? seq[1] : seq[seq.length - 1]);
+    }else if(band === 'highs'){
+      patch.base_color = seq.length >= 3 ? seq[seq.length - 2] : seq[0];
+      patch.color = seq[seq.length - 1];
+    }else{
+      patch.base_color = vBase;
+      patch.color = vFlash;
+    }
+  }
   return patch;
 }
 
@@ -167,7 +208,7 @@ async function applyPalette(p, quiet, zoneOverride){
       ok++;
     }catch(e){ skip++; }
   }
-  if(activeDeckId && editingSceneId && runIds.some(id => id in sceneDraftVirtuals)){
+  if(editingSceneId && runIds.some(id => id in sceneDraftVirtuals)){
     for(const id of runIds){
       if(sceneDraftVirtuals[id]?.config && activePalettePatch[id]){
         Object.assign(sceneDraftVirtuals[id].config, activePalettePatch[id]);
@@ -244,45 +285,83 @@ function scaleAroundDefault(prop, val, inv){
   return prop.type === 'integer' ? Math.round(out) : Number(out.toFixed(4));
 }
 
-function buildSpeedPatch(effType, val){
+function scaleFromBase(prop, baseVal, val, inv){
+  if(!prop || typeof prop !== 'object') return null;
+  const min = typeof prop.minimum === 'number' ? prop.minimum : 0;
+  const max = typeof prop.maximum === 'number' ? prop.maximum : 1;
+  if(max <= min) return null;
+  let b = typeof baseVal === 'number'
+    ? baseVal
+    : (typeof prop.default === 'number' ? prop.default : (min + (max - min) * 0.5));
+  b = Math.max(min, Math.min(max, b));
+  const v = Math.max(0, Math.min(1, Number(val)));
+  if(Math.abs(v - 0.5) < 1e-4){
+    return prop.type === 'integer' ? Math.round(b) : Number(b.toFixed(4));
+  }
+  if(b === 0){
+    return scaleAroundDefault(prop, v, inv);
+  }
+  const mult = v >= 0.5
+    ? Math.pow(2.5, (v - 0.5) / 0.5)
+    : Math.pow(4.0, (v - 0.5) / 0.5);
+  const raw = inv ? (b / mult) : (b * mult);
+  const clamped = Math.max(min, Math.min(max, raw));
+  return prop.type === 'integer' ? Math.round(clamped) : Number(clamped.toFixed(4));
+}
+
+function buildSpeedPatch(effType, val, baseCfg){
   const props = effectsSchema[effType]?.schema?.properties || {};
   const has = k => Object.prototype.hasOwnProperty.call(props, k);
+  const pick = (k, inv) => scaleFromBase(props[k], baseCfg?.[k], val, inv);
   const patch = {};
-  if(has('step_period')){ const v = scaleAroundDefault(props.step_period, val, true); if(v !== null) patch.step_period = v; }
-  if(has('scroll_time')){ const v = scaleAroundDefault(props.scroll_time, val, true); if(v !== null) patch.scroll_time = v; }
-  if(has('speed')){ const v = scaleAroundDefault(props.speed, val, false); if(v !== null) patch.speed = v; }
-  if(has('scroll_per_sec')){ const v = scaleAroundDefault(props.scroll_per_sec, val, false); if(v !== null) patch.scroll_per_sec = v; }
-  if(has('gradient_speed')){ const v = scaleAroundDefault(props.gradient_speed, val, false); if(v !== null) patch.gradient_speed = v; }
-  if(has('roll_speed')){ const v = scaleAroundDefault(props.roll_speed, val, false); if(v !== null) patch.roll_speed = v; }
-  if(has('base_game_speed')){ const v = scaleAroundDefault(props.base_game_speed, val, false); if(v !== null) patch.base_game_speed = v; }
-  if(has('add_speed')){ const v = scaleAroundDefault(props.add_speed, val, false); if(v !== null) patch.add_speed = v; }
+  if(has('step_period')){ const v = pick('step_period', true); if(v !== null) patch.step_period = v; }
+  if(has('scroll_time')){ const v = pick('scroll_time', true); if(v !== null) patch.scroll_time = v; }
+  if(has('speed')){ const v = pick('speed', false); if(v !== null) patch.speed = v; }
+  if(has('scroll_per_sec')){ const v = pick('scroll_per_sec', false); if(v !== null) patch.scroll_per_sec = v; }
+  if(has('gradient_speed')){ const v = pick('gradient_speed', false); if(v !== null) patch.gradient_speed = v; }
+  if(has('roll_speed')){ const v = pick('roll_speed', false); if(v !== null) patch.roll_speed = v; }
+  if(has('base_game_speed')){ const v = pick('base_game_speed', false); if(v !== null) patch.base_game_speed = v; }
+  if(has('add_speed')){ const v = pick('add_speed', false); if(v !== null) patch.add_speed = v; }
   if(!Object.keys(patch).length){
-    if(has('strobe_decay')){ const v = scaleAroundDefault(props.strobe_decay, val, true); if(v !== null) patch.strobe_decay = v; }
-    else if(has('decay')){ const v = scaleAroundDefault(props.decay, val, true); if(v !== null) patch.decay = v; }
-    else if(has('strobe_decay_rate')){ const v = scaleAroundDefault(props.strobe_decay_rate, val, true); if(v !== null) patch.strobe_decay_rate = v; }
-    else if(has('gradient_roll')){ const v = scaleAroundDefault(props.gradient_roll, val, false); if(v !== null) patch.gradient_roll = v; }
+    if(has('strobe_decay')){ const v = pick('strobe_decay', true); if(v !== null) patch.strobe_decay = v; }
+    else if(has('decay')){ const v = pick('decay', true); if(v !== null) patch.decay = v; }
+    else if(has('strobe_decay_rate')){ const v = pick('strobe_decay_rate', true); if(v !== null) patch.strobe_decay_rate = v; }
+    else if(has('gradient_roll')){ const v = pick('gradient_roll', false); if(v !== null) patch.gradient_roll = v; }
   }
   return patch;
 }
 
-function buildSensPatch(effType, val){
+function buildSensPatch(effType, val, baseCfg){
   const props = effectsSchema[effType]?.schema?.properties || {};
   const has = k => Object.prototype.hasOwnProperty.call(props, k);
   const patch = {};
   for(const k of ['reactivity','sensitivity','multiplier','power_multiplier','spin_multiplier','size_multiplication','speed_multiplication']){
-    if(has(k)){ const v = scaleAroundDefault(props[k], val, false); if(v !== null) patch[k] = v; }
+    if(has(k)){ const v = scaleFromBase(props[k], baseCfg?.[k], val, false); if(v !== null) patch[k] = v; }
   }
   for(const k of ['lows_sensitivity','mids_sensitivity','high_sensitivity','threshold','threshold_lows','threshold_mids','sparkles_threshold','strobe_threshold']){
-    if(has(k)){ const v = scaleAroundDefault(props[k], val, true); if(v !== null) patch[k] = v; }
+    if(has(k)){ const v = scaleFromBase(props[k], baseCfg?.[k], val, true); if(v !== null) patch[k] = v; }
   }
   return patch;
 }
 
-let sceneCtlMemory = {};
-try{ sceneCtlMemory = JSON.parse(localStorage.getItem('ledfx_scene_ctl_memory') || '{}') || {}; }catch(e){}
-function saveSceneCtlMemory(){
-  try{ localStorage.setItem('ledfx_scene_ctl_memory', JSON.stringify(sceneCtlMemory)); }catch(e){}
+const sceneCtlMemory = {};
+const sceneBaseEffectCfg = {};
+function captureSceneBaseCfg(vid, eff){
+  if(!vid || !eff || !eff.type) return;
+  sceneBaseEffectCfg[vid] = {
+    type: eff.type,
+    config: JSON.parse(JSON.stringify(eff.config || {})),
+  };
 }
+function ensureBaseCfgForVirtual(id, v){
+  const eff = v?.effect;
+  if(!eff?.type) return null;
+  if(!sceneBaseEffectCfg[id] || sceneBaseEffectCfg[id].type !== eff.type){
+    captureSceneBaseCfg(id, eff);
+  }
+  return sceneBaseEffectCfg[id]?.config || eff.config || {};
+}
+function saveSceneCtlMemory(){}
 function unscaleAroundDefault(prop, curVal, inv){
   if(!prop || typeof prop !== 'object' || typeof curVal !== 'number') return null;
   const min = typeof prop.minimum === 'number' ? prop.minimum : 0;
@@ -307,71 +386,33 @@ function getDeckCardCtl(deckId){
   if(!deckCardCtl[deckId]) deckCardCtl[deckId] = { bri: 80, spd: 50, sns: 50 };
   return deckCardCtl[deckId];
 }
-const SPEED_INFER_KEYS = [
-  ['step_period', true], ['scroll_time', true],
-  ['speed', false], ['scroll_per_sec', false], ['gradient_speed', false], ['roll_speed', false],
-  ['base_game_speed', false], ['add_speed', false],
-  ['strobe_decay', true], ['decay', true], ['strobe_decay_rate', true], ['gradient_roll', false],
-];
-const SENS_INFER_KEYS = [
-  ['reactivity', false], ['sensitivity', false], ['multiplier', false], ['power_multiplier', false],
-  ['spin_multiplier', false], ['size_multiplication', false], ['speed_multiplication', false],
-  ['lows_sensitivity', true], ['mids_sensitivity', true], ['high_sensitivity', true],
-  ['threshold', true], ['threshold_lows', true], ['threshold_mids', true],
-  ['sparkles_threshold', true], ['strobe_threshold', true],
-];
-function inferSceneCtlPct(sceneId){
-  const sc = scenesCache[sceneId];
-  if(!sc || !sc.virtuals) return { spd: 50, sns: 50 };
-  let spd = null, sns = null;
-  for(const eff of Object.values(sc.virtuals)){
-    if(!eff || !eff.type) continue;
-    const props = effectsSchema[eff.type]?.schema?.properties || {};
-    const cfg = eff.config || {};
-    if(spd === null){
-      for(const [k, inv] of SPEED_INFER_KEYS){
-        if(typeof cfg[k] === 'number' && props[k]){
-          const p = unscaleAroundDefault(props[k], cfg[k], inv);
-          if(p !== null){ spd = p; break; }
-        }
-      }
-    }
-    if(sns === null){
-      for(const [k, inv] of SENS_INFER_KEYS){
-        if(typeof cfg[k] === 'number' && props[k]){
-          const p = unscaleAroundDefault(props[k], cfg[k], inv);
-          if(p !== null){ sns = p; break; }
-        }
-      }
-    }
-    if(spd !== null && sns !== null) break;
-  }
-  return { spd: spd ?? 50, sns: sns ?? 50 };
+function inferSceneCtlPct(){
+  return { spd: 50, sns: 50 };
 }
 function syncMainCtlSliders(){
-  const sid = activeDeckId ? lastDeckScene[activeDeckId] : lastScene;
   const dc = activeDeckId ? getDeckCardCtl(activeDeckId) : null;
-  const mem = sid ? (sceneCtlMemory[sid] || {}) : {};
-  const inferred = sid ? inferSceneCtlPct(sid) : { spd: 50, sns: 50 };
-  const spdPct = mem.spd !== undefined ? mem.spd : (dc ? dc.spd : inferred.spd);
-  const snsPct = mem.sns !== undefined ? mem.sns : (dc ? dc.sns : inferred.sns);
+  const spdPct = dc ? dc.spd : 50;
+  const snsPct = dc ? dc.sns : 50;
   if($('#speedSlider')) $('#speedSlider').value = spdPct;
   if($('#speedVal')) $('#speedVal').textContent = spdPct + '%';
   if($('#sensSlider')) $('#sensSlider').value = snsPct;
   if($('#sensVal')) $('#sensVal').textContent = snsPct + '%';
 }
-function recordSceneCtl(key, pct, zoneOverride){
-  const sid = (zoneOverride && lastDeckScene[zoneOverride]) ? lastDeckScene[zoneOverride] : (activeDeckId && lastDeckScene[activeDeckId] ? lastDeckScene[activeDeckId] : lastScene);
-  if(!sid || sid === '—' || !scenesCache[sid]) return;
-  if(!sceneCtlMemory[sid]) sceneCtlMemory[sid] = {};
-  sceneCtlMemory[sid][key] = Math.round(pct);
-  saveSceneCtlMemory();
-}
+function recordSceneCtl(){}
 async function restoreSceneCtl(sceneId, deckId){
-  const mem = sceneCtlMemory[sceneId] || {};
-  const inferred = inferSceneCtlPct(sceneId);
-  const spdPct = mem.spd !== undefined ? mem.spd : inferred.spd;
-  const snsPct = mem.sns !== undefined ? mem.sns : inferred.sns;
+  const sc = scenesCache[sceneId];
+  if(sc?.virtuals){
+    for(const [vid, scEff] of Object.entries(sc.virtuals)){
+      if(!scEff || !scEff.type || scEff.action === 'stop' || scEff.action === 'ignore') continue;
+      const liveEff = virtualsCache[vid]?.effect;
+      const mergedCfg = liveEff?.type === scEff.type
+        ? { ...(liveEff.config || {}), ...(scEff.config || {}) }
+        : (scEff.config || {});
+      captureSceneBaseCfg(vid, { type: scEff.type, config: mergedCfg });
+    }
+  }
+  const spdPct = 50;
+  const snsPct = 50;
   const targetDeck = deckId || activeDeckId;
   if(targetDeck){
     const dc = getDeckCardCtl(targetDeck);
@@ -395,8 +436,6 @@ async function restoreSceneCtl(sceneId, deckId){
       if(snVal) snVal.textContent = snsPct + '%';
     }
   }
-  if(mem.spd !== undefined) await setSpeed(spdPct / 100, deckId, true);
-  if(mem.sns !== undefined) await setSensitivity(snsPct / 100, deckId, true);
 }
 
 function patchVirtualConfigCache(id, patch){
@@ -406,20 +445,23 @@ function patchVirtualConfigCache(id, patch){
   Object.assign(eff.config, patch);
 }
 
-async function setSpeed(val, zoneOverride, skipRecord){
+async function setSpeed(val, zoneOverride, _skipRecord){
   const z = zoneOverride || activeDeckId || '';
   if(z) getDeckCardCtl(z).spd = Math.round(val * 100);
-  if(!skipRecord) recordSceneCtl('spd', val * 100, zoneOverride);
+  const jobs = [];
   for(const id of targets(zoneOverride)){
     const v = virtualsCache[id];
     if(!v?.effect?.type) continue;
-    const patch = buildSpeedPatch(v.effect.type, val);
+    const baseCfg = ensureBaseCfgForVirtual(id, v);
+    const patch = buildSpeedPatch(v.effect.type, val, baseCfg);
     if(!Object.keys(patch).length) continue;
-    try{
-      await api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:patch})});
-      patchVirtualConfigCache(id, patch);
-    }catch(e){}
+    jobs.push(
+      api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:patch})})
+        .then(()=>{ patchVirtualConfigCache(id, patch); })
+        .catch(()=>{})
+    );
   }
+  await Promise.all(jobs);
 }
 async function setZoneBrightness(val, zoneOverride){
   const z = zoneOverride || activeDeckId || '';
@@ -434,22 +476,15 @@ async function setZoneBrightness(val, zoneOverride){
     }catch(e){}
   }
 }
-async function setSensitivity(val, zoneOverride, skipRecord){
+async function setSensitivity(val, zoneOverride, _skipRecord){
   const z = zoneOverride || activeDeckId || '';
   if(z) getDeckCardCtl(z).sns = Math.round(val * 100);
-  if(!skipRecord) recordSceneCtl('sns', val * 100, zoneOverride);
   const jobs = [];
-  if(!zoneOverride && !activeDeckId && !mainTargetZone && S.target === 'All'){
-    const min_volume = Number((Math.pow(1 - val, 1.5) * 0.25).toFixed(4));
-    if(typeof eqState !== 'undefined') eqState.min_volume = min_volume;
-    if($('#audioMinVolSlider')) $('#audioMinVolSlider').value = min_volume;
-    if($('#audioMinVolVal')) $('#audioMinVolVal').textContent = min_volume.toFixed(2);
-    jobs.push(api('/config', {method:'PUT', body: JSON.stringify({audio:{min_volume}})}).catch(e=>{ toast('Sensitivity update failed: '+e.message, true); }));
-  }
   for(const id of targets(zoneOverride)){
     const v = virtualsCache[id];
     if(!v?.effect?.type) continue;
-    const patch = buildSensPatch(v.effect.type, val);
+    const baseCfg = ensureBaseCfgForVirtual(id, v);
+    const patch = buildSensPatch(v.effect.type, val, baseCfg);
     if(Object.keys(patch).length){
       jobs.push(api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:patch})}).then(()=>{ patchVirtualConfigCache(id, patch); }).catch(()=>{}));
     }

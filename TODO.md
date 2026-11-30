@@ -9,6 +9,8 @@
 - [ ] **Improve/change/fix sensitivity & speed sliders** *(Low)* — `unscaleAroundDefault()`, `inferSceneCtlPct()`, `dblclick` reset, and per-deck Sensitivity scoping done; further tuning across custom effect ranges remains open
 - [ ] **Speed slider should mostly affect movement speed** *(Low)* — currently prioritizes movement keys in `buildSpeedPatch()` and falls back to `decay`/`gradient_roll`
 - [ ] **Improve Vibe Macros** *(Low)*
+- [ ] **Improve color picker** *(Low–Medium)*
+- [ ] **Show gradient in effect settings only when needed** *(Low)*
 - [ ] **Check Target & Hit controls** *(Low)* — Hold-to-FX pads & active-virtual filtering implemented; hardware verification still open
 - [ ] **Separate Palette / Speed / Brightness controls per layer (Main, Background, Flash)** *(Medium)* — independent controls for Main elements, Background (`background_color`, `background_brightness`, `bg_reactive_*`), and Flash/Beat (`beat_flash`, `flash_color`, `strobe_color`, `sparks_color`, `hit_color`), adapting to the active effect schema (`ledfx-control.html`, `ledfx_control/*`)
 
