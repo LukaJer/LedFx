@@ -329,9 +329,13 @@ $('#specResetZones')?.addEventListener('click', ()=>{
 });
 
 let beatZoneAvg = 0, beatPulse = 0, lastBeatPulseAt = 0;
+let lastAgcDomAt = 0, lastSpecMetaAt = 0, lastAgcText = '', lastSpecMetaText = '';
 function updateAgcReadout(telemetry){
   const el = $('#agcReadout');
   if(!el || !telemetry || typeof telemetry !== 'object') return;
+  const now = performance.now();
+  if(now - lastAgcDomAt < 100) return;
+  lastAgcDomAt = now;
   const parts = [];
   if(typeof telemetry.agcGain === 'number') parts.push(`AGC ${telemetry.agcGain.toFixed(2)}x`);
   else parts.push(eqState.autogain ? 'AGC 1.00x' : 'AGC off');
@@ -340,7 +344,10 @@ function updateAgcReadout(telemetry){
   const isHeld = telemetry.energyState === 'breakdown' && !!eqState.autogain;
   let txt = parts.join(' · ');
   if(isHeld) txt += ' · HOLD';
-  el.textContent = txt;
+  if(txt !== lastAgcText){
+    lastAgcText = txt;
+    el.textContent = txt;
+  }
   const gated = typeof telemetry.audioVol === 'number' && telemetry.audioVol <= (eqState.min_volume ?? 0.2);
   el.classList.toggle('gated', gated);
   el.classList.toggle('held', isHeld);
@@ -373,18 +380,60 @@ function updateSpectrumData(mel, freqs, telemetry){
   scheduleHeaderSpectrumDraw();
   const eqPane = $('#pane-eq');
   if(eqPane && !eqPane.hidden){
-    const meta = $('#specMeta');
-    if(meta){
-      let maxIdx = 0;
-      for(let i=1; i<mel.length; i++) if(mel[i] > mel[maxIdx]) maxIdx = i;
-      const peakHz = specFreqs && specFreqs[maxIdx] ? Math.round(specFreqs[maxIdx]) + ' Hz' : `bin ${maxIdx}`;
-      meta.textContent = `${mel.length} bins · peak ${peakHz} · energy ${Math.round(energy*100)}%`;
+    if(now - lastSpecMetaAt >= 100){
+      lastSpecMetaAt = now;
+      const meta = $('#specMeta');
+      if(meta){
+        let maxIdx = 0;
+        for(let i=1; i<mel.length; i++) if(mel[i] > mel[maxIdx]) maxIdx = i;
+        const peakHz = specFreqs && specFreqs[maxIdx] ? Math.round(specFreqs[maxIdx]) + ' Hz' : `bin ${maxIdx}`;
+        const mTxt = `${mel.length} bins · peak ${peakHz} · energy ${Math.round(energy*100)}%`;
+        if(mTxt !== lastSpecMetaText){
+          lastSpecMetaText = mTxt;
+          meta.textContent = mTxt;
+        }
+      }
     }
     scheduleSpectrumDraw();
   }
 }
 
 let hdrSpecRaf = 0, hdrSpecGradW = 0, hdrSpecFillGrad = null, hdrSpecStrokeGrad = null;
+let hdrCssW = 0, hdrCssH = 0, specCssW = 0, specCssH = 0;
+let specBarGradH = 0, specBarGrad = null;
+let specGeomKey = '', specGeom = null;
+let specEqKey = '', specEqPts = null;
+
+function invalidateSpectrumSize(){
+  specCssW = 0;
+  specCssH = 0;
+  hdrCssW = 0;
+  hdrCssH = 0;
+  specGeomKey = '';
+  specEqKey = '';
+}
+
+if(typeof ResizeObserver === 'function'){
+  const ro = new ResizeObserver(entries => {
+    for(const entry of entries){
+      const cr = entry.contentRect;
+      if(entry.target.id === 'hdrSpecCanvas'){
+        hdrCssW = cr.width;
+        hdrCssH = cr.height;
+      }else if(entry.target.id === 'specCanvas'){
+        specCssW = cr.width;
+        specCssH = cr.height;
+        specGeomKey = '';
+        specEqKey = '';
+      }
+    }
+  });
+  const hc = $('#hdrSpecCanvas');
+  const sc = $('#specCanvas');
+  if(hc) ro.observe(hc);
+  if(sc) ro.observe(sc);
+}
+
 function scheduleHeaderSpectrumDraw(){
   if(hdrSpecRaf || document.hidden) return;
   hdrSpecRaf = requestAnimationFrame(()=>{ hdrSpecRaf = 0; drawHeaderSpectrum(); });
@@ -393,8 +442,12 @@ function drawHeaderSpectrum(){
   const canvas = $('#hdrSpecCanvas');
   if(!canvas || document.hidden) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const cw = canvas.clientWidth || 320;
-  const ch = canvas.clientHeight || 40;
+  if(!hdrCssW || !hdrCssH){
+    hdrCssW = canvas.clientWidth || 320;
+    hdrCssH = canvas.clientHeight || 40;
+  }
+  const cw = hdrCssW;
+  const ch = hdrCssH;
   const tw = Math.round(cw * dpr), th = Math.round(ch * dpr);
   if(canvas.width !== tw || canvas.height !== th){ canvas.width = tw; canvas.height = th; }
   const ctx = canvas.getContext('2d');
@@ -578,15 +631,19 @@ function drawSpectrum(){
   const canvas = $('#specCanvas');
   if(!canvas) return;
   const dpr = window.devicePixelRatio || 1;
-  const rect = canvas.getBoundingClientRect();
-  if(!rect.width || !rect.height) return;
-  const w = Math.round(rect.width * dpr);
-  const h = Math.round(rect.height * dpr);
+  if(!specCssW || !specCssH){
+    const rect = canvas.getBoundingClientRect();
+    specCssW = rect.width;
+    specCssH = rect.height;
+  }
+  if(!specCssW || !specCssH) return;
+  const W = specCssW, H = specCssH;
+  const w = Math.round(W * dpr);
+  const h = Math.round(H * dpr);
   if(canvas.width !== w || canvas.height !== h){ canvas.width = w; canvas.height = h; }
   const ctx = canvas.getContext('2d');
   ctx.save();
   ctx.scale(dpr, dpr);
-  const W = rect.width, H = rect.height;
   const padL = 8, padR = 8, padT = 26, padB = 24;
   const plotW = W - padL - padR, plotH = H - padT - padB;
 
@@ -712,46 +769,71 @@ function drawSpectrum(){
 
   // Spectrum bars + peak hold
   if(n > 0){
-    const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-    grad.addColorStop(0, '#ff7a3d');
-    grad.addColorStop(0.45, '#f0a336');
-    grad.addColorStop(1, 'rgba(240,163,54,0.18)');
-
-    const xs = new Array(n);
-    for(let i=0; i<n; i++){
-      xs[i] = (specFreqs && specFreqs.length === n) ? xForHz(specFreqs[i]) : (padL + ((i + 0.5) / n) * plotW);
+    if(specBarGradH !== plotH || !specBarGrad){
+      specBarGradH = plotH;
+      specBarGrad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+      specBarGrad.addColorStop(0, '#ff7a3d');
+      specBarGrad.addColorStop(0.45, '#f0a336');
+      specBarGrad.addColorStop(1, 'rgba(240,163,54,0.18)');
     }
 
+    const gKey = `${n}:${W}:${minHz}:${maxHz}:${specFreqs ? specFreqs.length : 0}`;
+    if(specGeomKey !== gKey || !specGeom){
+      specGeomKey = gKey;
+      const xs = new Float32Array(n);
+      for(let i=0; i<n; i++){
+        xs[i] = (specFreqs && specFreqs.length === n) ? xForHz(specFreqs[i]) : (padL + ((i + 0.5) / n) * plotW);
+      }
+      const bxArr = new Float32Array(n);
+      const bwArr = new Float32Array(n);
+      for(let i=0; i<n; i++){
+        const left = i === 0 ? padL : (xs[i-1] + xs[i]) * 0.5;
+        const right = i === n - 1 ? (W - padR) : (xs[i] + xs[i+1]) * 0.5;
+        bxArr[i] = left + 0.75;
+        bwArr[i] = Math.max(2, right - left - 1.5);
+      }
+      specGeom = { bx: bxArr, bw: bwArr };
+    }
+
+    const { bx: bxArr, bw: bwArr } = specGeom;
+    ctx.fillStyle = specBarGrad;
     for(let i=0; i<n; i++){
       const norm = Math.min(1, Math.max(0, specMel[i] / runMax));
-      const left = i === 0 ? padL : (xs[i-1] + xs[i]) / 2;
-      const right = i === n - 1 ? (W - padR) : (xs[i] + xs[i+1]) / 2;
-      const bw = Math.max(2, right - left - 1.5);
       const bh = norm * plotH;
-      const bx = left + 0.75;
-      const by = padT + plotH - bh;
-      ctx.fillStyle = grad;
-      ctx.fillRect(bx, by, bw, bh);
+      ctx.fillRect(bxArr[i], padT + plotH - bh, bwArr[i], bh);
+    }
 
-      if(specPeakHold && specPeaks[i] > 0.01){
-        const py = padT + plotH - Math.min(1, specPeaks[i]) * plotH;
-        ctx.fillStyle = '#fff3d6';
-        ctx.fillRect(bx, py - 1.5, bw, 2);
+    if(specPeakHold){
+      ctx.fillStyle = '#fff3d6';
+      for(let i=0; i<n; i++){
+        if(specPeaks[i] > 0.01){
+          const py = padT + plotH - Math.min(1, specPeaks[i]) * plotH;
+          ctx.fillRect(bxArr[i], py - 1.5, bwArr[i], 2);
+        }
       }
     }
   }
 
   // EQ response curve overlay (-24 dB .. +24 dB mapped around plot mid)
   const midY = padT + plotH * 0.5;
+  const steps = 64;
+  const eqKey = `${W}:${H}:${minHz}:${maxHz}:${eqState.eq_low}:${eqState.eq_low_mid}:${eqState.eq_mid}:${eqState.eq_high_mid}:${eqState.eq_high}`;
+  if(specEqKey !== eqKey || !specEqPts){
+    specEqKey = eqKey;
+    specEqPts = new Float32Array((steps + 1) * 2);
+    for(let s=0; s<=steps; s++){
+      const frac = s / steps;
+      const hz = Math.pow(2, logMin + frac * (logMax - logMin));
+      const db = eqGainAtFreq(hz);
+      specEqPts[s * 2] = padL + frac * plotW;
+      specEqPts[s * 2 + 1] = midY - (db / 24) * (plotH * 0.45);
+    }
+  }
   ctx.save();
   ctx.beginPath();
-  const steps = 64;
   for(let s=0; s<=steps; s++){
-    const frac = s / steps;
-    const hz = Math.pow(2, logMin + frac * (logMax - logMin));
-    const db = eqGainAtFreq(hz);
-    const x = padL + frac * plotW;
-    const y = midY - (db / 24) * (plotH * 0.45);
+    const x = specEqPts[s * 2];
+    const y = specEqPts[s * 2 + 1];
     if(s === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
   ctx.strokeStyle = eqState.eq_enabled ? '#3ecf8e' : 'rgba(139,142,148,0.45)';
@@ -763,7 +845,7 @@ function drawSpectrum(){
   ctx.restore();
 }
 
-window.addEventListener('resize', ()=>{ const p=$('#pane-eq'); if(p && !p.hidden) scheduleSpectrumDraw(); });
+window.addEventListener('resize', ()=>{ invalidateSpectrumSize(); const p=$('#pane-eq'); if(p && !p.hidden) scheduleSpectrumDraw(); });
 
 // blackout & keyboard shortcuts
 let blackoutOn = false, blackoutBusy = false, savedBri = 80, blackoutBriSnap = {};

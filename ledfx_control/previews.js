@@ -191,17 +191,31 @@ function drawTubePreview(){
           ? `<div class="tag-bar"><button class="tag-pill ${!activeTag?'on':''}" data-tag="">All</button>${allTags.map(t => `<button class="tag-pill ${activeTag===t?'on':''}" data-tag="${escHtml(t)}">${escHtml(t)}</button>`).join('')}</div>`
           : '';
         const scyc = getDeckSceneCycle(id);
-        const zHtml = zIds.length
-          ? zIds.map(sid => {
+        const zGroups = typeof groupScenesByRoman === 'function'
+          ? groupScenesByRoman(zIds)
+          : zIds.map(sid => ({
+              baseKey: sid.toLowerCase(),
+              displayName: scenesCache[sid]?.name || sid,
+              primaryId: sid,
+              variants: [{ id: sid, label: 'I', name: scenesCache[sid]?.name || sid }],
+              allTags: getSceneTags(scenesCache[sid]),
+            }));
+        const zHtml = zGroups.length
+          ? zGroups.map(g => {
+              const sid = g.primaryId;
               const s = scenesCache[sid];
-              const activeEffs = Object.entries(s.virtuals || {}).filter(([,eff]) => eff && eff.type);
+              const activeEffs = Object.entries(s?.virtuals || {}).filter(([,eff]) => eff && eff.type);
               const segStyles = [...new Set(activeEffs.map(([,eff]) => sceneSegmentStyle(eff)))];
               const strip = segStyles.length ? segStyles.map(st => `<span style="${st}"></span>`).join('') : '<span style="background:var(--panel2);opacity:.4"></span>';
-              const isCur = sid === chosenActive;
-              const tags = getSceneTags(s);
-              const hide = activeTag && !tags.includes(activeTag);
-              const inPool = !scyc.pool || scyc.pool.has(sid);
-              return `<button class="scene ${isCur?'cur':''}" data-id="${escHtml(sid)}" data-tags="${escHtml(tags.join(','))}" data-fullname="${escHtml(s.name || sid)}" title="${escHtml(s.name || sid)}" ${hide?'hidden':''}><div class="scene-head"><span class="scene-name">${escHtml(s.name || sid)}</span><span class="cyc-pick ${inPool?'on':''}" data-scyc="${escHtml(sid)}" title="Include in scene cycle">${inPool?'&#10003;':''}</span></div>${renderTagBadges(tags)}<div class="scene-strip">${strip}</div></button>`;
+              const isCur = g.variants.some(v => v.id === chosenActive);
+              const hide = activeTag && !g.allTags.includes(activeTag);
+              const inPool = !scyc.pool || g.variants.some(v => scyc.pool.has(v.id));
+              const groupIdsStr = g.variants.map(v => v.id).join(',');
+              const badgeHtml = g.variants.length >= 2 ? `<span class="var-badge" title="${g.variants.length} variants">${g.variants.length}&times;</span>` : '';
+              const tip = g.variants.length > 1
+                ? g.variants.map(v => `${v.label}: ${v.name}`).join('\n')
+                : g.displayName;
+              return `<button class="scene ${isCur?'cur':''}" data-id="${escHtml(sid)}" data-group-key="${escHtml(g.baseKey)}" data-group-ids="${escHtml(groupIdsStr)}" data-tags="${escHtml(g.allTags.join(','))}" data-fullname="${escHtml(g.displayName)}" title="${escHtml(tip)}" ${hide?'hidden':''}><div class="scene-head"><span class="scene-name">${escHtml(g.displayName)}</span>${badgeHtml}<span class="cyc-pick ${inPool?'on':''}" data-scyc="${escHtml(sid)}" data-group-ids="${escHtml(groupIdsStr)}" title="Include in scene cycle">${inPool?'&#10003;':''}</span></div>${renderTagBadges(g.allTags)}<div class="scene-strip">${strip}</div></button>`;
             }).join('')
           : '<span class="status">No scenes for this layout</span>';
         const dc = getDeckCycle(id);
@@ -248,6 +262,7 @@ function drawTubePreview(){
           <div class="lprev-sub"><span class="lprev-fold ${scCol?'collapsed':''}" data-fold-toggle="scenes"><span class="tri">&#9662;</span> Scenes</span></div>
           <div data-fold-body="scenes" class="${scCol?'lprev-box-collapsed':''}">
           ${tagBarHtml}
+          <div class="variant-bar" data-variant-bar hidden></div>
           <div class="lprev-scenes">${zHtml}</div>
           <div class="pal-cyc" style="margin-top:6px">
             <button class="tgl ${scyc.on?'on':''}" data-scyc-btn>${scyc.on?'Scene Cycle ON':'Scene Cycle OFF'}</button>
@@ -358,19 +373,25 @@ function drawTubePreview(){
           btn.addEventListener('click', e => {
             e.stopPropagation();
             if(e.target.closest('.cyc-pick')) return;
-            activateScene(btn.dataset.id, deckId);
+            const groupIds = (btn.dataset.groupIds || btn.dataset.id || '').split(',').filter(Boolean);
+            const gKey = btn.dataset.groupKey || '';
+            const remembered = (typeof lastGroupVariant !== 'undefined' && gKey) ? lastGroupVariant[`${deckId}::${gKey}`] : '';
+            const targetId = (remembered && groupIds.includes(remembered)) ? remembered : btn.dataset.id;
+            activateScene(targetId, deckId);
           });
         });
         card.querySelectorAll('.lprev-scenes .cyc-pick').forEach(pk => pk.addEventListener('click', e => {
           e.stopPropagation();
           const scyc = getDeckSceneCycle(deckId);
-          if(!scyc.pool) scyc.pool = new Set([...card.querySelectorAll('.lprev-scenes .scene')].map(b => b.dataset.id));
-          const sid = pk.dataset.scyc;
-          if(scyc.pool.has(sid)) scyc.pool.delete(sid);
-          else scyc.pool.add(sid);
-          const on = scyc.pool.has(sid);
-          pk.classList.toggle('on', on);
-          pk.textContent = on ? '✓' : '';
+          if(!scyc.pool) scyc.pool = new Set(typeof getSceneCycleTargetIds === 'function' ? getSceneCycleTargetIds(deckId) : [...card.querySelectorAll('.lprev-scenes .scene')].map(b => b.dataset.id));
+          const groupIds = (pk.dataset.groupIds || pk.dataset.scyc || '').split(',').filter(Boolean);
+          const allIn = groupIds.every(gid => scyc.pool.has(gid));
+          for(const gid of groupIds){
+            if(allIn) scyc.pool.delete(gid);
+            else scyc.pool.add(gid);
+          }
+          pk.classList.toggle('on', !allIn);
+          pk.textContent = !allIn ? '✓' : '';
         }));
         card.querySelector('[data-full-color]')?.addEventListener('click', e => {
           e.stopPropagation();
@@ -529,6 +550,7 @@ function drawTubePreview(){
           });
         });
       });
+      if(typeof syncVariantBars === 'function') syncVariantBars();
     }
     const meta = $('#previewMeta');
     if(meta) meta.textContent = `${enabledLayouts.length} layout(s) · click a preview to open tab`;

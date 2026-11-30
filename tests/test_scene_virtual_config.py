@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from ledfx.configuration.fields import VirtualIdStr
 from ledfx.configuration.models import SceneVirtual, VirtualConfig
 from ledfx.scenes import Scenes
+from ledfx.virtuals import Virtual
 
 
 def test_scene_virtual_optional_virtual_config():
@@ -75,3 +76,70 @@ def test_clear_base_virtual_config():
 
     scenes.clear_base_virtual_config("front")
     assert "front" not in scenes._base_virtual_configs
+
+
+def test_apply_scene_virtual_config_restores_entry_after_runtime_preview():
+    entry_cfg = VirtualConfig(
+        name="Rotator6000", mapping="span", rows=1, grouping=1, rotate=0
+    )
+    preview_cfg = VirtualConfig(
+        name="Rotator6000", mapping="copy", rows=1, grouping=4, rotate=0
+    )
+
+    class FakeVirtual:
+        def __init__(self, cfg: VirtualConfig, stored: VirtualConfig) -> None:
+            self.config = cfg
+            self.entry = SimpleNamespace(config=stored)
+
+    fake_virtual = FakeVirtual(preview_cfg, entry_cfg)
+
+    class FakeVirtuals:
+        def get(self, virtual_id: str) -> FakeVirtual | None:
+            return fake_virtual if virtual_id == "rotator6000" else None
+
+        def set_runtime_config(
+            self, virtual_id: VirtualIdStr, config: VirtualConfig
+        ) -> FakeVirtual:
+            fake_virtual.config = config
+            return fake_virtual
+
+    scenes = Scenes(SimpleNamespace(virtuals=FakeVirtuals()))
+
+    # Even without _base_virtual_configs entry, switching to a scene without
+    # virtual_config restores virtual.entry.config.
+    scenes._apply_scene_virtual_config(VirtualIdStr("rotator6000"), None)
+    assert fake_virtual.config == entry_cfg
+
+
+def test_replace_config_invalidates_cached_props_without_active_effect():
+    def _ignore_event(_ev: object) -> None:
+        return None
+
+    def _no_device(_did: object) -> None:
+        return None
+
+    base_cfg = VirtualConfig(
+        name="Tube", mapping="span", rows=1, grouping=1, rotate=0
+    )
+    fake_ledfx = SimpleNamespace(
+        config=SimpleNamespace(
+            global_transitions=False,
+            devices={},
+        ),
+        events=SimpleNamespace(fire_event=_ignore_event),
+        devices=SimpleNamespace(get=_no_device),
+    )
+    virtual = Virtual(fake_ledfx, base_cfg)
+    virtual._segments = [["dev1", 0, 35, False]]
+    virtual.__dict__["pixel_count"] = 36
+    virtual.__dict__["effective_pixel_count"] = 36
+    virtual.__dict__["group_size"] = 1
+
+    grouped_cfg = VirtualConfig(
+        name="Tube", mapping="copy", rows=1, grouping=4, rotate=0
+    )
+    virtual.replace_config(grouped_cfg, sync_entry=False)
+
+    assert virtual.config == grouped_cfg
+    assert virtual.effective_pixel_count == 9
+    assert virtual.group_size == 4

@@ -66,14 +66,22 @@ class Scenes:
             if isinstance(overrides, dict)
             else {}
         )
+        entry = getattr(virtual, "entry", None)
         if filtered:
-            base = self._base_virtual_configs.setdefault(virtual_id, virtual.config)
+            base = (
+                entry.config
+                if entry is not None
+                else self._base_virtual_configs.setdefault(virtual_id, virtual.config)
+            )
             merged = {**base.model_dump(), **filtered}
             patched = repaired_virtual_config(VirtualConfig.model_validate(merged))
-            virtuals.set_runtime_config(virtual_id, patched)
-        elif virtual_id in self._base_virtual_configs:
-            base = self._base_virtual_configs.pop(virtual_id)
-            virtuals.set_runtime_config(virtual_id, base)
+            if virtual.config != patched:
+                virtuals.set_runtime_config(virtual_id, patched)
+        else:
+            fallback_base = self._base_virtual_configs.pop(virtual_id, None)
+            base = entry.config if entry is not None else fallback_base
+            if base is not None and virtual.config != base:
+                virtuals.set_runtime_config(virtual_id, base)
 
     @property
     def _scenes(self) -> dict[str, Scene]:

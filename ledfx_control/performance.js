@@ -1146,8 +1146,11 @@ function connectWS(){
       return;
     }
     if(wsSeen<8){ wsSeen++; logCall(ev.data.slice(0,160),'WS','msg',0); }
-    const arr=findArr(m); if(!arr) return;
-    runMax=Math.max(runMax*0.999,...arr,0.0001);
+    const arr = Array.isArray(m.melbank)
+      ? m.melbank
+      : (Array.isArray(m.data?.melbank) ? m.data.melbank : findArr(m));
+    if(!arr || !arr.length) return;
+    runMax=Math.max(runMax*0.994,...arr,0.0001);
     levels=Array.from({length:48},(_,i)=>{ const a=arr[Math.floor(i/48*arr.length)]; return Math.min(1,a/runMax); });
     energy=arr.reduce((x,y)=>x+y,0)/arr.length/runMax; lastAudio=Date.now();
     if(typeof checkAudioPeakCycler === 'function') checkAudioPeakCycler(levels);
@@ -1975,6 +1978,7 @@ setInterval(() => {
       stepDeckSceneCycler(did);
     }
   }
+  if(typeof tickVariantCyclers === 'function') tickVariantCyclers(now);
 }, 50);
 // tabs
 $('#tabs').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return;
@@ -1983,7 +1987,7 @@ $('#tabs').addEventListener('click',e=>{ const b=e.target.closest('button'); if(
   document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));
   document.querySelectorAll('.pane').forEach(p=>p.hidden=p.id!=='pane-'+b.dataset.t);
   if(b.dataset.t==='diag') $('#log').textContent=callLog.join('\n')||'no calls yet';
-  if(b.dataset.t==='eq') requestAnimationFrame(drawSpectrum);
+  if(b.dataset.t==='eq'){ if(typeof invalidateSpectrumSize === 'function') invalidateSpectrumSize(); requestAnimationFrame(drawSpectrum); }
   if(b.dataset.t==='main'){ renderDeckTabs(); renderScenes(); renderPalettes(); syncPalCycleUI(); syncSceneCycleUI(); syncFullColorUI(); syncMainCtlSliders(); if(typeof renderDeckFxSettings === 'function') renderDeckFxSettings(); if(typeof scheduleTubePreview === 'function') scheduleTubePreview(); }
   if(b.dataset.t==='scenes'){ if(typeof renderSceneStudio === 'function') renderSceneStudio(); }
   if(b.dataset.t==='designer'){ if(typeof renderSceneDesigner === 'function') renderSceneDesigner(); if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview(); }

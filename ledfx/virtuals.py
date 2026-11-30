@@ -1422,11 +1422,9 @@ class Virtual:
     ) -> None:
         """Make new the config, as it is (no repair), and apply what changed."""
         old = self._config
-        reactivate_effect = False
         mapping_changed = new.mapping != old.mapping
-        if mapping_changed:
-            self.invalidate_cached_props()
-            reactivate_effect = True
+        grouping_changed = new.grouping != old.grouping
+        reactivate_effect = mapping_changed or grouping_changed
 
         if (
             new.transition_mode != old.transition_mode
@@ -1447,37 +1445,35 @@ class Virtual:
             ):
                 self._active_effect.clear_melbank_freq_props()
 
-        if self._active_effect is not None:
+        if (
+            self._active_effect is not None
+            and (new.rows != old.rows or new.rotate != old.rotate)
+            and hasattr(self._active_effect, "set_init")
+        ):
             # if a virtual level config change impacts a 2d effect layout, then trigger an init
-            if (new.rows != old.rows or new.rotate != old.rotate) and hasattr(
-                self._active_effect, "set_init"
-            ):
-                self._active_effect.set_init()
-
-            if new.grouping != old.grouping:
-                # The effect needs to be reactivated later after the config has been applied
-                reactivate_effect = True
-                self.invalidate_cached_props()
-
-        self._config = new
-        if sync_entry:
-            self._sync_entry()
+            self._active_effect.set_init()
 
         old_complex_segments = self.complex_segments
-        self.complex_segments = new.complex_segments
+        with self.lock:
+            self._config = new
+            if sync_entry:
+                self._sync_entry()
 
-        # Recompile remap if complex_segments changed OR if mapping changed while complex_segments is True
-        if old_complex_segments != self.complex_segments or (
-            self.complex_segments and mapping_changed
-        ):
-            self._compile_device_remap()
+            if mapping_changed or grouping_changed:
+                self.invalidate_cached_props()
+
+            self.complex_segments = new.complex_segments
+
+            # Recompile remap if complex_segments changed OR if mapping changed while complex_segments is True
+            if old_complex_segments != self.complex_segments or (
+                self.complex_segments and mapping_changed
+            ):
+                self._compile_device_remap()
+
+            if reactivate_effect:
+                self._reactivate_effect()
 
         self._ledfx.events.fire_event(VirtualConfigUpdateEvent(self.id, self._config))
-
-        if reactivate_effect:
-            # The render thread clears a finished transition under this lock.
-            with self.lock:
-                self._reactivate_effect()
 
     def _share_transition(self, config: VirtualConfig) -> None:
         """global_transitions: every other virtual takes this transition."""

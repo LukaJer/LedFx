@@ -474,3 +474,17 @@
   .sd-pal-opt.cur{border-color:var(--amber);background:rgba(240,163,54,.14)}
   .sd-pal-opt-bar{height:14px;width:100%;border-radius:4px;border:1px solid rgba(255,255,255,.12)}
   .sd-pal-opt-name{font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* Auto-grouped Scene Variants (Option B + Variant Cycler) */
+  .var-badge{font-size:10px;font-weight:700;padding:1px 5px;border-radius:999px;background:rgba(240,163,54,.16);border:1px solid rgba(240,163,54,.4);color:var(--amber);line-height:1.2;flex:none}
+  .variant-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:7px 10px;margin:0 0 10px;background:var(--panel2);border:1px solid rgba(240,163,54,.45);border-radius:9px}
+  .variant-bar[hidden]{display:none}
+  .variant-bar-lbl{font-size:11px;font-weight:700;color:var(--amber);white-space:nowrap}
+  .variant-pills{display:inline-flex;align-items:center;flex-wrap:wrap;gap:5px}
+  .variant-pill{background:var(--panel);border:1px solid var(--line);color:var(--text);padding:4px 10px;border-radius:7px;font-size:12px;font-weight:700;cursor:pointer;min-width:34px;text-align:center;transition:border-color .15s,background .15s}
+  .variant-pill:hover{border-color:var(--amber)}
+  .variant-pill.cur{border-color:var(--amber);background:rgba(240,163,54,.2);color:var(--amber)}
+  .variant-cyc{display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px;margin-left:auto}
+  .variant-cyc select{background:var(--panel);border:1px solid var(--line);color:var(--text);padding:4px 7px;border-radius:7px;font-size:11px}
+  .variant-cyc .tgl{padding:4px 8px;font-size:11px}
+  .lprev-card .variant-bar{padding:6px 8px;gap:6px;margin:0 0 8px}
+  .lprev-card .variant-pill{padding:3px 8px;font-size:11px;min-width:28px}

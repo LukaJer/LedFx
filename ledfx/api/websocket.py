@@ -265,6 +265,17 @@ class WebsocketConnection:
             # Single-slot mailbox: overwrite any pending frame for this vis_id
             vis_id = message.get("vis_id")
             self._vis_slots[vis_id] = message
+        elif event_type == Event.GRAPH_UPDATE:
+            # Latest-value-wins mailbox per graph_id so spectrum frames never queue up
+            slot_key = f"graph:{message.get('graph_id')}"
+            prev = self._vis_slots.get(slot_key)
+            if (
+                isinstance(prev, dict)
+                and prev.get("drop_now")
+                and not message.get("drop_now")
+            ):
+                message = {**message, "drop_now": True}
+            self._vis_slots[slot_key] = message
         else:
             # Ordered control message
             if self._control_queue.qsize() >= MAX_PENDING_MESSAGES:

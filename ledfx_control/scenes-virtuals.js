@@ -1,4 +1,213 @@
 let backendActiveSceneId = '';
+
+const ROMAN_RANK = { I:1, II:2, III:3, IV:4, V:5, VI:6, VII:7, VIII:8, IX:9, X:10 };
+const lastGroupVariant = {};
+const variantCycleState = {};
+
+function parseSceneVariantName(name){
+  const trimmed = String(name || '').trim();
+  const m = trimmed.match(/^(.*?)\s+(X|IX|IV|V?I{1,3}|VI{1,3}|I{1,3})$/i);
+  if(m){
+    const roman = m[2].toUpperCase();
+    const rank = ROMAN_RANK[roman];
+    if(rank && m[1].trim()){
+      const base = m[1].trim();
+      return { base, key: base.toLowerCase(), roman, rank };
+    }
+  }
+  return { base: trimmed, key: trimmed.toLowerCase(), roman: 'I', rank: 1 };
+}
+
+function groupScenesByRoman(ids){
+  const map = new Map();
+  const order = [];
+  for(const id of ids){
+    const rawName = scenesCache[id]?.name || id;
+    const parsed = parseSceneVariantName(rawName);
+    const k = parsed.key || id.toLowerCase();
+    if(!map.has(k)){
+      map.set(k, {
+        baseKey: k,
+        displayName: parsed.base || rawName,
+        variants: [],
+      });
+      order.push(k);
+    }
+    const g = map.get(k);
+    if(parsed.base && parsed.base.length < g.displayName.length){
+      g.displayName = parsed.base;
+    }
+    g.variants.push({
+      id,
+      name: rawName,
+      roman: parsed.roman,
+      rank: parsed.rank,
+    });
+  }
+  return order.map(k => {
+    const g = map.get(k);
+    g.variants.sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id));
+    const seenRank = new Map();
+    for(const v of g.variants){
+      const cnt = (seenRank.get(v.roman) || 0) + 1;
+      seenRank.set(v.roman, cnt);
+      v.label = cnt === 1 ? v.roman : `${v.roman} (${cnt})`;
+    }
+    const primary = g.variants[0];
+    const tagSet = new Set();
+    for(const v of g.variants){
+      for(const t of getSceneTags(scenesCache[v.id])) tagSet.add(t);
+    }
+    return {
+      baseKey: g.baseKey,
+      displayName: g.displayName,
+      primaryId: primary.id,
+      variants: g.variants,
+      allTags: [...tagSet],
+    };
+  });
+}
+
+function getVariantCycle(scopeKey){
+  if(!variantCycleState[scopeKey]){
+    variantCycleState[scopeKey] = { on: false, div: '16b', rand: false, nextAt: 0, busy: false };
+  }
+  return variantCycleState[scopeKey];
+}
+
+function getVisibleSceneIdsForScope(deckId){
+  const allIds = Object.keys(scenesCache || {});
+  if(deckId){
+    return allIds.filter(sid => !isSceneHidden(sid) && sceneMatchesLayoutFor(scenesCache[sid], deckId));
+  }
+  return allIds.filter(sid => !isSceneHidden(sid) && sceneMatchesLayout(scenesCache[sid]));
+}
+
+function getActiveSceneForScope(deckId){
+  const ids = getVisibleSceneIdsForScope(deckId);
+  if(!ids.length) return '';
+  const preferred = deckId ? lastDeckScene[deckId] : (activeDeckId ? lastDeckScene[activeDeckId] : lastScene);
+  if(preferred && ids.includes(preferred)) return preferred;
+  const activeIds = ids.filter(sid => isSceneLiveActive(scenesCache[sid]));
+  if(preferred && activeIds.includes(preferred)) return preferred;
+  if(!deckId && !activeDeckId && backendActiveSceneId && activeIds.includes(backendActiveSceneId)) return backendActiveSceneId;
+  return activeIds[0] || '';
+}
+
+function renderVariantBarInto(barEl, scopeKey, deckId, visibleIds, activeSid){
+  if(!barEl) return;
+  if(!activeSid){
+    barEl.hidden = true;
+    barEl.innerHTML = '';
+    return;
+  }
+  const groups = groupScenesByRoman(visibleIds);
+  const grp = groups.find(g => g.variants.some(v => v.id === activeSid));
+  if(!grp || grp.variants.length < 2){
+    barEl.hidden = true;
+    barEl.innerHTML = '';
+    return;
+  }
+  const vc = getVariantCycle(scopeKey);
+  const pillsHtml = grp.variants.map(v =>
+    `<button type="button" class="variant-pill ${v.id === activeSid ? 'cur' : ''}" data-var-sid="${escHtml(v.id)}" title="${escHtml(v.name)}">${escHtml(v.label)}</button>`
+  ).join('');
+  barEl.innerHTML = `
+    <span class="variant-bar-lbl">${escHtml(grp.displayName)}</span>
+    <div class="variant-pills">${pillsHtml}</div>
+    <div class="variant-cyc">
+      <button type="button" class="tgl ${vc.on ? 'on' : ''}" data-vcyc-btn title="Cycle through ${escHtml(grp.displayName)} variants">${vc.on ? 'Var Cycle ON' : 'Var Cycle OFF'}</button>
+      <select data-vcyc-div title="Variant switch interval">
+        <option value="4b" ${vc.div==='4b'?'selected':''}>1 Bar</option>
+        <option value="8b" ${vc.div==='8b'?'selected':''}>2 Bars</option>
+        <option value="16b" ${vc.div==='16b'?'selected':''}>4 Bars</option>
+        <option value="32b" ${vc.div==='32b'?'selected':''}>8 Bars</option>
+        <option value="15s" ${vc.div==='15s'?'selected':''}>15 s</option>
+        <option value="30s" ${vc.div==='30s'?'selected':''}>30 s</option>
+      </select>
+      <button type="button" class="tgl ${vc.rand ? 'on' : ''}" data-vcyc-rand title="Toggle sequential vs random variant order">${vc.rand ? 'Rnd' : 'Seq'}</button>
+    </div>`;
+  barEl.hidden = false;
+
+  barEl.querySelectorAll('[data-var-sid]').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const vid = btn.dataset.varSid;
+      if(vid) activateScene(vid, deckId);
+    });
+  });
+  barEl.querySelector('[data-vcyc-btn]')?.addEventListener('click', e => {
+    e.stopPropagation();
+    vc.on = !vc.on;
+    vc.nextAt = Date.now() + (typeof sceneIntervalMs === 'function' ? sceneIntervalMs(vc.div) : 8000);
+    syncVariantBars();
+  });
+  barEl.querySelector('[data-vcyc-div]')?.addEventListener('change', e => {
+    e.stopPropagation();
+    vc.div = e.target.value || '16b';
+    if(vc.on) vc.nextAt = Date.now() + (typeof sceneIntervalMs === 'function' ? sceneIntervalMs(vc.div) : 8000);
+    syncVariantBars();
+  });
+  barEl.querySelector('[data-vcyc-rand]')?.addEventListener('click', e => {
+    e.stopPropagation();
+    vc.rand = !vc.rand;
+    syncVariantBars();
+  });
+}
+
+function syncVariantBars(){
+  const mainBar = $('#sceneVariantBar');
+  if(mainBar){
+    const mainScope = activeDeckId || '__main__';
+    const mainIds = getVisibleSceneIdsForScope(activeDeckId);
+    const mainActive = getActiveSceneForScope(activeDeckId);
+    renderVariantBarInto(mainBar, mainScope, activeDeckId, mainIds, mainActive);
+  }
+  document.querySelectorAll('.lprev-card[data-deck]').forEach(card => {
+    const did = card.dataset.deck;
+    const bar = card.querySelector('[data-variant-bar]');
+    if(!did || !bar) return;
+    const deckIds = getVisibleSceneIdsForScope(did);
+    const deckActive = getActiveSceneForScope(did);
+    renderVariantBarInto(bar, did, did, deckIds, deckActive);
+  });
+}
+
+function stepVariantCycler(scopeKey){
+  const vc = getVariantCycle(scopeKey);
+  if(vc.busy) return;
+  const deckId = scopeKey === '__main__' ? (activeDeckId || '') : scopeKey;
+  const visibleIds = getVisibleSceneIdsForScope(deckId);
+  const activeSid = getActiveSceneForScope(deckId);
+  if(!activeSid || !visibleIds.length) return;
+  const groups = groupScenesByRoman(visibleIds);
+  const grp = groups.find(g => g.variants.some(v => v.id === activeSid));
+  if(!grp || grp.variants.length < 2) return;
+  const curIdx = Math.max(0, grp.variants.findIndex(v => v.id === activeSid));
+  let nextIdx;
+  if(vc.rand){
+    const choices = grp.variants.map((_, i) => i).filter(i => i !== curIdx);
+    nextIdx = choices[Math.floor(Math.random() * choices.length)] ?? ((curIdx + 1) % grp.variants.length);
+  }else{
+    nextIdx = (curIdx + 1) % grp.variants.length;
+  }
+  const next = grp.variants[nextIdx];
+  if(!next) return;
+  vc.busy = true;
+  Promise.resolve(activateScene(next.id, deckId, { forceNow: true })).finally(() => { vc.busy = false; });
+}
+
+function tickVariantCyclers(now){
+  for(const [scopeKey, vc] of Object.entries(variantCycleState)){
+    if(!vc.on || vc.busy) continue;
+    const interval = typeof sceneIntervalMs === 'function' ? sceneIntervalMs(vc.div) : 8000;
+    if(now >= vc.nextAt){
+      vc.nextAt = now + interval;
+      stepVariantCycler(scopeKey);
+    }
+  }
+}
+
 function renderScenes(){
   const el = $('#scenes');
   const allIds = Object.keys(scenesCache);
@@ -30,10 +239,16 @@ function renderScenes(){
     const edTarget = activeDeckId ? (chosenActive || '') : '';
     renderSceneEditor(edTarget);
   }
-  el.innerHTML = ids.map(id => {
-    const s = scenesCache[id];
-    const vEntries = Object.entries(s.virtuals || {});
-    const activeEffs = vEntries.filter(([,eff]) => eff && eff.type);
+  const groups = groupScenesByRoman(ids);
+  const scopeKey = activeDeckId || '__main__';
+  if(chosenActive){
+    const curParsed = parseSceneVariantName(scenesCache[chosenActive]?.name || chosenActive);
+    lastGroupVariant[`${scopeKey}::${curParsed.key}`] = chosenActive;
+  }
+  el.innerHTML = groups.map(g => {
+    const repId = g.primaryId;
+    const repScene = scenesCache[repId];
+    const activeEffs = Object.entries(repScene?.virtuals || {}).filter(([,eff]) => eff && eff.type);
     const types = [...new Set(activeEffs.map(([,eff]) => eff.type))];
     const summary = types.length
       ? (types.length <= 2 ? types.join(' + ') : `${types[0]} +${types.length - 1}`) + ` · ${activeEffs.length}v`
@@ -42,44 +257,57 @@ function renderScenes(){
     const strip = segStyles.length
       ? segStyles.map(st => `<span style="${st}"></span>`).join('')
       : '<span style="background:var(--panel2);opacity:.4"></span>';
-    const tip = activeEffs.length
-      ? activeEffs.map(([vid, eff]) => `${vid}: ${eff.preset ? `${eff.type} (${eff.preset})` : eff.type}`).join('\n')
-      : 'No active effects in this scene';
-    const isCur = id === chosenActive;
-    const tags = getSceneTags(s);
+    const tip = g.variants.length > 1
+      ? g.variants.map(v => `${v.label}: ${v.name}`).join('\n')
+      : (activeEffs.length
+          ? activeEffs.map(([vid, eff]) => `${vid}: ${eff.preset ? `${eff.type} (${eff.preset})` : eff.type}`).join('\n')
+          : 'No active effects in this scene');
+    const isCur = g.variants.some(v => v.id === chosenActive);
     const activePool = activeDeckId ? getDeckSceneCycle(activeDeckId).pool : sceneCycleSelected;
-    const inPool = !activePool || activePool.has(id);
-    return `<button class="scene ${isCur?'cur':''}" data-id="${escHtml(id)}" data-tags="${escHtml(tags.join(','))}" data-fullname="${escHtml(s.name || id)}" title="${escHtml(tip)}">
-      <div class="scene-head"><span class="scene-name">${escHtml(s.name || id)}</span><span class="cyc-pick ${inPool?'on':''}" data-scyc="${escHtml(id)}" title="Include in scene cycle">${inPool?'&#10003;':''}</span></div>
+    const inPool = !activePool || g.variants.some(v => activePool.has(v.id));
+    const groupIdsStr = g.variants.map(v => v.id).join(',');
+    const badgeHtml = g.variants.length >= 2 ? `<span class="var-badge" title="${g.variants.length} variants">${g.variants.length}&times;</span>` : '';
+    return `<button class="scene ${isCur?'cur':''}" data-id="${escHtml(repId)}" data-group-key="${escHtml(g.baseKey)}" data-group-ids="${escHtml(groupIdsStr)}" data-tags="${escHtml(g.allTags.join(','))}" data-fullname="${escHtml(g.displayName)}" title="${escHtml(tip)}">
+      <div class="scene-head"><span class="scene-name">${escHtml(g.displayName)}</span>${badgeHtml}<span class="cyc-pick ${inPool?'on':''}" data-scyc="${escHtml(repId)}" data-group-ids="${escHtml(groupIdsStr)}" title="Include in scene cycle">${inPool?'&#10003;':''}</span></div>
       <div class="scene-meta">${escHtml(summary)}</div>
-      ${renderTagBadges(tags)}
+      ${renderTagBadges(g.allTags)}
       <div class="scene-strip">${strip}</div>
     </button>`;
   }).join('');
   el.querySelectorAll('.scene').forEach(b => {
     b.addEventListener('click', e => {
       if(e.target.closest('.cyc-pick')) return;
-      activateScene(b.dataset.id);
+      const groupIds = (b.dataset.groupIds || b.dataset.id || '').split(',').filter(Boolean);
+      const remembered = b.dataset.groupKey ? lastGroupVariant[`${scopeKey}::${b.dataset.groupKey}`] : '';
+      const targetId = (remembered && groupIds.includes(remembered)) ? remembered : b.dataset.id;
+      activateScene(targetId);
     });
   });
   el.querySelectorAll('.cyc-pick[data-scyc]').forEach(pk => pk.addEventListener('click', e => {
     e.stopPropagation();
-    const sid = pk.dataset.scyc;
+    const groupIds = (pk.dataset.groupIds || pk.dataset.scyc || '').split(',').filter(Boolean);
     if(activeDeckId){
       const scyc = getDeckSceneCycle(activeDeckId);
       if(!scyc.pool) scyc.pool = new Set(getSceneCycleTargetIds(activeDeckId));
-      if(scyc.pool.has(sid)) scyc.pool.delete(sid);
-      else scyc.pool.add(sid);
+      const allIn = groupIds.every(gid => scyc.pool.has(gid));
+      for(const gid of groupIds){
+        if(allIn) scyc.pool.delete(gid);
+        else scyc.pool.add(gid);
+      }
       multiPreviewKey = '';
     }else{
       if(!sceneCycleSelected) sceneCycleSelected = new Set(Object.keys(scenesCache || {}));
-      if(sceneCycleSelected.has(sid)) sceneCycleSelected.delete(sid);
-      else sceneCycleSelected.add(sid);
+      const allIn = groupIds.every(gid => sceneCycleSelected.has(gid));
+      for(const gid of groupIds){
+        if(allIn) sceneCycleSelected.delete(gid);
+        else sceneCycleSelected.add(gid);
+      }
       saveSceneCyclePool();
     }
     renderScenes();
     if(typeof syncSceneCycleUI === 'function') syncSceneCycleUI();
   }));
+  syncVariantBars();
   if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
   if(typeof syncDropQueueUI === 'function') syncDropQueueUI();
 }
@@ -125,18 +353,25 @@ async function activateScene(id, deckId, opts){
     lastDeckScene[targetDeck] = id;
     if(typeof getDeckCycle === 'function') getDeckCycle(targetDeck).pal = null;
   }
+  const actParsed = parseSceneVariantName(scenesCache[id]?.name || id);
+  lastGroupVariant[`${targetDeck || '__main__'}::${actParsed.key}`] = id;
   if(!deckId || deckId === activeDeckId) syncSceneDisplay(id);
-  document.querySelectorAll('#scenes .scene').forEach(b=>b.classList.toggle('cur',b.dataset.id===id));
+  const btnMatchesSid = b => b.dataset.id === id || (b.dataset.groupIds || '').split(',').includes(id);
+  document.querySelectorAll('#scenes .scene').forEach(b=>b.classList.toggle('cur', btnMatchesSid(b)));
   document.querySelectorAll('.lprev-card').forEach(card=>{
     const cid = card.dataset.deck;
-    if(targetDeck ? cid === targetDeck : card.querySelector(`.lprev-scenes .scene[data-id="${CSS.escape(id)}"]`)){
-      card.querySelectorAll('.lprev-scenes .scene').forEach(b=>b.classList.toggle('cur',b.dataset.id===id));
+    const cardBtns = [...card.querySelectorAll('.lprev-scenes .scene')];
+    const hasScene = cardBtns.some(btnMatchesSid);
+    if(targetDeck ? cid === targetDeck : hasScene){
+      cardBtns.forEach(b=>b.classList.toggle('cur', btnMatchesSid(b)));
       if(!targetDeck && cid){
         lastDeckScene[cid] = id;
+        lastGroupVariant[`${cid}::${actParsed.key}`] = id;
         if(typeof getDeckCycle === 'function') getDeckCycle(cid).pal = null;
       }
     }
   });
+  syncVariantBars();
   if(typeof syncPaletteDisplay === 'function') syncPaletteDisplay();
   try{
     const sc = scenesCache[id];
