@@ -51,6 +51,7 @@ async function connect(){
     toast(`Connected to ${info.name} ${info.version}`);
     await Promise.all([loadSchema(), loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(), loadDevices()]);
     renderScenes();
+    if(typeof refreshSceneDesignerIfVisible === 'function') refreshSceneDesignerIfVisible();
   }catch(e){
     setConnected(false);
     toast('Could not reach LedFx: ' + e.message, true);
@@ -467,6 +468,7 @@ async function loadLayouts(){
     if(typeof populateStudioLayoutFilter === 'function') populateStudioLayoutFilter();
     renderScenes();
     if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+    if(typeof refreshSceneDesignerIfVisible === 'function') refreshSceneDesignerIfVisible();
   }catch(e){
     logCall('loadLayouts: '+e.message, 'GET', 'err', 0);
   }

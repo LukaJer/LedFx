@@ -89,9 +89,20 @@ class VirtualsEndpoint(RestEndpoint):
             # v1-compat: the manager refuses a frequency range with min >= max
             # and a rotate on one row; v1 swapped, widened and zeroed them.
             config = repaired_virtual_config(config)
-            virtual = virtuals.set_config(VirtualIdStr(virtual_id), config)
-            _LOGGER.info("Updated virtual %s config to %s", virtual.id, virtual_config)
-            reason = f"Updated Virtual {virtual.name}"
+            if data.get("runtime_only") is True:
+                virtual = virtuals.set_runtime_config(VirtualIdStr(virtual_id), config)
+                _LOGGER.debug(
+                    "Applied runtime-only virtual %s config %s",
+                    virtual.id,
+                    virtual_config,
+                )
+                reason = f"Previewed Virtual {virtual.name}"
+            else:
+                virtual = virtuals.set_config(VirtualIdStr(virtual_id), config)
+                _LOGGER.info(
+                    "Updated virtual %s config to %s", virtual.id, virtual_config
+                )
+                reason = f"Updated Virtual {virtual.name}"
         # Or, create new virtual if id does not exist
         else:
             # Validate first: the id is generated from the name.

@@ -1,0 +1,1427 @@
+// ---- Scene Designer (Layout-Scoped Multi-Virtual Composer) ----
+const SD_COLORS = ['#f0a336', '#3ecf8e', '#38bdf8', '#f472b6', '#a78bfa', '#fb7185'];
+
+let sdLayoutId = '';
+let sdSceneId = '';
+let sdDraftVirtuals = {};
+let sdPreservedVirtuals = {};
+let sdLiveAuto = true;
+let sdLiveSnapshot = null;
+let sdPreviewRaf = 0;
+let sdPushToken = 0;
+const sdPushedVids = new Set();
+let sdCloning = false;
+
+const SD_FAV_KEY = 'ledfx_fav_effects';
+const SD_RECENT_KEY = 'ledfx_recent_effects';
+const SD_CAT_ORDER = ['Tube', 'Classic', 'BPM', '2D', 'Matrix', 'Atmospheric', 'Simple', 'Non-Reactive', 'Diagnostic'];
+
+let sdEffPopVid = '';
+let sdEffPopAnchor = null;
+let sdEffPopCat = 'All';
+let sdEffPopQuery = '';
+let sdEffPopHl = 0;
+let sdEffFlatItems = [];
+
+function loadSdFavs(){
+  try{
+    const arr = JSON.parse(localStorage.getItem(SD_FAV_KEY) || '[]');
+    return new Set(Array.isArray(arr) ? arr : []);
+  }catch(e){ return new Set(); }
+}
+
+function saveSdFavs(set){
+  try{ localStorage.setItem(SD_FAV_KEY, JSON.stringify([...set])); }catch(e){}
+}
+
+function loadSdRecents(){
+  try{
+    const arr = JSON.parse(localStorage.getItem(SD_RECENT_KEY) || '[]');
+    return Array.isArray(arr) ? arr.filter(id => effectsSchema[id] || effectTypes.includes(id)) : [];
+  }catch(e){ return []; }
+}
+
+function recordSdRecent(type){
+  if(!type) return;
+  const list = [type, ...loadSdRecents().filter(t => t !== type)].slice(0, 8);
+  try{ localStorage.setItem(SD_RECENT_KEY, JSON.stringify(list)); }catch(e){}
+}
+
+function getEffectMeta(type){
+  const entry = effectsSchema[type] || {};
+  return {
+    id: type,
+    name: entry.name || type,
+    category: entry.category || (String(type).startsWith('tube_') ? 'Tube' : 'Other'),
+  };
+}
+
+function sortCategories(cats){
+  return [...cats].sort((a, b) => {
+    const ia = SD_CAT_ORDER.indexOf(a);
+    const ib = SD_CAT_ORDER.indexOf(b);
+    if(ia >= 0 && ib >= 0) return ia - ib;
+    if(ia >= 0) return -1;
+    if(ib >= 0) return 1;
+    return a.localeCompare(b);
+  });
+}
+
+function ensureEffPopover(){
+  let pop = $('#sdEffPop');
+  if(!pop){
+    pop = document.createElement('div');
+    pop.id = 'sdEffPop';
+    pop.className = 'sd-eff-pop';
+    pop.hidden = true;
+    pop.innerHTML = `<div class="sd-eff-pop-head">
+      <input type="text" class="sd-eff-search" id="sdEffSearchIn" placeholder="Search effects by name, id, or category…" autocomplete="off" />
+      <div class="sd-eff-cats" id="sdEffCatsBar"></div>
+    </div>
+    <div class="sd-eff-list" id="sdEffListBox"></div>`;
+    document.body.appendChild(pop);
+
+    const searchIn = $('#sdEffSearchIn');
+    searchIn?.addEventListener('input', () => {
+      sdEffPopQuery = searchIn.value || '';
+      sdEffPopHl = 0;
+      renderEffPopoverList();
+    });
+    searchIn?.addEventListener('keydown', e => {
+      if(e.key === 'Escape'){
+        e.preventDefault();
+        closeDesignerEffectPicker();
+      }else if(e.key === 'ArrowDown'){
+        e.preventDefault();
+        if(sdEffFlatItems.length){
+          sdEffPopHl = (sdEffPopHl + 1) % sdEffFlatItems.length;
+          syncEffPopoverHighlight();
+        }
+      }else if(e.key === 'ArrowUp'){
+        e.preventDefault();
+        if(sdEffFlatItems.length){
+          sdEffPopHl = (sdEffPopHl - 1 + sdEffFlatItems.length) % sdEffFlatItems.length;
+          syncEffPopoverHighlight();
+        }
+      }else if(e.key === 'Enter'){
+        e.preventDefault();
+        const picked = sdEffFlatItems[sdEffPopHl] || sdEffFlatItems[0];
+        if(picked && sdEffPopVid){
+          const vid = sdEffPopVid;
+          closeDesignerEffectPicker();
+          applyDesignerEffectType(vid, picked);
+        }
+      }
+    });
+  }
+  return pop;
+}
+
+function positionEffPopover(pop, anchorBtn){
+  if(!pop || !anchorBtn) return;
+  const r = anchorBtn.getBoundingClientRect();
+  const popW = Math.min(360, window.innerWidth - 24);
+  const left = Math.max(12, Math.min(r.left, window.innerWidth - popW - 12));
+  const spaceBelow = window.innerHeight - r.bottom - 12;
+  const spaceAbove = r.top - 12;
+  const openAbove = spaceBelow < 240 && spaceAbove > spaceBelow;
+  pop.style.left = `${left}px`;
+  pop.style.width = `${popW}px`;
+  if(openAbove){
+    pop.style.top = 'auto';
+    pop.style.bottom = `${Math.max(12, window.innerHeight - r.top + 6)}px`;
+  }else{
+    pop.style.bottom = 'auto';
+    pop.style.top = `${Math.max(12, r.bottom + 6)}px`;
+  }
+}
+
+function syncEffPopoverHighlight(){
+  const listBox = $('#sdEffListBox');
+  if(!listBox) return;
+  const items = listBox.querySelectorAll('.sd-eff-item');
+  items.forEach((el, idx) => {
+    el.classList.toggle('hl', idx === sdEffPopHl);
+    if(idx === sdEffPopHl) el.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+function renderEffPopoverCats(){
+  const bar = $('#sdEffCatsBar');
+  if(!bar) return;
+  const favs = loadSdFavs();
+  const recents = loadSdRecents();
+  const catSet = new Set(effectTypes.map(t => getEffectMeta(t).category));
+  const pills = ['All'];
+  if(favs.size) pills.push('★');
+  if(recents.length) pills.push('Recent');
+  pills.push(...sortCategories(catSet));
+  if(!pills.includes(sdEffPopCat)) sdEffPopCat = 'All';
+
+  bar.innerHTML = pills.map(cat =>
+    `<button type="button" class="sd-eff-cat-pill ${cat === sdEffPopCat ? 'on' : ''}" data-eff-cat="${escHtml(cat)}">${escHtml(cat)}</button>`
+  ).join('');
+
+  bar.querySelectorAll('[data-eff-cat]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      sdEffPopCat = btn.dataset.effCat || 'All';
+      sdEffPopHl = 0;
+      renderEffPopoverCats();
+      renderEffPopoverList();
+    });
+  });
+}
+
+function renderEffPopoverList(){
+  const listBox = $('#sdEffListBox');
+  if(!listBox) return;
+  const favs = loadSdFavs();
+  const recents = loadSdRecents();
+  const curType = sdDraftVirtuals[sdEffPopVid]?.type || '';
+  const q = sdEffPopQuery.trim().toLowerCase();
+
+  const sections = [];
+  if(q){
+    const matched = effectTypes
+      .map(getEffectMeta)
+      .filter(m =>
+        m.name.toLowerCase().includes(q)
+        || m.id.toLowerCase().includes(q)
+        || m.category.toLowerCase().includes(q)
+      )
+      .sort((a, b) => {
+        const at = a.category === 'Tube' ? 0 : 1;
+        const bt = b.category === 'Tube' ? 0 : 1;
+        if(at !== bt) return at - bt;
+        return a.name.localeCompare(b.name);
+      });
+    if(matched.length) sections.push({ title: `Matches (${matched.length})`, items: matched });
+  }else if(sdEffPopCat === '★'){
+    const favItems = effectTypes.filter(t => favs.has(t)).map(getEffectMeta).sort((a, b) => a.name.localeCompare(b.name));
+    if(favItems.length) sections.push({ title: '★ Favorites', items: favItems });
+  }else if(sdEffPopCat === 'Recent'){
+    const recItems = recents.filter(t => effectTypes.includes(t)).map(getEffectMeta);
+    if(recItems.length) sections.push({ title: 'Recent', items: recItems });
+  }else if(sdEffPopCat === 'All'){
+    const favItems = effectTypes.filter(t => favs.has(t)).map(getEffectMeta).sort((a, b) => a.name.localeCompare(b.name));
+    if(favItems.length) sections.push({ title: '★ Favorites', items: favItems });
+    const recItems = recents.filter(t => effectTypes.includes(t)).map(getEffectMeta);
+    if(recItems.length) sections.push({ title: 'Recent', items: recItems });
+
+    const byCat = new Map();
+    for(const t of effectTypes){
+      const m = getEffectMeta(t);
+      if(!byCat.has(m.category)) byCat.set(m.category, []);
+      byCat.get(m.category).push(m);
+    }
+    for(const cat of sortCategories(byCat.keys())){
+      const items = byCat.get(cat).sort((a, b) => a.name.localeCompare(b.name));
+      sections.push({ title: cat, items });
+    }
+  }else{
+    const catItems = effectTypes
+      .map(getEffectMeta)
+      .filter(m => m.category === sdEffPopCat)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    if(catItems.length) sections.push({ title: sdEffPopCat, items: catItems });
+  }
+
+  sdEffFlatItems = [];
+  if(!sections.length){
+    listBox.innerHTML = '<div class="empty">No matching effects.</div>';
+    return;
+  }
+
+  let flatIdx = 0;
+  listBox.innerHTML = sections.map(sec => {
+    const rows = sec.items.map(m => {
+      const idx = flatIdx++;
+      sdEffFlatItems.push(m.id);
+      const isCur = m.id === curType;
+      const isFav = favs.has(m.id);
+      const showId = m.id !== m.name;
+      return `<div class="sd-eff-item ${isCur ? 'cur' : ''} ${idx === sdEffPopHl ? 'hl' : ''}" data-eff-pick="${escHtml(m.id)}" data-eff-idx="${idx}" role="button" tabindex="-1">
+        <button type="button" class="sd-eff-star ${isFav ? 'on' : ''}" data-eff-fav="${escHtml(m.id)}" title="${isFav ? 'Remove favorite' : 'Favorite effect'}">${isFav ? '&#9733;' : '&#9734;'}</button>
+        <div class="sd-eff-main">
+          <span class="sd-eff-name">${escHtml(m.name)}</span>
+          ${showId ? `<span class="sd-eff-id">${escHtml(m.id)}</span>` : ''}
+        </div>
+        <span class="sd-eff-cat ${m.category === 'Tube' ? 'is-tube' : ''}">${escHtml(m.category)}</span>
+      </div>`;
+    }).join('');
+    return `<div class="sd-eff-grp">${escHtml(sec.title)}</div>${rows}`;
+  }).join('');
+
+  listBox.querySelectorAll('[data-eff-fav]').forEach(star => {
+    star.addEventListener('click', e => {
+      e.stopPropagation();
+      const id = star.dataset.effFav;
+      if(!id) return;
+      const nextFavs = loadSdFavs();
+      if(nextFavs.has(id)) nextFavs.delete(id);
+      else nextFavs.add(id);
+      saveSdFavs(nextFavs);
+      renderEffPopoverCats();
+      renderEffPopoverList();
+    });
+  });
+
+  listBox.querySelectorAll('[data-eff-pick]').forEach(row => {
+    row.addEventListener('click', () => {
+      const picked = row.dataset.effPick;
+      const vid = sdEffPopVid;
+      if(!picked || !vid) return;
+      closeDesignerEffectPicker();
+      applyDesignerEffectType(vid, picked);
+    });
+  });
+}
+
+function openDesignerEffectPicker(vid, anchorBtn){
+  closeDesignerPalettePicker();
+  const pop = ensureEffPopover();
+  if(!pop.hidden && sdEffPopVid === vid){
+    closeDesignerEffectPicker();
+    return;
+  }
+  if(sdEffPopAnchor) sdEffPopAnchor.setAttribute('aria-expanded', 'false');
+  sdEffPopVid = vid;
+  sdEffPopAnchor = anchorBtn;
+  sdEffPopQuery = '';
+  sdEffPopHl = 0;
+  anchorBtn?.setAttribute('aria-expanded', 'true');
+
+  renderEffPopoverCats();
+  renderEffPopoverList();
+  pop.hidden = false;
+  positionEffPopover(pop, anchorBtn);
+
+  const searchIn = $('#sdEffSearchIn');
+  if(searchIn){
+    searchIn.value = '';
+    requestAnimationFrame(() => searchIn.focus());
+  }
+}
+
+function closeDesignerEffectPicker(){
+  const pop = $('#sdEffPop');
+  if(pop) pop.hidden = true;
+  if(sdEffPopAnchor){
+    sdEffPopAnchor.setAttribute('aria-expanded', 'false');
+    sdEffPopAnchor = null;
+  }
+  sdEffPopVid = '';
+}
+
+let sdPalPopVid = '';
+let sdPalPopAnchor = null;
+let sdPalPopQuery = '';
+let sdPalMatchIdx = [];
+
+function effectSupportsPalette(effType, effCfg){
+  if(typeof buildColorPatch !== 'function') return false;
+  return Object.keys(buildColorPatch(effType, effCfg || {}, ['#ff0000', '#00ff00', '#0000ff'], {})).length > 0;
+}
+
+function paletteGradientCss(p){
+  if(typeof toGradientString === 'function') return toGradientString(p?.colors || ['#ffffff']);
+  return 'linear-gradient(90deg,#fff,#888)';
+}
+
+function buildDesignerPaletteBarHtml(vid, draft){
+  if(typeof PALETTES === 'undefined' || !PALETTES.length) return '';
+  if(!effectSupportsPalette(draft?.type, draft?.config)) return '';
+  const previewStyle = (typeof sceneSegmentStyle === 'function' ? sceneSegmentStyle(draft) : '') || 'background:var(--panel2)';
+  const label = draft._paletteName || 'Choose palette…';
+  const chips = PALETTES.slice(0, 8).map((p, idx) => {
+    const isCur = p.name === draft._paletteName;
+    return `<button type="button" class="sd-pal-chip ${isCur ? 'cur' : ''}" data-sd-pal-quick="${escHtml(vid)}" data-sd-pal-idx="${idx}" style="background:${escHtml(paletteGradientCss(p))}" title="Apply ${escHtml(p.name)}"></button>`;
+  }).join('');
+  return `<div class="sd-pal-bar">
+    <span class="sd-pal-lbl">Palette</span>
+    <button type="button" class="sd-pal-btn" data-sd-pal-btn="${escHtml(vid)}" aria-expanded="false" title="Browse all palettes">
+      <span class="sd-pal-preview" style="${escHtml(previewStyle)}"></span>
+      <span>${escHtml(label)}</span>
+      <span aria-hidden="true">&#9662;</span>
+    </button>
+    <div class="sd-pal-quick">${chips}</div>
+  </div>`;
+}
+
+function ensurePalPopover(){
+  let pop = $('#sdPalPop');
+  if(!pop){
+    pop = document.createElement('div');
+    pop.id = 'sdPalPop';
+    pop.className = 'sd-pal-pop';
+    pop.hidden = true;
+    pop.innerHTML = `<div class="sd-eff-pop-head">
+      <input type="text" class="sd-eff-search" id="sdPalSearchIn" placeholder="Search palettes…" autocomplete="off" />
+    </div>
+    <div class="sd-pal-grid" id="sdPalGridBox"></div>`;
+    document.body.appendChild(pop);
+
+    const searchIn = $('#sdPalSearchIn');
+    searchIn?.addEventListener('input', () => {
+      sdPalPopQuery = searchIn.value || '';
+      renderPalPopoverGrid();
+    });
+    searchIn?.addEventListener('keydown', e => {
+      if(e.key === 'Escape'){
+        e.preventDefault();
+        closeDesignerPalettePicker();
+      }else if(e.key === 'Enter'){
+        e.preventDefault();
+        if(sdPalMatchIdx.length && sdPalPopVid && typeof PALETTES !== 'undefined'){
+          const pal = PALETTES[sdPalMatchIdx[0]];
+          const vid = sdPalPopVid;
+          closeDesignerPalettePicker();
+          if(pal) applyDesignerPalette(vid, pal);
+        }
+      }
+    });
+  }
+  return pop;
+}
+
+function renderPalPopoverGrid(){
+  const box = $('#sdPalGridBox');
+  if(!box) return;
+  const list = typeof PALETTES !== 'undefined' ? PALETTES : [];
+  const q = sdPalPopQuery.trim().toLowerCase();
+  const curPalName = sdDraftVirtuals[sdPalPopVid]?._paletteName || '';
+  const items = [];
+  sdPalMatchIdx = [];
+
+  list.forEach((p, idx) => {
+    if(q && !String(p.name || '').toLowerCase().includes(q)) return;
+    sdPalMatchIdx.push(idx);
+    const isCur = p.name === curPalName;
+    items.push(`<button type="button" class="sd-pal-opt ${isCur ? 'cur' : ''}" data-sd-pal-pick="${idx}" title="${escHtml(p.name)}">
+      <span class="sd-pal-opt-bar" style="background:${escHtml(paletteGradientCss(p))}"></span>
+      <span class="sd-pal-opt-name">${escHtml(p.name)}</span>
+    </button>`);
+  });
+
+  if(!items.length){
+    box.innerHTML = '<div class="empty" style="grid-column:1/-1">No matching palettes.</div>';
+    return;
+  }
+  box.innerHTML = items.join('');
+
+  box.querySelectorAll('[data-sd-pal-pick]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.sdPalPick);
+      const pal = list[idx];
+      const vid = sdPalPopVid;
+      closeDesignerPalettePicker();
+      if(pal && vid) applyDesignerPalette(vid, pal);
+    });
+  });
+}
+
+function openDesignerPalettePicker(vid, anchorBtn){
+  closeDesignerEffectPicker();
+  const pop = ensurePalPopover();
+  if(!pop.hidden && sdPalPopVid === vid){
+    closeDesignerPalettePicker();
+    return;
+  }
+  if(sdPalPopAnchor) sdPalPopAnchor.setAttribute('aria-expanded', 'false');
+  sdPalPopVid = vid;
+  sdPalPopAnchor = anchorBtn;
+  sdPalPopQuery = '';
+  anchorBtn?.setAttribute('aria-expanded', 'true');
+
+  renderPalPopoverGrid();
+  pop.hidden = false;
+  positionEffPopover(pop, anchorBtn);
+
+  const searchIn = $('#sdPalSearchIn');
+  if(searchIn){
+    searchIn.value = '';
+    requestAnimationFrame(() => searchIn.focus());
+  }
+}
+
+function closeDesignerPalettePicker(){
+  const pop = $('#sdPalPop');
+  if(pop) pop.hidden = true;
+  if(sdPalPopAnchor){
+    sdPalPopAnchor.setAttribute('aria-expanded', 'false');
+    sdPalPopAnchor = null;
+  }
+  sdPalPopVid = '';
+}
+
+async function applyDesignerPalette(vid, pal){
+  const draft = sdDraftVirtuals[vid];
+  if(!draft || !pal || typeof buildColorPatch !== 'function') return;
+  const patch = buildColorPatch(draft.type, draft.config || {}, pal.colors || [], pal);
+  if(!Object.keys(patch).length){
+    toast('Effect has no palette-compatible color fields', true);
+    return;
+  }
+  draft.config = { ...(draft.config || {}), ...patch };
+  draft._paletteName = pal.name;
+  renderDesignerVirtualCards();
+  if(sdLiveAuto && !draft.muted){
+    ensureDesignerSnapshot();
+    await pushDesignerLive(true);
+  }
+}
+
+document.addEventListener('click', e => {
+  const effPop = $('#sdEffPop');
+  if(effPop && !effPop.hidden && !effPop.contains(e.target) && !e.target.closest('[data-sd-eff-btn]')){
+    closeDesignerEffectPicker();
+  }
+  const palPop = $('#sdPalPop');
+  if(palPop && !palPop.hidden && !palPop.contains(e.target) && !e.target.closest('[data-sd-pal-btn]')){
+    closeDesignerPalettePicker();
+  }
+});
+
+window.addEventListener('resize', () => {
+  const effPop = $('#sdEffPop');
+  if(effPop && !effPop.hidden) closeDesignerEffectPicker();
+  const palPop = $('#sdPalPop');
+  if(palPop && !palPop.hidden) closeDesignerPalettePicker();
+});
+
+async function applyDesignerEffectType(vid, newType){
+  if(!sdDraftVirtuals[vid] || !newType) return;
+  recordSdRecent(newType);
+  const wasMuted = !!sdDraftVirtuals[vid].muted;
+  const prevVirtualCfg = sdDraftVirtuals[vid].virtual_config;
+  sdDraftVirtuals[vid] = {
+    action: 'activate',
+    type: newType,
+    config: JSON.parse(JSON.stringify(defaultEffectConfig(newType))),
+    muted: wasMuted,
+    ...(prevVirtualCfg ? { virtual_config: prevVirtualCfg } : {}),
+  };
+  renderDesignerVirtualCards();
+  renderDesignerCoverage();
+  if(sdLiveAuto && !wasMuted) await pushDesignerLive(true);
+}
+
+async function addDesignerVirtualCopy(sourceVid){
+  if(sdCloning) return;
+  const orig = virtualsCache[sourceVid];
+  if(!orig){ toast('Virtual not loaded', true); return; }
+
+  const origName = String(orig.config?.name || sourceVid).trim();
+  const baseName = origName.replace(/\s+#\d+$/, '');
+  const usedNames = new Set(
+    Object.values(virtualsCache || {}).map(v => String(v?.config?.name || '').trim().toLowerCase())
+  );
+  let n = 2;
+  let newName = `${baseName} #${n}`;
+  while(usedNames.has(newName.toLowerCase()) || virtualsCache[`${baseName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${n}`]){
+    n++;
+    newName = `${baseName} #${n}`;
+  }
+
+  sdCloning = true;
+  try{
+    const newCfg = { ...(orig.config || {}), name: newName };
+    const created = await api('/virtuals', { method: 'POST', body: JSON.stringify({ config: newCfg }) });
+    const newVid = created.virtual?.id;
+    if(!newVid) throw new Error('Server did not return new virtual id');
+
+    const segs = getVirtualSegments(sourceVid);
+    if(segs.length){
+      await api(`/virtuals/${newVid}`, { method: 'POST', body: JSON.stringify({ segments: segs }) });
+    }
+
+    if(sdLayoutId && layoutsCache[sdLayoutId]){
+      const lp = layoutsCache[sdLayoutId];
+      const updatedVirts = {
+        ...(lp.virtuals || {}),
+        [newVid]: {
+          segments: segs,
+          rows: Number(orig.config?.rows) || 1,
+          grouping: Number(orig.config?.grouping) || 1,
+        },
+      };
+      await api('/layouts', {
+        method: 'POST',
+        body: JSON.stringify({
+          id: sdLayoutId,
+          name: lp.name || sdLayoutId,
+          scene_tag: lp.scene_tag || '',
+          devices: lp.devices || [],
+          virtuals: updatedVirts,
+          grid_cells: lp.grid_cells,
+          enabled: lp.enabled !== false,
+        }),
+      });
+    }
+
+    const srcDraft = sdDraftVirtuals[sourceVid];
+    const effType = srcDraft?.type || orig.effect?.type || effectTypes[0] || 'fade';
+    const effCfg = srcDraft?.config || { ...defaultEffectConfig(effType), ...(orig.effect?.config || {}) };
+    sdDraftVirtuals[newVid] = {
+      action: 'activate',
+      type: effType,
+      config: JSON.parse(JSON.stringify(effCfg)),
+      muted: false,
+    };
+
+    if(typeof cloningVirtualInEditor !== 'undefined') cloningVirtualInEditor = true;
+    try{
+      await loadLayouts();
+      await loadVirtuals();
+    }finally{
+      if(typeof cloningVirtualInEditor !== 'undefined') cloningVirtualInEditor = false;
+    }
+
+    renderDesignerVirtChips();
+    renderDesignerVirtualCards();
+    renderDesignerCoverage();
+    if(sdLiveAuto) await pushDesignerLive(true);
+
+    const card = $(`#sdVirtualCards .se-vcard[data-sd-vcard="${CSS.escape(newVid)}"]`);
+    if(card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    toast(`Added "${newName}" (${newVid}) — pick an effect or adjust its tubes`);
+  }catch(e){
+    toast('Add virtual copy failed: ' + e.message, true);
+  }finally{
+    sdCloning = false;
+  }
+}
+
+function sdColorAt(idx){
+  return SD_COLORS[idx % SD_COLORS.length];
+}
+
+function getVirtualSegments(vid){
+  const vSegs = virtualsCache[vid]?.segments;
+  if(Array.isArray(vSegs) && vSegs.length) return vSegs;
+  const lSegs = layoutsCache[sdLayoutId]?.virtuals?.[vid]?.segments;
+  return Array.isArray(lSegs) ? lSegs : [];
+}
+
+function getVirtualTubeIds(vid){
+  const out = [];
+  const seen = new Set();
+  for(const seg of getVirtualSegments(vid)){
+    const did = Array.isArray(seg) ? seg[0] : null;
+    if(did && !seen.has(did)){
+      seen.add(did);
+      out.push(did);
+    }
+  }
+  return out;
+}
+
+function sceneMatchesDesignerLayout(sc, lid){
+  if(!lid) return true;
+  const layout = layoutsCache[lid];
+  if(!layout) return true;
+  const lVirts = new Set(Object.keys(layout.virtuals || {}));
+  const sVirts = Object.entries(sc?.virtuals || {})
+    .filter(([, eff]) => eff && eff.type)
+    .map(([vid]) => vid);
+  const matchesVirt = lVirts.size > 0 && sVirts.length > 0 && sVirts.some(vid => lVirts.has(vid));
+  const lTag = (layout.scene_tag || '').trim().toLowerCase();
+  const sTags = String(sc?.scene_tags || '')
+    .toLowerCase()
+    .split(',')
+    .map(t => t.trim())
+    .filter(Boolean);
+  const matchesTag = !!(lTag && sTags.includes(lTag));
+  return matchesVirt || matchesTag;
+}
+
+function isDesignerPreviewVisible(){
+  const p = $('#pane-designer');
+  return !!(p && !p.hidden && $('#sdPreviewCanvas'));
+}
+
+function scheduleDesignerPreview(){
+  if(sdPreviewRaf || !isDesignerPreviewVisible()) return;
+  sdPreviewRaf = requestAnimationFrame(() => {
+    sdPreviewRaf = 0;
+    drawDesignerPreview();
+  });
+}
+
+function drawDesignerPreview(){
+  const canvas = $('#sdPreviewCanvas');
+  if(!canvas || !isDesignerPreviewVisible()) return;
+  if(typeof renderTubeCanvas === 'function'){
+    renderTubeCanvas(canvas, $('#sdPreviewMeta'), layoutsCache[sdLayoutId]);
+  }
+}
+
+window.addEventListener('resize', () => {
+  if(isDesignerPreviewVisible()) scheduleDesignerPreview();
+});
+
+function ensureDesignerSnapshot(){
+  if(sdLiveSnapshot) return;
+  sdLiveSnapshot = JSON.parse(JSON.stringify(virtualsCache || {}));
+  if($('#sdRevertBtn')) $('#sdRevertBtn').disabled = false;
+}
+
+async function pushDesignerLive(quiet, extraStopVids){
+  const tok = ++sdPushToken;
+  ensureDesignerSnapshot();
+
+  const ops = [];
+  let firstErr = null;
+  const activeVids = new Set();
+
+  for(const [vid, draft] of Object.entries(sdDraftVirtuals)){
+    if(!draft || draft.muted || !draft.type) continue;
+    activeVids.add(vid);
+    sdPushedVids.add(vid);
+    ops.push((async () => {
+      try{
+        if(draft.virtual_config && Object.keys(draft.virtual_config).length){
+          await api('/virtuals', {
+            method: 'POST',
+            body: JSON.stringify({ id: vid, config: draft.virtual_config, runtime_only: true }),
+          });
+        }else if(sdLiveSnapshot?.[vid]?.config){
+          const baseCfg = sdLiveSnapshot[vid].config;
+          await api('/virtuals', {
+            method: 'POST',
+            body: JSON.stringify({
+              id: vid,
+              config: {
+                mapping: baseCfg.mapping || 'span',
+                rows: Number(baseCfg.rows) || 1,
+                grouping: Number(baseCfg.grouping) || 1,
+                rotate: Number(baseCfg.rotate) || 0,
+              },
+              runtime_only: true,
+            }),
+          });
+        }
+        await api(`/virtuals/${encodeURIComponent(vid)}/effects`, {
+          method: 'POST',
+          body: JSON.stringify({ type: draft.type, config: draft.config || {} }),
+        });
+      }catch(e){
+        if(!firstErr) firstErr = e;
+      }
+    })());
+  }
+
+  const stopSet = new Set();
+  const layoutVids = Object.keys(layoutsCache[sdLayoutId]?.virtuals || {});
+  for(const vid of layoutVids){
+    if(!activeVids.has(vid) && (virtualsCache[vid]?.active || sdPushedVids.has(vid) || sdDraftVirtuals[vid]?.muted)){
+      stopSet.add(vid);
+    }
+  }
+  for(const vid of sdPushedVids){
+    if(!activeVids.has(vid)) stopSet.add(vid);
+  }
+  if(Array.isArray(extraStopVids)){
+    for(const vid of extraStopVids){
+      if(vid && !activeVids.has(vid)) stopSet.add(vid);
+    }
+  }
+
+  for(const vid of stopSet){
+    sdPushedVids.delete(vid);
+    ops.push(
+      api(`/virtuals/${encodeURIComponent(vid)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ active: false }),
+      }).catch(e => { if(!firstErr) firstErr = e; })
+    );
+  }
+
+  if(ops.length) await Promise.all(ops);
+  if(tok !== sdPushToken) return;
+
+  if(typeof loadVirtuals === 'function') await loadVirtuals();
+  if(tok !== sdPushToken) return;
+  scheduleDesignerPreview();
+  if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+
+  if(firstErr){
+    toast('Live push failed: ' + firstErr.message, true);
+  }else if(!quiet){
+    toast('Pushed draft scene live');
+  }
+}
+
+async function revertDesignerLive(){
+  if(!sdLiveSnapshot) return;
+  const snap = sdLiveSnapshot;
+  sdPushToken++;
+  const ops = [];
+  let firstErr = null;
+
+  for(const [vid, v] of Object.entries(snap)){
+    if(!v) continue;
+    if(v.is_device && !v.active && !virtualsCache[vid]?.active && !(vid in sdDraftVirtuals) && !sdPushedVids.has(vid)){
+      continue;
+    }
+    if(v.active && v.effect && v.effect.type){
+      ops.push((async () => {
+        try{
+          if(v.config){
+            await api('/virtuals', {
+              method: 'POST',
+              body: JSON.stringify({
+                id: vid,
+                config: {
+                  mapping: v.config.mapping || 'span',
+                  rows: Number(v.config.rows) || 1,
+                  grouping: Number(v.config.grouping) || 1,
+                  rotate: Number(v.config.rotate) || 0,
+                },
+                runtime_only: true,
+              }),
+            });
+          }
+          await api(`/virtuals/${encodeURIComponent(vid)}/effects`, {
+            method: 'POST',
+            body: JSON.stringify({ type: v.effect.type, config: v.effect.config || {} }),
+          });
+        }catch(e){
+          if(!firstErr) firstErr = e;
+        }
+      })());
+    }else{
+      ops.push(
+        api(`/virtuals/${encodeURIComponent(vid)}`, {
+          method: 'PUT',
+          body: JSON.stringify({ active: false }),
+        }).catch(e => { if(!firstErr) firstErr = e; })
+      );
+    }
+  }
+
+  await Promise.all(ops);
+  sdLiveSnapshot = null;
+  sdPushedVids.clear();
+  if($('#sdRevertBtn')) $('#sdRevertBtn').disabled = true;
+
+  if(typeof loadVirtuals === 'function') await loadVirtuals();
+  scheduleDesignerPreview();
+  if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+
+  if(firstErr) toast('Revert partially failed: ' + firstErr.message, true);
+  else toast('Reverted live output');
+}
+
+function renderDesignerSceneSelect(){
+  const sel = $('#sdSceneSel');
+  if(!sel) return;
+  const showAll = !!$('#sdAllScenesChk')?.checked;
+  const allIds = Object.keys(scenesCache || {}).sort((a, b) =>
+    (scenesCache[a]?.name || a).localeCompare(scenesCache[b]?.name || b)
+  );
+  const shown = allIds.filter(id =>
+    id === sdSceneId || showAll || !sdLayoutId || sceneMatchesDesignerLayout(scenesCache[id], sdLayoutId)
+  );
+  sel.innerHTML = `<option value="">(New Scene)</option>` + shown.map(id =>
+    `<option value="${escHtml(id)}">${escHtml(scenesCache[id]?.name || id)}</option>`
+  ).join('');
+  sel.value = (sdSceneId && scenesCache[sdSceneId]) ? sdSceneId : '';
+}
+
+function renderDesignerSceneList(){
+  const box = $('#sdSceneList');
+  if(!box) return;
+  const allIds = Object.keys(scenesCache || {}).sort((a, b) =>
+    (scenesCache[a]?.name || a).localeCompare(scenesCache[b]?.name || b)
+  );
+  if(!allIds.length){
+    box.innerHTML = '<div class="empty">Connect to LedFx to browse scenes.</div>';
+    return;
+  }
+  const q = ($('#sdSceneSearch')?.value || '').trim().toLowerCase();
+  const showAll = !!$('#sdAllScenesChk')?.checked;
+  const shown = allIds.filter(id => {
+    const sc = scenesCache[id];
+    if(!showAll && sdLayoutId && !sceneMatchesDesignerLayout(sc, sdLayoutId)) return false;
+    if(!q) return true;
+    const name = String(sc?.name || id).toLowerCase();
+    const tags = String(sc?.scene_tags || '').toLowerCase();
+    const virts = Object.keys(sc?.virtuals || {}).join(' ').toLowerCase();
+    return name.includes(q) || tags.includes(q) || virts.includes(q) || id.toLowerCase().includes(q);
+  });
+
+  if(!shown.length){
+    box.innerHTML = '<div class="empty">No scenes match this layout or filter.</div>';
+    return;
+  }
+
+  box.innerHTML = shown.map(id => {
+    const sc = scenesCache[id];
+    const activeEffs = Object.entries(sc?.virtuals || {}).filter(([, eff]) => eff && eff.type);
+    const vList = activeEffs.map(([vid]) => virtualsCache[vid]?.config?.name || vid).slice(0, 2).join(', ')
+      + (activeEffs.length > 2 ? ` +${activeEffs.length - 2}` : '');
+    const segStyles = [...new Set(activeEffs.map(([, eff]) => sceneSegmentStyle(eff)))];
+    const strip = segStyles.length
+      ? segStyles.map(st => `<span style="${escHtml(st)}"></span>`).join('')
+      : '<span style="background:var(--panel);opacity:.4"></span>';
+    return `<button type="button" class="sd-scene-item ${id === sdSceneId ? 'cur' : ''}" data-sd-scene="${escHtml(id)}">
+      <div class="st-scard-top">
+        <span class="st-scard-name" title="${escHtml(sc?.name || id)}">${escHtml(sc?.name || id)}</span>
+        <span class="status">${activeEffs.length}v</span>
+      </div>
+      <div class="st-scard-meta">${escHtml(vList || 'empty')}${sc?.scene_tags ? ` · ${escHtml(sc.scene_tags)}` : ''}</div>
+      <div class="scene-strip">${strip}</div>
+    </button>`;
+  }).join('');
+
+  box.querySelectorAll('[data-sd-scene]').forEach(btn => {
+    btn.addEventListener('click', () => loadDesignerScene(btn.dataset.sdScene));
+  });
+}
+
+function renderDesignerVirtChips(){
+  const box = $('#sdVirtChips');
+  if(!box) return;
+  const layout = layoutsCache[sdLayoutId];
+  const layoutVids = Object.keys(layout?.virtuals || {});
+  const layoutSet = new Set(layoutVids);
+  const showAll = !!$('#sdShowAllVirtChk')?.checked;
+
+  const extraVids = showAll
+    ? Object.keys(virtualsCache || {})
+      .filter(vid => !virtualsCache[vid]?.is_device && !layoutSet.has(vid))
+      .sort((a, b) => (virtualsCache[a]?.config?.name || a).localeCompare(virtualsCache[b]?.config?.name || b))
+    : [];
+
+  const allVids = [...layoutVids, ...extraVids];
+  if(!allVids.length){
+    box.innerHTML = layout
+      ? '<div class="empty">No virtuals assigned to this layout. Check "Show All Virtuals" to pick others.</div>'
+      : '<div class="empty">Select a layout to view virtuals.</div>';
+    return;
+  }
+
+  const draftKeys = Object.keys(sdDraftVirtuals);
+  box.innerHTML = allVids.map(vid => {
+    const inDraft = vid in sdDraftVirtuals;
+    const isExtra = !layoutSet.has(vid);
+    const vName = virtualsCache[vid]?.config?.name || vid;
+    const tubeCount = getVirtualTubeIds(vid).length;
+    const draftIdx = draftKeys.indexOf(vid);
+    const dotHtml = inDraft
+      ? `<span class="sd-vdot" style="background:${sdColorAt(draftIdx)}"></span>`
+      : '';
+    const chipBtn = `<button type="button" class="sd-vchip ${inDraft ? 'on' : ''} ${isExtra ? 'is-extra' : ''}" data-sd-vchip="${escHtml(vid)}" title="${escHtml(vid)} (${tubeCount} tube${tubeCount === 1 ? '' : 's'})">
+      ${dotHtml}<span>${escHtml(vName)}</span><span class="status">${tubeCount}t</span>
+    </button>`;
+    if(inDraft){
+      return `<span class="sd-vchip-group">${chipBtn}<button type="button" class="sd-vchip-add" data-sd-add-copy="${escHtml(vid)}" title="Add another copy of ${escHtml(vName)} (auto-clones virtual)">+</button></span>`;
+    }
+    return chipBtn;
+  }).join('');
+
+  box.querySelectorAll('[data-sd-add-copy]').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      if(btn.dataset.sdAddCopy) addDesignerVirtualCopy(btn.dataset.sdAddCopy);
+    });
+  });
+
+  box.querySelectorAll('[data-sd-vchip]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const vid = btn.dataset.sdVchip;
+      if(!vid) return;
+      if(vid in sdDraftVirtuals){
+        delete sdDraftVirtuals[vid];
+        renderDesignerVirtChips();
+        renderDesignerVirtualCards();
+        renderDesignerCoverage();
+        if(sdLiveAuto) await pushDesignerLive(true, [vid]);
+      }else{
+        delete sdPreservedVirtuals[vid];
+        const liveEff = virtualsCache[vid]?.effect;
+        const type = (liveEff && liveEff.type) || effectTypes[0] || 'fade';
+        sdDraftVirtuals[vid] = {
+          action: 'activate',
+          type,
+          config: JSON.parse(JSON.stringify({ ...defaultEffectConfig(type), ...((liveEff && liveEff.config) || {}) })),
+          muted: false,
+        };
+        renderDesignerVirtChips();
+        renderDesignerVirtualCards();
+        renderDesignerCoverage();
+        if(sdLiveAuto) await pushDesignerLive(true);
+      }
+    });
+  });
+}
+
+function buildDesignerMappingBarHtml(vid, draft){
+  const vCfg = { ...(virtualsCache[vid]?.config || {}), ...(draft?.virtual_config || {}) };
+  const isCustom = !!(draft?.virtual_config && Object.keys(draft.virtual_config).length);
+  return `<div class="arr-grid" style="margin-bottom:10px;padding:8px 10px;background:var(--panel2);border:1px solid ${isCustom ? 'var(--amber)' : 'var(--line)'};border-radius:8px">
+    <label>Mapping
+      <select data-sd-map="${escHtml(vid)}" style="background:var(--bg);border:1px solid var(--line);color:var(--text);padding:5px 8px;border-radius:6px">
+        <option value="span" ${(vCfg.mapping||'span')==='span'?'selected':''}>span</option>
+        <option value="copy" ${vCfg.mapping==='copy'?'selected':''}>copy</option>
+      </select>
+    </label>
+    <label>Rows <input type="number" data-sd-rows="${escHtml(vid)}" min="1" max="32" value="${vCfg.rows || 1}" style="width:58px"></label>
+    <label>Grouping
+      <select data-sd-grp="${escHtml(vid)}" style="background:var(--bg);border:1px solid var(--line);color:var(--text);padding:5px 8px;border-radius:6px">
+        <option value="1" ${Number(vCfg.grouping||1)===1?'selected':''}>1 (Full 36px)</option>
+        <option value="4" ${Number(vCfg.grouping||1)===4?'selected':''}>4 (Ring-Grouped)</option>
+      </select>
+    </label>
+    <label>Rotate
+      <select data-sd-rot="${escHtml(vid)}" style="background:var(--bg);border:1px solid var(--line);color:var(--text);padding:5px 8px;border-radius:6px">
+        ${[0,1,2,3].map(r => `<option value="${r}" ${Number(vCfg.rotate||0)===r?'selected':''}>${r * 90}°</option>`).join('')}
+      </select>
+    </label>
+    <button type="button" class="btn" data-sd-apply-map="${escHtml(vid)}" style="padding:5px 10px;font-size:11px">Apply for Scene</button>
+    ${isCustom ? `<button type="button" class="btn" data-sd-reset-map="${escHtml(vid)}" style="padding:5px 9px;font-size:11px" title="Reset to virtual default">Reset</button>` : ''}
+    <span class="status" style="font-size:10px;color:${isCustom ? 'var(--amber)' : 'var(--muted)'}">${isCustom ? 'scene-specific (save scene to keep)' : 'virtual default'}</span>
+  </div>`;
+}
+
+function readDesignerMappingBar(container, vid){
+  return {
+    mapping: container.querySelector(`[data-sd-map="${CSS.escape(vid)}"]`)?.value || 'span',
+    rows: Math.max(1, Number(container.querySelector(`[data-sd-rows="${CSS.escape(vid)}"]`)?.value) || 1),
+    grouping: Math.max(1, Number(container.querySelector(`[data-sd-grp="${CSS.escape(vid)}"]`)?.value) || 1),
+    rotate: Number(container.querySelector(`[data-sd-rot="${CSS.escape(vid)}"]`)?.value) || 0,
+  };
+}
+
+function renderDesignerVirtualCards(){
+  const cardsEl = $('#sdVirtualCards');
+  if(!cardsEl) return;
+  const entries = Object.entries(sdDraftVirtuals);
+  if(!entries.length){
+    cardsEl.innerHTML = '<div class="empty">Select a scene on the left or click virtual chips above to compose effects.</div>';
+    return;
+  }
+
+  closeDesignerEffectPicker();
+  closeDesignerPalettePicker();
+
+  cardsEl.innerHTML = entries.map(([vid, draft], idx) => {
+    const color = sdColorAt(idx);
+    const vName = virtualsCache[vid]?.config?.name || vid;
+    const tubeNames = getVirtualTubeIds(vid).map(did => devicesCache[did]?.config?.name || did);
+    const tubeText = tubeNames.length ? tubeNames.join(', ') : 'no tubes mapped';
+    const effMeta = getEffectMeta(draft.type);
+    const palBarHtml = buildDesignerPaletteBarHtml(vid, draft);
+    const fieldsHtml = buildEffectFieldsHtml(vid, draft.type, draft.config || {});
+    return `<div class="se-vcard ${draft.muted ? 'sd-vcard-muted' : ''}" data-sd-vcard="${escHtml(vid)}">
+      <div class="se-head" style="flex-wrap:wrap;gap:8px">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0">
+          <span class="sd-vdot" style="background:${color}"></span>
+          <span class="se-vname">${escHtml(vName)}</span>
+          <span class="status">(${escHtml(vid)})</span>
+          <span class="status">· ${escHtml(tubeText)}</span>
+        </div>
+        <div class="row2" style="margin:0;gap:8px">
+          <button type="button" class="sd-eff-btn" data-sd-eff-btn="${escHtml(vid)}" aria-expanded="false" title="Choose effect (${escHtml(draft.type)})"><span class="sd-eff-btn-name">${escHtml(effMeta.name)}</span><span class="sd-eff-cat ${effMeta.category === 'Tube' ? 'is-tube' : ''}">${escHtml(effMeta.category)}</span><span aria-hidden="true">&#9662;</span></button>
+          <button type="button" class="btn" data-sd-add-copy="${escHtml(vid)}" style="padding:5px 9px;font-size:11px" title="Auto-clone this virtual and add another card to this scene">+ Copy</button>
+          <button type="button" class="tgl ${draft.muted ? 'on' : ''}" data-sd-mute="${escHtml(vid)}" style="padding:5px 9px;font-size:11px">${draft.muted ? 'Muted' : 'Mute'}</button>
+          <button type="button" class="btn" data-sd-remove="${escHtml(vid)}" style="padding:5px 9px;font-size:11px;color:var(--bad)">Remove</button>
+        </div>
+      </div>
+      ${buildDesignerMappingBarHtml(vid, draft)}
+      ${palBarHtml}
+      <div class="se-grid">${fieldsHtml || '<span class="status">No editable properties</span>'}</div>
+    </div>`;
+  }).join('');
+
+  cardsEl.querySelectorAll('[data-sd-apply-map]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const vid = btn.dataset.sdApplyMap;
+      const draft = sdDraftVirtuals[vid];
+      if(!draft) return;
+      const cfgPatch = readDesignerMappingBar(cardsEl, vid);
+      draft.virtual_config = cfgPatch;
+      renderDesignerVirtualCards();
+      if(sdLiveAuto && !draft.muted){
+        ensureDesignerSnapshot();
+        try{
+          await api('/virtuals', { method: 'POST', body: JSON.stringify({ id: vid, config: cfgPatch, runtime_only: true }) });
+          if(virtualsCache[vid]?.config) Object.assign(virtualsCache[vid].config, cfgPatch);
+          await pushDesignerLive(true);
+        }catch(e){
+          toast('Preview mapping update failed: ' + e.message, true);
+          return;
+        }
+      }
+      toast('Applied mapping for this scene (click Save to persist)');
+    });
+  });
+
+  cardsEl.querySelectorAll('[data-sd-reset-map]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const vid = btn.dataset.sdResetMap;
+      const draft = sdDraftVirtuals[vid];
+      if(!draft) return;
+      delete draft.virtual_config;
+      if(sdLiveAuto && !draft.muted && sdLiveSnapshot?.[vid]?.config){
+        const baseCfg = sdLiveSnapshot[vid].config;
+        const restorePatch = {
+          mapping: baseCfg.mapping || 'span',
+          rows: Number(baseCfg.rows) || 1,
+          grouping: Number(baseCfg.grouping) || 1,
+          rotate: Number(baseCfg.rotate) || 0,
+        };
+        try{
+          await api('/virtuals', { method: 'POST', body: JSON.stringify({ id: vid, config: restorePatch, runtime_only: true }) });
+          if(virtualsCache[vid]?.config) Object.assign(virtualsCache[vid].config, restorePatch);
+        }catch(e){}
+      }
+      renderDesignerVirtualCards();
+      if(sdLiveAuto && !draft.muted) await pushDesignerLive(true);
+      toast('Reset mapping to virtual default');
+    });
+  });
+
+  wireEffectFields(cardsEl, sdDraftVirtuals, (vid) => {
+    if(!sdLiveAuto || sdDraftVirtuals[vid]?.muted) return false;
+    ensureDesignerSnapshot();
+    return true;
+  });
+
+  cardsEl.querySelectorAll('[data-sd-pal-btn]').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const vid = btn.dataset.sdPalBtn;
+      if(vid) openDesignerPalettePicker(vid, btn);
+    });
+  });
+
+  cardsEl.querySelectorAll('[data-sd-pal-quick]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const vid = btn.dataset.sdPalQuick;
+      const idx = Number(btn.dataset.sdPalIdx);
+      const pal = typeof PALETTES !== 'undefined' ? PALETTES[idx] : null;
+      if(vid && pal) applyDesignerPalette(vid, pal);
+    });
+  });
+
+  cardsEl.querySelectorAll('[data-sd-eff-btn]').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const vid = btn.dataset.sdEffBtn;
+      if(vid) openDesignerEffectPicker(vid, btn);
+    });
+  });
+
+  cardsEl.querySelectorAll('[data-sd-add-copy]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const vid = btn.dataset.sdAddCopy;
+      if(vid) addDesignerVirtualCopy(vid);
+    });
+  });
+
+  cardsEl.querySelectorAll('[data-sd-mute]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const vid = btn.dataset.sdMute;
+      if(!sdDraftVirtuals[vid]) return;
+      sdDraftVirtuals[vid].muted = !sdDraftVirtuals[vid].muted;
+      renderDesignerVirtualCards();
+      renderDesignerCoverage();
+      if(sdLiveAuto) await pushDesignerLive(true, sdDraftVirtuals[vid].muted ? [vid] : []);
+    });
+  });
+
+  cardsEl.querySelectorAll('[data-sd-remove]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const vid = btn.dataset.sdRemove;
+      delete sdDraftVirtuals[vid];
+      renderDesignerVirtChips();
+      renderDesignerVirtualCards();
+      renderDesignerCoverage();
+      if(sdLiveAuto) await pushDesignerLive(true, [vid]);
+    });
+  });
+}
+
+function renderDesignerCoverage(){
+  const summaryEl = $('#sdCoverageSummary');
+  const barEl = $('#sdCoverageBar');
+  if(!summaryEl || !barEl) return;
+
+  const layout = layoutsCache[sdLayoutId];
+  const devIds = layout && typeof getLayoutDevices === 'function' ? getLayoutDevices(layout) : [];
+  if(!devIds.length){
+    summaryEl.textContent = layout ? 'no tubes in layout' : 'no layout selected';
+    barEl.innerHTML = '<span class="status">Assign tubes in Layouts &amp; Tubes to inspect coverage.</span>';
+    return;
+  }
+
+  const devDrivers = new Map();
+  for(const did of devIds) devDrivers.set(did, []);
+
+  const draftEntries = Object.entries(sdDraftVirtuals);
+  draftEntries.forEach(([vid, draft], idx) => {
+    if(!draft || draft.muted) return;
+    const color = sdColorAt(idx);
+    const vName = virtualsCache[vid]?.config?.name || vid;
+    for(const did of getVirtualTubeIds(vid)){
+      if(devDrivers.has(did)){
+        devDrivers.get(did).push({ vid, name: vName, color });
+      }
+    }
+  });
+
+  let covered = 0, overlap = 0, empty = 0;
+  for(const did of devIds){
+    const list = devDrivers.get(did);
+    if(list.length === 0) empty++;
+    else{
+      covered++;
+      if(list.length >= 2) overlap++;
+    }
+  }
+
+  summaryEl.textContent = `${covered}/${devIds.length} tubes covered · ${overlap} overlap · ${empty} empty`;
+  barEl.innerHTML = devIds.map(did => {
+    const drivers = devDrivers.get(did);
+    const dName = devicesCache[did]?.config?.name || did;
+    const cls = drivers.length === 0 ? 'is-empty' : (drivers.length >= 2 ? 'is-overlap' : 'is-ok');
+    const dots = drivers.map(d => `<span class="sd-vdot" style="background:${d.color}"></span>`).join('');
+    const warn = drivers.length >= 2 ? ' <span aria-hidden="true">&#9888;</span>' : '';
+    const tip = drivers.length
+      ? `Driven by: ${drivers.map(d => d.name).join(', ')}`
+      : 'Empty: not driven by any active virtual in draft';
+    const targetVid = drivers[0]?.vid || '';
+    return `<button type="button" class="sd-tube-pill ${cls}" data-sd-tube="${escHtml(did)}" data-sd-target-vid="${escHtml(targetVid)}" title="${escHtml(tip)}">${dots}<span>${escHtml(dName)}</span>${warn}</button>`;
+  }).join('');
+
+  barEl.querySelectorAll('.sd-tube-pill[data-sd-target-vid]').forEach(pill => {
+    pill.addEventListener('click', () => {
+      const targetVid = pill.dataset.sdTargetVid;
+      if(!targetVid) return;
+      const card = $(`#sdVirtualCards .se-vcard[data-sd-vcard="${CSS.escape(targetVid)}"]`);
+      if(card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  });
+}
+
+async function loadDesignerScene(sid){
+  sdSceneId = (sid && scenesCache[sid]) ? sid : '';
+  const sc = sdSceneId ? scenesCache[sdSceneId] : null;
+  if($('#sdNameIn')) $('#sdNameIn').value = sc ? (sc.name || sdSceneId) : '';
+  if($('#sdTagsIn')) $('#sdTagsIn').value = sc ? (sc.scene_tags || '') : '';
+
+  sdDraftVirtuals = {};
+  sdPreservedVirtuals = {};
+  if(sc && sc.virtuals){
+    for(const [vid, eff] of Object.entries(sc.virtuals)){
+      if(eff && eff.type){
+        const entry = {
+          action: 'activate',
+          type: eff.type,
+          config: JSON.parse(JSON.stringify({ ...defaultEffectConfig(eff.type), ...(eff.config || {}) })),
+          muted: false,
+        };
+        if(eff.virtual_config && typeof eff.virtual_config === 'object'){
+          entry.virtual_config = JSON.parse(JSON.stringify(eff.virtual_config));
+        }
+        sdDraftVirtuals[vid] = entry;
+      }else if(eff && typeof eff === 'object'){
+        sdPreservedVirtuals[vid] = JSON.parse(JSON.stringify(eff));
+      }
+    }
+  }
+
+  const activeVids = Object.keys(sdDraftVirtuals);
+  if(sc && activeVids.length){
+    const curLayoutVirts = new Set(Object.keys(layoutsCache[sdLayoutId]?.virtuals || {}));
+    const hasOverlap = activeVids.some(vid => curLayoutVirts.has(vid));
+    if(!hasOverlap){
+      const entries = typeof getOrderedLayoutEntries === 'function'
+        ? getOrderedLayoutEntries(false)
+        : Object.entries(layoutsCache || {});
+      const match = entries.find(([, lp]) => {
+        const lv = lp?.virtuals || {};
+        return activeVids.some(vid => vid in lv);
+      });
+      if(match){
+        sdLayoutId = match[0];
+        if($('#sdLayoutSel')) $('#sdLayoutSel').value = sdLayoutId;
+      }
+    }
+  }
+
+  renderDesignerSceneSelect();
+  renderDesignerSceneList();
+  renderDesignerVirtChips();
+  renderDesignerVirtualCards();
+  renderDesignerCoverage();
+  scheduleDesignerPreview();
+  if(sdLiveAuto && activeVids.length) await pushDesignerLive(true);
+}
+
+async function saveDesignerScene(forceNew){
+  const name = ($('#sdNameIn')?.value || '').trim();
+  if(!name){ toast('Enter a scene name', true); return; }
+  if(!Object.keys(sdDraftVirtuals).length){ toast('Add at least one virtual to the scene', true); return; }
+
+  const tags = [...new Set(
+    ($('#sdTagsIn')?.value || '').split(',').map(t => t.trim().toLowerCase()).filter(Boolean)
+  )].join(',');
+
+  const mergedVirtuals = {};
+  for(const [vid, oldEff] of Object.entries(sdPreservedVirtuals)){
+    mergedVirtuals[vid] = JSON.parse(JSON.stringify(oldEff));
+  }
+  for(const [vid, draft] of Object.entries(sdDraftVirtuals)){
+    if(!draft || !draft.type) continue;
+    const entry = {
+      action: 'activate',
+      type: draft.type,
+      config: JSON.parse(JSON.stringify(draft.config || {})),
+    };
+    if(draft.virtual_config && Object.keys(draft.virtual_config).length){
+      entry.virtual_config = JSON.parse(JSON.stringify(draft.virtual_config));
+    }
+    mergedVirtuals[vid] = entry;
+  }
+
+  const payload = { name, scene_tags: tags, virtuals: mergedVirtuals };
+  if(!forceNew && sdSceneId && scenesCache[sdSceneId]){
+    if(!confirm(`Overwrite existing scene "${scenesCache[sdSceneId].name || sdSceneId}"?`)) return;
+    payload.id = sdSceneId;
+  }else{
+    const dup = Object.values(scenesCache || {}).find(sc => (sc?.name || '').toLowerCase() === name.toLowerCase());
+    if(dup && !confirm(`A scene named "${dup.name}" already exists. Save anyway?`)) return;
+  }
+
+  try{
+    const res = await api('/scenes', { method: 'POST', body: JSON.stringify(payload) });
+    const savedId = res.scene?.id || (!forceNew ? sdSceneId : '');
+    toast(`${payload.id ? 'Updated' : 'Created'} scene "${name}"`);
+    await loadScenes();
+    if(savedId) sdSceneId = savedId;
+    renderSceneDesigner();
+  }catch(e){
+    toast('Save scene failed: ' + e.message, true);
+  }
+}
+
+function renderSceneDesigner(){
+  const layoutEntries = typeof getOrderedLayoutEntries === 'function'
+    ? getOrderedLayoutEntries(false)
+    : Object.entries(layoutsCache || {});
+  if(!sdLayoutId || !layoutsCache[sdLayoutId]){
+    sdLayoutId = (activeLayoutId && layoutsCache[activeLayoutId])
+      ? activeLayoutId
+      : (layoutEntries[0]?.[0] || '');
+  }
+
+  const layoutSel = $('#sdLayoutSel');
+  if(layoutSel){
+    layoutSel.innerHTML = layoutEntries.length
+      ? layoutEntries.map(([lid, lp]) => `<option value="${escHtml(lid)}">${escHtml(lp?.name || lid)}</option>`).join('')
+      : '<option value="">No layouts</option>';
+    layoutSel.value = sdLayoutId;
+  }
+
+  renderDesignerSceneSelect();
+
+  const liveBtn = $('#sdLiveAutoBtn');
+  if(liveBtn){
+    liveBtn.classList.toggle('on', sdLiveAuto);
+    liveBtn.textContent = sdLiveAuto ? 'Live Auto ON' : 'Live Auto OFF';
+  }
+  if($('#sdRevertBtn')) $('#sdRevertBtn').disabled = !sdLiveSnapshot;
+
+  renderDesignerSceneList();
+  renderDesignerVirtChips();
+  renderDesignerVirtualCards();
+  renderDesignerCoverage();
+  scheduleDesignerPreview();
+}
+
+function refreshSceneDesignerIfVisible(){
+  const pane = $('#pane-designer');
+  if(pane && !pane.hidden) renderSceneDesigner();
+}
+
+$('#sdLayoutSel')?.addEventListener('change', async e => {
+  sdLayoutId = e.target.value || '';
+  renderDesignerSceneSelect();
+  renderDesignerSceneList();
+  renderDesignerVirtChips();
+  renderDesignerCoverage();
+  scheduleDesignerPreview();
+  if(sdLiveAuto && Object.keys(sdDraftVirtuals).length) await pushDesignerLive(true);
+});
+
+$('#sdSceneSel')?.addEventListener('change', e => loadDesignerScene(e.target.value));
+
+$('#sdNewBtn')?.addEventListener('click', () => {
+  sdSceneId = '';
+  sdDraftVirtuals = {};
+  sdPreservedVirtuals = {};
+  if($('#sdSceneSel')) $('#sdSceneSel').value = '';
+  if($('#sdNameIn')) $('#sdNameIn').value = '';
+  if($('#sdTagsIn')) $('#sdTagsIn').value = '';
+  renderSceneDesigner();
+});
+
+$('#sdLiveAutoBtn')?.addEventListener('click', async () => {
+  sdLiveAuto = !sdLiveAuto;
+  const btn = $('#sdLiveAutoBtn');
+  if(btn){
+    btn.classList.toggle('on', sdLiveAuto);
+    btn.textContent = sdLiveAuto ? 'Live Auto ON' : 'Live Auto OFF';
+  }
+  if(sdLiveAuto && Object.keys(sdDraftVirtuals).length) await pushDesignerLive(true);
+});
+
+$('#sdPushPreviewBtn')?.addEventListener('click', () => pushDesignerLive(false));
+$('#sdRevertBtn')?.addEventListener('click', () => revertDesignerLive());
+$('#sdSaveBtn')?.addEventListener('click', () => saveDesignerScene(false));
+$('#sdSaveAsBtn')?.addEventListener('click', () => saveDesignerScene(true));
+
+$('#sdDelBtn')?.addEventListener('click', async () => {
+  if(!sdSceneId || !scenesCache[sdSceneId]){
+    toast('Select a saved scene to delete', true);
+    return;
+  }
+  const sName = scenesCache[sdSceneId].name || sdSceneId;
+  if(!confirm(`Delete scene "${sName}"?`)) return;
+  try{
+    await api('/scenes', { method: 'DELETE', body: JSON.stringify({ id: sdSceneId }) });
+    toast(`Deleted "${sName}"`);
+    sdSceneId = '';
+    sdDraftVirtuals = {};
+    sdPreservedVirtuals = {};
+    if($('#sdNameIn')) $('#sdNameIn').value = '';
+    if($('#sdTagsIn')) $('#sdTagsIn').value = '';
+    await loadScenes();
+    renderSceneDesigner();
+  }catch(e){
+    toast('Delete failed: ' + e.message, true);
+  }
+});
+
+$('#sdQuickTags')?.addEventListener('click', e => {
+  const b = e.target.closest('[data-qtag]');
+  const inp = $('#sdTagsIn');
+  if(!b || !inp) return;
+  const tag = b.dataset.qtag;
+  const cur = new Set(inp.value.split(',').map(t => t.trim().toLowerCase()).filter(Boolean));
+  if(cur.has(tag)) cur.delete(tag);
+  else cur.add(tag);
+  inp.value = [...cur].join(', ');
+});
+
+$('#sdSceneSearch')?.addEventListener('input', renderDesignerSceneList);
+$('#sdAllScenesChk')?.addEventListener('change', () => {
+  renderDesignerSceneSelect();
+  renderDesignerSceneList();
+});
+$('#sdShowAllVirtChk')?.addEventListener('change', renderDesignerVirtChips);
+
+refreshSceneDesignerIfVisible();

@@ -1417,7 +1417,9 @@ class Virtual:
         new = repaired_config(replace_model(old, **changes))
         self.replace_config(new)
 
-    def replace_config(self, new: VirtualConfig) -> None:
+    def replace_config(
+        self, new: VirtualConfig, *, sync_entry: bool = True
+    ) -> None:
         """Make new the config, as it is (no repair), and apply what changed."""
         old = self._config
         reactivate_effect = False
@@ -1458,7 +1460,8 @@ class Virtual:
                 self.invalidate_cached_props()
 
         self._config = new
-        self._sync_entry()
+        if sync_entry:
+            self._sync_entry()
 
         old_complex_segments = self.complex_segments
         self.complex_segments = new.complex_segments
@@ -1823,7 +1826,18 @@ class Virtuals:
         virtual = self.get_or_raise(virtual_id)
         self._check_config(config, virtual.config)
         self._apply_config(virtual, config)
+        if hasattr(self._ledfx, "scenes") and self._ledfx.scenes is not None:
+            self._ledfx.scenes.clear_base_virtual_config(virtual_id)
         self._ledfx.config_store.request_save()
+        return virtual
+
+    def set_runtime_config(
+        self, virtual_id: VirtualIdStr, config: VirtualConfig
+    ) -> Virtual:
+        """Apply a runtime-only virtual config without modifying stored config."""
+        virtual = self.get_or_raise(virtual_id)
+        self._check_config(config, virtual.config)
+        virtual.replace_config(config, sync_entry=False)
         return virtual
 
     def set_active(self, virtual_id: VirtualIdStr, active: bool) -> Virtual:

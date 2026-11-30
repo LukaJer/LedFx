@@ -131,13 +131,56 @@ async function activateScene(id, deckId, opts){
     const cid = card.dataset.deck;
     if(targetDeck ? cid === targetDeck : card.querySelector(`.lprev-scenes .scene[data-id="${CSS.escape(id)}"]`)){
       card.querySelectorAll('.lprev-scenes .scene').forEach(b=>b.classList.toggle('cur',b.dataset.id===id));
-      if(!targetDeck && cid && typeof getDeckCycle === 'function') getDeckCycle(cid).pal = null;
+      if(!targetDeck && cid){
+        lastDeckScene[cid] = id;
+        if(typeof getDeckCycle === 'function') getDeckCycle(cid).pal = null;
+      }
     }
   });
   if(typeof syncPaletteDisplay === 'function') syncPaletteDisplay();
   try{
+    const sc = scenesCache[id];
+    const sceneVirtMap = sc?.virtuals || {};
+    const sceneActiveVids = new Set(
+      Object.entries(sceneVirtMap)
+        .filter(([, e]) => e && e.type && e.action !== 'stop' && e.action !== 'ignore')
+        .map(([vid]) => vid)
+    );
+    const touchedDevs = new Set();
+    for(const vid of sceneActiveVids){
+      const segs = virtualsCache[vid]?.segments || (targetDeck && layoutsCache[targetDeck]?.virtuals?.[vid]?.segments) || [];
+      for(const seg of segs){
+        if(Array.isArray(seg) && seg[0]) touchedDevs.add(seg[0]);
+      }
+    }
+    const deckVids = new Set(targetDeck ? Object.keys(layoutsCache[targetDeck]?.virtuals || {}) : []);
+    const staleVids = [];
+    for(const [otherVid, v] of Object.entries(virtualsCache || {})){
+      if(!v?.active) continue;
+      if(sceneActiveVids.has(otherVid) || sceneVirtMap[otherVid]?.action === 'ignore') continue;
+      const inDeck = !v.is_device && deckVids.has(otherVid);
+      const overlapsTube = Array.isArray(v.segments) && v.segments.some(seg => Array.isArray(seg) && touchedDevs.has(seg[0]));
+      if(inDeck || overlapsTube) staleVids.push(otherVid);
+    }
+
     await api('/scenes', {method:'PUT', body: JSON.stringify({id, action:'activate'})});
     if(sceneActivateTokens[scopeKey] !== tok) return;
+    for(const [vid, eff] of Object.entries(sceneVirtMap)){
+      if(eff?.action === 'stop'){
+        delete virtualFrames[vid];
+        delete virtualFrameAt[vid];
+        delete virtualShapes[vid];
+      }
+    }
+    if(staleVids.length){
+      await Promise.all(staleVids.map(otherVid => {
+        delete virtualFrames[otherVid];
+        delete virtualFrameAt[otherVid];
+        delete virtualShapes[otherVid];
+        return api(`/virtuals/${encodeURIComponent(otherVid)}`, { method: 'PUT', body: JSON.stringify({ active: false }) }).catch(()=>{});
+      }));
+      if(sceneActivateTokens[scopeKey] !== tok) return;
+    }
     toast('Scene activated');
     await loadVirtuals();
     if(sceneActivateTokens[scopeKey] !== tok) return;
@@ -421,7 +464,8 @@ function wireEffectFields(container, draftMap, livePush){
     const pushUpdate = (newVal, immediate) => {
       if(!draftMap[vid]) return;
       draftMap[vid].config[key] = newVal;
-      if(!livePush) return;
+      const shouldPush = typeof livePush === 'function' ? livePush(vid, key, newVal) : !!livePush;
+      if(!shouldPush) return;
       if(virtualsCache[vid]?.effect?.config) virtualsCache[vid].effect.config[key] = newVal;
       const send = () => api(`/virtuals/${vid}/effects`, {method:'PUT', body: JSON.stringify({config:{[key]: newVal}})}).catch(e => toast('Update failed: ' + e.message, true));
       if(immediate){ clearTimeout(sendT); send(); }
@@ -1220,6 +1264,8 @@ async function loadVirtuals(){
     renderVirtualsList();
     refreshArranger();
     if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview();
+    if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+    if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview();
   }catch(e){ el.innerHTML = `<div class="empty">Failed to load virtuals: ${e.message}</div>`; }
 }
 

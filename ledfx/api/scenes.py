@@ -316,6 +316,15 @@ class ScenesEndpoint(RestEndpoint):
                                 virtualid,
                             )
 
+                    if isinstance(virtual_data.get("virtual_config"), dict):
+                        vc_filtered = {
+                            k: v
+                            for k, v in virtual_data["virtual_config"].items()
+                            if k in ("mapping", "rows", "grouping", "rotate")
+                        }
+                        if vc_filtered:
+                            virtual_config["virtual_config"] = vc_filtered
+
                     scene_virtuals[virtualid] = virtual_config
         else:
             # Force a snapshot of current virtual effects

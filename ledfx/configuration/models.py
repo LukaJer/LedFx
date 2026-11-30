@@ -507,6 +507,7 @@ class SceneVirtual(LedFxModel):
     config: dict[str, object] | None = Field(None, json_schema_extra=_UNSET)
     action: str | None = Field(None, json_schema_extra=_UNSET)
     preset: str | None = Field(None, json_schema_extra=_UNSET)
+    virtual_config: dict[str, object] | None = Field(None, json_schema_extra=_UNSET)
 
 
 class Scene(LedFxModel):

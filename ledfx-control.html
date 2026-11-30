@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LedFx Control</title>
-<link rel="stylesheet" href="ledfx_control/control.css">
+<link rel="stylesheet" href="ledfx_control/control.css?v=sd6">
 </head>
 <body>
 <div class="top-energy" title="Audio Energy"><i id="eFill"></i></div>
@@ -24,7 +24,7 @@
 </header>
 
 <div class="tabs-bar">
-  <nav class="tabs" id="tabs"><button data-t="main" data-deck="" class="on">Main</button><span id="deckTabs" style="display:contents"></span><button data-t="virtuals">Virtuals &amp; Tubes</button><button data-t="scenes">Scenes</button><button data-t="eq">EQ &amp; Spectrum</button><button data-t="layout">Layouts &amp; Tubes</button><button data-t="lab">Palette Lab</button><button data-t="diag">Diagnostics</button></nav>
+  <nav class="tabs" id="tabs"><button data-t="main" data-deck="" class="on">Main</button><span id="deckTabs" style="display:contents"></span><button data-t="virtuals">Virtuals &amp; Tubes</button><button data-t="scenes">Scenes</button><button data-t="designer">Scene Designer</button><button data-t="eq">EQ &amp; Spectrum</button><button data-t="layout">Layouts &amp; Tubes</button><button data-t="lab">Palette Lab</button><button data-t="diag">Diagnostics</button></nav>
   <div class="statusbar">
     <div class="stc" id="stBpmBox" role="button" tabindex="0" title="Click box to tap BPM · Click number to type BPM" style="cursor:pointer;user-select:none"><small>BPM</small><b id="stBpm" title="Click to enter BPM manually">—</b><input type="number" id="stBpmInput" min="30" max="240" hidden><button type="button" class="tgl" id="autoBpmBtn" style="padding:3px 8px;font-size:11px" title="Auto-detect BPM from LedFx audio">Tap</button></div>
     <button class="stc blackout-big" id="stBlackoutBtn" type="button" title="Toggle Master Blackout (B)"><small>Master</small><b>BLACKOUT</b></button>
@@ -264,6 +264,74 @@
       <button class="btn" id="stAddVirtBtn">+ Add Virtual to Scene</button>
     </div>
     <div id="stVirtualsBody"><div class="empty">Select a scene above or click + New Scene to build one.</div></div>
+  </div>
+</div>
+<div id="pane-designer" class="pane" hidden>
+  <div class="section sd-top-sec">
+    <div class="sd-head">
+      <h2 style="margin:0">Scene Designer</h2>
+      <div class="sd-toolbar">
+        <select id="sdLayoutSel" title="Target layout for preview &amp; scoped virtuals"><option value="">Choose layout…</option></select>
+        <select id="sdSceneSel" title="Open an existing scene"><option value="">(New Scene)</option></select>
+        <button type="button" class="btn" id="sdNewBtn">+ New Scene</button>
+        <button type="button" class="tgl on" id="sdLiveAutoBtn" title="Automatically push draft changes live while designing">Live Auto ON</button>
+        <button type="button" class="btn" id="sdPushPreviewBtn" title="Push draft scene live now">Push Preview</button>
+        <button type="button" class="btn" id="sdRevertBtn" title="Restore what was playing before Designer edits" disabled>Revert Live</button>
+        <button type="button" class="btn primary" id="sdSaveBtn">Save</button>
+        <button type="button" class="btn" id="sdSaveAsBtn">Save As New…</button>
+        <button type="button" class="btn" id="sdDelBtn" style="color:var(--bad)">Delete</button>
+      </div>
+    </div>
+  </div>
+  <div class="sd-grid">
+    <div class="sd-side">
+      <div class="section">
+        <div class="sd-subhead">
+          <h2 style="margin:0">Live Preview</h2>
+          <span class="status" id="sdPreviewMeta">connecting…</span>
+        </div>
+        <div class="sd-preview-wrap"><canvas id="sdPreviewCanvas"></canvas></div>
+        <div class="sd-coverage-head">
+          <span>Tube Coverage</span>
+          <span class="status" id="sdCoverageSummary">—</span>
+        </div>
+        <div class="sd-coverage" id="sdCoverageBar"></div>
+      </div>
+      <div class="section sd-meta-sec">
+        <div class="se-field">
+          <label for="sdNameIn"><span>Scene Name</span></label>
+          <input type="text" id="sdNameIn" placeholder="e.g. Front Duo Groove" />
+        </div>
+        <div class="se-field">
+          <label for="sdTagsIn"><span>Scene Tags</span></label>
+          <input type="text" id="sdTagsIn" placeholder="chill, house, dynamic, trippy" />
+          <div class="tag-bar" id="sdQuickTags" style="margin:4px 0 0">
+            <button type="button" class="tag-pill" data-qtag="chill">+ chill</button>
+            <button type="button" class="tag-pill" data-qtag="house">+ house</button>
+            <button type="button" class="tag-pill" data-qtag="dynamic">+ dynamic</button>
+            <button type="button" class="tag-pill" data-qtag="trippy">+ trippy</button>
+          </div>
+        </div>
+        <div class="sd-open-bar">
+          <h3>Open Existing Scene</h3>
+          <div class="sd-open-controls">
+            <input type="text" id="sdSceneSearch" placeholder="Filter scenes…" />
+            <label class="sd-chk"><input type="checkbox" id="sdAllScenesChk"> All Layouts</label>
+          </div>
+        </div>
+        <div class="sd-scene-list" id="sdSceneList"><div class="empty">Connect to LedFx to browse scenes.</div></div>
+      </div>
+    </div>
+    <div class="sd-work">
+      <div class="section">
+        <div class="sd-subhead" style="margin-bottom:10px">
+          <h2 style="margin:0">Layout Virtuals</h2>
+          <label class="sd-chk"><input type="checkbox" id="sdShowAllVirtChk"> Show All Virtuals</label>
+        </div>
+        <div class="sd-virt-chips" id="sdVirtChips"><div class="empty">Select a layout to view virtuals.</div></div>
+      </div>
+      <div id="sdVirtualCards"><div class="empty">Select a scene on the left or click virtual chips above to compose effects.</div></div>
+    </div>
   </div>
 </div>
 <div id="pane-lab" class="pane" hidden>
@@ -590,11 +658,12 @@
 
 <div class="toast" id="toast"></div>
 
-<script defer src="ledfx_control/core.js"></script>
-<script defer src="ledfx_control/scenes-virtuals.js"></script>
-<script defer src="ledfx_control/performance.js"></script>
-<script defer src="ledfx_control/audio-eq.js"></script>
-<script defer src="ledfx_control/previews.js"></script>
-<script defer src="ledfx_control/hype-drop.js"></script>
+<script defer src="ledfx_control/core.js?v=sd6"></script>
+<script defer src="ledfx_control/scenes-virtuals.js?v=sd6"></script>
+<script defer src="ledfx_control/performance.js?v=sd6"></script>
+<script defer src="ledfx_control/audio-eq.js?v=sd6"></script>
+<script defer src="ledfx_control/previews.js?v=sd6"></script>
+<script defer src="ledfx_control/hype-drop.js?v=sd6"></script>
+<script defer src="ledfx_control/scene-designer.js?v=sd6"></script>
 </body>
 </html>

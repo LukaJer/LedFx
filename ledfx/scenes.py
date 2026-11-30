@@ -4,8 +4,9 @@ from collections.abc import Mapping
 
 from pydantic import ValidationError
 
+from ledfx.api.v1_compat import repaired_virtual_config
 from ledfx.configuration.fields import VirtualIdStr
-from ledfx.configuration.models import Scene, SceneVirtual
+from ledfx.configuration.models import Scene, SceneVirtual, VirtualConfig
 from ledfx.configuration.presets import configs_match, filter_config_for_comparison
 from ledfx.errors import Conflict, Invalid, NotFound, SafeMode, ensure_writable
 from ledfx.events import SceneActivatedEvent, SceneDeletedEvent
@@ -13,6 +14,8 @@ from ledfx.presets import ledfx_presets
 from ledfx.utils import generate_default_config, generate_id
 
 _LOGGER = logging.getLogger(__name__)
+
+SCENE_VIRTUAL_CONFIG_KEYS = ("mapping", "rows", "grouping", "rotate")
 
 
 def scene_action(virtual_config: SceneVirtual) -> str:
@@ -40,6 +43,37 @@ class Scenes:
         # Delayed activations from activate_in, by scene id.
         self._pending: dict[str, asyncio.TimerHandle] = {}
         self.active_scene_id: str | None = None
+        self._base_virtual_configs: dict[str, VirtualConfig] = {}
+
+    def clear_base_virtual_config(self, virtual_id: str) -> None:
+        """Drop any cached base config when a virtual's global config is updated."""
+        self._base_virtual_configs.pop(virtual_id, None)
+
+    def _apply_scene_virtual_config(
+        self, virtual_id: VirtualIdStr, overrides: dict[str, object] | None
+    ) -> None:
+        """Apply scene-specific mapping overrides at runtime, or restore base config."""
+        virtuals = self._ledfx.virtuals
+        virtual = virtuals.get(virtual_id)
+        if virtual is None:
+            return
+        filtered: dict[str, object] = (
+            {
+                k: v
+                for k, v in overrides.items()
+                if k in SCENE_VIRTUAL_CONFIG_KEYS
+            }
+            if isinstance(overrides, dict)
+            else {}
+        )
+        if filtered:
+            base = self._base_virtual_configs.setdefault(virtual_id, virtual.config)
+            merged = {**base.model_dump(), **filtered}
+            patched = repaired_virtual_config(VirtualConfig.model_validate(merged))
+            virtuals.set_runtime_config(virtual_id, patched)
+        elif virtual_id in self._base_virtual_configs:
+            base = self._base_virtual_configs.pop(virtual_id)
+            virtuals.set_runtime_config(virtual_id, base)
 
     @property
     def _scenes(self) -> dict[str, Scene]:
@@ -214,6 +248,9 @@ class Scenes:
                         virtual_id,
                     )
                     return
+            self._apply_scene_virtual_config(
+                virtual_id, virtual_config.virtual_config
+            )
             self._start(virtual_id, effect_type, effect_config, persist=persist)
 
         # "ignore" and unknown actions leave the virtual unchanged

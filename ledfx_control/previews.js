@@ -535,7 +535,7 @@ function drawTubePreview(){
     enabledLayouts.forEach(([id, p]) => {
       const ref = multiCardRefs[id];
       if(!ref) return;
-      renderTubeCanvas(ref.canvas, ref.meta, p);
+      renderTubeCanvas(ref.canvas, ref.meta, p, id);
     });
     return;
   }
@@ -543,11 +543,11 @@ function drawTubePreview(){
   if(singleCanvas){
     singleCanvas.hidden = false;
     const deckLayout = activeDeckId ? layoutsCache[activeDeckId] : null;
-    renderTubeCanvas(singleCanvas, $('#previewMeta'), deckLayout);
+    renderTubeCanvas(singleCanvas, $('#previewMeta'), deckLayout, activeDeckId);
   }
 }
 
-function renderTubeCanvas(canvas, meta, deckLayout){
+function renderTubeCanvas(canvas, meta, deckLayout, deckId){
   if(!canvas) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = canvas.clientWidth || 640;
@@ -577,10 +577,30 @@ function renderTubeCanvas(canvas, meta, deckLayout){
   }
 
   const now = performance.now();
+  const deckVirtSet = deckLayout?.virtuals ? new Set(Object.keys(deckLayout.virtuals)) : null;
+  const curSid = (deckId && typeof lastDeckScene !== 'undefined' && lastDeckScene[deckId])
+    || (typeof lastScene !== 'undefined' && lastScene && lastScene !== '—' ? lastScene : '');
+  const sceneVirtSet = curSid && scenesCache[curSid]?.virtuals
+    ? new Set(
+        Object.entries(scenesCache[curSid].virtuals)
+          .filter(([, e]) => e && e.type && e.action !== 'stop' && e.action !== 'ignore')
+          .map(([vid]) => vid)
+      )
+    : null;
   const orderedVirtuals = viewMode === 'real' ? null : Object.entries(virtualsCache).sort((a, b) => {
-    const dt = (virtualFrameAt[b[0]] || 0) - (virtualFrameAt[a[0]] || 0);
-    if(Math.abs(dt) > 500) return dt;
-    return (b[1]?.active ? 1 : 0) - (a[1]?.active ? 1 : 0) || dt;
+    const aAct = a[1]?.active ? 1 : 0;
+    const bAct = b[1]?.active ? 1 : 0;
+    if(aAct !== bAct) return bAct - aAct;
+    const aScene = sceneVirtSet ? (sceneVirtSet.has(a[0]) ? 1 : 0) : 0;
+    const bScene = sceneVirtSet ? (sceneVirtSet.has(b[0]) ? 1 : 0) : 0;
+    if(aScene !== bScene) return bScene - aScene;
+    const aDeck = deckVirtSet ? (deckVirtSet.has(a[0]) ? 1 : 0) : 0;
+    const bDeck = deckVirtSet ? (deckVirtSet.has(b[0]) ? 1 : 0) : 0;
+    if(aDeck !== bDeck) return bDeck - aDeck;
+    const aFresh = (now - (virtualFrameAt[a[0]] || 0) <= 2000) ? 1 : 0;
+    const bFresh = (now - (virtualFrameAt[b[0]] || 0) <= 2000) ? 1 : 0;
+    if(aFresh !== bFresh) return bFresh - aFresh;
+    return a[0].localeCompare(b[0]);
   });
 
   function getTubePixelsFromVirtuals(devId, pixelCount){
