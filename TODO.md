@@ -35,6 +35,7 @@
 - [ ] **Investigate `tube_band_play` / scene not responding to mids & highs** *(Medium)* — check `filtered=True` band power levels and `threshold`/`smoothing` scaling on `mids`/`highs` in live audio
 - [ ] **Energy/bass strength effect on effect speed** *(Low)*
 - [ ] **RGBW support** *(Medium)*
+- [ ] **Check if Melbank changes had an effect on EQ, mids and highs seem to be much lower** (maybe the fix for the Libelle 3-Band issues)
 
 ## Packaging, Performance & Long Term
 - [ ] **Performance improvements** *(Low for UI/API batching · Medium–Large for deep render/network profiling)*
