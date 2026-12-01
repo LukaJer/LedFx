@@ -404,9 +404,14 @@ async function activateScene(id, deckId, opts){
     if(sceneActivateTokens[scopeKey] !== tok) return;
     for(const [vid, eff] of Object.entries(sceneVirtMap)){
       if(eff?.action === 'stop'){
+        if(virtualsCache[vid]) virtualsCache[vid].active = false;
         delete virtualFrames[vid];
         delete virtualFrameAt[vid];
         delete virtualShapes[vid];
+      }else if(eff && eff.type && eff.action !== 'ignore'){
+        if(!virtualsCache[vid]) virtualsCache[vid] = {};
+        virtualsCache[vid].active = true;
+        virtualsCache[vid].effect = { type: eff.type, config: { ...(eff.config || {}) } };
       }
     }
     if(staleVids.length){
@@ -695,6 +700,151 @@ const EFFECT_FIELD_LAYOUTS = {
     groups: [
       { title: 'Band & Motion', sub: 'frequency band & ring/side pattern', keys: ['band', 'mode', 'sensitivity', 'decay', 'speed'] },
       { title: 'Colors', sub: 'two-color resting to active blend', keys: ['base_color', 'base_brightness', 'color'] },
+      { title: 'Output', sub: 'virtual post-processing', keys: ['mirror', 'flip', 'blur', 'brightness'] },
+    ],
+  },
+  tube_tide: {
+    hide: ['background_color', 'background_brightness'],
+    labels: {
+      base_color: 'Base Color',
+      base_brightness: 'Base Bri',
+      tide_mode: 'Swell Mode',
+      tide_color: 'Swell Color',
+      tide_brightness: 'Swell Bri',
+      tide_width: 'Width / Softness',
+      tube_spread: 'Tube Spread',
+      audio_band: 'Audio Band',
+      accent_enabled: 'Enable Accent Bloom',
+      accent_color: 'Accent Color',
+      accent_brightness: 'Accent Bri',
+      accent_element: 'Element',
+      accent_band: 'Trigger Band',
+      accent_sensitivity: 'Sensitivity',
+      accent_attack: 'Attack Time',
+      accent_decay: 'Decay',
+    },
+    groups: [
+      { title: 'Base Layer', sub: 'uniform resting glow', keys: ['base_color', 'base_brightness'] },
+      { title: 'Primary Swell', sub: 'ring tide, horizon & pendulum', keys: ['tide_mode', 'tide_color', 'tide_brightness', 'tide_width', 'speed', 'tube_spread', 'audio_band', 'reactivity'] },
+      {
+        title: 'Accent Bloom Layer',
+        sub: 'optional slow-attack ring / bar / tube shimmer',
+        keys: [
+          'accent_enabled',
+          { key: 'accent_color', cond: 'accent_enabled' },
+          { key: 'accent_brightness', cond: 'accent_enabled' },
+          { key: 'accent_element', cond: 'accent_enabled' },
+          { key: 'accent_band', cond: 'accent_enabled' },
+          { key: 'accent_sensitivity', cond: 'accent_enabled' },
+          { key: 'accent_attack', cond: 'accent_enabled' },
+          { key: 'accent_decay', cond: 'accent_enabled' },
+        ],
+      },
+      { title: 'Output', sub: 'virtual post-processing', keys: ['mirror', 'flip', 'blur', 'brightness'] },
+    ],
+  },
+  tube_echo: {
+    hide: ['background_color', 'background_brightness'],
+    labels: {
+      base_color: 'Base Color',
+      base_brightness: 'Base Bri',
+      base_pulse: 'Base Pulse',
+      base_pulse_source: 'Pulse Frequency',
+      ripple_mode: 'Path',
+      ripple_color: 'Ripple Color',
+      alt_ripple_color: 'Alternate Color',
+      ripple_alt_color: 'Alt Color',
+      ripple_brightness: 'Ripple Bri',
+      ripple_width: 'Ring Width',
+      ripple_scope: 'Tube Scope',
+      ripple_trigger: 'Trigger',
+      ripple_min_gap: 'Min Gap',
+      bloom_enabled: 'Enable Filament Bloom',
+      bloom_color: 'Bloom Color',
+      bloom_brightness: 'Bloom Bri',
+      bloom_element: 'Element',
+      bloom_trigger: 'Trigger',
+      bloom_count: 'Count',
+      bloom_attack: 'Warm-up Time',
+      bloom_decay: 'Cool-down',
+      bloom_sensitivity: 'Sensitivity',
+    },
+    groups: [
+      { title: 'Base Layer', sub: 'resting glow & subtle breathing', keys: ['base_color', 'base_brightness', 'base_pulse', { key: 'base_pulse_source', cond: 'base_pulse' }] },
+      {
+        title: 'Echo Ripples',
+        sub: 'traveling soft Gaussian rings / cascades',
+        keys: [
+          'ripple_mode', 'ripple_color', 'alt_ripple_color',
+          { key: 'ripple_alt_color', cond: 'alt_ripple_color' },
+          'ripple_brightness', 'speed', 'ripple_width', 'ripple_scope', 'ripple_trigger', 'sensitivity', 'ripple_min_gap',
+        ],
+      },
+      {
+        title: 'Filament Bloom Layer',
+        sub: 'slow warm-up & cool-down bars / rings / tubes',
+        keys: [
+          'bloom_enabled',
+          { key: 'bloom_color', cond: 'bloom_enabled' },
+          { key: 'bloom_brightness', cond: 'bloom_enabled' },
+          { key: 'bloom_element', cond: 'bloom_enabled' },
+          { key: 'bloom_trigger', cond: 'bloom_enabled' },
+          { key: 'bloom_count', cond: 'bloom_enabled' },
+          { key: 'bloom_attack', cond: 'bloom_enabled' },
+          { key: 'bloom_decay', cond: 'bloom_enabled' },
+          { key: 'bloom_sensitivity', cond: 'bloom_enabled' },
+        ],
+      },
+      { title: 'Output', sub: 'virtual post-processing', keys: ['mirror', 'flip', 'blur', 'brightness'] },
+    ],
+  },
+  tube_halo: {
+    hide: ['background_color', 'background_brightness'],
+    labels: {
+      halo_mode: 'Orbit Mode',
+      base_color: 'Shadow Color',
+      halo_color: 'Highlight Color',
+      halo_mid_color: 'Mid / Veil Color',
+      shadow_floor: 'Shadow Floor',
+      halo_brightness: 'Highlight Bri',
+      halo_softness: 'Wrap Tightness',
+      tube_spread: 'Tube Spread',
+      halo_band: 'Audio Band',
+      curtain_enabled: 'Enable Ring Curtain',
+      curtain_mode: 'Curtain Style',
+      curtain_amount: 'Curtain Depth',
+      curtain_band: 'Curtain Band',
+      shimmer_enabled: 'Enable Shimmer',
+      shimmer_color: 'Shimmer Color',
+      shimmer_brightness: 'Shimmer Bri',
+      shimmer_element: 'Element',
+      shimmer_band: 'Trigger Band',
+      shimmer_decay: 'Decay',
+    },
+    groups: [
+      { title: 'Halo & Orbit (4 Bars)', sub: '3D light & shadow wrap around each tube', keys: ['halo_mode', 'base_color', 'halo_mid_color', 'halo_color', 'shadow_floor', 'halo_brightness', 'halo_softness', 'speed', 'tube_spread', 'halo_band', 'reactivity'] },
+      {
+        title: 'Ring Curtain Layer',
+        sub: 'vertical 9-ring depth shaping',
+        keys: [
+          'curtain_enabled',
+          { key: 'curtain_mode', cond: 'curtain_enabled' },
+          { key: 'curtain_amount', cond: 'curtain_enabled' },
+          { key: 'curtain_band', cond: 'curtain_enabled' },
+        ],
+      },
+      {
+        title: 'Shimmer Accent Layer',
+        sub: 'optional subtle ring / bar / tube glow',
+        keys: [
+          'shimmer_enabled',
+          { key: 'shimmer_color', cond: 'shimmer_enabled' },
+          { key: 'shimmer_brightness', cond: 'shimmer_enabled' },
+          { key: 'shimmer_element', cond: 'shimmer_enabled' },
+          { key: 'shimmer_band', cond: 'shimmer_enabled' },
+          { key: 'shimmer_decay', cond: 'shimmer_enabled' },
+        ],
+      },
       { title: 'Output', sub: 'virtual post-processing', keys: ['mirror', 'flip', 'blur', 'brightness'] },
     ],
   },

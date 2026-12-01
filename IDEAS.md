@@ -20,6 +20,18 @@ Ideas tailored to the current **10× WLED 36-segment RGBW tube rig** (`wledbb00`
   - Wraps 3D simplex/periodic noise cleanly around the 4 tube sides (zero seam) for lush slow-house and deep ambient sets.
 - [ ] **`tube_alt_pulse` — Call-and-Response Alternator** *(Medium impact · Low effort)*
   - Alternates opposite faces (sides `0+2` vs `1+3`) or even/odd tube groups on every beat/onset, with smooth crossfades for house or razor cuts for techno.
+- [x] **`tube_tide` — Breathing Tide, Horizon Tilt & Slow Pendulum Hybrid** *(Implemented in `ledfx/effects/tube_tide.py`)*
+  - Combines wide ring swells, tilting horizons, and a slow cross-tube pendulum with optional slow-attack ring, bar, or tube accent shimmer.
+- [x] **`tube_echo` — Echo Ripples & Slow Filament Bloom Hybrid** *(Implemented in `ledfx/effects/tube_echo.py`)*
+  - Pairs soft Gaussian traveling ring ripples and tube cascades with slow warm-up/cool-down filament bars, rings, or tubes.
+- [x] **`tube_halo` — 3D Bar Halo & Aurora Curtain Hybrid** *(Implemented in `ledfx/effects/tube_halo.py`)*
+  - Wraps a 4-side orbital light/shadow halo around each tube over vertical 9-ring aurora curtain depth and optional subtle shimmer.
+- [ ] **`tube_ember_drift` — Slow Ember / Cloud Drift** *(Medium impact · Low effort · `ring`)*
+  - Multi-harmonic low-frequency sine cloud drift across the 9 rings with faint high-frequency whole-ring shimmer and gentle bass floor lift.
+- [ ] **`tube_prism_veil` — Split-Face Prism Veil** *(Medium impact · Low effort · `bar` + `ring`)*
+  - Complementary warm/cool hues across opposing bar pairs (`0+2` vs `1+3`) with a slow vertical ring mist crossfade so tubes read two-toned from different room angles.
+- [ ] **`tube_rain_mist` — Atmospheric Ring Drizzle** *(Low-Medium impact · Low effort · `ring`)*
+  - Ultra-slow, low-density falling whole rings with soft 3-ring Gaussian tails and gentle attack/decay.
 
 ---
 

@@ -3,6 +3,7 @@ import logging
 import os
 import ssl
 import sys
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from aiohttp import web
@@ -19,6 +20,24 @@ except BaseException:  # noqa: BLE001
 
 _LOGGER = logging.getLogger(__name__)
 
+_NO_CACHE_HEADERS = {
+    "Cache-Control": "no-store, no-cache, must-revalidate",
+    "Pragma": "no-cache",
+}
+
+
+@web.middleware
+async def control_no_cache_middleware(
+    request: web.Request,
+    handler: Callable[[web.Request], Awaitable[web.StreamResponse]],
+) -> web.StreamResponse:
+    """Prevent stale browser caching for the DJ controller HTML and assets."""
+    response = await handler(request)
+    path = request.path
+    if path in ("/control", "/dj") or path.startswith("/ledfx_control/"):
+        response.headers.update(_NO_CACHE_HEADERS)
+    return response
+
 
 class HttpServer:
     def __init__(self, ledfx, host, port, port_s):
@@ -26,7 +45,7 @@ class HttpServer:
 
         self.app = web.Application(
             client_max_size=5 * 1024 * 1024,  # 5 MB
-            middlewares=[origin_middleware(ledfx)],
+            middlewares=[origin_middleware(ledfx), control_no_cache_middleware],
         )
         self.api = RestApi(ledfx)
 
@@ -78,11 +97,13 @@ class HttpServer:
                 name="ledfx_control",
             )
 
-    async def dj_control(self, request):
+    async def dj_control(self, request: web.Request) -> web.StreamResponse:
         path = Path(__file__).resolve().parent.parent / "ledfx-control.html"
         if not path.is_file():
             return web.Response(status=404, text="ledfx-control.html not found")
-        return web.FileResponse(path=str(path), status=200)
+        return web.FileResponse(
+            path=str(path), status=200, headers=_NO_CACHE_HEADERS
+        )
 
     async def fonts_css(self, response):
         return web.FileResponse(path=ledfx_frontend.where() + "/fonts.css", status=200)

@@ -162,6 +162,14 @@ function buildColorPatch(effType, effConfig, colors, opts){
   if(has('flash_color')) patch.flash_color = vFlash;
   if(has('flash_alt_color')) patch.flash_alt_color = vAlt;
   if(has('flash_2_color')) patch.flash_2_color = vFlash2;
+  if(has('tide_color')) patch.tide_color = vFlash;
+  if(has('accent_color')) patch.accent_color = vAlt;
+  if(has('ripple_color')) patch.ripple_color = vFlash;
+  if(has('ripple_alt_color')) patch.ripple_alt_color = vAlt;
+  if(has('bloom_color')) patch.bloom_color = vFlash2;
+  if(has('halo_color')) patch.halo_color = vFlash;
+  if(has('halo_mid_color')) patch.halo_mid_color = vAlt;
+  if(has('shimmer_color')) patch.shimmer_color = vFlash2;
   if(has('hit_color')) patch.hit_color = cHigh;
   if(has('text_color')) patch.text_color = cHigh;
   if(has('color')) patch.color = cHigh;
@@ -170,6 +178,23 @@ function buildColorPatch(effType, effConfig, colors, opts){
     patch.flash_color = vFlash;
     patch.flash_alt_color = vAlt;
     patch.flash_2_color = vFlash2;
+  }
+  if(effType === 'tube_tide'){
+    patch.base_color = vBase;
+    patch.tide_color = vFlash;
+    patch.accent_color = vAlt;
+  }
+  if(effType === 'tube_echo'){
+    patch.base_color = vBase;
+    patch.ripple_color = vFlash;
+    patch.ripple_alt_color = vAlt;
+    patch.bloom_color = vFlash2;
+  }
+  if(effType === 'tube_halo'){
+    patch.base_color = vBase;
+    patch.halo_color = vFlash;
+    patch.halo_mid_color = vAlt;
+    patch.shimmer_color = vFlash2;
   }
   if(effType === 'tube_band_play'){
     const band = String(effConfig?.band || 'lows');
@@ -197,6 +222,12 @@ async function applyPalette(p, quiet, zoneOverride){
   if(targetZone) getDeckCycle(targetZone).pal = p;
   curPalette=p; if($('#stPal')) $('#stPal').textContent=p.name;
   syncPaletteDisplay();
+  if(!quiet){
+    try{
+      const vData = await api('/virtuals');
+      if(vData?.virtuals || vData) virtualsCache = vData.virtuals || vData || virtualsCache;
+    }catch(_e){}
+  }
   let ok=0, skip=0;
   const targetIds = targets(zoneOverride).filter(id => virtualsCache[id]?.effect?.type);
   const activeIds = targetIds.filter(id => virtualsCache[id]?.active);
@@ -254,7 +285,10 @@ async function applyPalette(p, quiet, zoneOverride){
       }
     }
   }
-  if(!quiet) toast(skip ? `${p.name} applied to ${ok} virtual(s) (${skip} fixed-color skipped)` : `${p.name} applied`);
+  if(!quiet){
+    if(ok === 0) toast(skip ? `${p.name}: ${skip} virtual(s) could not be updated` : 'No active virtuals found for this layout', true);
+    else toast(skip ? `${p.name} applied to ${ok} virtual(s) (${skip} fixed-color skipped)` : `${p.name} applied`);
+  }
 }
 
 // ---- Global speed / sensitivity ----
