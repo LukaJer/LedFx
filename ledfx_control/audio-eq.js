@@ -178,8 +178,15 @@ async function loadAudioConfig(){
     }
     if(!dirtyMelbanksKeys.has('min_frequency') && typeof mb.min_frequency === 'number') melbanksState.min_frequency = mb.min_frequency;
     if(!dirtyMelbanksKeys.has('peak_isolation') && typeof mb.peak_isolation === 'number') melbanksState.peak_isolation = mb.peak_isolation;
+    const prevCoeffsType = melbanksState.coeffs_type;
+    const prevSamples = melbanksState.samples;
     if(!dirtyMelbanksKeys.has('coeffs_type') && typeof mb.coeffs_type === 'string') melbanksState.coeffs_type = mb.coeffs_type;
     if(!dirtyMelbanksKeys.has('samples') && typeof mb.samples === 'number') melbanksState.samples = mb.samples;
+    if(melbanksState.coeffs_type !== prevCoeffsType || melbanksState.samples !== prevSamples){
+      specPeaks = [];
+      specFreqs = null;
+      specGeomKey = '';
+    }
     syncEqUI();
     if(devRes && devRes.devices){
       const sel = $('#audioDevSel');
@@ -280,12 +287,16 @@ $('#pitchTolSlider')?.addEventListener('input', e => { eqState.pitch_tolerance =
 $('#peakIsolSlider')?.addEventListener('input', e => { melbanksState.peak_isolation = Number(e.target.value); syncEqUI(); scheduleMelbanksSave('peak_isolation'); });
 $('#melCoeffSel')?.addEventListener('change', e => {
   melbanksState.coeffs_type = e.target.value;
+  specPeaks = [];
+  specFreqs = null;
   specGeomKey = '';
   syncEqUI();
   scheduleMelbanksSave('coeffs_type');
 });
 $('#melSamplesSel')?.addEventListener('change', e => {
-  melbanksState.samples = Number(e.target.value) || 48;
+  melbanksState.samples = Number(e.target.value) || 24;
+  specPeaks = [];
+  specFreqs = null;
   specGeomKey = '';
   syncEqUI();
   scheduleMelbanksSave('samples');
@@ -372,7 +383,8 @@ function updateAgcReadout(telemetry){
 function updateSpectrumData(mel, freqs, telemetry){
   updateAgcReadout(telemetry);
   specMel = mel;
-  if(freqs && freqs.length === mel.length) specFreqs = freqs;
+  specFreqs = (freqs && freqs.length === mel.length) ? freqs : null;
+  const hasValidFreqs = Boolean(specFreqs && specFreqs.length === mel.length);
   if(specPeaks.length !== mel.length) specPeaks = new Array(mel.length).fill(0);
   for(let i=0; i<mel.length; i++){
     const norm = Math.min(1, Math.max(0, mel[i] / runMax));
@@ -381,7 +393,7 @@ function updateSpectrumData(mel, freqs, telemetry){
   const bMin = eqState.beat_min_freq || 20, bMax = eqState.beat_max_freq || 100;
   let bSum = 0, bCnt = 0;
   for(let i=0; i<mel.length; i++){
-    const f = (specFreqs && specFreqs[i]) ? specFreqs[i] : 20 * Math.pow(800, i / Math.max(1, mel.length - 1));
+    const f = (hasValidFreqs && specFreqs[i]) ? specFreqs[i] : 20 * Math.pow(800, i / Math.max(1, mel.length - 1));
     if(f >= bMin && f <= bMax){ bSum += Math.min(1, Math.max(0, mel[i] / runMax)); bCnt++; }
   }
   const bEnergy = bCnt ? (bSum / bCnt) : 0;
@@ -402,7 +414,7 @@ function updateSpectrumData(mel, freqs, telemetry){
       if(meta){
         let maxIdx = 0;
         for(let i=1; i<mel.length; i++) if(mel[i] > mel[maxIdx]) maxIdx = i;
-        const peakHz = specFreqs && specFreqs[maxIdx] ? Math.round(specFreqs[maxIdx]) + ' Hz' : `bin ${maxIdx}`;
+        const peakHz = (hasValidFreqs && specFreqs[maxIdx]) ? Math.round(specFreqs[maxIdx]) + ' Hz' : `bin ${maxIdx}`;
         const mTxt = `${mel.length} bins · peak ${peakHz} · energy ${Math.round(energy*100)}%`;
         if(mTxt !== lastSpecMetaText){
           lastSpecMetaText = mTxt;
@@ -540,8 +552,9 @@ let hoverZoneIdx = -1;
   if(!canvas) return;
   const getRange = () => {
     const rect = canvas.getBoundingClientRect();
-    const minHz = (specFreqs && specFreqs.length > 1) ? Math.max(20, specFreqs[0]) : 20;
-    const maxHz = (specFreqs && specFreqs.length > 1) ? Math.max(minHz + 100, specFreqs[specFreqs.length-1]) : 16000;
+    const validFreqs = specFreqs && specFreqs.length === specMel.length && specFreqs.length > 1;
+    const minHz = validFreqs ? Math.max(20, specFreqs[0]) : 20;
+    const maxHz = validFreqs ? Math.max(minHz + 100, specFreqs[specFreqs.length-1]) : 16000;
     const padL = 8, padR = 8, plotW = Math.max(10, rect.width - padL - padR);
     const logMin = Math.log2(minHz), logMax = Math.log2(maxHz);
     return {
@@ -665,8 +678,9 @@ function drawSpectrum(){
 
   ctx.clearRect(0, 0, W, H);
 
-  const minHz = (specFreqs && specFreqs.length > 1) ? Math.max(20, specFreqs[0]) : 20;
-  const maxHz = (specFreqs && specFreqs.length > 1) ? Math.max(minHz + 100, specFreqs[specFreqs.length-1]) : 16000;
+  const validFreqs = specFreqs && specFreqs.length === specMel.length && specFreqs.length > 1;
+  const minHz = validFreqs ? Math.max(20, specFreqs[0]) : 20;
+  const maxHz = validFreqs ? Math.max(minHz + 100, specFreqs[specFreqs.length-1]) : 16000;
   const logMin = Math.log2(minHz), logMax = Math.log2(maxHz);
   const xForHz = hz => padL + ((Math.log2(Math.min(maxHz, Math.max(minHz, hz))) - logMin) / (logMax - logMin)) * plotW;
 
@@ -683,11 +697,12 @@ function drawSpectrum(){
     { label: 'BEAT', lo: beatMin, hi: beatMax, fill: `rgba(244,63,94,${beatAlpha})`, stroke: `rgba(244,63,94,${(0.75 + beatPulse * 0.25).toFixed(2)})`, text: '#fda4af', leftHandleIdx: 0, rightHandleIdx: 1, track: 'bottom', isBeat: true },
   ];
   const n = specMel.length;
+  const hasFreqs = Boolean(specFreqs && specFreqs.length === n);
   const bandLvl = (lo, hi) => {
     if(!n) return 0;
     let sum = 0, cnt = 0;
     for(let i=0; i<n; i++){
-      const f = (specFreqs && specFreqs[i]) ? specFreqs[i] : minHz * Math.pow(maxHz / minHz, i / Math.max(1, n - 1));
+      const f = (hasFreqs && specFreqs[i]) ? specFreqs[i] : minHz * Math.pow(maxHz / minHz, i / Math.max(1, n - 1));
       if(f >= lo && f <= hi){ sum += Math.min(1, Math.max(0, specMel[i] / runMax)); cnt++; }
     }
     return cnt ? Math.round((sum / cnt) * 100) : 0;
@@ -793,12 +808,12 @@ function drawSpectrum(){
       specBarGrad.addColorStop(1, 'rgba(240,163,54,0.18)');
     }
 
-    const gKey = `${n}:${W}:${minHz}:${maxHz}:${specFreqs ? `${specFreqs.length}:${specFreqs[0]}:${specFreqs[n>>1]}` : 0}`;
+    const gKey = `${n}:${W}:${minHz}:${maxHz}:${hasFreqs ? `${specFreqs.length}:${specFreqs[0]}:${specFreqs[n>>1]}` : 0}`;
     if(specGeomKey !== gKey || !specGeom){
       specGeomKey = gKey;
       const xs = new Float32Array(n);
       for(let i=0; i<n; i++){
-        xs[i] = (specFreqs && specFreqs.length === n) ? xForHz(specFreqs[i]) : (padL + ((i + 0.5) / n) * plotW);
+        xs[i] = hasFreqs ? xForHz(specFreqs[i]) : (padL + ((i + 0.5) / n) * plotW);
       }
       const bxArr = new Float32Array(n);
       const bwArr = new Float32Array(n);

@@ -528,32 +528,32 @@ class TubeEchoEffect(AudioReactiveEffect):
         ).copy()
 
         # Layer 1: Traveling soft Gaussian echo ripples (primary / alternate)
-        r0, r1 = self._accumulate_ripples(n, sides, segs)
-        w0 = np.clip(r0, 0.0, 1.0)
-        w1 = np.clip(r1, 0.0, 1.0)
-        w_sum = w0 + w1
-        if np.any(w_sum > 0.0):
-            rip_bri = float(self.config.ripple_brightness)
-            rip0 = self._ripple_rgb * rip_bri
-            rip1 = self._ripple_alt_rgb * rip_bri
-            w_rip = np.clip(1.0 - (1.0 - w0) * (1.0 - w1), 0.0, 1.0)
-            safe_sum = np.maximum(w_sum, 1e-6)[..., None]
-            rip_color = (
-                rip0[None, None, None, :] * w0[..., None]
-                + rip1[None, None, None, :] * w1[..., None]
-            ) / safe_sum
-            grid_rgb = (
-                grid_rgb * (1.0 - w_rip[..., None])
-                + rip_color * w_rip[..., None]
-            )
+        rip_bri = float(self.config.ripple_brightness)
+        if rip_bri > 0.0:
+            r0, r1 = self._accumulate_ripples(n, sides, segs)
+            w0 = np.clip(r0, 0.0, 1.0)
+            w1 = np.clip(r1, 0.0, 1.0)
+            w_sum = w0 + w1
+            if np.any(w_sum > 0.0):
+                w_rip = (
+                    np.clip(1.0 - (1.0 - w0) * (1.0 - w1), 0.0, 1.0)[..., None]
+                    * rip_bri
+                )
+                safe_sum = np.maximum(w_sum, 1e-6)[..., None]
+                rip_color = (
+                    self._ripple_rgb[None, None, None, :] * w0[..., None]
+                    + self._ripple_alt_rgb[None, None, None, :] * w1[..., None]
+                ) / safe_sum
+                grid_rgb = grid_rgb * (1.0 - w_rip) + rip_color * w_rip
 
         # Layer 2: Slow-attack glowing filament blooms
+        bloom_bri = float(self.config.bloom_brightness)
         b_w = np.clip(self._bloom_cur, 0.0, 1.0)
-        if np.any(b_w > 0.0):
-            bloom_rgb = self._bloom_rgb * float(self.config.bloom_brightness)
-            b_w4 = b_w[..., None]
+        if bloom_bri > 0.0 and np.any(b_w > 0.0):
+            b_w4 = b_w[..., None] * bloom_bri
             grid_rgb = (
-                grid_rgb * (1.0 - b_w4) + bloom_rgb[None, None, None, :] * b_w4
+                grid_rgb * (1.0 - b_w4)
+                + self._bloom_rgb[None, None, None, :] * b_w4
             )
 
         flat_rgb = grid_rgb.reshape(-1, 3)

@@ -1330,11 +1330,15 @@ class AudioAnalysisSource(AudioInputSource):
         return lock if lock is not None else contextlib.nullcontext()
 
     def _update_melbank_freq_indexes(self) -> None:
-        freqs_2 = self.melbanks.melbank_processors[2].melbank_frequencies
-        max_freq_2 = self.melbanks.melbanks_config.max_frequencies[2]
+        procs = self.melbanks.melbank_processors
+        if not procs:
+            self.freq_mel_indexes = [0] * len(self.freq_max_mels)
+            self._update_beat_freq_indexes()
+            return
+        idx_2 = min(2, len(procs) - 1)
+        freqs_2 = procs[idx_2].melbank_frequencies
         new_freq_mel_indexes: list[int] = []
         for freq in self.freq_max_mels:
-            assert max_freq_2 >= freq
             new_freq_mel_indexes.append(
                 next((i for i, f in enumerate(freqs_2) if f > freq), len(freqs_2))
             )
@@ -1342,9 +1346,16 @@ class AudioAnalysisSource(AudioInputSource):
         self._update_beat_freq_indexes()
 
     def _update_beat_freq_indexes(self) -> None:
+        procs = self.melbanks.melbank_processors
+        if not procs:
+            self.beat_min_mel_index = 0
+            self.beat_max_mel_index = 1
+            self.beat_power_min_idx = 0
+            self.beat_power_max_idx = 1
+            return
         beat_min_hz = min(self._config.beat_min_freq, self._config.beat_max_freq - 10)
         beat_max_hz = max(beat_min_hz + 10, self._config.beat_max_freq)
-        freqs_0 = self.melbanks.melbank_processors[0].melbank_frequencies
+        freqs_0 = procs[0].melbank_frequencies
         min_0 = next(
             (i for i, f in enumerate(freqs_0) if f >= beat_min_hz),
             0,
@@ -1356,7 +1367,8 @@ class AudioAnalysisSource(AudioInputSource):
                 len(freqs_0),
             ),
         )
-        freqs_2 = self.melbanks.melbank_processors[2].melbank_frequencies
+        idx_2 = min(2, len(procs) - 1)
+        freqs_2 = procs[idx_2].melbank_frequencies
         min_2 = next(
             (i for i, f in enumerate(freqs_2) if f >= beat_min_hz),
             0,
@@ -1518,9 +1530,10 @@ class AudioAnalysisSource(AudioInputSource):
         """
 
         time_now = time.time()
-        melbank = self.melbanks.melbanks[0][
-            self.beat_min_mel_index : self.beat_max_mel_index
-        ]
+        mels = self.melbanks.melbanks
+        if not mels:
+            return False
+        melbank = mels[0][self.beat_min_mel_index : self.beat_max_mel_index]
         if len(melbank) == 0:
             return False
         beat_power = np.sum(melbank)
@@ -1554,9 +1567,12 @@ class AudioAnalysisSource(AudioInputSource):
             self._energy_last_ts = cur_now
 
             vol = self.volume(filtered=True)
-            melbank = self.melbanks.melbanks[0][
-                self.beat_min_mel_index : self.beat_max_mel_index
-            ]
+            mels = self.melbanks.melbanks
+            melbank = (
+                mels[0][self.beat_min_mel_index : self.beat_max_mel_index]
+                if mels
+                else np.empty(0)
+            )
             # Undo MelbankProcessor's per-frame mel_gain normalization so quiet
             # breakdowns aren't scaled back up to 1.0 when mel_gain decays.
             procs = getattr(self.melbanks, "melbank_processors", None)
@@ -1655,12 +1671,18 @@ class AudioAnalysisSource(AudioInputSource):
     def freq_power(self):
         # hard coded this bc i'm tired and it'll run faster
 
-        melbank = self.melbanks.melbanks[2]
+        mels = self.melbanks.melbanks
+        if not mels:
+            self.freq_power_raw[:] = 0.0
+            self.freq_power_filter.update(self.freq_power_raw)
+            return
+        melbank = mels[min(2, len(mels) - 1)]
+        indexes = self.freq_mel_indexes
 
         beat_slice = melbank[self.beat_power_min_idx : self.beat_power_max_idx]
-        low_slice = melbank[self.freq_mel_indexes[0] : self.freq_mel_indexes[1]]
-        mid_slice = melbank[self.freq_mel_indexes[1] : self.freq_mel_indexes[2]]
-        high_slice = melbank[self.freq_mel_indexes[2] : self.freq_mel_indexes[3]]
+        low_slice = melbank[indexes[0] : indexes[1]]
+        mid_slice = melbank[indexes[1] : indexes[2]]
+        high_slice = melbank[indexes[2] : indexes[3]]
         self.freq_power_raw[0] = (
             np.average(beat_slice) if len(beat_slice) else 0.0
         )
@@ -1847,17 +1869,18 @@ class AudioReactiveEffect(Effect):
         Almost all the properties used to build the melbank are cached
         to try and ease computational load.
         """
+        with self._melbank_cache_lock:
+            for prop in [
+                "_selected_melbank",
+                "_melbank_min_idx",
+                "_melbank_max_idx",
+                "_input_mel_length",
+            ]:
+                if hasattr(self, prop):
+                    delattr(self, prop)
 
-        for prop in [
-            "_selected_melbank",
-            "_melbank_min_idx",
-            "_melbank_max_idx",
-            "_input_mel_length",
-        ]:
-            if hasattr(self, prop):
-                delattr(self, prop)
-
-        self._melbank_interp_linspaces.cache_clear()
+            self._melbank_interp_linspaces.cache_clear()
+            self._melbank_cache.clear()
 
     @cached_property
     def _selected_melbank(self):
@@ -1873,14 +1896,14 @@ class AudioReactiveEffect(Effect):
 
     @cached_property
     def _melbank_min_idx(self):
+        procs = self.audio.melbanks.melbank_processors
+        if not procs:
+            return 0
+        mb_idx = min(self._selected_melbank, len(procs) - 1)
         return next(
             (
                 idx
-                for idx, freq in enumerate(
-                    self.audio.melbanks.melbank_processors[
-                        self._selected_melbank
-                    ].melbank_frequencies
-                )
+                for idx, freq in enumerate(procs[mb_idx].melbank_frequencies)
                 if freq >= self._virtual.frequency_range.min
             ),
             0,  # Default to 0 if no frequency >= min
@@ -1888,21 +1911,18 @@ class AudioReactiveEffect(Effect):
 
     @cached_property
     def _melbank_max_idx(self):
+        procs = self.audio.melbanks.melbank_processors
+        if not procs:
+            return self._melbank_min_idx + 1
+        mb_idx = min(self._selected_melbank, len(procs) - 1)
+        freqs = procs[mb_idx].melbank_frequencies
         max_idx = next(
             (
                 idx
-                for idx, freq in enumerate(
-                    self.audio.melbanks.melbank_processors[
-                        self._selected_melbank
-                    ].melbank_frequencies
-                )
+                for idx, freq in enumerate(freqs)
                 if freq >= self._virtual.frequency_range.max
             ),
-            len(
-                self.audio.melbanks.melbank_processors[
-                    self._selected_melbank
-                ].melbank_frequencies
-            ),
+            len(freqs),
         )
         # Ensure max_idx is always at least min_idx + 1 to prevent empty slices
         return max(max_idx, self._melbank_min_idx + 1)
@@ -1954,23 +1974,44 @@ class AudioReactiveEffect(Effect):
             if cached is not None:
                 return cached.copy()
 
-        if filtered:
-            melbank = self.audio.melbanks.melbanks_filtered[self._selected_melbank][
-                self._melbank_min_idx : self._melbank_max_idx
-            ].copy()
-        else:
-            melbank = self.audio.melbanks.melbanks[self._selected_melbank][
-                self._melbank_min_idx : self._melbank_max_idx
-            ].copy()
+            audio = self.audio
+            if audio is None:
+                result = np.zeros(max(1, int(size)), dtype=np.float64)
+                self._melbank_cache[key] = result
+                return result.copy()
 
-        self.melbank_no_nan(melbank)
+            mb = audio.melbanks
+            mels_tuple = mb.melbanks_filtered if filtered else mb.melbanks
+            if not mels_tuple:
+                result = np.zeros(max(1, int(size)), dtype=np.float64)
+                self._melbank_cache[key] = result
+                return result.copy()
 
-        if size and (self._input_mel_length != size):
-            result = np.interp(*self._melbank_interp_linspaces(size), melbank)
-        else:
-            result = melbank
+            selected_idx = min(
+                max(0, self._selected_melbank), len(mels_tuple) - 1
+            )
+            melbank_arr = mels_tuple[selected_idx]
+            if len(melbank_arr) == 0:
+                result = np.zeros(max(1, int(size)), dtype=np.float64)
+                self._melbank_cache[key] = result
+                return result.copy()
 
-        with self._melbank_cache_lock:
+            min_idx = min(max(0, self._melbank_min_idx), len(melbank_arr) - 1)
+            max_idx = max(min_idx + 1, min(self._melbank_max_idx, len(melbank_arr)))
+            melbank = melbank_arr[min_idx:max_idx].copy()
+
+            self.melbank_no_nan(melbank)
+
+            if size and (len(melbank) != size):
+                if len(melbank) == self._input_mel_length:
+                    new_xp, old_xp = self._melbank_interp_linspaces(size)
+                else:
+                    old_xp = np.linspace(0, 1, len(melbank))
+                    new_xp = np.linspace(0, 1, size)
+                result = np.interp(new_xp, old_xp, melbank)
+            else:
+                result = melbank
+
             self._melbank_cache[key] = result
             return result.copy()
 

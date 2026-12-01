@@ -227,14 +227,14 @@ class MelbankConfig(LedFxModel):
     model_config = ConfigDict(extra="allow", frozen=True)
 
     name: str | None = Field(None, json_schema_extra={X_OMIT_DEFAULT: True})
-    min_frequency: CoercedInt = Field(20, ge=20, le=15000)
-    max_frequency: CoercedInt = Field(15000, ge=20, le=15000)
+    min_frequency: CoercedInt = Field(20, ge=0, le=15000)
+    max_frequency: CoercedInt = Field(15000, ge=1, le=15000)
 
 
 class MelbanksConfig(LedFxModel):
     model_config = ConfigDict(extra="allow", frozen=True)
 
-    samples: CoercedInt = Field(24, ge=0, le=100)
+    samples: CoercedInt = Field(24, ge=1, le=100)
     # 1 is infinite power (melbank.py), below 0 the response inverts.
     peak_isolation: CoercedFloat = Field(0.4, ge=0.0, le=0.99)
     coeffs_type: Literal[

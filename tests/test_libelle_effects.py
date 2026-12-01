@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from typing import Protocol, TypeVar
 
 import numpy as np
+import pytest
 
 from ledfx.configuration.models import Scene, VirtualConfig
 from ledfx.configuration.plugin import PluginConfig
@@ -530,3 +531,152 @@ def test_tube_in_place_color_updates_and_independent_flash_brightness() -> None:
     eff_bp.render()
     assert eff_bp.pixels is not None
     assert np.allclose(eff_bp.pixels[0], [0.0, 255.0, 0.0], atol=1.0)
+
+
+def test_tube_beat_flash_zero_brightness_overlays_preserve_lit_base() -> None:
+    expected_base = np.array([51.0 * 0.8, 102.0 * 0.8, 255.0 * 0.8])
+    eff = _bind_effect(
+        TubeBeatFlashEffect,
+        216,
+        {
+            "base_color": "#3366ff",
+            "base_brightness": 0.8,
+            "base_pulse": 0.0,
+            "flash_color": "#ff0000",
+            "alt_flash_color": True,
+            "flash_alt_color": "#00ff00",
+            "flash_brightness": 0.0,
+            "trigger_source": "beat",
+            "min_beat_gap": 0.04,
+            "flash_2_enabled": True,
+            "flash_2_color": "#ff00ff",
+            "flash_2_brightness": 0.0,
+            "flash_2_element": "ring",
+            "flash_2_trigger": "highs",
+            "flash_2_count": 2,
+            "flash_2_min_gap": 0.03,
+        },
+    )
+
+    for _ in range(2):
+        eff._last_hit_time = 0.0
+        eff._f2_last_hit_time = 0.0
+        eff.audio_data_updated(_make_audio_stub(low=0.9, high=0.9, onset=True))
+        eff.render()
+        assert np.any(eff._f1_env > 0.0)
+        assert np.any(eff._f2_env > 0.0)
+        assert eff.pixels is not None
+        assert np.allclose(eff.pixels, expected_base[None, :], atol=1e-6)
+
+    # Partial flash_brightness blends toward unscaled white instead of punching dark holes
+    eff_partial = _bind_effect(
+        TubeBeatFlashEffect,
+        216,
+        {
+            "base_color": "#3366ff",
+            "base_brightness": 0.8,
+            "base_pulse": 0.0,
+            "flash_color": "#ffffff",
+            "flash_brightness": 0.25,
+            "trigger_source": "beat",
+            "min_beat_gap": 0.04,
+            "flash_2_enabled": False,
+        },
+    )
+    eff_partial._last_hit_time = 0.0
+    eff_partial.audio_data_updated(_make_audio_stub(low=0.9, high=0.0, onset=True))
+    eff_partial.render()
+    assert eff_partial.pixels is not None
+    assert np.any(eff_partial._f1_env > 0.0)
+    assert np.all(eff_partial.pixels >= expected_base[None, :] - 1e-6)
+    assert float(np.max(eff_partial.pixels[:, 2])) > expected_base[2]
+
+
+def test_tube_band_play_anti_flicker_gate_smoothing_and_sparkle_rate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now_t = [100.0]
+    monkeypatch.setattr("time.monotonic", lambda: now_t[0])
+
+    # 1. Noise gate suppresses quiet band bleed below threshold
+    eff_gate = _bind_effect(
+        TubeBandPlayEffect,
+        72,
+        {
+            "band": "mids",
+            "mode": "pulse",
+            "base_color": "#000000",
+            "base_brightness": 0.0,
+            "color": "#ffffff",
+            "sensitivity": 1.0,
+            "threshold": 0.15,
+            "smoothing": 0.0,
+        },
+    )
+    now_t[0] += 0.016
+    eff_gate.audio_data_updated(_make_audio_stub(mid=0.10))
+    eff_gate.render()
+    assert eff_gate.pixels is not None
+    assert np.allclose(eff_gate.pixels, 0.0)
+
+    # 2. Envelope attack smoothing avoids 1-frame full jump when smoothing > 0
+    eff_smooth = _bind_effect(
+        TubeBandPlayEffect,
+        72,
+        {
+            "band": "mids",
+            "mode": "pulse",
+            "base_color": "#000000",
+            "base_brightness": 0.0,
+            "color": "#ffffff",
+            "sensitivity": 1.0,
+            "threshold": 0.0,
+            "smoothing": 0.6,
+        },
+    )
+    eff_smooth.audio_data_updated(_make_audio_stub(mid=1.0))
+    now_t[0] += 0.016
+    eff_smooth.render()
+    assert eff_smooth.pixels is not None
+    first_val = float(np.mean(eff_smooth.pixels))
+    assert 10.0 < first_val < 180.0
+    for _ in range(25):
+        now_t[0] += 0.016
+        eff_smooth.audio_data_updated(_make_audio_stub(mid=1.0))
+        eff_smooth.render()
+    assert float(np.mean(eff_smooth.pixels)) > 235.0
+
+    # 3. Sparkle rate-limiting + soft sparkle_attack
+    eff_sp = _bind_effect(
+        TubeBandPlayEffect,
+        72,
+        {
+            "band": "highs",
+            "mode": "ring_sparkle",
+            "base_color": "#000000",
+            "base_brightness": 0.0,
+            "color": "#ffffff",
+            "sensitivity": 1.5,
+            "threshold": 0.05,
+            "smoothing": 0.0,
+            "sparkle_rate": 3.0,
+            "sparkle_attack": 0.08,
+        },
+    )
+    eff_sp.audio_data_updated(_make_audio_stub(high=0.9))
+    now_t[0] += 0.016
+    eff_sp.render()
+    lit_after_one_frame = int(np.sum(eff_sp._ring_target > 0.0))
+    # Should trigger at most 1 slot on a single frame (+rise boost < 1), not spam multiple slots per frame
+    assert lit_after_one_frame <= 1
+    assert float(np.max(eff_sp._ring_flash)) <= float(np.max(eff_sp._ring_target)) + 1e-6
+
+    # Over ~0.5s at rate=3.0, additional slots trigger without flooding all 18 rings on every frame
+    for _ in range(30):
+        now_t[0] += 0.016
+        eff_sp.audio_data_updated(_make_audio_stub(high=0.9))
+        eff_sp.render()
+    assert eff_sp.pixels is not None
+    assert float(np.max(eff_sp.pixels)) > 20.0
+    # Ring attack softens initial pop when sparkle_attack > 0
+    assert 1 <= int(np.sum(eff_sp._ring_target > 0.0)) < 18

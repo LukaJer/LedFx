@@ -46,11 +46,35 @@ class TubeBandPlayEffect(TubeEffectBase):
         sensitivity: CoercedFloat = Field(
             1.3, description="Band sensitivity multiplier", ge=0.2, le=3.0
         )
+        threshold: CoercedFloat = Field(
+            0.08,
+            description="Noise-floor gate (ignores quiet band bleed below this level)",
+            ge=0.0,
+            le=0.5,
+        )
+        smoothing: CoercedFloat = Field(
+            0.35,
+            description="Envelope attack smoothing (higher = smoother pulse, less flicker)",
+            ge=0.0,
+            le=1.0,
+        )
         decay: CoercedFloat = Field(
             0.78, description="Envelope / sparkle decay persistence", ge=0.1, le=0.98
         )
         speed: CoercedFloat = Field(
             1.5, description="Animation speed for wave / spin modes", ge=0.1, le=6.0
+        )
+        sparkle_rate: CoercedFloat = Field(
+            6.0,
+            description="Max sparkle triggers per second in ring/band sparkle modes",
+            ge=0.5,
+            le=24.0,
+        )
+        sparkle_attack: CoercedFloat = Field(
+            0.04,
+            description="Soft fade-in seconds for each sparkle hit",
+            ge=0.0,
+            le=0.35,
         )
 
     config = TypedConfig(Config)
@@ -60,10 +84,24 @@ class TubeBandPlayEffect(TubeEffectBase):
         super().on_activate(pixel_count)
         self._band_env = 0.0
         self._beat_env = 0.0
+        self._raw_low = 0.0
+        self._raw_mid = 0.0
+        self._raw_high = 0.0
+        self._band_avg = 0.0
+        self._band_rise = False
+        self._sparkle_accum = 0.0
+        self._last_ring_slot: tuple[int, int] = (-1, -1)
+        self._last_band_slot: tuple[int, int] = (-1, -1)
         self._ring_flash = np.zeros(
             (self._n_tubes, self._segs), dtype=np.float64
         )
+        self._ring_target = np.zeros(
+            (self._n_tubes, self._segs), dtype=np.float64
+        )
         self._band_flash = np.zeros(
+            (self._n_tubes, self._sides), dtype=np.float64
+        )
+        self._band_target = np.zeros(
             (self._n_tubes, self._sides), dtype=np.float64
         )
         self._side_pos = 0.0
@@ -83,13 +121,63 @@ class TubeBandPlayEffect(TubeEffectBase):
         super().config_updated(config)
         self._update_rgb()
 
+    def _selected_band_raw(self) -> float:
+        band = str(self.config.band)
+        if band in ("beat", "bass"):
+            return self._raw_low
+        if band == "highs":
+            return self._raw_high
+        return self._raw_mid
+
     @override
     def audio_data_updated(self, data: object) -> None:
         super().audio_data_updated(data)
+        self._raw_low = max(
+            0.0,
+            float(
+                np.nan_to_num(
+                    np.max(data.lows_power(filtered=True)),  # type: ignore[attr-defined]
+                    nan=0.0,
+                    posinf=1.0,
+                    neginf=0.0,
+                )
+            ),
+        )
+        self._raw_mid = max(
+            0.0,
+            float(
+                np.nan_to_num(
+                    np.max(data.mids_power(filtered=True)),  # type: ignore[attr-defined]
+                    nan=0.0,
+                    posinf=1.0,
+                    neginf=0.0,
+                )
+            ),
+        )
+        self._raw_high = max(
+            0.0,
+            float(
+                np.nan_to_num(
+                    np.max(data.high_power(filtered=True)),  # type: ignore[attr-defined]
+                    nan=0.0,
+                    posinf=1.0,
+                    neginf=0.0,
+                )
+            ),
+        )
         beat_fn = getattr(data, "volume_beat_now", None)
-        if self._onset or (callable(beat_fn) and bool(beat_fn())):
+        beat_hit = self._onset or (callable(beat_fn) and bool(beat_fn()))
+        if beat_hit:
             self._beat_env = 1.0
             self._onset = False
+
+        prev_avg = self._band_avg
+        cur_raw = self._selected_band_raw()
+        self._band_avg = prev_avg * 0.88 + cur_raw * 0.12
+        if (str(self.config.band) == "beat" and beat_hit) or (
+            cur_raw > max(0.12, prev_avg * 1.28)
+        ):
+            self._band_rise = True
 
     def _current_band_level(self, dt: float) -> float:
         sens = float(self.config.sensitivity)
@@ -97,16 +185,88 @@ class TubeBandPlayEffect(TubeEffectBase):
         decay_pow = float(self.config.decay) ** (dt * 24.0)
         self._beat_env *= decay_pow
         if band == "beat":
-            raw = max(self._beat_env, self._low * sens)
-        elif band == "bass":
-            raw = self._low * sens
-        elif band == "highs":
-            raw = self._high * sens
+            raw = max(self._beat_env, self._raw_low * sens)
         else:
-            raw = self._mid * sens
-        clamped = float(np.clip(raw, 0.0, 1.0))
-        self._band_env = max(clamped, self._band_env * decay_pow)
+            raw = self._selected_band_raw() * sens
+
+        thresh = float(self.config.threshold)
+        if raw <= thresh:
+            target = 0.0
+        else:
+            target = float(
+                np.clip((raw - thresh) / max(1e-6, 1.0 - thresh), 0.0, 1.0)
+            )
+
+        smoothing = float(self.config.smoothing)
+        if target >= self._band_env:
+            if smoothing <= 0.01:
+                self._band_env = target
+            else:
+                attack_hz = 45.0 * (0.12**smoothing)
+                alpha = 1.0 - float(np.exp(-dt * attack_hz))
+                self._band_env += (target - self._band_env) * alpha
+        else:
+            self._band_env = max(target, self._band_env * decay_pow)
         return self._band_env
+
+    def _step_sparkle_layer(
+        self,
+        dt: float,
+        lvl: float,
+        decay_pow: float,
+        sub_count: int,
+        cur: np.ndarray,
+        target: np.ndarray,
+        last_slot: tuple[int, int],
+    ) -> tuple[int, int]:
+        target *= decay_pow
+        target[target < 1e-3] = 0.0
+
+        if lvl > 0.05:
+            rate = float(self.config.sparkle_rate)
+            boost = 0.45 if self._band_rise else 0.0
+            self._band_rise = False
+            self._sparkle_accum = min(
+                2.0,
+                self._sparkle_accum + dt * rate * (0.45 + 0.85 * lvl) + boost,
+            )
+            spawns = int(self._sparkle_accum)
+            if spawns > 0:
+                self._sparkle_accum -= spawns
+                slots = [
+                    (t, s)
+                    for t in range(self._n_tubes)
+                    for s in range(sub_count)
+                ]
+                amp = 0.55 + 0.45 * lvl
+                for _ in range(spawns):
+                    if len(slots) > 1 and last_slot in slots:
+                        pool = [sl for sl in slots if sl != last_slot]
+                        chosen = self._rng.choice(pool)
+                    else:
+                        chosen = self._rng.choice(slots)
+                    last_slot = chosen
+                    t_idx, sub_idx = chosen
+                    target[t_idx, sub_idx] = min(
+                        1.0, max(float(target[t_idx, sub_idx]), amp)
+                    )
+        else:
+            self._band_rise = False
+            self._sparkle_accum = 0.0
+
+        attack = float(self.config.sparkle_attack)
+        if attack <= 0.005:
+            cur[...] = target
+        else:
+            rising = target > cur
+            if np.any(rising):
+                step = min(1.0, dt / attack)
+                cur[rising] += (target[rising] - cur[rising]) * step
+            falling = ~rising
+            if np.any(falling):
+                cur[falling] = target[falling]
+            cur[cur < 1e-3] = 0.0
+        return last_slot
 
     @override
     def render(self) -> None:
@@ -116,7 +276,7 @@ class TubeBandPlayEffect(TubeEffectBase):
         mode = str(self.config.mode)
         decay_pow = float(self.config.decay) ** (dt * 24.0)
 
-        self._phase += dt * spd * (0.5 + 1.4 * lvl)
+        self._phase = (self._phase + dt * spd * (0.5 + 1.4 * lvl)) % 1.0
         blend = np.zeros(self._grid.shape, dtype=np.float64)
 
         if mode == "pulse":
@@ -127,28 +287,26 @@ class TubeBandPlayEffect(TubeEffectBase):
             ring_blend = np.clip(reach - segs, 0.0, 1.0)
             blend[:, :, :] = ring_blend[None, None, :]
         elif mode == "ring_sparkle":
-            self._ring_flash *= decay_pow
-            self._ring_flash[self._ring_flash < 1e-3] = 0.0
-            if lvl > 0.08:
-                count = max(1, int(lvl * self._n_tubes * 1.5))
-                for _ in range(count):
-                    t = self._rng.randrange(self._n_tubes)
-                    g = self._rng.randrange(self._segs)
-                    self._ring_flash[t, g] = min(
-                        1.0, max(self._ring_flash[t, g], 0.55 + 0.45 * lvl)
-                    )
+            self._last_ring_slot = self._step_sparkle_layer(
+                dt,
+                lvl,
+                decay_pow,
+                self._segs,
+                self._ring_flash,
+                self._ring_target,
+                self._last_ring_slot,
+            )
             blend[:, :, :] = self._ring_flash[:, None, :]
         elif mode == "band_sparkle":
-            self._band_flash *= decay_pow
-            self._band_flash[self._band_flash < 1e-3] = 0.0
-            if lvl > 0.08:
-                count = max(1, int(lvl * self._n_tubes))
-                for _ in range(count):
-                    t = self._rng.randrange(self._n_tubes)
-                    s = self._rng.randrange(self._sides)
-                    self._band_flash[t, s] = min(
-                        1.0, max(self._band_flash[t, s], 0.55 + 0.45 * lvl)
-                    )
+            self._last_band_slot = self._step_sparkle_layer(
+                dt,
+                lvl,
+                decay_pow,
+                self._sides,
+                self._band_flash,
+                self._band_target,
+                self._last_band_slot,
+            )
             blend[:, :, :] = self._band_flash[:, :, None]
         elif mode == "ring_wave":
             segs = np.arange(self._segs, dtype=np.float64) / max(1, self._segs)

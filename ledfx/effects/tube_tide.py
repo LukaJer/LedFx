@@ -419,12 +419,13 @@ class TubeTideEffect(AudioReactiveEffect):
         )
 
         self._update_accent(now, dt, n, sides, segs)
+        acc_bri = float(self.config.accent_brightness)
         acc_w = np.clip(self._acc_cur, 0.0, 1.0)
-        if np.any(acc_w > 0.0):
-            accent = self._accent_rgb * float(self.config.accent_brightness)
+        if acc_bri > 0.0 and np.any(acc_w > 0.0):
+            acc_w4 = acc_w[..., None] * acc_bri
             grid_rgb = (
-                grid_rgb * (1.0 - acc_w[..., None])
-                + accent[None, None, None, :] * acc_w[..., None]
+                grid_rgb * (1.0 - acc_w4)
+                + self._accent_rgb[None, None, None, :] * acc_w4
             )
 
         flat_rgb = grid_rgb.reshape(-1, 3)

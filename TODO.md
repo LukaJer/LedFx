@@ -13,6 +13,7 @@
 - [ ] **Show gradient in effect settings only when needed** *(Low)*
 - [ ] **Check Target & Hit controls** *(Low)* — Hold-to-FX pads & active-virtual filtering implemented; hardware verification still open
 - [ ] **Separate Palette / Speed / Brightness controls per layer (Main, Background, Flash)** *(Medium)* — independent controls for Main elements, Background (`background_color`, `background_brightness`, `bg_reactive_*`), and Flash/Beat (`beat_flash`, `flash_color`, `strobe_color`, `sparks_color`, `hit_color`), adapting to the active effect schema (`ledfx-control.html`, `ledfx_control/*`)
+- [ ] **Break Hit button (Buildup / Breakdown strip-back)** *(Medium)* — momentary or latched pad that keeps ambient/core elements of the active scene running while muting high-energy layers/hits before a drop (see [IDEAS.md](IDEAS.md#break-hit-button-buildup--breakdown-strip-back))
 
 ## Scenes, Layouts & Setups
 - [x] Scene tab (`#pane-scenes` Scene Editor & Creator)
@@ -31,6 +32,7 @@
 - [ ] **Check sound-to-light algorithm** *(Medium · needs live audio testing)*
 - [ ] **Improve BPM detection** *(Medium)* — `aubio.tempo` still reads ~40 BPM too high on live tracks even with 160 Hz LPF + confidence/median smoothing (`AudioAnalysisSource.detected_bpm`); Tap is default in `/control` (`#autoBpmBtn`)
 - [ ] **Fix effects that struggle with fast music** *(Medium)*
+- [ ] **Investigate `tube_band_play` / scene not responding to mids & highs** *(Medium)* — check `filtered=True` band power levels and `threshold`/`smoothing` scaling on `mids`/`highs` in live audio
 - [ ] **Energy/bass strength effect on effect speed** *(Low)*
 - [ ] **RGBW support** *(Medium)*
 

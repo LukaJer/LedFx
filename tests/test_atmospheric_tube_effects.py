@@ -321,3 +321,76 @@ def test_atmospheric_in_place_color_updates() -> None:
     eff_halo.render()
     assert eff_halo.pixels is not None
     assert np.allclose(eff_halo.pixels[0], [51.0 * 0.8, 102.0 * 0.8, 255.0 * 0.8], atol=1.0)
+
+
+def test_atmospheric_zero_brightness_overlays_preserve_lit_base() -> None:
+    expected_base = np.array([255.0 * 0.8, 128.0 * 0.8, 64.0 * 0.8])
+
+    # TubeTideEffect: accent_brightness=0.0 must not darken lit base/tide layer
+    eff_tide = _bind_effect(
+        TubeTideEffect,
+        216,
+        {
+            "base_color": "#ff8040",
+            "base_brightness": 0.8,
+            "tide_color": "#ff8040",
+            "tide_brightness": 0.8,
+            "accent_enabled": True,
+            "accent_color": "#00ff00",
+            "accent_brightness": 0.0,
+            "accent_band": "beat",
+            "accent_attack": 0.02,
+        },
+    )
+    eff_tide._last_acc_hit = 0.0
+    eff_tide.audio_data_updated(_make_audio_stub(low=0.9, high=0.9, onset=True))
+    eff_tide._last_time -= 0.05
+    eff_tide.render()
+    assert np.any(eff_tide._acc_cur > 0.0)
+    assert eff_tide.pixels is not None
+    assert np.allclose(eff_tide.pixels, expected_base[None, :], atol=1e-6)
+
+    # TubeEchoEffect: ripple_brightness=0.0 must not darken lit base layer when ripples spawn
+    eff_echo_rip = _bind_effect(
+        TubeEchoEffect,
+        216,
+        {
+            "base_color": "#ff8040",
+            "base_brightness": 0.8,
+            "base_pulse": 0.0,
+            "ripple_trigger": "auto_slow",
+            "ripple_brightness": 0.0,
+            "bloom_enabled": False,
+        },
+    )
+    eff_echo_rip._last_ripple_time = 0.0
+    eff_echo_rip.render()
+    eff_echo_rip._last_time -= 0.1
+    eff_echo_rip.render()
+    assert len(eff_echo_rip._ripples) > 0
+    assert eff_echo_rip.pixels is not None
+    assert np.allclose(eff_echo_rip.pixels, expected_base[None, :], atol=1e-6)
+
+    # TubeEchoEffect: bloom_brightness=0.0 must not darken lit base layer when blooms trigger
+    eff_echo_bloom = _bind_effect(
+        TubeEchoEffect,
+        216,
+        {
+            "base_color": "#ff8040",
+            "base_brightness": 0.8,
+            "base_pulse": 0.0,
+            "ripple_trigger": "highs",
+            "ripple_brightness": 0.0,
+            "bloom_enabled": True,
+            "bloom_trigger": "beat",
+            "bloom_brightness": 0.0,
+            "bloom_attack": 0.05,
+        },
+    )
+    eff_echo_bloom._last_bloom_time = 0.0
+    eff_echo_bloom.audio_data_updated(_make_audio_stub(low=0.9, mid=0.9, onset=True))
+    eff_echo_bloom._last_time -= 0.05
+    eff_echo_bloom.render()
+    assert np.any(eff_echo_bloom._bloom_cur > 0.0)
+    assert eff_echo_bloom.pixels is not None
+    assert np.allclose(eff_echo_bloom.pixels, expected_base[None, :], atol=1e-6)

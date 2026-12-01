@@ -696,9 +696,14 @@ const EFFECT_FIELD_LAYOUTS = {
       base_color: 'Base Color',
       base_brightness: 'Base Bri',
       color: 'Active Color',
+      threshold: 'Noise Gate',
+      smoothing: 'Pulse Smooth',
+      sparkle_rate: 'Sparkle Rate',
+      sparkle_attack: 'Sparkle Attack',
     },
     groups: [
-      { title: 'Band & Motion', sub: 'frequency band & ring/side pattern', keys: ['band', 'mode', 'sensitivity', 'decay', 'speed'] },
+      { title: 'Band & Motion', sub: 'frequency band, gating & ring/side pattern', keys: ['band', 'mode', 'sensitivity', 'threshold', 'smoothing', 'decay', 'speed'] },
+      { title: 'Sparkle', sub: 'rate & fade-in for ring/band sparkle modes', keys: ['sparkle_rate', 'sparkle_attack'] },
       { title: 'Colors', sub: 'two-color resting to active blend', keys: ['base_color', 'base_brightness', 'color'] },
       { title: 'Output', sub: 'virtual post-processing', keys: ['mirror', 'flip', 'blur', 'brightness'] },
     ],
@@ -974,6 +979,7 @@ function wireEffectFields(container, draftMap, livePush){
       if(virtualsCache[vid]?.effect?.config) virtualsCache[vid].effect.config[key] = newVal;
       const send = () => {
         const draft = draftMap[vid];
+        if(!draft) return;
         return api(`/virtuals/${vid}/effects`, {method:'PUT', body: JSON.stringify({type: draft.type, config:{[key]: newVal}})})
           .catch(() => api(`/virtuals/${vid}/effects`, {method:'POST', body: JSON.stringify({type: draft.type, config: draft.config})}))
           .then(() => {

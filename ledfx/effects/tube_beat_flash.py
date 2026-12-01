@@ -572,32 +572,43 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             self._base_beat_env = 0.0
         rest = self._base_rgb * base_bri
 
+        n = max(1, self._n_tubes)
+        sides = max(1, self._sides)
+        segs = max(1, self._segs)
+        grid_rgb = np.broadcast_to(
+            rest[None, None, None, :], (n, sides, segs, 3)
+        ).copy()
+
         flash1_bri = float(self.config.flash_brightness)
         flash2_bri = float(self.config.flash_2_brightness)
-        flash1 = self._flash_rgb * flash1_bri
-        flash1_alt = self._flash_alt_rgb * flash1_bri
-        flash2 = self._flash2_rgb * flash2_bri
         curve = float(self.config.decay_curve)
 
-        profile = self._style_profile()[None, None, :]
-        f1_raw = np.clip(self._f1_env, 0.0, 1.0)
-        f1_shaped = np.where(f1_raw > 0.0, f1_raw**curve, 0.0)
-        if f1_element != "ring":
-            f1_w = np.clip(f1_shaped * profile, 0.0, 1.0)
-        else:
-            f1_w = f1_shaped
-
-        target1 = np.where(
-            self._f1_color_idx[..., None] == 1,
-            flash1_alt[None, None, None, :],
-            flash1[None, None, None, :],
-        )
-        grid_rgb = rest[None, None, None, :] * (1.0 - f1_w[..., None]) + target1 * f1_w[..., None]
+        if flash1_bri > 0.0 and np.any(self._f1_env > 0.0):
+            profile = self._style_profile()[None, None, :]
+            f1_raw = np.clip(self._f1_env, 0.0, 1.0)
+            f1_shaped = np.where(f1_raw > 0.0, f1_raw**curve, 0.0)
+            if f1_element != "ring":
+                f1_w = np.clip(f1_shaped * profile, 0.0, 1.0)
+            else:
+                f1_w = f1_shaped
+            if np.any(f1_w > 0.0):
+                f1_w4 = f1_w[..., None] * flash1_bri
+                target1 = np.where(
+                    self._f1_color_idx[..., None] == 1,
+                    self._flash_alt_rgb[None, None, None, :],
+                    self._flash_rgb[None, None, None, :],
+                )
+                grid_rgb = grid_rgb * (1.0 - f1_w4) + target1 * f1_w4
 
         f2_raw = np.clip(self._f2_env, 0.0, 1.0)
-        if np.any(f2_raw > 0.0):
-            f2_w = np.where(f2_raw > 0.0, f2_raw**curve, 0.0)[..., None]
-            grid_rgb = grid_rgb * (1.0 - f2_w) + flash2[None, None, None, :] * f2_w
+        if flash2_bri > 0.0 and np.any(f2_raw > 0.0):
+            f2_w = (
+                np.where(f2_raw > 0.0, f2_raw**curve, 0.0)[..., None] * flash2_bri
+            )
+            grid_rgb = (
+                grid_rgb * (1.0 - f2_w)
+                + self._flash2_rgb[None, None, None, :] * f2_w
+            )
 
         flat_rgb = grid_rgb.reshape(-1, 3)
         if len(flat_rgb) == self.pixel_count:

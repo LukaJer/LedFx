@@ -49,7 +49,8 @@ async function connect(){
     const info = await api('/info');
     setConnected(true); wsSeen=0; connectWS();
     toast(`Connected to ${info.name} ${info.version}`);
-    await Promise.all([loadSchema(), loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(), loadDevices()]);
+    await loadSchema();
+    await Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(), loadDevices()]);
     renderScenes();
     if(typeof refreshSceneDesignerIfVisible === 'function') refreshSceneDesignerIfVisible();
   }catch(e){

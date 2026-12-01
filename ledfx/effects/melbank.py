@@ -1,4 +1,5 @@
 import logging
+import threading
 
 # import time
 from collections import namedtuple
@@ -389,122 +390,184 @@ class Melbanks:
     def __init__(self, ledfx, audio, config):
         self._ledfx = ledfx
         self._audio = audio
+        self._lock = threading.RLock()
         self.update_config(config)
         self.dev_enabled = self._ledfx.dev_enabled()
 
     def update_config(self, config):
-        self.melbanks_config = MelbanksConfig.model_validate(config)
+        melbanks_config = MelbanksConfig.model_validate(config)
         # Global settings every melbank is built with; not editable per melbank,
         # so they are stripped from the melbank_collection config below.
-        global_settings = self.melbanks_config.model_dump(
+        global_settings = melbanks_config.model_dump(
             include={"samples", "peak_isolation", "coeffs_type"}
         )
-        self.melbank_collection = [
-            {"id": entry.id, "config": entry.config.model_dump()}
-            for entry in self._ledfx.config.melbank_collection
-        ]
-        # set up the melbanks
-        self.melbank_processors = []
+        with self._lock:
+            existing_collection = [
+                {"id": entry.id, "config": entry.config.model_dump()}
+                for entry in self._ledfx.config.melbank_collection
+            ]
 
-        if not self.melbank_collection:  # if melbank_configs is empty
-            for i, freq in enumerate(self.melbanks_config.max_frequencies):
+        max_freqs = melbanks_config.max_frequencies
+        min_freq = melbanks_config.min_frequency
+
+        melbank_collection = []
+        cleaned_melbank_collection = []
+        melbank_processors = []
+
+        for i, freq in enumerate(max_freqs):
+            effective_max = max(1, freq)
+            effective_min = min(min_freq, max(0, effective_max - 1))
+            if i < len(existing_collection):
+                entry = existing_collection[i]
+                melbank_id = entry["id"]
+                base_config = dict(entry["config"])
+                base_config["min_frequency"] = effective_min
+                base_config["max_frequency"] = effective_max
+                melbank_config = {**base_config, **global_settings}
+                _LOGGER.debug("Melbank %s loaded from config.", melbank_id)
+            else:
                 melbank_config = {
                     **self.DEFAULT_MELBANK_CONFIG,
                     "name": f"Melbank {i}",
-                    "max_frequency": freq,
+                    "min_frequency": effective_min,
+                    "max_frequency": effective_max,
                     **global_settings,
                 }
                 melbank_id = generate_id(melbank_config["name"])
-                melbank = Melbank(self._audio, melbank_config)
-                self.melbank_processors.append(melbank)
-                self.melbank_collection.append(
-                    {"id": melbank_id, "config": melbank_config}
-                )
                 _LOGGER.debug("Melbank %s created from default config.", i)
-        else:  # if melbank_configs is not empty
-            for melbank in self.melbank_collection:
-                melbank_id = melbank["id"]
-                # Load the individual melbank config
-                melbank_config = melbank["config"]
-                # Apply the global melbanks_config to the individual melbank_config
-                melbank_config.update(global_settings)
-                melbank = Melbank(self._audio, melbank_config)
-                self.melbank_processors.append(melbank)
-                _LOGGER.debug("Melbank %s loaded from config.", melbank_id)
 
-        self.cleaned_melbank_collection = [
-            {
-                "id": melbank["id"],
-                "config": {
-                    k: v
-                    for k, v in melbank["config"].items()
-                    if k not in global_settings
-                },
-            }
-            for melbank in self.melbank_collection
-        ]
+            melbank = Melbank(self._audio, melbank_config)
+            melbank_processors.append(melbank)
+            melbank_collection.append(
+                {"id": melbank_id, "config": melbank_config}
+            )
+            cleaned_melbank_collection.append(
+                {
+                    "id": melbank_id,
+                    "config": {
+                        k: v
+                        for k, v in melbank_config.items()
+                        if k not in global_settings
+                    },
+                }
+            )
 
-        self._ledfx.config.melbank_collection = [
+        validated_collection = [
             MelbankCollectionEntry.model_validate(entry)
-            for entry in self.cleaned_melbank_collection
+            for entry in cleaned_melbank_collection
         ]
-        # Shared, not copied: MelbanksConfig is frozen.
-        self._ledfx.config.melbanks = self.melbanks_config
         # some useful info that will be accessed faster as variables
-        self.mel_count = len(self.melbanks_config.max_frequencies)
-        self.mel_len = self.melbanks_config.samples
+        mel_count = len(max_freqs)
+        mel_len = melbanks_config.samples
         # set up melbank data buffers.
         # these are stored as numpy arrays in a tuple to allow direct access to the buffers
-        self.melbanks = tuple(np.zeros(self.mel_len) for _ in range(self.mel_count))
-        self.melbanks_filtered = tuple(
-            np.zeros(self.mel_len) for _ in range(self.mel_count)
-        )
-        self.minimum_volume = self._audio._config.min_volume
-        if getattr(self._audio, "melbanks", None) is self:
-            update_mels = getattr(self._audio, "_update_melbank_freq_indexes", None)
-            if callable(update_mels):
-                update_mels()
-            else:
-                update_beat = getattr(self._audio, "_update_beat_freq_indexes", None)
-                if callable(update_beat):
-                    update_beat()
+        melbanks = tuple(np.zeros(mel_len) for _ in range(mel_count))
+        melbanks_filtered = tuple(np.zeros(mel_len) for _ in range(mel_count))
+        minimum_volume = self._audio._config.min_volume
+
+        with self._lock:
+            self.melbanks_config = melbanks_config
+            self.melbank_collection = melbank_collection
+            self.melbank_processors = melbank_processors
+            self.cleaned_melbank_collection = cleaned_melbank_collection
+            self._ledfx.config.melbank_collection = validated_collection
+            # Shared, not copied: MelbanksConfig is frozen.
+            self._ledfx.config.melbanks = melbanks_config
+            self.mel_count = mel_count
+            self.mel_len = mel_len
+            self.melbanks = melbanks
+            self.melbanks_filtered = melbanks_filtered
+            self.minimum_volume = minimum_volume
+            if getattr(self._audio, "melbanks", None) is self:
+                update_mels = getattr(
+                    self._audio, "_update_melbank_freq_indexes", None
+                )
+                if callable(update_mels):
+                    update_mels()
+                else:
+                    update_beat = getattr(
+                        self._audio, "_update_beat_freq_indexes", None
+                    )
+                    if callable(update_beat):
+                        update_beat()
+
         virtuals = getattr(self._ledfx, "virtuals", None)
         if virtuals is not None and hasattr(virtuals, "values"):
             for virtual in virtuals.values():
-                eff = getattr(virtual, "active_effect", None)
-                clear_props = getattr(eff, "clear_melbank_freq_props", None)
-                if callable(clear_props):
-                    clear_props()
+                for attr in ("active_effect", "_transition_effect"):
+                    eff = getattr(virtual, attr, None)
+                    clear_props = getattr(
+                        eff, "clear_melbank_freq_props", None
+                    )
+                    if callable(clear_props):
+                        clear_props()
 
     def __call__(self):
         # fastest way i could think of.
         # melbank function is directly referenced by the self.melbanks tuple.
         # melbank function is given the data buffer to operate directly on
         # rather than returning and assigning the data.
-        frequency_domain = self._audio._frequency_domain
-        # Only do the melbank processing if the volume is above the threshold
-        volume_threshold = self._audio.volume(filtered=True) > self.minimum_volume
+        with self._lock:
+            procs = self.melbank_processors
+            if not procs:
+                return
+            mels = self.melbanks
+            mels_filtered = self.melbanks_filtered
+            min_vol = self.minimum_volume
 
-        if volume_threshold:
-            for i, proc in enumerate(self.melbank_processors):
-                proc(
-                    frequency_domain,
-                    self.melbanks[i],
-                    self.melbanks_filtered[i],
+            frequency_domain = self._audio._frequency_domain
+            # Only do the melbank processing if the volume is above the threshold
+            volume_threshold = self._audio.volume(filtered=True) > min_vol
+
+            if volume_threshold:
+                for i, proc in enumerate(procs):
+                    if i >= len(mels) or i >= len(mels_filtered):
+                        break
+                    proc(
+                        frequency_domain,
+                        mels[i],
+                        mels_filtered[i],
+                    )
+            else:
+                for melbank in mels:
+                    melbank[:] = 0
+                for melbank_filtered in mels_filtered:
+                    melbank_filtered[:] = 0
+
+            if self.dev_enabled:
+                for i in range(len(procs)):
+                    self.send_melbank_event(
+                        i, procs=procs, mels_filtered=mels_filtered
+                    )
+            else:
+                self.send_melbank_event(
+                    len(procs) - 1, procs=procs, mels_filtered=mels_filtered
                 )
-        else:
-            for melbank in self.melbanks:
-                melbank[:] = 0
-            for melbank_filtered in self.melbanks_filtered:
-                melbank_filtered[:] = 0
 
-        if self.dev_enabled:
-            for i in range(len(self.melbank_processors)):
-                self.send_melbank_event(i)
-        else:
-            self.send_melbank_event(len(self.melbank_processors) - 1)
+    def send_melbank_event(
+        self,
+        i: int,
+        procs: list[Melbank] | tuple[Melbank, ...] | None = None,
+        mels_filtered: tuple[np.ndarray, ...] | None = None,
+    ) -> None:
+        with self._lock:
+            if procs is None:
+                procs = self.melbank_processors
+            if mels_filtered is None:
+                mels_filtered = self.melbanks_filtered
+            if not (0 <= i < len(procs) and i < len(mels_filtered)):
+                return
+            proc = procs[i]
+            mel_filtered = mels_filtered[i]
+            mel_freqs = proc.melbank_frequencies
+            mel_gain_obj = getattr(proc, "mel_gain", None)
+            mel_gain_val = getattr(mel_gain_obj, "value", None)
+            mel_gain = (
+                round(float(mel_gain_val), 2)
+                if mel_gain_val is not None
+                else None
+            )
 
-    def send_melbank_event(self, i):
         bpm = None
         detected_bpm_fn = getattr(self._audio, "detected_bpm", None)
         if callable(detected_bpm_fn):
@@ -521,16 +584,6 @@ class Melbanks:
         agc_gain = None
         if getattr(self._audio._config, "autogain", False):
             agc_gain = round(float(getattr(self._audio, "_auto_scale", 1.0)), 2)
-        proc = (
-            self.melbank_processors[i]
-            if 0 <= i < len(self.melbank_processors)
-            else None
-        )
-        mel_gain_obj = getattr(proc, "mel_gain", None) if proc is not None else None
-        mel_gain_val = getattr(mel_gain_obj, "value", None)
-        mel_gain = (
-            round(float(mel_gain_val), 2) if mel_gain_val is not None else None
-        )
         vol_val = self._audio.volume(filtered=True)
         volume = round(float(vol_val), 2) if vol_val is not None else None
         energy_state_fn = getattr(self._audio, "energy_state", None)
@@ -553,8 +606,8 @@ class Melbanks:
         self._ledfx.events.fire_event(
             GraphUpdateEvent(
                 f"melbank_{i}",
-                self.melbanks_filtered[i],
-                self.melbank_processors[i].melbank_frequencies,
+                mel_filtered,
+                mel_freqs,
                 bpm=bpm,
                 agc_gain=agc_gain,
                 mel_gain=mel_gain,

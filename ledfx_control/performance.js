@@ -95,10 +95,26 @@ function renderPalettes(){
   }));
 }
 function toGradientString(colors){
-  const n = colors.length;
-  const stops = colors.map((hex,i)=>{
-    const r=parseInt(hex.slice(1,3),16), g=parseInt(hex.slice(3,5),16), b=parseInt(hex.slice(5,7),16);
-    const pct = n===1?0:(i/(n-1)*100).toFixed(2);
+  const list = Array.isArray(colors) && colors.length ? colors : ['#ffffff'];
+  const n = list.length;
+  const stops = list.map((c, i) => {
+    const s = String(c ?? '').trim();
+    let r = 255, g = 255, b = 255;
+    let m = /^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/i.exec(s);
+    if(m){
+      r = parseInt(m[1].slice(0, 2), 16);
+      g = parseInt(m[1].slice(2, 4), 16);
+      b = parseInt(m[1].slice(4, 6), 16);
+    }else if((m = /^#([0-9a-f]{3})$/i.exec(s))){
+      r = parseInt(m[1][0] + m[1][0], 16);
+      g = parseInt(m[1][1] + m[1][1], 16);
+      b = parseInt(m[1][2] + m[1][2], 16);
+    }else if((m = /^rgba?\(\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)(?:\s*,\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+))?\s*\)$/i.exec(s))){
+      r = Math.max(0, Math.min(255, Math.round(Number(m[1]))));
+      g = Math.max(0, Math.min(255, Math.round(Number(m[2]))));
+      b = Math.max(0, Math.min(255, Math.round(Number(m[3]))));
+    }
+    const pct = n === 1 ? 0 : (i / (n - 1) * 100).toFixed(2);
     return `rgb(${r}, ${g}, ${b}) ${pct}%`;
   }).join(', ');
   return `linear-gradient(90deg, ${stops})`;
@@ -1217,7 +1233,8 @@ function connectWS(){
     if(previewLive) syncVisSubscription();
     if(wsWasDropped){
       wsWasDropped=false;
-      Promise.all([loadSchema(), loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(), loadDevices()])
+      loadSchema()
+        .then(() => Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(), loadDevices()]))
         .then(()=>{ if(typeof refreshSceneDesignerIfVisible === 'function') refreshSceneDesignerIfVisible(); })
         .catch(()=>{});
     }
@@ -1545,7 +1562,11 @@ const PURE_COLORS = [
 ];
 let purePopoverEl = null;
 function closePureColorPopover(){
-  if(purePopoverEl){ purePopoverEl.remove(); purePopoverEl = null; }
+  if(purePopoverEl){
+    purePopoverEl._cleanup?.();
+    purePopoverEl.remove();
+    purePopoverEl = null;
+  }
 }
 document.addEventListener('pointerdown', e => {
   if(purePopoverEl && !purePopoverEl.contains(e.target)) closePureColorPopover();
@@ -1575,15 +1596,48 @@ function openPureColorPopover(anchorEl, currentHex, onPick){
   pop.style.left = left + 'px';
   pop.style.top = top + 'px';
 
+  let liveTimer = 0, lastLiveAt = 0, pendingHex = null;
+  const clearLiveTimer = () => {
+    if(liveTimer){ clearTimeout(liveTimer); liveTimer = 0; }
+    pendingHex = null;
+  };
+  pop._cleanup = clearLiveTimer;
   pop.addEventListener('pointerdown', e => e.stopPropagation());
   pop.querySelector('[data-pop-close]')?.addEventListener('click', closePureColorPopover);
   pop.querySelectorAll('.pure-swatch').forEach(sw => sw.addEventListener('click', () => {
-    onPick(sw.dataset.hex);
+    clearLiveTimer();
+    onPick(sw.dataset.hex, false);
     closePureColorPopover();
   }));
   const cust = pop.querySelector('[data-pop-custom]');
-  cust?.addEventListener('input', () => onPick(cust.value));
-  cust?.addEventListener('change', () => { onPick(cust.value); closePureColorPopover(); });
+  cust?.addEventListener('input', () => {
+    const val = cust.value;
+    const now = performance.now();
+    const elapsed = now - lastLiveAt;
+    if(elapsed >= 75){
+      clearLiveTimer();
+      lastLiveAt = now;
+      onPick(val, true);
+    }else{
+      pendingHex = val;
+      if(!liveTimer){
+        liveTimer = setTimeout(() => {
+          liveTimer = 0;
+          const next = pendingHex;
+          pendingHex = null;
+          if(next != null && purePopoverEl === pop){
+            lastLiveAt = performance.now();
+            onPick(next, true);
+          }
+        }, 75 - elapsed);
+      }
+    }
+  });
+  cust?.addEventListener('change', () => {
+    clearLiveTimer();
+    onPick(cust.value, false);
+    closePureColorPopover();
+  });
 }
 
 const deckFullColor = {};
@@ -1600,14 +1654,14 @@ $('#fullColorBtn')?.addEventListener('click', e => {
   e.stopPropagation();
   const z = activeDeckId || mainTargetZone || undefined;
   const curHex = (z ? deckFullColor[z] : globalFullColor) || curPalette?.colors?.[0] || '#ff0000';
-  openPureColorPopover(e.currentTarget, curHex, hex => {
+  openPureColorPopover(e.currentTarget, curHex, (hex, isLiveInput) => {
     const pal = { name: `Full ${hex}`, colors: [hex, hex, hex, hex] };
     if(z) deckFullColor[z] = hex;
     else globalFullColor = hex;
     if(activeDeckId) getDeckCycle(activeDeckId).pal = pal;
-    multiPreviewKey = '';
+    if(!isLiveInput) multiPreviewKey = '';
     syncFullColorUI();
-    applyPalette(pal, false, z);
+    applyPalette(pal, !!isLiveInput, z);
   });
 });
 
