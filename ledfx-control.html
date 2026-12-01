@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LedFx Control</title>
-<link rel="stylesheet" href="ledfx_control/control.css?v=sd15">
+<link rel="stylesheet" href="ledfx_control/control.css?v=sd18">
 </head>
 <body>
 <div class="top-energy" title="Audio Energy"><i id="eFill"></i></div>
@@ -424,6 +424,27 @@
         <input type="range" id="audioMinVolSlider" min="0.0" max="1.0" step="0.02" value="0.2" title="Silence volume threshold">
         <span class="ac-val" id="audioMinVolVal">0.20</span>
       </div>
+      <div class="audio-ctrl">
+        <span class="ac-lbl">Scale</span>
+        <select id="melCoeffSel" title="Melbank frequency distribution curve">
+          <option value="log_bass">Log Bass (Fine Lows)</option>
+          <option value="matt_mel">Matt Mel</option>
+          <option value="bark">Bark</option>
+          <option value="triangle">Triangle</option>
+          <option value="scott_mel">Scott Mel</option>
+          <option value="mel">Mel</option>
+          <option value="htk">HTK</option>
+        </select>
+      </div>
+      <div class="audio-ctrl">
+        <span class="ac-lbl">Bins</span>
+        <select id="melSamplesSel" title="Number of frequency bins in each melbank">
+          <option value="24">24</option>
+          <option value="32">32</option>
+          <option value="48">48</option>
+          <option value="64">64</option>
+        </select>
+      </div>
     </div>
     <div class="spec-wrap">
       <canvas id="specCanvas"></canvas>
@@ -659,12 +680,12 @@
 
 <div class="toast" id="toast"></div>
 
-<script defer src="ledfx_control/core.js?v=sd15"></script>
-<script defer src="ledfx_control/scenes-virtuals.js?v=sd15"></script>
-<script defer src="ledfx_control/performance.js?v=sd15"></script>
-<script defer src="ledfx_control/audio-eq.js?v=sd15"></script>
-<script defer src="ledfx_control/previews.js?v=sd15"></script>
-<script defer src="ledfx_control/hype-drop.js?v=sd15"></script>
-<script defer src="ledfx_control/scene-designer.js?v=sd15"></script>
+<script defer src="ledfx_control/core.js?v=sd18"></script>
+<script defer src="ledfx_control/scenes-virtuals.js?v=sd18"></script>
+<script defer src="ledfx_control/performance.js?v=sd18"></script>
+<script defer src="ledfx_control/audio-eq.js?v=sd18"></script>
+<script defer src="ledfx_control/previews.js?v=sd18"></script>
+<script defer src="ledfx_control/hype-drop.js?v=sd18"></script>
+<script defer src="ledfx_control/scene-designer.js?v=sd18"></script>
 </body>
 </html>

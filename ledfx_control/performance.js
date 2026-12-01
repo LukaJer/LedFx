@@ -127,6 +127,13 @@ function buildColorPatch(effType, effConfig, colors, opts){
   const vFlash2 = seq.length >= 4
     ? (roleMap === 'accent' ? seq[1] : seq[seq.length - 2])
     : (seq.length === 3 ? seq[1] : vFlash);
+  const vBody = seq.length >= 3
+    ? (roleMap === 'accent' ? seq[1] : seq[seq.length - 2])
+    : vFlash;
+  const vAccent = vFlash;
+  const vMid = seq.length >= 4
+    ? (roleMap === 'accent' ? seq[seq.length - 2] : seq[1])
+    : (seq.length === 3 ? seq[1] : vFlash);
   const grad = toGradientString(roleMap === 'reverse' ? [...colors].reverse() : colors);
   const patch = {};
   if(has('gradient')) patch.gradient = grad;
@@ -162,14 +169,14 @@ function buildColorPatch(effType, effConfig, colors, opts){
   if(has('flash_color')) patch.flash_color = vFlash;
   if(has('flash_alt_color')) patch.flash_alt_color = vAlt;
   if(has('flash_2_color')) patch.flash_2_color = vFlash2;
-  if(has('tide_color')) patch.tide_color = vFlash;
-  if(has('accent_color')) patch.accent_color = vAlt;
-  if(has('ripple_color')) patch.ripple_color = vFlash;
-  if(has('ripple_alt_color')) patch.ripple_alt_color = vAlt;
-  if(has('bloom_color')) patch.bloom_color = vFlash2;
-  if(has('halo_color')) patch.halo_color = vFlash;
-  if(has('halo_mid_color')) patch.halo_mid_color = vAlt;
-  if(has('shimmer_color')) patch.shimmer_color = vFlash2;
+  if(has('tide_color')) patch.tide_color = vBody;
+  if(has('accent_color')) patch.accent_color = vAccent;
+  if(has('ripple_color')) patch.ripple_color = vBody;
+  if(has('ripple_alt_color')) patch.ripple_alt_color = seq.length >= 4 ? vMid : vAccent;
+  if(has('bloom_color')) patch.bloom_color = vAccent;
+  if(has('halo_color')) patch.halo_color = seq.length >= 4 ? vBody : vAccent;
+  if(has('halo_mid_color')) patch.halo_mid_color = vMid;
+  if(has('shimmer_color')) patch.shimmer_color = vAccent;
   if(has('hit_color')) patch.hit_color = cHigh;
   if(has('text_color')) patch.text_color = cHigh;
   if(has('color')) patch.color = cHigh;
@@ -181,24 +188,24 @@ function buildColorPatch(effType, effConfig, colors, opts){
   }
   if(effType === 'tube_tide'){
     patch.base_color = vBase;
-    patch.tide_color = vFlash;
-    patch.accent_color = vAlt;
+    patch.tide_color = vBody;
+    patch.accent_color = vAccent;
   }
   if(effType === 'tube_echo'){
     patch.base_color = vBase;
-    patch.ripple_color = vFlash;
-    patch.ripple_alt_color = vAlt;
-    patch.bloom_color = vFlash2;
+    patch.ripple_color = vBody;
+    patch.ripple_alt_color = seq.length >= 4 ? vMid : vAccent;
+    patch.bloom_color = vAccent;
   }
   if(effType === 'tube_halo'){
     patch.base_color = vBase;
-    patch.halo_color = vFlash;
-    patch.halo_mid_color = vAlt;
-    patch.shimmer_color = vFlash2;
+    patch.halo_color = seq.length >= 4 ? vBody : vAccent;
+    patch.halo_mid_color = vMid;
+    patch.shimmer_color = vAccent;
   }
   if(effType === 'tube_band_play'){
     const band = String(effConfig?.band || 'lows');
-    if(band === 'lows' || band === 'beat'){
+    if(band === 'bass' || band === 'lows' || band === 'beat'){
       patch.base_color = seq[0];
       patch.color = seq.length >= 2 ? seq[1] : seq[0];
     }else if(band === 'mids'){
@@ -215,10 +222,13 @@ function buildColorPatch(effType, effConfig, colors, opts){
   return patch;
 }
 
+const paletteApplyTokens = {};
 async function applyPalette(p, quiet, zoneOverride){
   if(!quiet && guardLock()) return;
   if(quiet && S.lock) return;
   const targetZone = zoneOverride !== undefined ? zoneOverride : (activeDeckId || '');
+  const tokKey = targetZone || '__global__';
+  const tok = (paletteApplyTokens[tokKey] = (paletteApplyTokens[tokKey] || 0) + 1);
   if(targetZone) getDeckCycle(targetZone).pal = p;
   curPalette=p; if($('#stPal')) $('#stPal').textContent=p.name;
   syncPaletteDisplay();
@@ -227,27 +237,30 @@ async function applyPalette(p, quiet, zoneOverride){
       const vData = await api('/virtuals');
       if(vData?.virtuals || vData) virtualsCache = vData.virtuals || vData || virtualsCache;
     }catch(_e){}
+    if(paletteApplyTokens[tokKey] !== tok) return;
   }
   let ok=0, skip=0;
   const targetIds = targets(zoneOverride).filter(id => virtualsCache[id]?.effect?.type);
   const activeIds = targetIds.filter(id => virtualsCache[id]?.active);
   const runIds = activeIds.length ? activeIds : targetIds;
   for(const id of runIds){
+    if(paletteApplyTokens[tokKey] !== tok) return;
     const v = virtualsCache[id];
     const patch = buildColorPatch(v.effect.type, v.effect.config, p.colors, p);
     if(!Object.keys(patch).length){ skip++; continue; }
     const nextCfg = { ...(v.effect.config || {}), ...patch };
     try{
+      let res;
       if(v.active){
         try{
-          await api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({type:v.effect.type, config:patch})});
+          res = await api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({type:v.effect.type, config:patch})});
         }catch(_putErr){
-          await api(`/virtuals/${id}/effects`, {method:'POST', body: JSON.stringify({type:v.effect.type, config:nextCfg})});
+          res = await api(`/virtuals/${id}/effects`, {method:'POST', body: JSON.stringify({type:v.effect.type, config:nextCfg})});
         }
       }else{
-        await api(`/virtuals/${id}/effects`, {method:'POST', body: JSON.stringify({type:v.effect.type, config:nextCfg})});
+        res = await api(`/virtuals/${id}/effects`, {method:'POST', body: JSON.stringify({type:v.effect.type, config:nextCfg})});
       }
-      v.effect.config = nextCfg;
+      v.effect.config = (res?.effect?.config && typeof res.effect.config === 'object') ? res.effect.config : nextCfg;
       v.active = true;
       activePalettePatch[id] = patch;
       ok++;

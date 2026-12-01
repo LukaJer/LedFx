@@ -2,7 +2,7 @@ import logging
 
 # import time
 from collections import namedtuple
-from math import log
+from math import exp, log
 
 import aubio
 import numpy as np
@@ -245,6 +245,27 @@ class Melbank:
             self.filterbank.set_triangle_bands(self.melbank_frequencies, MIC_RATE)
             self.melbank_frequencies = self.melbank_frequencies[1:-1]
 
+        if self._config.coeffs_type == "log_bass":
+
+            def hertz_to_log_bass(freq: float) -> float:
+                return log(1.0 + (freq / 60.0))
+
+            def log_bass_to_hertz(val: float) -> float:
+                return 60.0 * (exp(val) - 1.0)
+
+            melbank_log = np.linspace(
+                hertz_to_log_bass(self._config.min_frequency),
+                hertz_to_log_bass(self._config.max_frequency),
+                self._config.samples + 2,
+            )
+            self.melbank_frequencies = np.array(
+                [log_bass_to_hertz(float(v)) for v in melbank_log]
+            ).astype(np.float32)
+
+            self.filterbank = aubio.filterbank(self._config.samples, FFT_SIZE)
+            self.filterbank.set_triangle_bands(self.melbank_frequencies, MIC_RATE)
+            self.melbank_frequencies = self.melbank_frequencies[1:-1]
+
         if self._config.coeffs_type == "fixed":
             ranges = FREQUENCY_RANGES.values()
             upper_edges_hz = np.zeros(len(ranges))
@@ -306,6 +327,7 @@ class Melbank:
             "scott",
             "scott_mel",
             "matt_mel",
+            "log_bass",
         ):
             coeffs = self.filterbank.get_coeffs()
             coeffs /= np.maximum(np.max(coeffs, axis=-1)[:, None], 1e-6)
@@ -438,6 +460,21 @@ class Melbanks:
             np.zeros(self.mel_len) for _ in range(self.mel_count)
         )
         self.minimum_volume = self._audio._config.min_volume
+        if getattr(self._audio, "melbanks", None) is self:
+            update_mels = getattr(self._audio, "_update_melbank_freq_indexes", None)
+            if callable(update_mels):
+                update_mels()
+            else:
+                update_beat = getattr(self._audio, "_update_beat_freq_indexes", None)
+                if callable(update_beat):
+                    update_beat()
+        virtuals = getattr(self._ledfx, "virtuals", None)
+        if virtuals is not None and hasattr(virtuals, "values"):
+            for virtual in virtuals.values():
+                eff = getattr(virtual, "active_effect", None)
+                clear_props = getattr(eff, "clear_melbank_freq_props", None)
+                if callable(clear_props):
+                    clear_props()
 
     def __call__(self):
         # fastest way i could think of.

@@ -14,7 +14,7 @@ const EQ_PRESETS = {
   crisp:    {eq_low:0,   eq_low_mid:-2,  eq_mid:0,  eq_high_mid:5,  eq_high:8}
 };
 let eqState = {eq_enabled:false, eq_low:0, eq_low_mid:0, eq_mid:0, eq_high_mid:0, eq_high:0, input_gain:1.0, autogain:false, autogain_target:0.5, autogain_speed:0.5, min_volume:0.2, pitch_method:'yinfft', onset_method:'hfc', pitch_tolerance:0.8, delay_ms:0, beat_min_freq:20, beat_max_freq:100};
-let melbanksState = {max_frequencies:[350, 2000, 15000], min_frequency:20, peak_isolation:0.4};
+let melbanksState = {max_frequencies:[350, 2000, 15000], min_frequency:20, peak_isolation:0.4, coeffs_type:'matt_mel', samples:24};
 let melbanksSaveTimer = null;
 let eqSaveTimer = null;
 const dirtyEqKeys = new Set();
@@ -68,6 +68,8 @@ function syncEqUI(){
   if($('#pitchTolVal')) $('#pitchTolVal').textContent = Number(eqState.pitch_tolerance ?? 0.8).toFixed(2);
   if($('#peakIsolSlider')) $('#peakIsolSlider').value = melbanksState.peak_isolation ?? 0.4;
   if($('#peakIsolVal')) $('#peakIsolVal').textContent = Number(melbanksState.peak_isolation ?? 0.4).toFixed(2);
+  if($('#melCoeffSel')) $('#melCoeffSel').value = melbanksState.coeffs_type || 'matt_mel';
+  if($('#melSamplesSel')) $('#melSamplesSel').value = String(melbanksState.samples || 24);
   if($('#audioDelaySlider')) $('#audioDelaySlider').value = eqState.delay_ms ?? 0;
   if($('#audioDelayVal')) $('#audioDelayVal').textContent = `${Math.round(eqState.delay_ms || 0)}ms`;
   scheduleSpectrumDraw();
@@ -176,6 +178,8 @@ async function loadAudioConfig(){
     }
     if(!dirtyMelbanksKeys.has('min_frequency') && typeof mb.min_frequency === 'number') melbanksState.min_frequency = mb.min_frequency;
     if(!dirtyMelbanksKeys.has('peak_isolation') && typeof mb.peak_isolation === 'number') melbanksState.peak_isolation = mb.peak_isolation;
+    if(!dirtyMelbanksKeys.has('coeffs_type') && typeof mb.coeffs_type === 'string') melbanksState.coeffs_type = mb.coeffs_type;
+    if(!dirtyMelbanksKeys.has('samples') && typeof mb.samples === 'number') melbanksState.samples = mb.samples;
     syncEqUI();
     if(devRes && devRes.devices){
       const sel = $('#audioDevSel');
@@ -274,6 +278,18 @@ $('#onsetMethodSel')?.addEventListener('change', e => { eqState.onset_method = e
 $('#pitchMethodSel')?.addEventListener('change', e => { eqState.pitch_method = e.target.value; scheduleEqSave('pitch_method'); });
 $('#pitchTolSlider')?.addEventListener('input', e => { eqState.pitch_tolerance = Number(e.target.value); syncEqUI(); scheduleEqSave('pitch_tolerance'); });
 $('#peakIsolSlider')?.addEventListener('input', e => { melbanksState.peak_isolation = Number(e.target.value); syncEqUI(); scheduleMelbanksSave('peak_isolation'); });
+$('#melCoeffSel')?.addEventListener('change', e => {
+  melbanksState.coeffs_type = e.target.value;
+  specGeomKey = '';
+  syncEqUI();
+  scheduleMelbanksSave('coeffs_type');
+});
+$('#melSamplesSel')?.addEventListener('change', e => {
+  melbanksState.samples = Number(e.target.value) || 48;
+  specGeomKey = '';
+  syncEqUI();
+  scheduleMelbanksSave('samples');
+});
 $('#audioDelaySlider')?.addEventListener('input', e => { eqState.delay_ms = Number(e.target.value); syncEqUI(); scheduleEqSave('delay_ms'); });
 
 document.querySelectorAll('.eq-slider').forEach(sl=>{
@@ -777,7 +793,7 @@ function drawSpectrum(){
       specBarGrad.addColorStop(1, 'rgba(240,163,54,0.18)');
     }
 
-    const gKey = `${n}:${W}:${minHz}:${maxHz}:${specFreqs ? specFreqs.length : 0}`;
+    const gKey = `${n}:${W}:${minHz}:${maxHz}:${specFreqs ? `${specFreqs.length}:${specFreqs[0]}:${specFreqs[n>>1]}` : 0}`;
     if(specGeomKey !== gKey || !specGeom){
       specGeomKey = gKey;
       const xs = new Float32Array(n);

@@ -101,8 +101,10 @@ class HttpServer:
         path = Path(__file__).resolve().parent.parent / "ledfx-control.html"
         if not path.is_file():
             return web.Response(status=404, text="ledfx-control.html not found")
-        return web.FileResponse(
-            path=str(path), status=200, headers=_NO_CACHE_HEADERS
+        return web.Response(
+            text=path.read_text(encoding="utf-8"),
+            content_type="text/html",
+            headers=_NO_CACHE_HEADERS,
         )
 
     async def fonts_css(self, response):

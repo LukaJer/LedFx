@@ -775,8 +775,8 @@ class AudioInputSource:
         self.pre_emphasis = aubio.digital_filter(3)
         # depending on the coeffs type, we need to use different pre_emphasis values to make em work better. allegedly.
         selected_coeff = self._ledfx.config.melbanks.coeffs_type
-        if selected_coeff == "matt_mel":
-            _LOGGER.debug("Using matt_mel settings for pre-emphasis.")
+        if selected_coeff in ("matt_mel", "log_bass"):
+            _LOGGER.debug("Using %s settings for pre-emphasis.", selected_coeff)
             self.pre_emphasis.set_biquad(0.8268, -1.6536, 0.8268, -1.6536, 0.6536)
         elif selected_coeff == "scott_mel":
             _LOGGER.debug("Using scott_mel settings for pre-emphasis.")
@@ -1300,26 +1300,7 @@ class AudioAnalysisSource(AudioInputSource):
         self.freq_power_filter = ExpFilter(
             np.zeros(len(self.freq_max_mels)), alpha_decay=0.2, alpha_rise=0.97
         )
-        new_freq_mel_indexes: list[int] = []
-
-        for freq in self.freq_max_mels:
-            assert self.melbanks.melbanks_config.max_frequencies[2] >= freq
-
-            new_freq_mel_indexes.append(
-                next(
-                    (
-                        i
-                        for i, f in enumerate(
-                            self.melbanks.melbank_processors[2].melbank_frequencies
-                        )
-                        if f > freq
-                    ),
-                    len(self.melbanks.melbank_processors[2].melbank_frequencies),
-                )
-            )
-        self.freq_mel_indexes = new_freq_mel_indexes
-
-        self._update_beat_freq_indexes()
+        self._update_melbank_freq_indexes()
 
         self.beat_min_percent_diff = 0.5
         self.beat_min_time_since = 0.1
@@ -1347,6 +1328,18 @@ class AudioAnalysisSource(AudioInputSource):
             self, "_energy_lock", None
         )
         return lock if lock is not None else contextlib.nullcontext()
+
+    def _update_melbank_freq_indexes(self) -> None:
+        freqs_2 = self.melbanks.melbank_processors[2].melbank_frequencies
+        max_freq_2 = self.melbanks.melbanks_config.max_frequencies[2]
+        new_freq_mel_indexes: list[int] = []
+        for freq in self.freq_max_mels:
+            assert max_freq_2 >= freq
+            new_freq_mel_indexes.append(
+                next((i for i, f in enumerate(freqs_2) if f > freq), len(freqs_2))
+            )
+        self.freq_mel_indexes = new_freq_mel_indexes
+        self._update_beat_freq_indexes()
 
     def _update_beat_freq_indexes(self) -> None:
         beat_min_hz = min(self._config.beat_min_freq, self._config.beat_max_freq - 10)

@@ -238,7 +238,7 @@ class MelbanksConfig(LedFxModel):
     # 1 is infinite power (melbank.py), below 0 the response inverts.
     peak_isolation: CoercedFloat = Field(0.4, ge=0.0, le=0.99)
     coeffs_type: Literal[
-        "matt_mel", "triangle", "bark", "mel", "htk", "scott", "scott_mel"
+        "matt_mel", "log_bass", "triangle", "bark", "mel", "htk", "scott", "scott_mel"
     ] = "matt_mel"
     # A tuple, so the frozen, shared model can't be changed in place either.
     max_frequencies: tuple[Annotated[int, Field(ge=0, le=15000), coerce(int)], ...] = (
