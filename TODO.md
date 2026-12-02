@@ -35,6 +35,7 @@
 - [ ] **Improve BPM detection** *(Medium)* — `aubio.tempo` still reads ~40 BPM too high on live tracks even with 160 Hz LPF + confidence/median smoothing (`AudioAnalysisSource.detected_bpm`); Tap is default in `/control` (`#autoBpmBtn`)
 - [ ] **Fix effects that struggle with fast music** *(Medium)*
 - [ ] **Energy/bass strength effect on effect speed** *(Low)*
+- [ ] **Energy effect on colors** *(Low)*
 - [ ] **RGBW support** *(Medium)*
 
 ## Packaging, Performance & Long Term

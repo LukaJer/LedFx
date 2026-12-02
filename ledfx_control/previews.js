@@ -113,7 +113,8 @@ function isPreviewVisible(){
 
 function isLayoutPreviewVisible(){
   const pane = $('#pane-layout');
-  return pane && !pane.hidden && !!$('#layoutPreviewCanvas');
+  const wrap = $('#layoutEditorWrap');
+  return pane && !pane.hidden && (!wrap || !wrap.hidden) && !!$('#layoutPreviewCanvas');
 }
 
 if($('#previewLiveBtn')) $('#previewLiveBtn').addEventListener('click', ()=>{
@@ -604,7 +605,7 @@ function drawTubePreview(){
   }
 }
 
-function renderTubeCanvas(canvas, meta, deckLayout, deckId){
+function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids){
   if(!canvas) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = canvas.clientWidth || 640;
@@ -644,10 +645,18 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId){
           .map(([vid]) => vid)
       )
     : null;
+  const prefRank = Array.isArray(preferredVids) && preferredVids.length
+    ? new Map(preferredVids.map((id, i) => [id, i]))
+    : null;
   const orderedVirtuals = viewMode === 'real' ? null : Object.entries(virtualsCache).sort((a, b) => {
     const aAct = a[1]?.active ? 1 : 0;
     const bAct = b[1]?.active ? 1 : 0;
     if(aAct !== bAct) return bAct - aAct;
+    if(prefRank){
+      const aPref = prefRank.has(a[0]) ? prefRank.get(a[0]) : 9999;
+      const bPref = prefRank.has(b[0]) ? prefRank.get(b[0]) : 9999;
+      if(aPref !== bPref) return aPref - bPref;
+    }
     const aScene = sceneVirtSet ? (sceneVirtSet.has(a[0]) ? 1 : 0) : 0;
     const bScene = sceneVirtSet ? (sceneVirtSet.has(b[0]) ? 1 : 0) : 0;
     if(aScene !== bScene) return bScene - aScene;

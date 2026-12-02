@@ -200,6 +200,7 @@ let activeLayoutId = '';
 let activeDeckId = '';
 let mainTargetZone = '';
 let layoutEditingId = '';
+let layoutEditorOpen = false;
 let layoutEditDevices = new Set();
 let layoutEditVirtuals = new Set();
 let showAllScenes = false;
@@ -418,9 +419,7 @@ function renderLayoutsOverview(){
     }catch(e){ toast('Toggle layout failed: '+e.message, true); }
   }));
   box.querySelectorAll('[data-ledit]').forEach(b => b.addEventListener('click', () => {
-    loadLayoutIntoEditor(b.dataset.ledit);
-    if($('#layoutSel')) $('#layoutSel').value = b.dataset.ledit;
-    $('#layoutNameIn')?.scrollIntoView({behavior:'smooth', block:'center'});
+    openLayoutEditor(b.dataset.ledit);
     toast(`Editing "${layoutsCache[b.dataset.ledit]?.name || b.dataset.ledit}"`);
   }));
   box.querySelectorAll('[data-lapply]').forEach(b => b.addEventListener('click', async () => {
@@ -438,7 +437,7 @@ function renderLayoutsOverview(){
       await api('/layouts', {method:'DELETE', body:JSON.stringify({id})});
       if(activeLayoutId === id) activeLayoutId = '';
       if(activeDeckId === id) activeDeckId = '';
-      if(layoutEditingId === id) loadLayoutIntoEditor('');
+      if(layoutEditingId === id) closeLayoutEditor();
       await loadLayouts();
       toast('Layout deleted');
     }catch(e){ toast('Delete layout failed: '+e.message, true); }
@@ -508,16 +507,42 @@ function syncLayoutParentSelect(selectedId){
       return `<option value="${escHtml(lid)}">Parent: ${escHtml(p.name || lid)} (${cnt} tube${cnt===1?'':'s'})</option>`;
     })
     .join('');
-  psel.innerHTML = `<option value="">No parent (standalone)</option>${opts}`;
+  psel.innerHTML = `<option value="">No inheritance (Standalone)</option>${opts}`;
   psel.value = (curVal && candidates.some(([lid]) => lid === curVal)) ? curVal : '';
 }
 
-function syncProvisionWrap(isExistingLayout){
-  const wrap = $('#layoutProvisionWrap');
-  const chk = $('#layoutProvisionChk');
+function syncLayoutInheritUI(isExistingLayout){
   const hasParent = !!($('#layoutParentSel')?.value);
-  if(wrap) wrap.style.display = hasParent ? 'inline-flex' : 'none';
+  const inheritOpts = $('#layoutInheritOpts');
+  const standaloneOpts = $('#layoutStandaloneOpts');
+  const copySec = $('#layoutCopySec');
+  const chk = $('#layoutProvisionChk');
+  const virtWrap = $('#layoutVirtualsWrap');
+  if(inheritOpts) inheritOpts.hidden = !hasParent;
+  if(standaloneOpts) standaloneOpts.hidden = hasParent;
+  if(copySec) copySec.hidden = hasParent;
   if(chk && !isExistingLayout) chk.checked = hasParent;
+  if(virtWrap) virtWrap.hidden = hasParent && !!chk?.checked;
+}
+
+function openLayoutEditor(id){
+  layoutEditorOpen = true;
+  const wrap = $('#layoutEditorWrap');
+  if(wrap) wrap.hidden = false;
+  loadLayoutIntoEditor(id || '');
+  syncLayoutUI();
+  if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview();
+  if(typeof syncVisSubscription === 'function') syncVisSubscription();
+  wrap?.scrollIntoView({behavior:'smooth', block:'start'});
+  if(!id) $('#layoutNameIn')?.focus();
+}
+
+function closeLayoutEditor(){
+  layoutEditorOpen = false;
+  layoutEditingId = '';
+  const wrap = $('#layoutEditorWrap');
+  if(wrap) wrap.hidden = true;
+  if(typeof syncVisSubscription === 'function') syncVisSubscription();
 }
 
 function loadLayoutIntoEditor(id){
@@ -525,23 +550,27 @@ function loadLayoutIntoEditor(id){
   const p = layoutsCache[id];
   syncLayoutParentSelect(p ? (p.parent_layout_id || '') : '');
   if(!p){
-    $('#layoutNameIn').value = '';
-    $('#layoutTagIn').value = '';
+    if($('#layoutNameIn')) $('#layoutNameIn').value = '';
+    if($('#layoutTagIn')) $('#layoutTagIn').value = '';
     if($('#layoutOrientSel')) $('#layoutOrientSel').value = '';
     if($('#layoutEnabledChk')) $('#layoutEnabledChk').checked = true;
     if($('#layoutProvisionChk')) $('#layoutProvisionChk').checked = false;
-    syncProvisionWrap(false);
+    syncLayoutInheritUI(false);
     layoutEditDevices = new Set();
     layoutEditVirtuals = new Set();
     renderLayoutEditorBoxes();
+    if(typeof gridCells !== 'undefined'){
+      gridCells = {};
+      if(typeof renderStageGrid === 'function') renderStageGrid();
+    }
     return;
   }
-  $('#layoutNameIn').value = p.name || id;
-  $('#layoutTagIn').value = p.scene_tag || '';
+  if($('#layoutNameIn')) $('#layoutNameIn').value = p.name || id;
+  if($('#layoutTagIn')) $('#layoutTagIn').value = p.scene_tag || '';
   if($('#layoutOrientSel')) $('#layoutOrientSel').value = p.orientation || '';
   if($('#layoutEnabledChk')) $('#layoutEnabledChk').checked = p.enabled !== false;
   if($('#layoutProvisionChk')) $('#layoutProvisionChk').checked = false;
-  syncProvisionWrap(true);
+  syncLayoutInheritUI(true);
   layoutEditDevices = new Set(Array.isArray(p.devices) ? p.devices : []);
   layoutEditVirtuals = new Set(Object.keys(p.virtuals || {}));
   renderLayoutEditorBoxes();
@@ -552,22 +581,14 @@ function loadLayoutIntoEditor(id){
     if($('#gridCols')) $('#gridCols').value = gridCols;
     if($('#gridRows')) $('#gridRows').value = gridRows;
     renderStageGrid();
+  }else if(typeof gridCells !== 'undefined'){
+    gridCells = {};
+    if(typeof renderStageGrid === 'function') renderStageGrid();
   }
 }
 
 function syncLayoutUI(){
-  const sel = $('#layoutSel');
-  if(!sel) return;
-  const entries = Object.entries(layoutsCache);
-  const curSel = layoutEditingId || activeLayoutId;
-  sel.innerHTML = `<option value="">New / None</option>` + entries.map(([id, p]) =>
-    `<option value="${escHtml(id)}" ${id===curSel?'selected':''}>${escHtml(p.name || id)}${p.scene_tag?` [${escHtml(p.scene_tag)}]`:''}</option>`
-  ).join('');
   syncLayoutParentSelect();
-  const cur = layoutsCache[activeLayoutId];
-  $('#layoutStatus').textContent = cur
-    ? `active: ${cur.name}${cur.scene_tag ? ` · tag "${cur.scene_tag}"` : ''}`
-    : `${entries.length} saved layout(s)`;
   const editing = !!(layoutEditingId && layoutsCache[layoutEditingId]);
   const modeBadge = $('#layoutModeBadge');
   if(modeBadge){
@@ -580,7 +601,7 @@ function syncLayoutUI(){
   renderDeckTabs();
   renderLayoutsOverview();
   renderLayoutEditorBoxes();
-  if(typeof renderStageGrid === 'function') renderStageGrid();
+  if(layoutEditorOpen && typeof renderStageGrid === 'function') renderStageGrid();
 }
 
 async function loadLayouts(){
@@ -588,9 +609,8 @@ async function loadLayouts(){
     const data = await api('/layouts');
     layoutsCache = data.layouts || {};
     activeLayoutId = data.active_layout_id || '';
-    if(!layoutEditingId && activeLayoutId) loadLayoutIntoEditor(activeLayoutId);
+    if(layoutEditorOpen && layoutEditingId && layoutsCache[layoutEditingId]) loadLayoutIntoEditor(layoutEditingId);
     syncLayoutUI();
-    if(typeof populateStudioLayoutFilter === 'function') populateStudioLayoutFilter();
     renderScenes();
     if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
     if(typeof refreshSceneDesignerIfVisible === 'function') refreshSceneDesignerIfVisible();
@@ -599,14 +619,16 @@ async function loadLayouts(){
   }
 }
 
-$('#layoutSel')?.addEventListener('change', e => {
-  loadLayoutIntoEditor(e.target.value);
+$('#newLayoutBtn')?.addEventListener('click', () => {
+  openLayoutEditor('');
 });
 
-$('#newLayoutBtn')?.addEventListener('click', () => {
-  if($('#layoutSel')) $('#layoutSel').value = '';
-  loadLayoutIntoEditor('');
-  $('#layoutNameIn')?.focus();
+$('#cancelLayoutBtn')?.addEventListener('click', () => {
+  closeLayoutEditor();
+});
+
+$('#layoutProvisionChk')?.addEventListener('change', () => {
+  syncLayoutInheritUI(true);
 });
 
 function toRomanNumeral(num){
@@ -635,53 +657,15 @@ function nextChildLayoutName(parentId){
 }
 
 $('#layoutParentSel')?.addEventListener('change', () => {
-  syncProvisionWrap(false);
-  renderLayoutEditorBoxes();
   const pid = $('#layoutParentSel')?.value || '';
+  if(!pid && $('#layoutOrientSel')) $('#layoutOrientSel').value = '';
+  syncLayoutInheritUI(false);
+  renderLayoutEditorBoxes();
   const nameIn = $('#layoutNameIn');
   if(!layoutEditingId && pid && nameIn){
     const cur = nameIn.value.trim();
     const isAutoName = !cur || /\s+(M|CM|D|CD|C|XC|L|XL|X|IX|V|IV|I)+$/i.test(cur);
     if(isAutoName) nameIn.value = nextChildLayoutName(pid);
-  }
-});
-
-$('#newPairBtn')?.addEventListener('click', () => {
-  if($('#layoutSel')) $('#layoutSel').value = '';
-  loadLayoutIntoEditor('');
-  const standalone = Object.entries(layoutsCache).filter(([, p]) => p && !p.parent_layout_id);
-  const preferredParent = (layoutsCache.duo && !layoutsCache.duo.parent_layout_id ? 'duo' : '')
-    || standalone.find(([, p]) => getLayoutDevices(p).length === 2)?.[0]
-    || standalone.find(([, p]) => getLayoutDevices(p).length > 0)?.[0]
-    || '';
-  if($('#layoutParentSel')) $('#layoutParentSel').value = preferredParent;
-  syncProvisionWrap(false);
-  if($('#layoutProvisionChk')) $('#layoutProvisionChk').checked = !!preferredParent;
-  renderLayoutEditorBoxes();
-  const nameIn = $('#layoutNameIn');
-  if(nameIn && preferredParent){
-    nameIn.value = nextChildLayoutName(preferredParent);
-    nameIn.focus();
-    nameIn.select?.();
-  }else{
-    nameIn?.focus();
-  }
-  toast(preferredParent ? `New Pair using parent "${layoutsCache[preferredParent]?.name || preferredParent}" — pick 2 tubes & Save` : 'Select 2 tubes & a Parent template');
-});
-
-$('#applyLayoutBtn').addEventListener('click', async ()=>{
-  const id = $('#layoutSel').value;
-  if(!id){ activeLayoutId=''; syncLayoutUI(); renderScenes(); return; }
-  try{
-    const res = await api('/layouts', {method:'PUT', body:JSON.stringify({id})});
-    activeLayoutId = res.active_layout_id || id;
-    syncLayoutUI();
-    if(typeof populateStudioLayoutFilter === 'function') populateStudioLayoutFilter();
-    renderScenes();
-    await loadVirtuals();
-    toast(`Layout "${layoutsCache[id]?.name || id}" applied`);
-  }catch(e){
-    toast('Apply layout failed: '+e.message, true);
   }
 });
 
@@ -735,23 +719,11 @@ $('#saveLayoutBtn').addEventListener('click', async ()=>{
       layoutEditingId = res.layout.id;
     }
     if(provision_from_parent && typeof loadVirtuals === 'function') await loadVirtuals();
+    closeLayoutEditor();
     await loadLayouts();
     toast(provision_from_parent ? `Provisioned pair "${name}"` : `Saved layout "${name}"`);
   }catch(e){
     toast('Save layout failed: '+e.message, true);
-  }
-});
-
-$('#delLayoutBtn').addEventListener('click', async ()=>{
-  const id = $('#layoutSel').value;
-  if(!id) return;
-  try{
-    await api('/layouts', {method:'DELETE', body:JSON.stringify({id})});
-    if(activeLayoutId === id) activeLayoutId = '';
-    await loadLayouts();
-    toast('Layout deleted');
-  }catch(e){
-    toast('Delete layout failed: '+e.message, true);
   }
 });
 

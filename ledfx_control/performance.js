@@ -2397,7 +2397,6 @@ $('#tabs').addEventListener('click',e=>{ const b=e.target.closest('button'); if(
   if(b.dataset.t==='diag') $('#log').textContent=callLog.join('\n')||'no calls yet';
   if(b.dataset.t==='eq'){ if(typeof invalidateSpectrumSize === 'function') invalidateSpectrumSize(); requestAnimationFrame(drawSpectrum); }
   if(b.dataset.t==='main'){ renderDeckTabs(); renderScenes(); renderPalettes(); syncPalCycleUI(); syncSceneCycleUI(); syncFullColorUI(); syncMainCtlSliders(); if(typeof renderDeckFxSettings === 'function') renderDeckFxSettings(); if(typeof scheduleTubePreview === 'function') scheduleTubePreview(); }
-  if(b.dataset.t==='scenes'){ if(typeof renderSceneStudio === 'function') renderSceneStudio(); }
   if(b.dataset.t==='designer'){ if(typeof renderSceneDesigner === 'function') renderSceneDesigner(); if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview(); }
   if(b.dataset.t==='layout'){ if(typeof renderLayoutEditorBoxes === 'function') renderLayoutEditorBoxes(); if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview(); } });
 $('#resync').addEventListener('click',()=>connect());

@@ -1020,8 +1020,12 @@ function wireEffectFields(container, draftMap, livePush){
       const send = () => {
         const draft = draftMap[vid];
         if(!draft) return;
-        return api(`/virtuals/${vid}/effects`, {method:'PUT', body: JSON.stringify({type: draft.type, config:{[key]: newVal}})})
-          .catch(() => api(`/virtuals/${vid}/effects`, {method:'POST', body: JSON.stringify({type: draft.type, config: draft.config})}))
+        const isLiveActive = !!(virtualsCache[vid]?.active && virtualsCache[vid]?.effect?.type === draft.type);
+        const req = isLiveActive
+          ? api(`/virtuals/${vid}/effects`, {method:'PUT', body: JSON.stringify({type: draft.type, config:{[key]: newVal}})})
+              .catch(() => api(`/virtuals/${vid}/effects`, {method:'POST', body: JSON.stringify({type: draft.type, config: draft.config})}))
+          : api(`/virtuals/${vid}/effects`, {method:'POST', body: JSON.stringify({type: draft.type, config: draft.config})});
+        return req
           .then(() => {
             if(virtualsCache[vid]){
               virtualsCache[vid].active = true;
@@ -1029,6 +1033,7 @@ function wireEffectFields(container, draftMap, livePush){
                 virtualsCache[vid].effect = { type: draft.type, config: { ...draft.config } };
               }
             }
+            if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview();
           })
           .catch(e => toast('Update failed: ' + e.message, true));
       };
@@ -1554,7 +1559,7 @@ async function saveEditedScene(asNew){
 $('#sceneEditorSaveBtn')?.addEventListener('click', () => saveEditedScene(false));
 $('#sceneEditorSaveAsBtn')?.addEventListener('click', () => saveEditedScene(true));
 
-// ---- Dedicated Scene Editor / Creator Tab ----
+// ---- Live Scene Visibility (Hide from Main & Deck Cards) ----
 let hiddenScenes = new Set();
 try{
   const savedHidden = JSON.parse(localStorage.getItem('ledfx_hidden_scenes') || '[]');
@@ -1570,274 +1575,11 @@ function toggleSceneHidden(sid, force){
   if(hide) hiddenScenes.add(sid);
   else hiddenScenes.delete(sid);
   saveHiddenScenes();
-  if($('#stHideLiveChk') && studioSceneId === sid) $('#stHideLiveChk').checked = hide;
-  renderStudioPicker();
+  if(typeof renderDesignerSceneList === 'function') renderDesignerSceneList();
+  if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
   renderScenes();
+  if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
 }
-
-let studioSceneId = '', studioDraftVirtuals = {}, studioPreservedVirtuals = {};
-function loadStudioScene(sid){
-  studioSceneId = sid || '';
-  const sc = sid ? scenesCache[sid] : null;
-  if($('#stSceneSel')) $('#stSceneSel').value = studioSceneId;
-  if($('#stNameIn')) $('#stNameIn').value = sc ? (sc.name || sid) : '';
-  if($('#stTagsIn')) $('#stTagsIn').value = sc ? (sc.scene_tags || '') : '';
-  if($('#stHideLiveChk')){
-    $('#stHideLiveChk').disabled = !studioSceneId;
-    $('#stHideLiveChk').checked = isSceneHidden(studioSceneId);
-  }
-  studioDraftVirtuals = {};
-  studioPreservedVirtuals = {};
-  if(sc && sc.virtuals){
-    for(const [vid, eff] of Object.entries(sc.virtuals)){
-      if(eff && eff.type){
-        studioDraftVirtuals[vid] = {
-          action: 'activate',
-          type: eff.type,
-          config: { ...defaultEffectConfig(eff.type), ...(eff.config || {}) },
-        };
-      }else if(eff && typeof eff === 'object'){
-        studioPreservedVirtuals[vid] = JSON.parse(JSON.stringify(eff));
-      }
-    }
-  }
-  renderStudioPicker();
-  renderStudioVirtuals();
-}
-
-function renderStudioPicker(){
-  const box = $('#stScenePicker');
-  if(!box) return;
-  const allIds = Object.keys(scenesCache || {}).sort((a,b) => (scenesCache[a]?.name||a).localeCompare(scenesCache[b]?.name||b));
-  if(!allIds.length){
-    box.innerHTML = '<div class="empty">No scenes saved in LedFx yet.</div>';
-    if($('#stPickerCount')) $('#stPickerCount').textContent = '';
-    return;
-  }
-  const q = ($('#stSceneSearch')?.value || '').trim().toLowerCase();
-  const filt = $('#stFilterSel')?.value || 'all';
-  const layoutFilt = $('#stLayoutFilter')?.value || '';
-  const shown = allIds.filter(id => {
-    const sc = scenesCache[id];
-    const hid = isSceneHidden(id);
-    if(filt === 'visible' && hid) return false;
-    if(filt === 'hidden' && !hid) return false;
-    if(layoutFilt){
-      const layout = layoutsCache[layoutFilt];
-      if(layout){
-        const lVirts = new Set(Object.keys(layout.virtuals || {}));
-        const sVirts = Object.entries(sc?.virtuals || {}).filter(([,e]) => e && e.type).map(([vid]) => vid);
-        const lTag = (layout.scene_tag || '').trim().toLowerCase();
-        const sTags = String(sc?.scene_tags || '').toLowerCase().split(',').map(x=>x.trim()).filter(Boolean);
-        const matchesVirt = lVirts.size && sVirts.length && sVirts.some(vid => lVirts.has(vid));
-        const matchesTag = lTag && sTags.includes(lTag);
-        if(!matchesVirt && !matchesTag) return false;
-      }
-    }
-    if(!q) return true;
-    const name = String(sc?.name || id).toLowerCase();
-    const tags = String(sc?.scene_tags || '').toLowerCase();
-    const virts = Object.keys(sc?.virtuals || {}).join(' ').toLowerCase();
-    return name.includes(q) || tags.includes(q) || virts.includes(q) || id.toLowerCase().includes(q);
-  });
-  if($('#stPickerCount')) $('#stPickerCount').textContent = `${shown.length}/${allIds.length} scenes (${hiddenScenes.size} hidden)`;
-  if(!shown.length){
-    box.innerHTML = '<div class="empty">No scenes match the current filter.</div>';
-    return;
-  }
-  box.innerHTML = shown.map(id => {
-    const sc = scenesCache[id];
-    const hid = isSceneHidden(id);
-    const activeEffs = Object.entries(sc?.virtuals || {}).filter(([,eff]) => eff && eff.type);
-    const vList = activeEffs.map(([vid]) => vid).slice(0, 2).join(', ') + (activeEffs.length > 2 ? ` +${activeEffs.length - 2}` : '');
-    const segStyles = [...new Set(activeEffs.map(([,eff]) => sceneSegmentStyle(eff)))];
-    const strip = segStyles.length ? segStyles.map(st => `<span style="${st}"></span>`).join('') : '<span style="background:var(--panel);opacity:.4"></span>';
-    return `<div class="st-scard ${id===studioSceneId?'cur':''} ${hid?'is-hidden':''}" data-st-pick="${escHtml(id)}" role="button" tabindex="0">
-      <div class="st-scard-top">
-        <span class="st-scard-name" title="${escHtml(sc?.name || id)}">${escHtml(sc?.name || id)}</span>
-        <button type="button" class="st-hide-btn ${hid?'on':''}" data-st-hide="${escHtml(id)}" title="${hid?'Show in Live Controls':'Hide from Live Controls'}">${hid?'Hidden':'Hide'}</button>
-      </div>
-      <div class="st-scard-meta">${escHtml(vList || 'empty')}${sc?.scene_tags ? ` · ${escHtml(sc.scene_tags)}` : ''}</div>
-      <div class="scene-strip">${strip}</div>
-    </div>`;
-  }).join('');
-  box.querySelectorAll('[data-st-pick]').forEach(card => card.addEventListener('click', e => {
-    if(e.target.closest('[data-st-hide]')) return;
-    loadStudioScene(card.dataset.stPick);
-  }));
-  box.querySelectorAll('[data-st-hide]').forEach(btn => btn.addEventListener('click', e => {
-    e.stopPropagation();
-    toggleSceneHidden(btn.dataset.stHide);
-  }));
-}
-
-function populateStudioLayoutFilter(){
-  const lFiltSel = $('#stLayoutFilter');
-  if(!lFiltSel) return;
-  const prev = lFiltSel.value;
-  const layouts = typeof getOrderedLayoutEntries === 'function' ? getOrderedLayoutEntries(false) : Object.entries(layoutsCache || {});
-  lFiltSel.innerHTML = `<option value="">All Layouts</option>` + layouts.map(([lid, lp]) =>
-    `<option value="${escHtml(lid)}" ${prev===lid?'selected':''}>${escHtml(lp?.name || lid)}</option>`
-  ).join('');
-}
-
-function renderSceneStudio(){
-  populateStudioLayoutFilter();
-  const sel = $('#stSceneSel'), addSel = $('#stAddVirtSel');
-  if(sel){
-    const cur = studioSceneId;
-    sel.innerHTML = `<option value="">(New Scene)</option>` + Object.keys(scenesCache).sort().map(id =>
-      `<option value="${escHtml(id)}">${escHtml(scenesCache[id]?.name || id)}</option>`
-    ).join('');
-    if(cur && scenesCache[cur]) sel.value = cur;
-    else if(!cur && lastScene && scenesCache[lastScene] && !Object.keys(studioDraftVirtuals).length){
-      loadStudioScene(lastScene);
-      return;
-    }
-  }
-  if(addSel){
-    const vIds = Object.keys(virtualsCache).filter(id => !virtualsCache[id]?.is_device).sort();
-    addSel.innerHTML = `<option value="">Choose virtual to add…</option>` + vIds.map(id =>
-      `<option value="${escHtml(id)}">${escHtml(virtualsCache[id]?.config?.name || id)} (${escHtml(id)})</option>`
-    ).join('');
-  }
-  renderStudioPicker();
-  renderStudioVirtuals();
-}
-
-function renderStudioVirtuals(){
-  const body = $('#stVirtualsBody');
-  if(!body) return;
-  const entries = Object.entries(studioDraftVirtuals);
-  if(!entries.length){
-    body.innerHTML = '<div class="empty">No active virtuals in this scene yet. Choose a virtual above and click "+ Add Virtual to Scene".</div>';
-    return;
-  }
-  body.innerHTML = entries.map(([vid, draft]) => {
-    const vObj = virtualsCache[vid] || {};
-    const vCfg = vObj.config || {};
-    const vName = vCfg.name || vid;
-    const effOpts = effectTypes.map(t => `<option value="${escHtml(t)}" ${t===draft.type?'selected':''}>${escHtml(t)}</option>`).join('');
-    const fieldsHtml = buildEffectFieldsHtml(vid, draft.type, draft.config);
-    return `<div class="se-vcard" data-st-vcard="${escHtml(vid)}">
-      <div class="se-head" style="flex-wrap:wrap;gap:8px">
-        <div><span class="se-vname">${escHtml(vName)}</span> <span class="status">(${escHtml(vid)})</span></div>
-        <div class="row2" style="margin:0;gap:8px">
-          <select data-st-eff="${escHtml(vid)}" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:5px 9px;border-radius:7px;font-size:12px">${effOpts}</select>
-          <button type="button" class="btn" data-st-remove="${escHtml(vid)}" style="padding:5px 9px;font-size:11px;color:var(--bad)">Remove</button>
-        </div>
-      </div>
-      ${buildVirtualMappingBarHtml(vid)}
-      <div class="se-grid">${fieldsHtml || '<span class="status">No editable properties</span>'}</div>
-    </div>`;
-  }).join('');
-
-  wireEffectFields(body, studioDraftVirtuals, true);
-  wireVirtualMappingBar(body, studioDraftVirtuals, () => renderStudioVirtuals());
-
-  body.querySelectorAll('[data-st-eff]').forEach(sel => sel.addEventListener('change', async () => {
-    const vid = sel.dataset.stEff, newType = sel.value;
-    studioDraftVirtuals[vid] = { action: 'activate', type: newType, config: defaultEffectConfig(newType) };
-    try{
-      await api(`/virtuals/${vid}/effects`, {method:'POST', body: JSON.stringify({type: newType, config: studioDraftVirtuals[vid].config})});
-    }catch(e){}
-    renderStudioVirtuals();
-  }));
-  body.querySelectorAll('[data-st-remove]').forEach(btn => btn.addEventListener('click', () => {
-    delete studioDraftVirtuals[btn.dataset.stRemove];
-    renderStudioVirtuals();
-  }));
-}
-
-$('#stSceneSel')?.addEventListener('change', e => loadStudioScene(e.target.value));
-$('#stSceneSearch')?.addEventListener('input', renderStudioPicker);
-$('#stLayoutFilter')?.addEventListener('change', renderStudioPicker);
-$('#stFilterSel')?.addEventListener('change', renderStudioPicker);
-$('#stHideLiveChk')?.addEventListener('change', e => {
-  if(studioSceneId) toggleSceneHidden(studioSceneId, e.target.checked);
-});
-$('#stNewBtn')?.addEventListener('click', () => {
-  studioSceneId = '';
-  if($('#stSceneSel')) $('#stSceneSel').value = '';
-  if($('#stNameIn')) $('#stNameIn').value = '';
-  if($('#stTagsIn')) $('#stTagsIn').value = '';
-  if($('#stHideLiveChk')){ $('#stHideLiveChk').checked = false; $('#stHideLiveChk').disabled = true; }
-  studioDraftVirtuals = {};
-  studioPreservedVirtuals = {};
-  renderStudioPicker();
-  renderStudioVirtuals();
-});
-$('#stQuickTags')?.addEventListener('click', e => {
-  const b = e.target.closest('[data-qtag]');
-  if(!b || !$('#stTagsIn')) return;
-  const tag = b.dataset.qtag;
-  const cur = new Set($('#stTagsIn').value.split(',').map(t => t.trim().toLowerCase()).filter(Boolean));
-  if(cur.has(tag)) cur.delete(tag); else cur.add(tag);
-  $('#stTagsIn').value = [...cur].join(', ');
-});
-$('#stAddVirtBtn')?.addEventListener('click', () => {
-  const vid = $('#stAddVirtSel')?.value;
-  if(!vid){ toast('Choose a virtual first', true); return; }
-  if(studioDraftVirtuals[vid]){ toast('Virtual already in scene'); return; }
-  delete studioPreservedVirtuals[vid];
-  const liveEff = virtualsCache[vid]?.effect;
-  const type = (liveEff && liveEff.type) || effectTypes[0] || 'fade';
-  studioDraftVirtuals[vid] = {
-    action: 'activate',
-    type,
-    config: { ...defaultEffectConfig(type), ...((liveEff && liveEff.config) || {}) },
-  };
-  renderStudioVirtuals();
-});
-$('#stPreviewBtn')?.addEventListener('click', async () => {
-  for(const [vid, draft] of Object.entries(studioDraftVirtuals)){
-    try{ await api(`/virtuals/${vid}/effects`, {method:'POST', body: JSON.stringify({type: draft.type, config: draft.config})}); }
-    catch(e){ toast(`Preview ${vid} failed: ${e.message}`, true); return; }
-  }
-  toast('Previewing draft scene live');
-});
-
-async function saveStudioScene(forceNew){
-  const name = ($('#stNameIn')?.value || '').trim();
-  if(!name){ toast('Enter a scene name', true); return; }
-  if(!Object.keys(studioDraftVirtuals).length){ toast('Add at least one virtual to the scene', true); return; }
-  const tags = [...new Set(($('#stTagsIn')?.value || '').split(',').map(t => t.trim().toLowerCase()).filter(Boolean))].join(',');
-  const mergedVirtuals = {
-    ...JSON.parse(JSON.stringify(studioPreservedVirtuals)),
-    ...JSON.parse(JSON.stringify(studioDraftVirtuals)),
-  };
-  const payload = { name, scene_tags: tags, virtuals: mergedVirtuals };
-  if(!forceNew && studioSceneId && scenesCache[studioSceneId]){
-    if(!confirm(`Overwrite existing scene "${scenesCache[studioSceneId].name || studioSceneId}"?`)) return;
-    payload.id = studioSceneId;
-  }else if(forceNew){
-    const dup = Object.values(scenesCache).find(sc => (sc?.name || '').toLowerCase() === name.toLowerCase());
-    if(dup && !confirm(`A scene named "${dup.name}" already exists. Save anyway?`)) return;
-  }
-  try{
-    const res = await api('/scenes', {method:'POST', body: JSON.stringify(payload)});
-    const savedId = res.scene?.id || studioSceneId;
-    toast(`${payload.id ? 'Updated' : 'Created'} scene "${name}"`);
-    await loadScenes();
-    if(savedId) loadStudioScene(savedId);
-  }catch(e){ toast('Save scene failed: ' + e.message, true); }
-}
-$('#stSaveBtn')?.addEventListener('click', () => saveStudioScene(false));
-$('#stSaveAsBtn')?.addEventListener('click', () => saveStudioScene(true));
-$('#stDelBtn')?.addEventListener('click', async () => {
-  if(!studioSceneId || !scenesCache[studioSceneId]){ toast('Select a saved scene to delete', true); return; }
-  const sName = scenesCache[studioSceneId].name || studioSceneId;
-  if(!confirm(`Delete scene "${sName}"?`)) return;
-  try{
-    await api('/scenes', {method:'DELETE', body: JSON.stringify({id: studioSceneId})});
-    toast(`Deleted "${sName}"`);
-    studioSceneId = '';
-    studioDraftVirtuals = {};
-    studioPreservedVirtuals = {};
-    await loadScenes();
-    renderSceneStudio();
-  }catch(e){ toast('Delete failed: ' + e.message, true); }
-});
 
 let virtViewMode = 'virtuals';
 function renderVirtualsList(){

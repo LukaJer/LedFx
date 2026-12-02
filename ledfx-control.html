@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LedFx Control</title>
-<link rel="stylesheet" href="ledfx_control/control.css?v=sd26">
+<link rel="stylesheet" href="ledfx_control/control.css?v=sd30">
 </head>
 <body>
 <div class="top-energy" title="Audio Energy"><i id="eFill"></i></div>
@@ -24,7 +24,7 @@
 </header>
 
 <div class="tabs-bar">
-  <nav class="tabs" id="tabs"><button data-t="main" data-deck="" class="on">Main</button><span id="deckTabs" style="display:contents"></span><button data-t="virtuals">Virtuals &amp; Tubes</button><button data-t="scenes">Scenes</button><button data-t="designer">Scene Designer</button><button data-t="eq">EQ &amp; Spectrum</button><button data-t="layout">Layouts &amp; Tubes</button><button data-t="lab">Palette Lab</button><button data-t="diag">Diagnostics</button></nav>
+  <nav class="tabs" id="tabs"><button data-t="main" data-deck="" class="on">Main</button><span id="deckTabs" style="display:contents"></span><button data-t="designer">Scene Designer</button><button data-t="lab">Palette Lab</button><button data-t="eq">EQ &amp; Spectrum</button><button data-t="layout">Layouts</button><button data-t="virtuals">Virtuals &amp; Tubes</button><button data-t="diag">Diagnostics</button></nav>
   <div class="statusbar">
     <div class="stc" id="stBpmBox" role="button" tabindex="0" title="Click box to tap BPM · Click number to type BPM" style="cursor:pointer;user-select:none"><small>BPM</small><b id="stBpm" title="Click to enter BPM manually">—</b><input type="number" id="stBpmInput" min="30" max="240" hidden><button type="button" class="tgl" id="autoBpmBtn" style="padding:3px 8px;font-size:11px" title="Auto-detect BPM from LedFx audio">Tap</button></div>
     <button class="stc blackout-big" id="stBlackoutBtn" type="button" title="Toggle Master Blackout (B)"><small>Master</small><b>BLACKOUT</b></button>
@@ -216,71 +216,60 @@
     <div id="offlineDevices" class="row2" style="margin:0 0 12px" hidden></div>
     <div class="virtuals" id="virtuals"><div class="empty">Connect to LedFx to load virtuals.</div></div>
   </div>
-</div>
-<div id="pane-scenes" class="pane" hidden>
   <div class="section">
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
-      <h2 style="margin:0">Scene Editor &amp; Creator</h2>
-      <div class="row2" style="margin:0">
-        <select id="stSceneSel" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:7px 10px;border-radius:8px;min-width:190px"><option value="">(New Scene)</option></select>
-        <button class="btn" id="stNewBtn">+ New Scene</button>
-        <button class="btn" id="stPreviewBtn" title="Push draft virtual effects live without saving">Preview Live</button>
-        <button class="btn primary" id="stSaveBtn">Save</button>
-        <button class="btn" id="stSaveAsBtn">Save As New…</button>
-        <button class="btn" id="stDelBtn" style="color:var(--bad)">Delete</button>
-      </div>
+    <h2>Tube Arranger <span style="text-transform:none;font-weight:400">— include/exclude, reorder, invert, and ring-group tubes per logical virtual</span></h2>
+    <div class="arr-grid">
+      <label>Target Virtual
+        <select id="arrVirtSel" style="min-width:170px"><option value="">Connect to load virtuals…</option></select>
+      </label>
+      <label>Rows <input type="number" id="arrRows" min="1" max="32" value="1"></label>
+      <label>Tube Mode
+        <select id="arrGrouping">
+          <option value="4">Ring-Grouped (grouping=4 · 9 rings/tube)</option>
+          <option value="1">Full 36px (grouping=1 · spirals/2D)</option>
+        </select>
+      </label>
+      <button class="btn primary" id="arrApplyBtn">Apply to Virtual</button>
     </div>
-    <div class="st-picker-bar">
-      <input type="text" id="stSceneSearch" placeholder="Search scenes by name, virtual, or tag…" />
-      <select id="stLayoutFilter" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:7px 10px;border-radius:8px;font-size:12px">
-        <option value="">All Layouts</option>
-      </select>
-      <select id="stFilterSel" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:7px 10px;border-radius:8px;font-size:12px">
-        <option value="all">All Scenes</option>
-        <option value="visible">Shown in Live</option>
-        <option value="hidden">Hidden from Live</option>
-      </select>
-      <span class="status" id="stPickerCount"></span>
+    <div class="row2" style="margin:0">
+      <button class="btn" id="arrPreRow">1×N Row</button>
+      <button class="btn" id="arrPre2x5">2×5 Grid</button>
+      <button class="btn" id="arrIncludeOnline">Include Online Only</button>
+      <button class="btn" id="arrIncludeAll">Include All</button>
+      <button class="btn" id="arrInvertAlt">Snake Invert (Alt)</button>
     </div>
-    <div class="st-picker" id="stScenePicker"><div class="empty">Connect to LedFx to browse scenes.</div></div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:14px">
-      <div class="se-field">
-        <label><span>Scene Name</span></label>
-        <input type="text" id="stNameIn" placeholder="e.g. Front Club Groove" />
-        <label style="margin-top:6px;display:flex;justify-content:flex-start;align-items:center;gap:8px;cursor:pointer;font-size:12px;color:var(--text);text-transform:none"><input type="checkbox" id="stHideLiveChk" style="width:auto;margin:0;accent-color:var(--amber)"> <span>Hide this scene from Live Controls (Main &amp; Deck cards)</span></label>
-      </div>
-      <div class="se-field">
-        <label><span>Scene Tags (comma-separated)</span></label>
-        <input type="text" id="stTagsIn" placeholder="chill, house, dynamic, trippy" />
-        <div class="tag-bar" id="stQuickTags" style="margin:4px 0 0">
-          <button type="button" class="tag-pill" data-qtag="chill">+ chill</button>
-          <button type="button" class="tag-pill" data-qtag="house">+ house</button>
-          <button type="button" class="tag-pill" data-qtag="dynamic">+ dynamic</button>
-          <button type="button" class="tag-pill" data-qtag="trippy">+ trippy</button>
-        </div>
-      </div>
-    </div>
-    <div class="row2" style="margin:0 0 14px">
-      <select id="stAddVirtSel" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:7px 10px;border-radius:8px;min-width:190px"><option value="">Choose virtual to add…</option></select>
-      <button class="btn" id="stAddVirtBtn">+ Add Virtual to Scene</button>
-    </div>
-    <div id="stVirtualsBody"><div class="empty">Select a scene above or click + New Scene to build one.</div></div>
+    <div class="tube-list" id="arrTubes"><div class="empty">Connect to LedFx to arrange tubes.</div></div>
   </div>
 </div>
 <div id="pane-designer" class="pane" hidden>
   <div class="section sd-top-sec">
     <div class="sd-head">
-      <h2 style="margin:0">Scene Designer</h2>
+      <div class="sd-top-meta">
+        <input type="text" id="sdNameIn" placeholder="Scene name…" title="Scene Name" />
+        <div class="sd-tags-wrap">
+          <input type="text" id="sdTagsIn" placeholder="Tags (chill, house…)" title="Scene Tags (comma-separated)" />
+          <div class="tag-bar" id="sdQuickTags">
+            <button type="button" class="tag-pill" data-qtag="chill">+ chill</button>
+            <button type="button" class="tag-pill" data-qtag="house">+ house</button>
+            <button type="button" class="tag-pill" data-qtag="dynamic">+ dynamic</button>
+            <button type="button" class="tag-pill" data-qtag="trippy">+ trippy</button>
+          </div>
+        </div>
+      </div>
       <div class="sd-toolbar">
-        <select id="sdLayoutSel" title="Target layout for preview &amp; scoped virtuals"><option value="">Choose layout…</option></select>
-        <select id="sdSceneSel" title="Open an existing scene"><option value="">(New Scene)</option></select>
-        <button type="button" class="btn" id="sdNewBtn">+ New Scene</button>
-        <button type="button" class="tgl on" id="sdLiveAutoBtn" title="Automatically push draft changes live while designing">Live Auto ON</button>
-        <button type="button" class="btn" id="sdPushPreviewBtn" title="Push draft scene live now">Push Preview</button>
-        <button type="button" class="btn" id="sdRevertBtn" title="Restore what was playing before Designer edits" disabled>Revert Live</button>
-        <button type="button" class="btn primary" id="sdSaveBtn">Save</button>
-        <button type="button" class="btn" id="sdSaveAsBtn">Save As New…</button>
-        <button type="button" class="btn" id="sdDelBtn" style="color:var(--bad)">Delete</button>
+        <div class="sd-btn-grp">
+          <select id="sdLayoutSel" title="Target layout for preview &amp; scoped virtuals"><option value="">Choose layout…</option></select>
+          <button type="button" class="btn" id="sdNewBtn">+ New Scene</button>
+        </div>
+        <div class="sd-btn-grp">
+          <button type="button" class="tgl on" id="sdLiveAutoBtn" title="ON: edits update the live tubes &amp; preview immediately. OFF: draft-only (reverts live tubes).">Live on Tubes: ON</button>
+          <button type="button" class="btn" id="sdRevertBtn" title="Restore what was playing before Designer edits" hidden>Revert</button>
+        </div>
+        <div class="sd-btn-grp">
+          <button type="button" class="btn primary" id="sdSaveBtn">Save</button>
+          <button type="button" class="btn" id="sdSaveAsBtn">Save As New…</button>
+          <button type="button" class="btn" id="sdDelBtn" style="color:var(--bad)">Delete</button>
+        </div>
       </div>
     </div>
   </div>
@@ -299,25 +288,16 @@
         <div class="sd-coverage" id="sdCoverageBar"></div>
       </div>
       <div class="section sd-meta-sec">
-        <div class="se-field">
-          <label for="sdNameIn"><span>Scene Name</span></label>
-          <input type="text" id="sdNameIn" placeholder="e.g. Front Duo Groove" />
-        </div>
-        <div class="se-field">
-          <label for="sdTagsIn"><span>Scene Tags</span></label>
-          <input type="text" id="sdTagsIn" placeholder="chill, house, dynamic, trippy" />
-          <div class="tag-bar" id="sdQuickTags" style="margin:4px 0 0">
-            <button type="button" class="tag-pill" data-qtag="chill">+ chill</button>
-            <button type="button" class="tag-pill" data-qtag="house">+ house</button>
-            <button type="button" class="tag-pill" data-qtag="dynamic">+ dynamic</button>
-            <button type="button" class="tag-pill" data-qtag="trippy">+ trippy</button>
-          </div>
-        </div>
         <div class="sd-open-bar">
           <h3>Open Existing Scene</h3>
           <div class="sd-open-controls">
             <input type="text" id="sdSceneSearch" placeholder="Filter scenes…" />
             <label class="sd-chk"><input type="checkbox" id="sdAllScenesChk"> All Layouts</label>
+            <select id="sdVisFilterSel" title="Filter by live visibility" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:5px 8px;border-radius:8px;font-size:11px">
+              <option value="all">All</option>
+              <option value="visible">Shown</option>
+              <option value="hidden">Hidden</option>
+            </select>
           </div>
         </div>
         <div class="sd-scene-list" id="sdSceneList"><div class="empty">Connect to LedFx to browse scenes.</div></div>
@@ -580,99 +560,77 @@
 </div>
 <div id="pane-layout" class="pane" hidden>
   <div class="section">
-    <h2>Saved Layouts Overview <span style="text-transform:none;font-weight:400">— activate/deactivate layouts (tubes cannot belong to two active layouts)</span></h2>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+      <h2 style="margin:0">Saved Layouts Overview <span style="text-transform:none;font-weight:400">— activate/deactivate layouts (tubes cannot belong to two active layouts)</span></h2>
+      <button type="button" class="btn primary" id="newLayoutBtn" title="Create a new layout">+ New Layout</button>
+    </div>
     <div class="layout-cards" id="layoutsOverview"><div class="empty">Connect to LedFx to load layouts.</div></div>
   </div>
-  <div class="section">
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-        <h2 style="margin:0">Stage Layout <span style="text-transform:none;font-weight:400">— remaps virtual segments &amp; filters tagged scenes</span></h2>
-        <span class="layout-pill" id="layoutModeBadge" style="font-size:11px;padding:3px 10px">Creating New Layout</span>
-      </div>
-      <span class="status" id="layoutStatus">no layout selected</span>
-    </div>
-    <div class="row2" style="margin:0 0 10px">
-      <select id="layoutSel" style="min-width:170px"><option value="">No layout selected</option></select>
-      <button class="btn" id="newLayoutBtn" title="Create a new layout profile">+ New</button>
-      <button class="btn" id="newPairBtn" title="Create a new 2-tube pair inheriting scenes from a parent template">+ New Pair</button>
-      <button class="btn" id="applyLayoutBtn">Apply Layout</button>
-      <button class="btn" id="delLayoutBtn" title="Delete selected layout">Delete</button>
-      <input id="layoutNameIn" placeholder="Layout name" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:7px 10px;border-radius:8px;width:150px">
-      <input id="layoutTagIn" placeholder="scene_tag (opt)" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:7px 10px;border-radius:8px;width:120px">
-      <select id="layoutParentSel" title="Parent template layout (inherits scenes)" style="min-width:140px"><option value="">No parent (standalone)</option></select>
-      <select id="layoutOrientSel" title="Pair orientation"><option value="">Orientation: Any</option><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option></select>
-      <label class="status" id="layoutProvisionWrap" style="display:none;align-items:center;gap:6px"><input type="checkbox" id="layoutProvisionChk" checked> Auto-create virtuals</label>
-      <label class="status" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="layoutEnabledChk" checked> Main Tab</label>
-      <button class="btn primary" id="saveLayoutBtn" title="Save layout config, tubes, virtuals &amp; stage grid">Save Layout</button>
-    </div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px">
-      <div style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px">
-        <div class="status" style="margin-bottom:6px">Tubes in this Layout (empty = all tubes)</div>
-        <div class="ggrid-palette" id="layoutDevicesBox" style="margin:0"></div>
-      </div>
-      <div style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px">
-        <div class="status" style="margin-bottom:6px">Virtuals in this Layout (empty = all virtuals)</div>
-        <div class="ggrid-palette" id="layoutVirtualsBox" style="margin:0"></div>
-      </div>
-    </div>
-    <div style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:12px">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
-        <span class="status">Copy Scenes from Another Layout</span>
-        <div class="row2" style="margin:0;gap:6px">
-          <select id="layoutCopySrcSel" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:5px 8px;border-radius:7px;font-size:12px"><option value="">Choose source layout…</option></select>
-          <button type="button" class="btn" id="layoutCopyAllBtn" style="padding:4px 9px;font-size:11px">All</button>
-          <button type="button" class="btn" id="layoutCopyNoneBtn" style="padding:4px 9px;font-size:11px">None</button>
-          <button type="button" class="btn primary" id="layoutCopyScenesBtn" style="padding:5px 10px;font-size:12px">Copy Selected Scenes</button>
+  <div id="layoutEditorWrap" hidden>
+    <div class="section">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <h2 style="margin:0">Stage Layout</h2>
+          <span class="layout-pill" id="layoutModeBadge" style="font-size:11px;padding:3px 10px">Creating New Layout</span>
+        </div>
+        <div class="row2" style="margin:0">
+          <button type="button" class="btn" id="cancelLayoutBtn">Cancel</button>
+          <button type="button" class="btn primary" id="saveLayoutBtn" title="Save layout config, tubes, virtuals &amp; stage grid">Create Layout</button>
         </div>
       </div>
-      <div class="ggrid-palette" id="layoutCopyScenesBox" style="margin:0;max-height:150px;overflow:auto"></div>
+      <div class="row2" style="margin:0 0 10px">
+        <input id="layoutNameIn" placeholder="Layout name" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:7px 10px;border-radius:8px;width:180px">
+        <select id="layoutParentSel" title="Inherit scenes &amp; structure from a parent template" style="min-width:200px"><option value="">No inheritance (Standalone)</option></select>
+        <label class="status" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="layoutEnabledChk" checked> Main Tab</label>
+      </div>
+      <div class="row2" id="layoutInheritOpts" style="margin:0 0 10px" hidden>
+        <select id="layoutOrientSel" title="Pair orientation"><option value="">Orientation: Any</option><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option></select>
+        <label class="status" id="layoutProvisionWrap" style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="layoutProvisionChk" checked> Auto-create virtuals from parent</label>
+      </div>
+      <div class="row2" id="layoutStandaloneOpts" style="margin:0 0 10px">
+        <input id="layoutTagIn" placeholder="scene_tag (opt)" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:7px 10px;border-radius:8px;width:160px">
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px">
+        <div style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px">
+          <div class="status" style="margin-bottom:6px">Tubes in this Layout (empty = all tubes)</div>
+          <div class="ggrid-palette" id="layoutDevicesBox" style="margin:0"></div>
+        </div>
+        <div id="layoutVirtualsWrap" style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px">
+          <div class="status" style="margin-bottom:6px">Virtuals in this Layout (empty = all virtuals)</div>
+          <div class="ggrid-palette" id="layoutVirtualsBox" style="margin:0"></div>
+        </div>
+      </div>
+      <div id="layoutCopySec" style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:12px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+          <span class="status">Copy Scenes from Another Layout</span>
+          <div class="row2" style="margin:0;gap:6px">
+            <select id="layoutCopySrcSel" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:5px 8px;border-radius:7px;font-size:12px"><option value="">Choose source layout…</option></select>
+            <button type="button" class="btn" id="layoutCopyAllBtn" style="padding:4px 9px;font-size:11px">All</button>
+            <button type="button" class="btn" id="layoutCopyNoneBtn" style="padding:4px 9px;font-size:11px">None</button>
+            <button type="button" class="btn primary" id="layoutCopyScenesBtn" style="padding:5px 10px;font-size:12px">Copy Selected Scenes</button>
+          </div>
+        </div>
+        <div class="ggrid-palette" id="layoutCopyScenesBox" style="margin:0;max-height:150px;overflow:auto"></div>
+      </div>
     </div>
-  </div>
-  <div class="section" id="layoutPreviewSec">
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
-      <h2 style="margin:0">Current Layout Preview <span style="text-transform:none;font-weight:400">— active virtual geometry &amp; live pixel mapping</span></h2>
-      <span class="status" id="layoutPreviewMeta">—</span>
+    <div class="section" id="layoutPreviewSec">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
+        <h2 style="margin:0">Current Layout Preview <span style="text-transform:none;font-weight:400">— active virtual geometry &amp; live pixel mapping</span></h2>
+        <span class="status" id="layoutPreviewMeta">—</span>
+      </div>
+      <div class="preview-wrap"><canvas id="layoutPreviewCanvas" style="width:100%;height:190px;display:block"></canvas></div>
     </div>
-    <div class="preview-wrap"><canvas id="layoutPreviewCanvas" style="width:100%;height:190px;display:block"></canvas></div>
-  </div>
-  <div class="section">
-    <h2>Graphical Stage Grid <span style="text-transform:none;font-weight:400">— select a tube, click cells to place, click again to rotate (H/V/flip), right-click to clear</span></h2>
-    <div class="arr-grid">
-      <label>Cols <input type="number" id="gridCols" min="1" max="12" value="5"></label>
-      <label>Rows <input type="number" id="gridRows" min="1" max="12" value="2"></label>
-      <button class="btn" id="gridPre10x1">10×1 Pillars</button>
-      <button class="btn" id="gridPre5x2">5×2 Overhead</button>
-      <button class="btn" id="gridPre2x5">2×5 Stack</button>
-      <button class="btn" id="gridClearBtn">Clear Grid</button>
-      <button class="btn primary" id="gridApplyBtn">Apply Grid to Virtual</button>
+    <div class="section">
+      <h2>Graphical Stage Grid <span style="text-transform:none;font-weight:400">— select a tube, click cells to place, click again to rotate (H/V/flip), right-click to clear</span></h2>
+      <div class="arr-grid">
+        <label>Cols <input type="number" id="gridCols" min="1" max="12" value="5"></label>
+        <label>Rows <input type="number" id="gridRows" min="1" max="12" value="2"></label>
+        <button class="btn" id="gridClearBtn">Clear Grid</button>
+      </div>
+      <div class="ggrid-palette" id="gridPalette"></div>
+      <div class="stage-grid" id="stageGrid"></div>
+      <div class="status" id="gridInfo">Click a tube chip above, then click grid cells to place it.</div>
     </div>
-    <div class="ggrid-palette" id="gridPalette"></div>
-    <div class="stage-grid" id="stageGrid"></div>
-    <div class="status" id="gridInfo">Click a tube chip above, then click grid cells to place it.</div>
-  </div>
-  <div class="section">
-    <h2>Tube Arranger <span style="text-transform:none;font-weight:400">— include/exclude, reorder, invert, and ring-group tubes per logical virtual</span></h2>
-    <div class="arr-grid">
-      <label>Target Virtual
-        <select id="arrVirtSel" style="min-width:170px"><option value="">Connect to load virtuals…</option></select>
-      </label>
-      <label>Rows <input type="number" id="arrRows" min="1" max="32" value="1"></label>
-      <label>Tube Mode
-        <select id="arrGrouping">
-          <option value="4">Ring-Grouped (grouping=4 · 9 rings/tube)</option>
-          <option value="1">Full 36px (grouping=1 · spirals/2D)</option>
-        </select>
-      </label>
-      <button class="btn primary" id="arrApplyBtn">Apply to Virtual</button>
-    </div>
-    <div class="row2" style="margin:0">
-      <button class="btn" id="arrPreRow">1×N Row</button>
-      <button class="btn" id="arrPre2x5">2×5 Grid</button>
-      <button class="btn" id="arrIncludeOnline">Include Online Only</button>
-      <button class="btn" id="arrIncludeAll">Include All</button>
-      <button class="btn" id="arrInvertAlt">Snake Invert (Alt)</button>
-    </div>
-    <div class="tube-list" id="arrTubes"><div class="empty">Connect to LedFx to arrange tubes.</div></div>
   </div>
 </div>
 <div id="pane-diag" class="pane" hidden>
@@ -685,12 +643,12 @@
 
 <div class="toast" id="toast"></div>
 
-<script defer src="ledfx_control/core.js?v=sd26"></script>
-<script defer src="ledfx_control/scenes-virtuals.js?v=sd26"></script>
-<script defer src="ledfx_control/performance.js?v=sd26"></script>
-<script defer src="ledfx_control/audio-eq.js?v=sd26"></script>
-<script defer src="ledfx_control/previews.js?v=sd26"></script>
-<script defer src="ledfx_control/hype-drop.js?v=sd26"></script>
-<script defer src="ledfx_control/scene-designer.js?v=sd26"></script>
+<script defer src="ledfx_control/core.js?v=sd30"></script>
+<script defer src="ledfx_control/scenes-virtuals.js?v=sd30"></script>
+<script defer src="ledfx_control/performance.js?v=sd30"></script>
+<script defer src="ledfx_control/audio-eq.js?v=sd30"></script>
+<script defer src="ledfx_control/previews.js?v=sd30"></script>
+<script defer src="ledfx_control/hype-drop.js?v=sd30"></script>
+<script defer src="ledfx_control/scene-designer.js?v=sd30"></script>
 </body>
 </html>

@@ -3,6 +3,7 @@ const SD_COLORS = ['#f0a336', '#3ecf8e', '#38bdf8', '#f472b6', '#a78bfa', '#fb71
 
 let sdLayoutId = '';
 let sdSceneId = '';
+let sdLastEditedVid = '';
 let sdDraftVirtuals = {};
 let sdPreservedVirtuals = {};
 let sdLiveAuto = true;
@@ -462,6 +463,7 @@ async function applyDesignerPalette(vid, pal){
     toast('Effect has no palette-compatible color fields', true);
     return;
   }
+  sdLastEditedVid = vid;
   draft.config = { ...(draft.config || {}), ...patch };
   draft._paletteName = pal.name;
   renderDesignerVirtualCards();
@@ -491,6 +493,7 @@ window.addEventListener('resize', () => {
 
 async function applyDesignerEffectType(vid, newType){
   if(!sdDraftVirtuals[vid] || !newType) return;
+  sdLastEditedVid = vid;
   recordSdRecent(newType);
   const wasMuted = !!sdDraftVirtuals[vid].muted;
   const prevVirtualCfg = sdDraftVirtuals[vid].virtual_config;
@@ -656,7 +659,14 @@ function drawDesignerPreview(){
   const canvas = $('#sdPreviewCanvas');
   if(!canvas || !isDesignerPreviewVisible()) return;
   if(typeof renderTubeCanvas === 'function'){
-    renderTubeCanvas(canvas, $('#sdPreviewMeta'), layoutsCache[sdLayoutId]);
+    const activeDraftVids = Object.entries(sdDraftVirtuals)
+      .filter(([, d]) => d && !d.muted && d.type)
+      .map(([vid]) => vid);
+    if(sdLastEditedVid && activeDraftVids.includes(sdLastEditedVid)){
+      activeDraftVids.splice(activeDraftVids.indexOf(sdLastEditedVid), 1);
+      activeDraftVids.unshift(sdLastEditedVid);
+    }
+    renderTubeCanvas(canvas, $('#sdPreviewMeta'), layoutsCache[sdLayoutId], sdLayoutId, activeDraftVids);
   }
 }
 
@@ -664,10 +674,23 @@ window.addEventListener('resize', () => {
   if(isDesignerPreviewVisible()) scheduleDesignerPreview();
 });
 
+function syncDesignerLiveUI(){
+  const btn = $('#sdLiveAutoBtn');
+  if(btn){
+    btn.classList.toggle('on', sdLiveAuto);
+    btn.textContent = sdLiveAuto ? 'Live on Tubes: ON' : 'Draft Only (No Live)';
+  }
+  const revBtn = $('#sdRevertBtn');
+  if(revBtn){
+    revBtn.hidden = !sdLiveSnapshot;
+    revBtn.disabled = !sdLiveSnapshot;
+  }
+}
+
 function ensureDesignerSnapshot(){
   if(sdLiveSnapshot) return;
   sdLiveSnapshot = JSON.parse(JSON.stringify(virtualsCache || {}));
-  if($('#sdRevertBtn')) $('#sdRevertBtn').disabled = false;
+  syncDesignerLiveUI();
 }
 
 async function pushDesignerLive(quiet, extraStopVids){
@@ -807,7 +830,7 @@ async function revertDesignerLive(){
   await Promise.all(ops);
   sdLiveSnapshot = null;
   sdPushedVids.clear();
-  if($('#sdRevertBtn')) $('#sdRevertBtn').disabled = true;
+  syncDesignerLiveUI();
 
   if(typeof loadVirtuals === 'function') await loadVirtuals();
   scheduleDesignerPreview();
@@ -815,22 +838,6 @@ async function revertDesignerLive(){
 
   if(firstErr) toast('Revert partially failed: ' + firstErr.message, true);
   else toast('Reverted live output');
-}
-
-function renderDesignerSceneSelect(){
-  const sel = $('#sdSceneSel');
-  if(!sel) return;
-  const showAll = !!$('#sdAllScenesChk')?.checked;
-  const allIds = Object.keys(scenesCache || {}).sort((a, b) =>
-    (scenesCache[a]?.name || a).localeCompare(scenesCache[b]?.name || b)
-  );
-  const shown = allIds.filter(id =>
-    id === sdSceneId || showAll || !sdLayoutId || sceneMatchesDesignerLayout(scenesCache[id], sdLayoutId)
-  );
-  sel.innerHTML = `<option value="">(New Scene)</option>` + shown.map(id =>
-    `<option value="${escHtml(id)}">${escHtml(scenesCache[id]?.name || id)}</option>`
-  ).join('');
-  sel.value = (sdSceneId && scenesCache[sdSceneId]) ? sdSceneId : '';
 }
 
 function renderDesignerSceneList(){
@@ -845,8 +852,12 @@ function renderDesignerSceneList(){
   }
   const q = ($('#sdSceneSearch')?.value || '').trim().toLowerCase();
   const showAll = !!$('#sdAllScenesChk')?.checked;
+  const visFilt = $('#sdVisFilterSel')?.value || 'all';
   const shown = allIds.filter(id => {
     const sc = scenesCache[id];
+    const hid = typeof isSceneHidden === 'function' ? isSceneHidden(id) : false;
+    if(visFilt === 'visible' && hid) return false;
+    if(visFilt === 'hidden' && !hid) return false;
     if(!showAll && sdLayoutId && !sceneMatchesDesignerLayout(sc, sdLayoutId)) return false;
     if(!q) return true;
     const name = String(sc?.name || id).toLowerCase();
@@ -862,6 +873,7 @@ function renderDesignerSceneList(){
 
   box.innerHTML = shown.map(id => {
     const sc = scenesCache[id];
+    const hid = typeof isSceneHidden === 'function' ? isSceneHidden(id) : false;
     const activeEffs = Object.entries(sc?.virtuals || {}).filter(([, eff]) => eff && eff.type);
     const vList = activeEffs.map(([vid]) => virtualsCache[vid]?.config?.name || vid).slice(0, 2).join(', ')
       + (activeEffs.length > 2 ? ` +${activeEffs.length - 2}` : '');
@@ -869,18 +881,30 @@ function renderDesignerSceneList(){
     const strip = segStyles.length
       ? segStyles.map(st => `<span style="${escHtml(st)}"></span>`).join('')
       : '<span style="background:var(--panel);opacity:.4"></span>';
-    return `<button type="button" class="sd-scene-item ${id === sdSceneId ? 'cur' : ''}" data-sd-scene="${escHtml(id)}">
+    return `<div class="sd-scene-item ${id === sdSceneId ? 'cur' : ''} ${hid ? 'is-hidden' : ''}" data-sd-scene="${escHtml(id)}" role="button" tabindex="0">
       <div class="st-scard-top">
         <span class="st-scard-name" title="${escHtml(sc?.name || id)}">${escHtml(sc?.name || id)}</span>
-        <span class="status">${activeEffs.length}v</span>
+        <div style="display:inline-flex;align-items:center;gap:6px;flex:none">
+          <span class="status">${activeEffs.length}v</span>
+          <button type="button" class="st-hide-btn ${hid ? 'on' : ''}" data-sd-hide="${escHtml(id)}" title="${hid ? 'Show in Live Controls' : 'Hide from Live Controls'}">${hid ? 'Hidden' : 'Hide'}</button>
+        </div>
       </div>
       <div class="st-scard-meta">${escHtml(vList || 'empty')}${sc?.scene_tags ? ` · ${escHtml(sc.scene_tags)}` : ''}</div>
       <div class="scene-strip">${strip}</div>
-    </button>`;
+    </div>`;
   }).join('');
 
-  box.querySelectorAll('[data-sd-scene]').forEach(btn => {
-    btn.addEventListener('click', () => loadDesignerScene(btn.dataset.sdScene));
+  box.querySelectorAll('[data-sd-scene]').forEach(card => {
+    card.addEventListener('click', e => {
+      if(e.target.closest('[data-sd-hide]')) return;
+      loadDesignerScene(card.dataset.sdScene);
+    });
+  });
+  box.querySelectorAll('[data-sd-hide]').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      if(typeof toggleSceneHidden === 'function') toggleSceneHidden(btn.dataset.sdHide);
+    });
   });
 }
 
@@ -943,6 +967,7 @@ function renderDesignerVirtChips(){
         renderDesignerCoverage();
         if(sdLiveAuto) await pushDesignerLive(true, [vid]);
       }else{
+        sdLastEditedVid = vid;
         delete sdPreservedVirtuals[vid];
         const liveEff = virtualsCache[vid]?.effect;
         const type = (liveEff && liveEff.type) || effectTypes[0] || 'fade';
@@ -1039,26 +1064,35 @@ function renderDesignerVirtualCards(){
     </div>`;
   }).join('');
 
-  cardsEl.querySelectorAll('[data-sd-apply-map]').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const vid = btn.dataset.sdApplyMap;
-      const draft = sdDraftVirtuals[vid];
-      if(!draft) return;
-      const cfgPatch = readDesignerMappingBar(cardsEl, vid);
-      draft.virtual_config = cfgPatch;
-      renderDesignerVirtualCards();
-      if(sdLiveAuto && !draft.muted){
-        ensureDesignerSnapshot();
-        try{
-          await api('/virtuals', { method: 'POST', body: JSON.stringify({ id: vid, config: cfgPatch, runtime_only: true }) });
-          if(virtualsCache[vid]?.config) Object.assign(virtualsCache[vid].config, cfgPatch);
-          await pushDesignerLive(true);
-        }catch(e){
-          toast('Preview mapping update failed: ' + e.message, true);
-          return;
-        }
+  const applyCardMapping = async (vid, quiet) => {
+    const draft = sdDraftVirtuals[vid];
+    if(!draft) return;
+    sdLastEditedVid = vid;
+    const cfgPatch = readDesignerMappingBar(cardsEl, vid);
+    draft.virtual_config = cfgPatch;
+    renderDesignerVirtualCards();
+    if(sdLiveAuto && !draft.muted){
+      ensureDesignerSnapshot();
+      try{
+        await api('/virtuals', { method: 'POST', body: JSON.stringify({ id: vid, config: cfgPatch, runtime_only: true }) });
+        if(virtualsCache[vid]?.config) Object.assign(virtualsCache[vid].config, cfgPatch);
+        await pushDesignerLive(true);
+      }catch(e){
+        toast('Preview mapping update failed: ' + e.message, true);
+        return;
       }
-      toast('Applied mapping for this scene (click Save to persist)');
+    }
+    if(!quiet) toast('Applied mapping for this scene (click Save to persist)');
+  };
+
+  cardsEl.querySelectorAll('[data-sd-apply-map]').forEach(btn => {
+    btn.addEventListener('click', () => applyCardMapping(btn.dataset.sdApplyMap, false));
+  });
+
+  cardsEl.querySelectorAll('[data-sd-map], [data-sd-rows], [data-sd-grp], [data-sd-rot]').forEach(el => {
+    el.addEventListener('change', () => {
+      const vid = el.dataset.sdMap || el.dataset.sdRows || el.dataset.sdGrp || el.dataset.sdRot;
+      if(vid && sdLiveAuto) applyCardMapping(vid, true);
     });
   });
 
@@ -1067,6 +1101,7 @@ function renderDesignerVirtualCards(){
       const vid = btn.dataset.sdResetMap;
       const draft = sdDraftVirtuals[vid];
       if(!draft) return;
+      sdLastEditedVid = vid;
       delete draft.virtual_config;
       if(sdLiveAuto && !draft.muted && sdLiveSnapshot?.[vid]?.config){
         const baseCfg = sdLiveSnapshot[vid].config;
@@ -1089,7 +1124,9 @@ function renderDesignerVirtualCards(){
 
   wireEffectFields(cardsEl, sdDraftVirtuals, (vid) => {
     if(!sdLiveAuto || sdDraftVirtuals[vid]?.muted) return false;
+    sdLastEditedVid = vid;
     ensureDesignerSnapshot();
+    scheduleDesignerPreview();
     return true;
   });
 
@@ -1256,7 +1293,6 @@ async function loadDesignerScene(sid){
     }
   }
 
-  renderDesignerSceneSelect();
   renderDesignerSceneList();
   renderDesignerVirtChips();
   renderDesignerVirtualCards();
@@ -1348,14 +1384,7 @@ function renderSceneDesigner(){
     layoutSel.value = sdLayoutId;
   }
 
-  renderDesignerSceneSelect();
-
-  const liveBtn = $('#sdLiveAutoBtn');
-  if(liveBtn){
-    liveBtn.classList.toggle('on', sdLiveAuto);
-    liveBtn.textContent = sdLiveAuto ? 'Live Auto ON' : 'Live Auto OFF';
-  }
-  if($('#sdRevertBtn')) $('#sdRevertBtn').disabled = !sdLiveSnapshot;
+  syncDesignerLiveUI();
 
   renderDesignerSceneList();
   renderDesignerVirtChips();
@@ -1371,7 +1400,6 @@ function refreshSceneDesignerIfVisible(){
 
 $('#sdLayoutSel')?.addEventListener('change', async e => {
   sdLayoutId = e.target.value || '';
-  renderDesignerSceneSelect();
   renderDesignerSceneList();
   renderDesignerVirtChips();
   renderDesignerCoverage();
@@ -1379,13 +1407,10 @@ $('#sdLayoutSel')?.addEventListener('change', async e => {
   if(sdLiveAuto && Object.keys(sdDraftVirtuals).length) await pushDesignerLive(true);
 });
 
-$('#sdSceneSel')?.addEventListener('change', e => loadDesignerScene(e.target.value));
-
 $('#sdNewBtn')?.addEventListener('click', () => {
   sdSceneId = '';
   sdDraftVirtuals = {};
   sdPreservedVirtuals = {};
-  if($('#sdSceneSel')) $('#sdSceneSel').value = '';
   if($('#sdNameIn')) $('#sdNameIn').value = '';
   if($('#sdTagsIn')) $('#sdTagsIn').value = '';
   renderSceneDesigner();
@@ -1393,15 +1418,14 @@ $('#sdNewBtn')?.addEventListener('click', () => {
 
 $('#sdLiveAutoBtn')?.addEventListener('click', async () => {
   sdLiveAuto = !sdLiveAuto;
-  const btn = $('#sdLiveAutoBtn');
-  if(btn){
-    btn.classList.toggle('on', sdLiveAuto);
-    btn.textContent = sdLiveAuto ? 'Live Auto ON' : 'Live Auto OFF';
+  syncDesignerLiveUI();
+  if(sdLiveAuto){
+    if(Object.keys(sdDraftVirtuals).length) await pushDesignerLive(true);
+  }else if(sdLiveSnapshot){
+    await revertDesignerLive();
   }
-  if(sdLiveAuto && Object.keys(sdDraftVirtuals).length) await pushDesignerLive(true);
 });
 
-$('#sdPushPreviewBtn')?.addEventListener('click', () => pushDesignerLive(false));
 $('#sdRevertBtn')?.addEventListener('click', () => revertDesignerLive());
 $('#sdSaveBtn')?.addEventListener('click', () => saveDesignerScene(false));
 $('#sdSaveAsBtn')?.addEventListener('click', () => saveDesignerScene(true));
@@ -1440,8 +1464,8 @@ $('#sdQuickTags')?.addEventListener('click', e => {
 });
 
 $('#sdSceneSearch')?.addEventListener('input', renderDesignerSceneList);
+$('#sdVisFilterSel')?.addEventListener('change', renderDesignerSceneList);
 $('#sdAllScenesChk')?.addEventListener('change', () => {
-  renderDesignerSceneSelect();
   renderDesignerSceneList();
 });
 $('#sdShowAllVirtChk')?.addEventListener('change', renderDesignerVirtChips);
