@@ -69,7 +69,11 @@ class SchemaEndpoint(RestEndpoint):
         schemas = set()
         response = {}
 
-        if request.can_read_body:
+        raw_query = request.query.get("schemas")
+        if raw_query:
+            schemas.update(s.strip() for s in raw_query.split(",") if s.strip())
+            schemas = schemas & self.VALID_SCHEMAS
+        elif request.can_read_body:
             try:
                 wanted_schemas = await request.json()
             except JSONDecodeError:

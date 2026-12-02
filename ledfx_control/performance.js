@@ -308,6 +308,8 @@ async function applyPalette(p, quiet, zoneOverride){
           if(gc && typeof drawGradCanvas === 'function' && typeof parseGradientStops === 'function'){
             drawGradCanvas(gc, parseGradientStops(String(v)), -1, -1);
           }
+          const colBtn = field.querySelector('.se-color-btn');
+          if(colBtn) colBtn.style.background = String(v);
           const hexEl = field.querySelector('.se-color-hex');
           if(hexEl) hexEl.textContent = String(v);
         }
@@ -1560,6 +1562,49 @@ const PURE_COLORS = [
   {name:'Purple', hex:'#8b00ff'}, {name:'Magenta', hex:'#ff00ff'}, {name:'White', hex:'#ffffff'},
   {name:'Black', hex:'#000000'},
 ];
+const SAVED_COLORS_KEY = 'ledfx_saved_colors';
+const DEFAULT_SAVED_COLORS = ['#ff0000', '#ff7800', '#f0a336', '#00e5ff', '#3b82f6', '#a855f7', '#ff2e88', '#ffffff'];
+let savedColors = (() => {
+  try{
+    const raw = JSON.parse(localStorage.getItem(SAVED_COLORS_KEY) || 'null');
+    if(Array.isArray(raw)) return raw.filter(c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)).map(c => c.toLowerCase());
+  }catch(e){}
+  return [...DEFAULT_SAVED_COLORS];
+})();
+function persistSavedColors(){
+  try{ localStorage.setItem(SAVED_COLORS_KEY, JSON.stringify(savedColors)); }catch(e){}
+}
+function hsvToHex(h, s, v){
+  h = ((h % 360) + 360) % 360;
+  const c = v * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = v - c;
+  let r = 0, g = 0, b = 0;
+  if(h < 60){ r = c; g = x; }
+  else if(h < 120){ r = x; g = c; }
+  else if(h < 180){ g = c; b = x; }
+  else if(h < 240){ g = x; b = c; }
+  else if(h < 300){ r = x; b = c; }
+  else{ r = c; b = x; }
+  return '#' + [r + m, g + m, b + m].map(n => Math.max(0, Math.min(255, Math.round(n * 255))).toString(16).padStart(2, '0')).join('');
+}
+function hexToHsv(hex){
+  const m = String(hex || '').trim().match(/^#([0-9a-f]{6})$/i);
+  if(!m) return [0, 1, 1];
+  const r = parseInt(m[1].slice(0,2), 16) / 255;
+  const g = parseInt(m[1].slice(2,4), 16) / 255;
+  const b = parseInt(m[1].slice(4,6), 16) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let h = 0;
+  if(d > 1e-6){
+    if(max === r) h = 60 * (((g - b) / d) % 6);
+    else if(max === g) h = 60 * ((b - r) / d + 2);
+    else h = 60 * ((r - g) / d + 4);
+    if(h < 0) h += 360;
+  }
+  const s = max <= 1e-6 ? 0 : d / max;
+  return [h, s, max];
+}
 let purePopoverEl = null;
 function closePureColorPopover(){
   if(purePopoverEl){
@@ -1573,24 +1618,41 @@ document.addEventListener('pointerdown', e => {
 });
 function openPureColorPopover(anchorEl, currentHex, onPick){
   closePureColorPopover();
+  const initHex = /^#[0-9a-f]{6}$/i.test(String(currentHex || '')) ? String(currentHex).toLowerCase() : '#ff0000';
+  let [curH, curS, curV] = hexToHsv(initHex);
+  let curHex = initHex;
   const pop = document.createElement('div');
   pop.className = 'pure-pop';
   pop.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center">
-      <span class="status" style="font-weight:700;color:var(--text)">Pure Colors</span>
+      <span class="status" style="font-weight:700;color:var(--text)">Color Picker</span>
       <button type="button" class="btn" data-pop-close style="padding:1px 6px;font-size:11px">&times;</button>
+    </div>
+    <div class="cw-wrap">
+      <canvas class="cw-canvas" width="176" height="176" data-cw-canvas></canvas>
+      <div class="cw-val-row">
+        <span>Bri</span>
+        <input type="range" class="cw-val-slider" data-cw-val min="0" max="100" value="${Math.round(curV * 100)}">
+      </div>
+    </div>
+    <div class="cw-hex-row">
+      <span class="cw-prev-dot" data-cw-dot style="background:${escHtml(curHex)}"></span>
+      <input type="text" class="cw-hex-in" data-cw-hex value="${escHtml(curHex)}" maxlength="7" spellcheck="false" title="Hex color">
+      <button type="button" class="btn" data-cw-save style="padding:4px 8px;font-size:11px" title="Save current color below">+ Save</button>
     </div>
     <div class="pure-pop-grid">
       ${PURE_COLORS.map(c => `<button type="button" class="pure-swatch" data-hex="${c.hex}" title="${c.name} (${c.hex})" style="background:${c.hex}"></button>`).join('')}
     </div>
-    <div class="pure-pop-foot">
-      <span style="font-size:12px;font-weight:700;color:var(--text);white-space:nowrap">Custom Color</span>
-      <input type="color" data-pop-custom value="${escHtml(currentHex || '#ff0000')}" style="flex:1;height:34px;border:1px solid var(--amber);border-radius:7px;background:var(--panel2);cursor:pointer;padding:2px">
+    <div class="saved-colors-sec">
+      <div class="saved-colors-head">
+        <span class="status" style="font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase">Saved Colors</span>
+      </div>
+      <div class="saved-colors-grid" data-cw-saved></div>
     </div>`;
   document.body.appendChild(pop);
   purePopoverEl = pop;
   const r = anchorEl.getBoundingClientRect();
-  const pw = 236, ph = pop.offsetHeight || 145;
+  const pw = 268, ph = pop.offsetHeight || 360;
   const left = Math.min(window.innerWidth - pw - 8, Math.max(8, r.left));
   const top = (r.bottom + ph + 8 <= window.innerHeight) ? (r.bottom + 6) : Math.max(8, r.top - ph - 6);
   pop.style.left = left + 'px';
@@ -1601,25 +1663,20 @@ function openPureColorPopover(anchorEl, currentHex, onPick){
     if(liveTimer){ clearTimeout(liveTimer); liveTimer = 0; }
     pendingHex = null;
   };
-  pop._cleanup = clearLiveTimer;
-  pop.addEventListener('pointerdown', e => e.stopPropagation());
-  pop.querySelector('[data-pop-close]')?.addEventListener('click', closePureColorPopover);
-  pop.querySelectorAll('.pure-swatch').forEach(sw => sw.addEventListener('click', () => {
-    clearLiveTimer();
-    onPick(sw.dataset.hex, false);
-    closePureColorPopover();
-  }));
-  const cust = pop.querySelector('[data-pop-custom]');
-  cust?.addEventListener('input', () => {
-    const val = cust.value;
+  const emitColor = (hex, isLive) => {
+    if(!isLive){
+      clearLiveTimer();
+      onPick(hex, false);
+      return;
+    }
     const now = performance.now();
     const elapsed = now - lastLiveAt;
     if(elapsed >= 75){
       clearLiveTimer();
       lastLiveAt = now;
-      onPick(val, true);
+      onPick(hex, true);
     }else{
-      pendingHex = val;
+      pendingHex = hex;
       if(!liveTimer){
         liveTimer = setTimeout(() => {
           liveTimer = 0;
@@ -1632,11 +1689,206 @@ function openPureColorPopover(anchorEl, currentHex, onPick){
         }, 75 - elapsed);
       }
     }
-  });
-  cust?.addEventListener('change', () => {
-    clearLiveTimer();
-    onPick(cust.value, false);
+  };
+  pop._cleanup = clearLiveTimer;
+
+  const cwCanvas = pop.querySelector('[data-cw-canvas]');
+  const valSlider = pop.querySelector('[data-cw-val]');
+  const hexIn = pop.querySelector('[data-cw-hex]');
+  const dotEl = pop.querySelector('[data-cw-dot]');
+  const savedBox = pop.querySelector('[data-cw-saved]');
+
+  // Cache HiDPI anti-aliased wheel pixels at full brightness (V=1); Bri slider controls brightness independently
+  const cssSize = 176, dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const pxSize = Math.round(cssSize * dpr);
+  const center = cssSize / 2, wheelRad = center - 9;
+  if(cwCanvas && (cwCanvas.width !== pxSize || cwCanvas.height !== pxSize)){
+    cwCanvas.width = pxSize;
+    cwCanvas.height = pxSize;
+  }
+  let wheelCanvas = null;
+  const drawWheel = () => {
+    if(!cwCanvas) return;
+    const ctx = cwCanvas.getContext('2d');
+    if(!wheelCanvas){
+      wheelCanvas = document.createElement('canvas');
+      wheelCanvas.width = pxSize;
+      wheelCanvas.height = pxSize;
+      const wctx = wheelCanvas.getContext('2d');
+      const img = wctx.createImageData(pxSize, pxSize);
+      const d = img.data;
+      const pxCenter = pxSize / 2, pxRad = wheelRad * dpr;
+      for(let y = 0; y < pxSize; y++){
+        for(let x = 0; x < pxSize; x++){
+          const dx = x - pxCenter + 0.5, dy = y - pxCenter + 0.5;
+          const dist = Math.hypot(dx, dy);
+          if(dist <= pxRad + 1.0){
+            const s = Math.min(1, dist / pxRad);
+            const h = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+            const c = s, xx = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = 1 - c;
+            let rr = 0, gg = 0, bb = 0;
+            if(h < 60){ rr = c; gg = xx; }
+            else if(h < 120){ rr = xx; gg = c; }
+            else if(h < 180){ gg = c; bb = xx; }
+            else if(h < 240){ gg = xx; bb = c; }
+            else if(h < 300){ rr = xx; bb = c; }
+            else{ rr = c; bb = xx; }
+            const alpha = dist <= pxRad - 0.5 ? 255 : Math.max(0, Math.min(255, Math.round((pxRad + 0.5 - dist) * 255)));
+            const off = (y * pxSize + x) * 4;
+            d[off] = Math.round((rr + m) * 255);
+            d[off + 1] = Math.round((gg + m) * 255);
+            d[off + 2] = Math.round((bb + m) * 255);
+            d[off + 3] = alpha;
+          }
+        }
+      }
+      wctx.putImageData(img, 0, 0);
+      wctx.save();
+      wctx.scale(dpr, dpr);
+      wctx.strokeStyle = 'rgba(255,255,255,0.20)';
+      wctx.lineWidth = 1.2;
+      wctx.beginPath();
+      wctx.arc(center, center, wheelRad, 0, Math.PI * 2);
+      wctx.stroke();
+      wctx.restore();
+    }
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, pxSize, pxSize);
+    ctx.drawImage(wheelCanvas, 0, 0);
+    ctx.scale(dpr, dpr);
+    const ang = curH * Math.PI / 180;
+    const rr = curS * wheelRad;
+    const px = center + Math.cos(ang) * rr;
+    const py = center + Math.sin(ang) * rr;
+    ctx.fillStyle = hsvToHex(curH, curS, 1);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.arc(px, py, 6.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(px, py, 7.6, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  };
+
+  const syncWheelUI = () => {
+    curHex = hsvToHex(curH, curS, curV);
+    if(dotEl) dotEl.style.background = curHex;
+    if(hexIn && document.activeElement !== hexIn) hexIn.value = curHex;
+    if(valSlider){
+      valSlider.value = String(Math.round(curV * 100));
+      valSlider.style.background = `linear-gradient(90deg, #000000, ${hsvToHex(curH, curS, 1)})`;
+    }
+    drawWheel();
+  };
+
+  const renderSavedColors = () => {
+    if(!savedBox) return;
+    if(!savedColors.length){
+      savedBox.innerHTML = '<span class="status" style="font-size:11px">No saved colors yet — click + Save</span>';
+      return;
+    }
+    savedBox.innerHTML = savedColors.map((hx, idx) => `
+      <div class="saved-col-wrap">
+        <button type="button" class="saved-col-chip" data-sc-hex="${escHtml(hx)}" title="${escHtml(hx)}" style="background:${escHtml(hx)}"></button>
+        <button type="button" class="saved-col-del" data-sc-del="${idx}" title="Delete ${escHtml(hx)}">&times;</button>
+      </div>`).join('');
+    savedBox.querySelectorAll('[data-sc-hex]').forEach(btn => btn.addEventListener('click', () => {
+      const hx = btn.dataset.scHex;
+      [curH, curS, curV] = hexToHsv(hx);
+      syncWheelUI();
+      emitColor(hx, false);
+      closePureColorPopover();
+    }));
+    savedBox.querySelectorAll('[data-sc-del]').forEach(btn => btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const idx = Number(btn.dataset.scDel);
+      if(idx >= 0 && idx < savedColors.length){
+        savedColors.splice(idx, 1);
+        persistSavedColors();
+        renderSavedColors();
+      }
+    }));
+  };
+
+  syncWheelUI();
+  renderSavedColors();
+
+  pop.addEventListener('pointerdown', e => e.stopPropagation());
+  pop.querySelector('[data-pop-close]')?.addEventListener('click', closePureColorPopover);
+  pop.querySelectorAll('.pure-swatch').forEach(sw => sw.addEventListener('click', () => {
+    const hx = sw.dataset.hex;
+    [curH, curS, curV] = hexToHsv(hx);
+    syncWheelUI();
+    emitColor(hx, false);
     closePureColorPopover();
+  }));
+
+  if(cwCanvas){
+    let draggingWheel = false;
+    const pickFromWheel = (e, isLive) => {
+      const rect = cwCanvas.getBoundingClientRect();
+      const x = ((e.clientX - rect.left) / rect.width) * cssSize - center;
+      const y = ((e.clientY - rect.top) / rect.height) * cssSize - center;
+      curH = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+      curS = Math.min(1, Math.hypot(x, y) / wheelRad);
+      if(curV < 0.05) curV = 1.0;
+      syncWheelUI();
+      emitColor(curHex, isLive);
+    };
+    cwCanvas.addEventListener('pointerdown', e => {
+      draggingWheel = true;
+      cwCanvas.setPointerCapture?.(e.pointerId);
+      pickFromWheel(e, true);
+    });
+    cwCanvas.addEventListener('pointermove', e => {
+      if(draggingWheel) pickFromWheel(e, true);
+    });
+    const endWheel = e => {
+      if(!draggingWheel) return;
+      draggingWheel = false;
+      pickFromWheel(e, false);
+    };
+    cwCanvas.addEventListener('pointerup', endWheel);
+    cwCanvas.addEventListener('pointercancel', () => { draggingWheel = false; });
+  }
+
+  valSlider?.addEventListener('input', () => {
+    curV = Math.max(0, Math.min(1, Number(valSlider.value) / 100));
+    syncWheelUI();
+    emitColor(curHex, true);
+  });
+  valSlider?.addEventListener('change', () => {
+    curV = Math.max(0, Math.min(1, Number(valSlider.value) / 100));
+    syncWheelUI();
+    emitColor(curHex, false);
+  });
+  hexIn?.addEventListener('input', () => {
+    const v = hexIn.value.trim();
+    if(/^#[0-9a-f]{6}$/i.test(v)){
+      [curH, curS, curV] = hexToHsv(v);
+      syncWheelUI();
+      emitColor(v.toLowerCase(), true);
+    }
+  });
+  hexIn?.addEventListener('change', () => {
+    const v = hexIn.value.trim();
+    if(/^#[0-9a-f]{6}$/i.test(v)){
+      [curH, curS, curV] = hexToHsv(v);
+      syncWheelUI();
+      emitColor(v.toLowerCase(), false);
+    }else{
+      hexIn.value = curHex;
+    }
+  });
+  pop.querySelector('[data-cw-save]')?.addEventListener('click', () => {
+    const hx = curHex.toLowerCase();
+    if(!savedColors.includes(hx)){
+      savedColors.unshift(hx);
+      if(savedColors.length > 20) savedColors.pop();
+      persistSavedColors();
+      renderSavedColors();
+    }
   });
 }
 

@@ -284,7 +284,9 @@ class WLED:
         url = f"http://{ip_address}/{endpoint}"
 
         try:
-            response = method(url, timeout=timeout, **kwargs)
+            response = await asyncio.to_thread(
+                method, url, timeout=timeout, **kwargs
+            )
 
         except requests.exceptions.RequestException:
             msg = f"WLED {ip_address}: Failed to connect"

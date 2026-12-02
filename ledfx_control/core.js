@@ -49,8 +49,7 @@ async function connect(){
     const info = await api('/info');
     setConnected(true); wsSeen=0; connectWS();
     toast(`Connected to ${info.name} ${info.version}`);
-    await loadSchema();
-    await Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(), loadDevices()]);
+    await Promise.all([loadSchema(), loadGradients(), loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(), loadDevices()]);
     renderScenes();
     if(typeof refreshSceneDesignerIfVisible === 'function') refreshSceneDesignerIfVisible();
   }catch(e){
@@ -62,7 +61,7 @@ async function connect(){
 let effectsSchema = {};
 async function loadSchema(){
   try{
-    const s = await api('/schema');
+    const s = await api('/schema?schemas=effects');
     effectsSchema = s.effects || s.schema || s || {};
     effectTypes = Object.keys(effectsSchema).filter(k => !['status','effects'].includes(k));
     if(!effectTypes.length) toast('No effect types found — check console (F12) for the raw schema response', true);
@@ -88,6 +87,25 @@ const LEDFX_GRADIENTS = {
   Rust: 'linear-gradient(90deg, rgb(255,40,0) 0%, rgb(255,0,0) 100%)',
   Winamp: 'linear-gradient(90deg, rgb(0,255,0) 0%, rgb(255,200,0) 25%, rgb(255,120,0) 50%, rgb(255,40,0) 75%, rgb(255,0,0) 100%)'
 };
+let userGradients = {};
+async function loadGradients(){
+  try{
+    const res = await api('/colors');
+    const g = res?.gradients || {};
+    if(g.builtin && typeof g.builtin === 'object') Object.assign(LEDFX_GRADIENTS, g.builtin);
+    userGradients = (g.user && typeof g.user === 'object') ? g.user : {};
+  }catch(e){}
+}
+function getSavedGradientsList(){
+  const list = [];
+  Object.keys(userGradients).sort((a, b) => a.localeCompare(b)).forEach(name => {
+    list.push({ name, css: userGradients[name], isUser: true });
+  });
+  Object.keys(LEDFX_GRADIENTS).forEach(name => {
+    if(!(name in userGradients)) list.push({ name, css: LEDFX_GRADIENTS[name], isUser: false });
+  });
+  return list;
+}
 
 function sceneSegmentStyle(eff){
   const c = eff?.config || {};

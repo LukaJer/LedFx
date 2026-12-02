@@ -397,14 +397,14 @@ function drawTubePreview(){
           e.stopPropagation();
           const btn = e.currentTarget;
           const curHex = deckFullColor[deckId] || getDeckCycle(deckId).pal?.colors?.[0] || '#ff0000';
-          openPureColorPopover(btn, curHex, hex => {
+          openPureColorPopover(btn, curHex, (hex, isLiveInput) => {
             const pal = { name: `Full ${hex}`, colors: [hex, hex, hex, hex] };
             deckFullColor[deckId] = hex;
             getDeckCycle(deckId).pal = pal;
             const dot = btn.querySelector('.fc-dot');
             if(dot) dot.style.background = hex;
             btn.style.borderColor = hex;
-            applyPalette(pal, false, deckId);
+            applyPalette(pal, !!isLiveInput, deckId);
           });
         });
         card.querySelectorAll('.lprev-pal .swatch').forEach(sw => sw.addEventListener('click', e => {

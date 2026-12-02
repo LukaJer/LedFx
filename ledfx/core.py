@@ -597,8 +597,10 @@ class LedFxCore:
             await asyncio.sleep(5)
             self.stop(5)
         if not self.offline_mode:
-            # The check makes a blocking HTTP request.
-            await asyncio.to_thread(self.check_and_notify_updates)
+            # The check makes a blocking HTTP request; run in background so startup scene/playlist aren't delayed.
+            async_fire_and_forget(
+                asyncio.to_thread(self.check_and_notify_updates), self.loop
+            )
 
         recovery_outcome = await self.silence_scene.recover_startup()
         if recovery_outcome == StartupRecoveryOutcome.NO_RECOVERY:

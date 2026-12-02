@@ -513,13 +513,6 @@ function buildGradientString(stops){
   const sorted = [...stops].sort((a, b) => a.pos - b.pos);
   return `linear-gradient(90deg, ${sorted.map(s => `${s.color} ${s.pos.toFixed(2)}%`).join(', ')})`;
 }
-function renderGradStopsHtml(stops){
-  return stops.map((s, idx) => `<span class="se-gstop" data-gstop="${idx}">
-    <input type="color" data-gs-col value="${escHtml(s.color)}" title="Stop color" />
-    <input type="number" data-gs-pos min="0" max="100" value="${s.pos}" title="Position %" /><span style="font-size:10px;color:var(--muted)">%</span>
-    ${stops.length > 2 ? `<button type="button" data-gs-del title="Remove stop">&times;</button>` : ''}
-  </span>`).join('');
-}
 function sampleGradientAt(stops, pct){
   const sorted = [...stops].sort((a, b) => a.pos - b.pos);
   if(!sorted.length) return '#ffffff';
@@ -536,9 +529,32 @@ function sampleGradientAt(stops, pct){
   }
   return sorted[0].color;
 }
+function gradStopHsv(hex){
+  if(typeof hexToHsv === 'function') return hexToHsv(hex);
+  const m = String(hex || '').trim().match(/^#([0-9a-f]{6})$/i);
+  if(!m) return [0, 1, 1];
+  const r = parseInt(m[1].slice(0,2), 16) / 255;
+  const g = parseInt(m[1].slice(2,4), 16) / 255;
+  const b = parseInt(m[1].slice(4,6), 16) / 255;
+  return [0, 1, Math.max(r, g, b)];
+}
+function gradStopCoords(s, W, H){
+  const padX = 10, plotW = Math.max(10, W - padX * 2);
+  const barTop = 6, barH = Math.max(40, H - 12);
+  const [, , v] = gradStopHsv(s.color);
+  return {
+    x: padX + (s.pos / 100) * plotW,
+    y: barTop + (1 - v) * barH,
+    v,
+    padX,
+    plotW,
+    barTop,
+    barH,
+  };
+}
 function drawGradCanvas(canvas, stops, activeIdx, hoverIdx){
   if(!canvas) return;
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const rect = canvas.getBoundingClientRect();
   if(!rect.width || !rect.height) return;
   const W = rect.width, H = rect.height;
@@ -550,75 +566,63 @@ function drawGradCanvas(canvas, stops, activeIdx, hoverIdx){
   ctx.clearRect(0, 0, W, H);
 
   const padX = 10, plotW = Math.max(10, W - padX * 2);
-  const barH = 24, curveTop = 30, curveH = H - curveTop - 8;
+  const barTop = 6, barH = Math.max(40, H - 12);
   const sorted = [...stops].sort((a, b) => a.pos - b.pos);
 
-  // Colormap strip
+  // Single tall gradient bar
   const grad = ctx.createLinearGradient(padX, 0, padX + plotW, 0);
   sorted.forEach(s => grad.addColorStop(Math.max(0, Math.min(1, s.pos / 100)), s.color));
   ctx.fillStyle = grad;
-  ctx.fillRect(padX, 4, plotW, barH - 4);
-  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-  ctx.strokeRect(padX + 0.5, 4.5, plotW - 1, barH - 5);
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(padX, barTop, plotW, barH, 7) : ctx.rect(padX, barTop, plotW, barH);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
 
-  // RGB + Lightness curves
-  const steps = Math.max(40, Math.min(180, Math.round(plotW / 2)));
-  const curves = [[], [], [], []]; // R, G, B, Luma
-  for(let i = 0; i <= steps; i++){
-    const pct = (i / steps) * 100;
-    const hex = sampleGradientAt(sorted, pct);
-    const r = parseInt(hex.slice(1,3), 16) / 255;
-    const g = parseInt(hex.slice(3,5), 16) / 255;
-    const b = parseInt(hex.slice(5,7), 16) / 255;
-    const [, , l] = hexToHsl(hex);
-    curves[0].push(r); curves[1].push(g); curves[2].push(b); curves[3].push(l / 100);
-  }
-  const cCols = ['rgba(244,63,94,0.55)', 'rgba(69,212,131,0.55)', 'rgba(56,189,248,0.55)', 'rgba(255,255,255,0.85)'];
-  curves.forEach((arr, ci) => {
-    ctx.beginPath();
-    ctx.strokeStyle = cCols[ci];
-    ctx.lineWidth = ci === 3 ? 1.8 : 1.1;
-    arr.forEach((v, i) => {
-      const x = padX + (i / steps) * plotW;
-      const y = curveTop + (1 - v) * curveH;
-      if(i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    });
+  // Straight brightness (HSV Value) segments connecting sorted stop points
+  if(sorted.length >= 2){
+    const pts = sorted.map(s => gradStopCoords(s, W, H));
+    const traceLine = () => {
+      ctx.beginPath();
+      pts.forEach((pt, i) => { if(i === 0) ctx.moveTo(pt.x, pt.y); else ctx.lineTo(pt.x, pt.y); });
+    };
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    traceLine();
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    ctx.lineWidth = 3.2;
     ctx.stroke();
-  });
+    traceLine();
+    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  }
 
-  // Draggable stop pins & curve nodes
+  // Single handle dot per stop inside the gradient bar
   stops.forEach((s, idx) => {
-    const x = padX + (s.pos / 100) * plotW;
-    const [, , l] = hexToHsl(s.color);
-    const y = curveTop + (1 - l / 100) * curveH;
+    const { x, y } = gradStopCoords(s, W, H);
     const isAct = idx === activeIdx || idx === hoverIdx;
-    ctx.strokeStyle = isAct ? '#ffffff' : 'rgba(255,255,255,0.28)';
-    ctx.lineWidth = isAct ? 1.5 : 1;
-    ctx.beginPath(); ctx.moveTo(x, 4); ctx.lineTo(x, H - 4); ctx.stroke();
-
-    // Top colormap marker
+    const rad = isAct ? 6.5 : 5.5;
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.beginPath(); ctx.arc(x, y, rad + 1.6, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = s.color;
     ctx.strokeStyle = isAct ? '#f0a336' : '#ffffff';
-    ctx.lineWidth = isAct ? 2 : 1.2;
-    ctx.beginPath(); ctx.arc(x, 14, isAct ? 5.5 : 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-
-    // Curve lightness node
-    ctx.beginPath(); ctx.arc(x, y, isAct ? 6 : 4.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.lineWidth = isAct ? 2.4 : 1.6;
+    ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   });
 
-  // Hover / drag tooltip pill
+  // Hover / drag tooltip pill inside the bar
   const tipIdx = activeIdx >= 0 ? activeIdx : hoverIdx;
   if(tipIdx >= 0 && stops[tipIdx]){
     const ts = stops[tipIdx];
-    const [, , tl] = hexToHsl(ts.color);
-    const tx = padX + (ts.pos / 100) * plotW;
-    const ty = curveTop + (1 - tl / 100) * curveH;
-    const txt = `${ts.color.toUpperCase()} · ${Math.round(ts.pos)}% · Bright ${Math.round(tl)}%`;
+    const { x: tx, y: ty, v: tv } = gradStopCoords(ts, W, H);
+    const txt = `${ts.color.toUpperCase()} · ${Math.round(ts.pos)}% · Bri ${Math.round(tv * 100)}%`;
     ctx.font = 'bold 10px ui-monospace,monospace';
-    const tw = ctx.measureText(txt).width + 14;
+    const tw = ctx.measureText(txt).width + 12;
     const bx = Math.min(W - tw - 4, Math.max(4, tx - tw * 0.5));
-    const by = ty > H * 0.55 ? Math.max(28, ty - 26) : Math.min(H - 22, ty + 10);
-    ctx.fillStyle = 'rgba(12,13,18,0.94)';
+    const by = ty > barTop + 28 ? barTop + 6 : barTop + barH - 24;
+    ctx.fillStyle = 'rgba(12,13,18,0.88)';
     ctx.strokeStyle = ts.color;
     ctx.lineWidth = 1.2;
     ctx.beginPath();
@@ -855,6 +859,14 @@ const EFFECT_FIELD_LAYOUTS = {
   },
 };
 
+function findMatchingGradientName(raw){
+  const cur = String(raw || '').trim();
+  const userHit = typeof userGradients === 'object'
+    ? Object.keys(userGradients).find(pn => pn === cur || userGradients[pn] === cur)
+    : '';
+  if(userHit) return userHit;
+  return Object.keys(LEDFX_GRADIENTS).find(pn => pn === cur || LEDFX_GRADIENTS[pn] === cur) || '';
+}
 function renderSingleEffectField(vid, k, def, val, labelText, condKey, isDim){
   const dispLbl = labelText || k.replace(/_/g, ' ');
   const tipAttr = def.description ? ` title="${escHtml(def.description)}"` : '';
@@ -863,21 +875,32 @@ function renderSingleEffectField(vid, k, def, val, labelText, condKey, isDim){
   const isGrad = k === 'gradient' || def.format === 'gradient' || (typeof val === 'string' && val.includes('gradient('));
   if(isGrad){
     const curGrad = String(val || '');
-    const matchedPreset = Object.keys(LEDFX_GRADIENTS).find(pn => pn === curGrad || LEDFX_GRADIENTS[pn] === curGrad) || '';
-    const opts = `<option value="">Custom…</option>` + Object.keys(LEDFX_GRADIENTS).map(pn => `<option value="${escHtml(pn)}" ${pn===matchedPreset?'selected':''}>${escHtml(pn)}</option>`).join('');
-    const stops = parseGradientStops(curGrad);
+    const matchedPreset = findMatchingGradientName(curGrad);
+    const savedList = typeof getSavedGradientsList === 'function'
+      ? getSavedGradientsList()
+      : Object.keys(LEDFX_GRADIENTS).map(name => ({ name, css: LEDFX_GRADIENTS[name], isUser: false }));
+    const presetsHtml = savedList.map(g => {
+      const css = g.css || LEDFX_GRADIENTS[g.name] || '';
+      const curCls = g.name === matchedPreset ? ' cur' : '';
+      const usrCls = g.isUser ? ' is-user' : '';
+      return `<button type="button" class="se-gpre${curCls}${usrCls}" data-se-gpre="${escHtml(g.name)}" title="${escHtml(g.name)}">
+        <span class="se-gpre-bar" style="background:${escHtml(css)}"></span>
+        <span class="se-gpre-name">${escHtml(g.name)}</span>
+      </button>`;
+    }).join('');
     return `<div class="se-field se-grad-field${dimCls}" data-vid="${escHtml(vid)}" data-key="${escHtml(k)}"${condAttr} data-orig-grad="${escHtml(curGrad)}">
-      <label${tipAttr}><span>${escHtml(dispLbl)}</span><span>${escHtml(matchedPreset || 'custom')}</span></label>
-      <canvas class="se-grad-canvas" data-se-grad-canvas></canvas>
-      <div class="se-grad-hint">Drag points <b>left/right</b> to move position (%) &middot; Drag curve dots <b>up/down</b> for brightness &middot; <b>Click</b> colormap to add a color &middot; <b>Right-click</b> a dot to remove</div>
-      <div class="se-grad-stops" data-se-grad-stops>${renderGradStopsHtml(stops)}</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center">
-        <select data-se-grad-preset style="flex:0 0 140px">${opts}</select>
-        <button type="button" class="btn" data-se-grad-add style="padding:6px 10px;font-size:12px">+ Add Color</button>
-        <button type="button" class="btn" data-se-grad-rev style="padding:6px 10px;font-size:12px">Reverse</button>
-        <button type="button" class="btn" data-se-grad-reset style="padding:6px 10px;font-size:12px" title="Reset gradient to original">Reset</button>
-        <input type="text" data-se-input value="${escHtml(curGrad)}" style="flex:1;min-width:160px;font-size:11px" />
+      <div class="se-grad-head">
+        <label${tipAttr}><span>${escHtml(dispLbl)}</span><span class="se-grad-name">${escHtml(matchedPreset || 'custom')}</span></label>
+        <div class="se-grad-actions">
+          <button type="button" class="btn" data-se-grad-rev>Reverse</button>
+          <button type="button" class="btn" data-se-grad-reset title="Reset gradient to original">Reset</button>
+          <button type="button" class="btn" data-se-grad-raw-btn title="Show/hide raw CSS gradient text">CSS</button>
+        </div>
       </div>
+      <canvas class="se-grad-canvas" data-se-grad-canvas></canvas>
+      <div class="se-grad-hint"><b>Click</b> dot to pick color &middot; <b>Drag</b> left/right (%) or up/down (brightness) &middot; <b>Click</b> bar to add &middot; <b>Right-click</b> dot to remove</div>
+      <input type="text" data-se-input value="${escHtml(curGrad)}" hidden style="margin-top:6px;width:100%;font-size:11px" />
+      <div class="se-grad-presets" data-se-grad-presets>${presetsHtml}</div>
     </div>`;
   }
   if(def.type === 'boolean' || typeof val === 'boolean'){
@@ -904,11 +927,12 @@ function renderSingleEffectField(vid, k, def, val, labelText, condKey, isDim){
   }
   const isColor = !isGrad && (def.type === 'color' || def.format === 'color' || (typeof val === 'string' && (k.includes('color') || /^#[0-9a-f]{6}$/i.test(val))));
   if(isColor){
-    const hex = /^#[0-9a-f]{6}$/i.test(String(val)) ? String(val) : '#ffffff';
+    const hex = /^#[0-9a-f]{6}$/i.test(String(val)) ? String(val).toLowerCase() : '#ffffff';
     return `<div class="se-field${dimCls}" data-vid="${escHtml(vid)}" data-key="${escHtml(k)}"${condAttr}>
       <label${tipAttr}><span>${escHtml(dispLbl)}</span></label>
       <div class="se-color-row">
-        <input type="color" data-se-input value="${escHtml(hex)}" />
+        <input type="hidden" data-se-input value="${escHtml(hex)}" />
+        <button type="button" class="se-color-btn" data-se-color-btn style="background:${escHtml(hex)}" title="Open Color Picker"></button>
         <span class="se-color-hex">${escHtml(hex)}</span>
       </div>
     </div>`;
@@ -969,7 +993,7 @@ function wireEffectFields(container, draftMap, livePush){
   container.querySelectorAll('.se-field[data-vid][data-key]').forEach(field => {
     const vid = field.dataset.vid, key = field.dataset.key;
     const inp = field.querySelector('[data-se-input]');
-    const presetSel = field.querySelector('[data-se-grad-preset]');
+    const gradCanvas = field.querySelector('[data-se-grad-canvas]');
     let sendT = null;
     const pushUpdate = (newVal, immediate) => {
       if(!draftMap[vid]) return;
@@ -995,178 +1019,188 @@ function wireEffectFields(container, draftMap, livePush){
       if(immediate){ clearTimeout(sendT); send(); }
       else{ clearTimeout(sendT); sendT = setTimeout(send, 100); }
     };
-    if(presetSel && inp){
-      const stopsBox = field.querySelector('[data-se-grad-stops]');
-      const gradCanvas = field.querySelector('[data-se-grad-canvas]');
-      let dragStopIdx = -1, hoverStopIdx = -1, dragInCurve = false;
+    if(gradCanvas && inp){
+      let dragStopIdx = -1, hoverStopIdx = -1;
+      let stopHsMem = [];
+      const seedHsMem = (list) => {
+        stopHsMem = list.map(st => {
+          const [h, s, v] = gradStopHsv(st.color);
+          return (s > 0.01 && v > 0.01) ? [h, s] : null;
+        });
+      };
+      const nearestColoredHs = (list, targetPos, skipIdx) => {
+        let bestDist = Infinity, bestHs = null;
+        list.forEach((other, idx) => {
+          if(idx === skipIdx) return;
+          const [oh, os, ov] = gradStopHsv(other.color);
+          if(os > 0.05 && ov > 0.05){
+            const d = Math.abs(other.pos - targetPos);
+            if(d < bestDist){ bestDist = d; bestHs = [oh, os]; }
+          }
+        });
+        return bestHs;
+      };
+      const syncMemOnSort = (list) => {
+        const tagged = list.map((s, idx) => ({ ...s, _hs: stopHsMem[idx] || null }));
+        tagged.sort((a, b) => a.pos - b.pos);
+        stopHsMem = tagged.map(s => s._hs);
+      };
+      const setActivePresetChip = (presetName) => {
+        field.querySelectorAll('.se-gpre').forEach(btn => {
+          btn.classList.toggle('cur', !!presetName && btn.dataset.seGpre === presetName);
+        });
+      };
+      seedHsMem(parseGradientStops(inp.value));
       const redrawCanvas = (stopsList) => {
-        if(gradCanvas) drawGradCanvas(gradCanvas, stopsList || parseGradientStops(inp.value), dragStopIdx, hoverStopIdx);
+        drawGradCanvas(gradCanvas, stopsList || parseGradientStops(inp.value), dragStopIdx, hoverStopIdx);
       };
       const syncGradUI = (gVal, labelTxt, immediate, stopsList) => {
         inp.value = gVal;
         redrawCanvas(stopsList || parseGradientStops(gVal));
-        const lbl = field.querySelector('label span:last-child');
+        const lbl = field.querySelector('.se-grad-name');
         if(lbl) lbl.textContent = labelTxt || 'custom';
+        setActivePresetChip(labelTxt && labelTxt !== 'custom' ? labelTxt : '');
         pushUpdate(gVal, immediate);
       };
-      const readStopsFromDOM = () => {
-        if(!stopsBox) return parseGradientStops(inp.value);
-        return [...stopsBox.querySelectorAll('.se-gstop')].map(st => ({
-          color: st.querySelector('[data-gs-col]')?.value || '#ffffff',
-          pos: Math.max(0, Math.min(100, Number(st.querySelector('[data-gs-pos]')?.value || 0))),
-        }));
-      };
-      const wireStops = () => {
-        if(!stopsBox) return;
-        stopsBox.querySelectorAll('[data-gs-col]').forEach(ci => {
-          ci.addEventListener('input', () => syncGradUI(buildGradientString(readStopsFromDOM()), 'custom', false));
-          ci.addEventListener('change', () => syncGradUI(buildGradientString(readStopsFromDOM()), 'custom', true));
+      const pickStopColor = (anchorEl, stopIdx) => {
+        const list = parseGradientStops(inp.value);
+        const st = list[stopIdx];
+        if(!st || typeof openPureColorPopover !== 'function') return;
+        openPureColorPopover(anchorEl, st.color, (hx, isLive) => {
+          const curList = parseGradientStops(inp.value);
+          if(!curList[stopIdx]) return;
+          curList[stopIdx].color = hx;
+          const [h, sat, v] = gradStopHsv(hx);
+          if(sat > 0.01 && v > 0.01) stopHsMem[stopIdx] = [h, sat];
+          syncGradUI(buildGradientString(curList), 'custom', !isLive, curList);
         });
-        stopsBox.querySelectorAll('[data-gs-pos]').forEach(pi => {
-          pi.addEventListener('change', () => {
-            const gVal = buildGradientString(readStopsFromDOM());
-            stopsBox.innerHTML = renderGradStopsHtml(parseGradientStops(gVal));
-            wireStops();
-            syncGradUI(gVal, 'custom', true);
-          });
-        });
-        stopsBox.querySelectorAll('[data-gs-del]').forEach(db => db.addEventListener('click', () => {
-          const idx = Number(db.closest('.se-gstop')?.dataset.gstop);
-          const list = readStopsFromDOM();
-          if(list.length <= 2) return;
-          list.splice(idx, 1);
-          const gVal = buildGradientString(list);
-          stopsBox.innerHTML = renderGradStopsHtml(parseGradientStops(gVal));
-          wireStops();
-          syncGradUI(gVal, 'custom', true);
-        }));
       };
-      wireStops();
       requestAnimationFrame(() => redrawCanvas());
-      if(gradCanvas){
-        let liveStops = parseGradientStops(inp.value);
-        const hitStop = (lx, ly, rect, list) => {
-          const padX = 10, plotW = Math.max(10, rect.width - padX * 2);
-          const curveTop = 30, curveH = rect.height - curveTop - 8;
-          let best = -1, bestD = 14;
-          list.forEach((s, idx) => {
-            const sx = padX + (s.pos / 100) * plotW;
-            const [, , l] = hexToHsl(s.color);
-            const sy = ly < 26 ? 14 : (curveTop + (1 - l / 100) * curveH);
-            const d = Math.hypot(lx - sx, ly - sy);
-            if(d < bestD){ bestD = d; best = idx; }
-          });
-          return best;
-        };
-        gradCanvas.addEventListener('pointerdown', e => {
-          if(e.button === 2) return;
-          const rect = gradCanvas.getBoundingClientRect();
-          const lx = e.clientX - rect.left, ly = e.clientY - rect.top;
-          liveStops = readStopsFromDOM();
-          const hit = hitStop(lx, ly, rect, liveStops);
-          if(hit >= 0){
-            dragStopIdx = hit;
-            hoverStopIdx = hit;
-            dragInCurve = ly >= 26;
-            gradCanvas.setPointerCapture?.(e.pointerId);
-            redrawCanvas(liveStops);
+      let liveStops = parseGradientStops(inp.value);
+      let downX = 0, downY = 0, didDrag = false, dragHue = 0, dragSat = 1;
+      const hitStop = (lx, ly, rect, list) => {
+        let best = -1, bestD = 14;
+        list.forEach((s, idx) => {
+          const { x: sx, y: sy } = gradStopCoords(s, rect.width, rect.height);
+          const d = Math.hypot(lx - sx, ly - sy);
+          if(d < bestD){ bestD = d; best = idx; }
+        });
+        return best;
+      };
+      gradCanvas.addEventListener('pointerdown', e => {
+        if(e.button === 2) return;
+        const rect = gradCanvas.getBoundingClientRect();
+        const lx = e.clientX - rect.left, ly = e.clientY - rect.top;
+        liveStops = parseGradientStops(inp.value);
+        const hit = hitStop(lx, ly, rect, liveStops);
+        if(hit >= 0){
+          dragStopIdx = hit;
+          hoverStopIdx = hit;
+          downX = lx;
+          downY = ly;
+          didDrag = false;
+          const [h, sat, v] = gradStopHsv(liveStops[hit].color);
+          if(sat < 0.01 && v < 0.02){
+            const mem = stopHsMem[hit] || nearestColoredHs(liveStops, liveStops[hit].pos, hit) || [0, 0];
+            dragHue = mem[0];
+            dragSat = mem[1];
           }else{
-            const padX = 10, plotW = Math.max(10, rect.width - padX * 2);
-            const pct = Math.round(Math.max(0, Math.min(100, ((lx - padX) / plotW) * 100)));
-            const col = sampleGradientAt(liveStops, pct);
-            liveStops.push({ color: col, pos: pct });
-            const gVal = buildGradientString(liveStops);
-            if(stopsBox){ stopsBox.innerHTML = renderGradStopsHtml(parseGradientStops(gVal)); wireStops(); }
-            presetSel.value = '';
-            syncGradUI(gVal, 'custom', true);
+            dragHue = h;
+            dragSat = sat;
           }
-        });
-        gradCanvas.addEventListener('pointermove', e => {
-          const rect = gradCanvas.getBoundingClientRect();
-          const lx = e.clientX - rect.left, ly = e.clientY - rect.top;
-          if(dragStopIdx < 0){
-            const hit = hitStop(lx, ly, rect, readStopsFromDOM());
-            gradCanvas.style.cursor = hit >= 0 ? 'grab' : 'crosshair';
-            if(hit !== hoverStopIdx){ hoverStopIdx = hit; redrawCanvas(); }
-            return;
-          }
-          gradCanvas.style.cursor = 'grabbing';
+          if(dragSat > 0.01) stopHsMem[hit] = [dragHue, dragSat];
+          gradCanvas.setPointerCapture?.(e.pointerId);
+          redrawCanvas(liveStops);
+        }else{
           const padX = 10, plotW = Math.max(10, rect.width - padX * 2);
+          const barTop = 6, barH = Math.max(40, rect.height - 12);
           const pct = Math.round(Math.max(0, Math.min(100, ((lx - padX) / plotW) * 100)));
-          const st = liveStops[dragStopIdx];
-          if(!st) return;
-          st.pos = pct;
-          if(dragInCurve){
-            const curveTop = 30, curveH = Math.max(10, rect.height - curveTop - 8);
-            const bright = Math.max(4, Math.min(96, Math.round((1 - (ly - curveTop) / curveH) * 100)));
-            const [h, s] = hexToHsl(st.color);
-            st.color = hslToHex(h, Math.max(s, 0), bright);
+          const v = Math.max(0.02, Math.min(1, 1 - (ly - barTop) / barH));
+          const col = sampleGradientAt(liveStops, pct);
+          let [h, sat] = gradStopHsv(col);
+          if(sat < 0.01){
+            const nb = nearestColoredHs(liveStops, pct, -1);
+            if(nb){ h = nb[0]; sat = nb[1]; }
           }
-          const gVal = buildGradientString(liveStops);
-          if(stopsBox){
-            const row = stopsBox.querySelectorAll('.se-gstop')[dragStopIdx];
-            if(row){
-              const ci = row.querySelector('[data-gs-col]'); if(ci) ci.value = st.color;
-              const pi = row.querySelector('[data-gs-pos]'); if(pi) pi.value = st.pos;
-            }
-          }
-          syncGradUI(gVal, 'custom', false, liveStops);
-        });
-        const endGradDrag = () => {
-          if(dragStopIdx < 0) return;
-          dragStopIdx = -1;
-          const gVal = buildGradientString(liveStops);
-          if(stopsBox){ stopsBox.innerHTML = renderGradStopsHtml(parseGradientStops(gVal)); wireStops(); }
-          syncGradUI(gVal, 'custom', true);
-        };
-        gradCanvas.addEventListener('pointerup', endGradDrag);
-        gradCanvas.addEventListener('pointercancel', endGradDrag);
-        gradCanvas.addEventListener('pointerleave', () => { if(dragStopIdx < 0 && hoverStopIdx >= 0){ hoverStopIdx = -1; redrawCanvas(); } });
-        gradCanvas.addEventListener('contextmenu', e => {
-          e.preventDefault();
-          const rect = gradCanvas.getBoundingClientRect();
-          const list = readStopsFromDOM();
-          if(list.length <= 2) return;
-          const hit = hitStop(e.clientX - rect.left, e.clientY - rect.top, rect, list);
-          if(hit >= 0){
-            list.splice(hit, 1);
-            const gVal = buildGradientString(list);
-            if(stopsBox){ stopsBox.innerHTML = renderGradStopsHtml(parseGradientStops(gVal)); wireStops(); }
-            presetSel.value = '';
-            syncGradUI(gVal, 'custom', true);
-          }
-        });
-      }
-      field.querySelector('[data-se-grad-add]')?.addEventListener('click', () => {
-        const list = readStopsFromDOM();
-        const last = list[list.length - 1] || {color:'#ffffff', pos:100};
-        const prev = list[list.length - 2] || {color:'#000000', pos:0};
-        const midPos = Math.round((prev.pos + last.pos) / 2);
-        list.push({ color: last.color, pos: midPos === last.pos ? Math.max(0, last.pos - 10) : midPos });
-        const gVal = buildGradientString(list);
-        if(stopsBox){ stopsBox.innerHTML = renderGradStopsHtml(parseGradientStops(gVal)); wireStops(); }
-        presetSel.value = '';
-        syncGradUI(gVal, 'custom', true);
+          const newCol = typeof hsvToHex === 'function' ? hsvToHex(h, sat, v) : col;
+          liveStops.push({ color: newCol, pos: pct });
+          stopHsMem.push(sat > 0.01 ? [h, sat] : null);
+          syncMemOnSort(liveStops);
+          syncGradUI(buildGradientString(liveStops), 'custom', true);
+        }
+      });
+      gradCanvas.addEventListener('pointermove', e => {
+        const rect = gradCanvas.getBoundingClientRect();
+        const lx = e.clientX - rect.left, ly = e.clientY - rect.top;
+        if(dragStopIdx < 0){
+          const hit = hitStop(lx, ly, rect, parseGradientStops(inp.value));
+          gradCanvas.style.cursor = hit >= 0 ? 'grab' : 'crosshair';
+          if(hit !== hoverStopIdx){ hoverStopIdx = hit; redrawCanvas(); }
+          return;
+        }
+        if(Math.hypot(lx - downX, ly - downY) > 3) didDrag = true;
+        if(!didDrag) return;
+        gradCanvas.style.cursor = 'grabbing';
+        const padX = 10, plotW = Math.max(10, rect.width - padX * 2);
+        const barTop = 6, barH = Math.max(40, rect.height - 12);
+        const pct = Math.round(Math.max(0, Math.min(100, ((lx - padX) / plotW) * 100)));
+        const v = Math.max(0, Math.min(1, 1 - (ly - barTop) / barH));
+        const st = liveStops[dragStopIdx];
+        if(!st) return;
+        st.pos = pct;
+        if(typeof hsvToHex === 'function') st.color = hsvToHex(dragHue, dragSat, v);
+        syncGradUI(buildGradientString(liveStops), 'custom', false, liveStops);
+      });
+      const endGradDrag = () => {
+        if(dragStopIdx < 0) return;
+        const idx = dragStopIdx;
+        dragStopIdx = -1;
+        gradCanvas.style.cursor = 'grab';
+        if(!didDrag){
+          redrawCanvas(liveStops);
+          pickStopColor(gradCanvas, idx);
+          return;
+        }
+        syncMemOnSort(liveStops);
+        syncGradUI(buildGradientString(liveStops), 'custom', true);
+      };
+      gradCanvas.addEventListener('pointerup', endGradDrag);
+      gradCanvas.addEventListener('pointercancel', endGradDrag);
+      gradCanvas.addEventListener('pointerleave', () => { if(dragStopIdx < 0 && hoverStopIdx >= 0){ hoverStopIdx = -1; redrawCanvas(); } });
+      gradCanvas.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        const rect = gradCanvas.getBoundingClientRect();
+        const list = parseGradientStops(inp.value);
+        if(list.length <= 2) return;
+        const hit = hitStop(e.clientX - rect.left, e.clientY - rect.top, rect, list);
+        if(hit >= 0){
+          list.splice(hit, 1);
+          stopHsMem.splice(hit, 1);
+          syncGradUI(buildGradientString(list), 'custom', true);
+        }
+      });
+      field.querySelector('[data-se-grad-raw-btn]')?.addEventListener('click', e => {
+        inp.hidden = !inp.hidden;
+        e.currentTarget.classList.toggle('on', !inp.hidden);
       });
       field.querySelector('[data-se-grad-rev]')?.addEventListener('click', () => {
-        const list = readStopsFromDOM().map(s => ({ color: s.color, pos: 100 - s.pos })).reverse();
-        const gVal = buildGradientString(list);
-        if(stopsBox){ stopsBox.innerHTML = renderGradStopsHtml(parseGradientStops(gVal)); wireStops(); }
-        presetSel.value = '';
-        syncGradUI(gVal, 'custom', true);
+        const list = parseGradientStops(inp.value).map(s => ({ color: s.color, pos: 100 - s.pos })).reverse();
+        stopHsMem.reverse();
+        syncGradUI(buildGradientString(list), 'custom', true);
       });
       field.querySelector('[data-se-grad-reset]')?.addEventListener('click', () => {
         const origGrad = field.dataset.origGrad ?? '';
-        const matched = Object.keys(LEDFX_GRADIENTS).find(pn => pn === origGrad || LEDFX_GRADIENTS[pn] === origGrad) || '';
-        presetSel.value = matched;
-        if(stopsBox){ stopsBox.innerHTML = renderGradStopsHtml(parseGradientStops(origGrad)); wireStops(); }
+        const matched = findMatchingGradientName(origGrad);
+        seedHsMem(parseGradientStops(origGrad));
         syncGradUI(origGrad, matched || 'custom', true);
       });
-      presetSel.addEventListener('change', () => {
-        if(!presetSel.value) return;
-        const gVal = LEDFX_GRADIENTS[presetSel.value] || presetSel.value;
-        if(stopsBox){ stopsBox.innerHTML = renderGradStopsHtml(parseGradientStops(gVal)); wireStops(); }
-        syncGradUI(gVal, presetSel.value, true);
+      field.querySelectorAll('[data-se-gpre]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const pname = btn.dataset.seGpre;
+          const gVal = (typeof userGradients === 'object' && userGradients[pname]) || LEDFX_GRADIENTS[pname] || pname;
+          seedHsMem(parseGradientStops(gVal));
+          syncGradUI(gVal, pname, true);
+        });
       });
     }
     if(!inp) return;
@@ -1184,13 +1218,27 @@ function wireEffectFields(container, draftMap, livePush){
         const v = inp.dataset.num === 'int' ? parseInt(inp.value, 10) : Number(inp.value);
         pushUpdate(v, true);
       });
-    }else if(inp.type === 'color'){
-      inp.addEventListener('input', () => {
-        const hexEl = field.querySelector('.se-color-hex');
-        if(hexEl) hexEl.textContent = inp.value;
-        pushUpdate(inp.value, false);
-      });
-      inp.addEventListener('change', () => pushUpdate(inp.value, true));
+    }else if(inp.type === 'color' || field.querySelector('[data-se-color-btn]')){
+      const colBtn = field.querySelector('[data-se-color-btn]');
+      const hexEl = field.querySelector('.se-color-hex');
+      if(colBtn){
+        colBtn.addEventListener('click', e => {
+          e.stopPropagation();
+          if(typeof openPureColorPopover !== 'function') return;
+          openPureColorPopover(colBtn, inp.value || '#ffffff', (hx, isLive) => {
+            inp.value = hx;
+            colBtn.style.background = hx;
+            if(hexEl) hexEl.textContent = hx;
+            pushUpdate(hx, !isLive);
+          });
+        });
+      }else{
+        inp.addEventListener('input', () => {
+          if(hexEl) hexEl.textContent = inp.value;
+          pushUpdate(inp.value, false);
+        });
+        inp.addEventListener('change', () => pushUpdate(inp.value, true));
+      }
     }else if(inp.type === 'checkbox'){
       inp.addEventListener('change', () => {
         container.querySelectorAll(`.se-field[data-vid="${CSS.escape(vid)}"][data-se-cond="${CSS.escape(key)}"]`).forEach(dep => {
