@@ -65,7 +65,7 @@ function groupScenesByRoman(ids){
       variants: g.variants,
       allTags: [...tagSet],
     };
-  });
+  }).sort((a, b) => a.displayName.localeCompare(b.displayName, undefined, { sensitivity: 'base', numeric: true }));
 }
 
 function getVariantCycle(scopeKey){
@@ -88,7 +88,8 @@ function getActiveSceneForScope(deckId){
   if(!ids.length) return '';
   const preferred = deckId ? lastDeckScene[deckId] : (activeDeckId ? lastDeckScene[activeDeckId] : lastScene);
   if(preferred && ids.includes(preferred)) return preferred;
-  const activeIds = ids.filter(sid => isSceneLiveActive(scenesCache[sid]));
+  const scopeLid = deckId || activeDeckId || '';
+  const activeIds = ids.filter(sid => isSceneLiveActive(scenesCache[sid], scopeLid));
   if(preferred && activeIds.includes(preferred)) return preferred;
   if(!deckId && !activeDeckId && backendActiveSceneId && activeIds.includes(backendActiveSceneId)) return backendActiveSceneId;
   return activeIds[0] || '';
@@ -211,13 +212,18 @@ function tickVariantCyclers(now){
 function renderScenes(){
   const el = $('#scenes');
   const allIds = Object.keys(scenesCache);
-  if(!allIds.length){ el.innerHTML = '<div class="empty">No scenes saved in LedFx yet.</div>'; return; }
+  if(!allIds.length){
+    el.innerHTML = '<div class="empty">No scenes saved in LedFx yet.</div>';
+    if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+    return;
+  }
   const ids = allIds.filter(id => !isSceneHidden(id) && sceneMatchesLayout(scenesCache[id]));
   if(!ids.length){
     el.innerHTML = '<div class="empty">No scenes match this layout tag. Click "All Scenes" to show everything.</div>';
+    if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
     return;
   }
-  const activeIds = ids.filter(id => isSceneLiveActive(scenesCache[id]));
+  const activeIds = ids.filter(id => isSceneLiveActive(scenesCache[id], activeDeckId));
   const deckLast = activeDeckId ? lastDeckScene[activeDeckId] : lastScene;
   let chosenActive = null;
   if(deckLast && activeIds.includes(deckLast)){
@@ -348,7 +354,12 @@ async function activateScene(id, deckId, opts){
   const targetDeck = opts?.globalScope ? '' : (deckId || activeDeckId || '');
   const scopeKey = targetDeck || '__global__';
   const tok = (sceneActivateTokens[scopeKey] = (sceneActivateTokens[scopeKey] || 0) + 1);
-  for(const vid of Object.keys(scenesCache[id]?.virtuals || {})) delete activePalettePatch[vid];
+  const sc = scenesCache[id];
+  const rm = typeof getLayoutRoleMap === 'function' ? getLayoutRoleMap(targetDeck) : null;
+  const resolvedEntries = typeof resolveSceneVirtualsForLayout === 'function'
+    ? resolveSceneVirtualsForLayout(sc, targetDeck)
+    : Object.entries(sc?.virtuals || {}).map(([vid, eff]) => ({ sourceVid: vid, targetVid: vid, eff }));
+  for(const { targetVid } of resolvedEntries) delete activePalettePatch[targetVid];
   await quantWait(S.trans==='Quantize'?(S.qnt==='Now'?'Bar':S.qnt):'Now');
   if(sceneActivateTokens[scopeKey] !== tok) return;
   if(targetDeck){
@@ -376,12 +387,15 @@ async function activateScene(id, deckId, opts){
   syncVariantBars();
   if(typeof syncPaletteDisplay === 'function') syncPaletteDisplay();
   try{
-    const sc = scenesCache[id];
-    const sceneVirtMap = sc?.virtuals || {};
     const sceneActiveVids = new Set(
-      Object.entries(sceneVirtMap)
-        .filter(([, e]) => e && e.type && e.action !== 'stop' && e.action !== 'ignore')
-        .map(([vid]) => vid)
+      resolvedEntries
+        .filter(({ eff }) => eff && eff.type && eff.action !== 'stop' && eff.action !== 'ignore')
+        .map(({ targetVid }) => targetVid)
+    );
+    const ignoredTargetVids = new Set(
+      resolvedEntries
+        .filter(({ eff }) => eff?.action === 'ignore')
+        .map(({ targetVid }) => targetVid)
     );
     const touchedDevs = new Set();
     for(const vid of sceneActiveVids){
@@ -394,24 +408,26 @@ async function activateScene(id, deckId, opts){
     const staleVids = [];
     for(const [otherVid, v] of Object.entries(virtualsCache || {})){
       if(!v?.active) continue;
-      if(sceneActiveVids.has(otherVid) || sceneVirtMap[otherVid]?.action === 'ignore') continue;
+      if(sceneActiveVids.has(otherVid) || ignoredTargetVids.has(otherVid)) continue;
       const inDeck = !v.is_device && deckVids.has(otherVid);
       const overlapsTube = Array.isArray(v.segments) && v.segments.some(seg => Array.isArray(seg) && touchedDevs.has(seg[0]));
       if(inDeck || overlapsTube) staleVids.push(otherVid);
     }
 
-    await api('/scenes', {method:'PUT', body: JSON.stringify({id, action:'activate'})});
+    const activateBody = { id, action: 'activate' };
+    if(rm && targetDeck) activateBody.layout_id = targetDeck;
+    await api('/scenes', {method:'PUT', body: JSON.stringify(activateBody)});
     if(sceneActivateTokens[scopeKey] !== tok) return;
-    for(const [vid, eff] of Object.entries(sceneVirtMap)){
+    for(const { targetVid, eff } of resolvedEntries){
       if(eff?.action === 'stop'){
-        if(virtualsCache[vid]) virtualsCache[vid].active = false;
-        delete virtualFrames[vid];
-        delete virtualFrameAt[vid];
-        delete virtualShapes[vid];
+        if(virtualsCache[targetVid]) virtualsCache[targetVid].active = false;
+        delete virtualFrames[targetVid];
+        delete virtualFrameAt[targetVid];
+        delete virtualShapes[targetVid];
       }else if(eff && eff.type && eff.action !== 'ignore'){
-        if(!virtualsCache[vid]) virtualsCache[vid] = {};
-        virtualsCache[vid].active = true;
-        virtualsCache[vid].effect = { type: eff.type, config: { ...(eff.config || {}) } };
+        if(!virtualsCache[targetVid]) virtualsCache[targetVid] = {};
+        virtualsCache[targetVid].active = true;
+        virtualsCache[targetVid].effect = { type: eff.type, config: { ...(eff.config || {}) } };
       }
     }
     if(staleVids.length){
@@ -426,10 +442,10 @@ async function activateScene(id, deckId, opts){
     toast('Scene activated');
     await loadVirtuals();
     if(sceneActivateTokens[scopeKey] !== tok) return;
-    if(typeof restoreSceneCtl === 'function') await restoreSceneCtl(id, deckId);
+    if(typeof restoreSceneCtl === 'function') await restoreSceneCtl(id, targetDeck);
     if(sceneActivateTokens[scopeKey] !== tok) return;
     if(typeof blackoutOn !== 'undefined' && blackoutOn && typeof applyBlackoutToVirtuals === 'function'){
-      await applyBlackoutToVirtuals(Object.keys(scenesCache[id]?.virtuals || {}));
+      await applyBlackoutToVirtuals(resolvedEntries.map(e => e.targetVid));
     }
     if(sceneActivateTokens[scopeKey] !== tok) return;
     if(typeof renderSceneEditor === 'function' && activeDeckId) renderSceneEditor(id);
@@ -478,7 +494,7 @@ $('#updateSceneBtn').addEventListener('click', async ()=>{
 });
 
 // ---- Layout Tab Scene / Effect Settings Editor ----
-let editingSceneId = '', sceneDraftVirtuals = {}, sceneReplacedVirtuals = new Set();
+let editingSceneId = '', sceneDraftVirtuals = {}, sceneDraftSourceVid = {}, sceneReplacedVirtuals = new Set();
 const SE_SKIP_KEYS = new Set(['diag', 'test', 'dump', 'advanced']);
 
 function resolveGradientCss(val){
@@ -1404,6 +1420,7 @@ function renderSceneEditor(sceneId){
     sec.hidden = true;
     editingSceneId = '';
     sceneDraftVirtuals = {};
+    sceneDraftSourceVid = {};
     sceneReplacedVirtuals = new Set();
     return;
   }
@@ -1411,37 +1428,46 @@ function renderSceneEditor(sceneId){
     sec.hidden = false;
     editingSceneId = '';
     sceneDraftVirtuals = {};
+    sceneDraftSourceVid = {};
     sceneReplacedVirtuals = new Set();
     if(titleEl) titleEl.textContent = '';
     body.innerHTML = '<div class="empty">Select a scene above to adjust its effect &amp; mapping settings.</div>';
     return;
   }
   const s = scenesCache[sceneId];
-  const entries = Object.entries(s.virtuals || {}).filter(([, eff]) => eff && eff.type);
+  const resolved = typeof resolveSceneVirtualsForLayout === 'function'
+    ? resolveSceneVirtualsForLayout(s, activeDeckId)
+    : Object.entries(s.virtuals || {}).map(([vid, eff]) => ({ sourceVid: vid, targetVid: vid, eff }));
+  const entries = resolved.filter(({ eff }) => eff && eff.type);
+  const deckParentId = layoutsCache[activeDeckId]?.parent_layout_id || '';
+  const parentSuffix = deckParentId ? ` (via ${layoutsCache[deckParentId]?.name || deckParentId})` : '';
   if(!entries.length){
     sec.hidden = false;
     editingSceneId = sceneId;
     sceneDraftVirtuals = {};
+    sceneDraftSourceVid = {};
     sceneReplacedVirtuals = new Set();
-    if(titleEl) titleEl.textContent = `— ${s.name || sceneId}`;
+    if(titleEl) titleEl.textContent = `— ${s.name || sceneId}${parentSuffix}`;
     body.innerHTML = '<div class="empty">This scene has no active effects to edit.</div>';
     return;
   }
   sec.hidden = false;
   editingSceneId = sceneId;
-  if(titleEl) titleEl.textContent = `— ${s.name || sceneId}`;
+  if(titleEl) titleEl.textContent = `— ${s.name || sceneId}${parentSuffix}`;
   sceneDraftVirtuals = {};
+  sceneDraftSourceVid = {};
   sceneReplacedVirtuals = new Set();
 
-  body.innerHTML = entries.map(([vid, eff]) => {
+  body.innerHTML = entries.map(({ sourceVid, targetVid, eff }) => {
     const type = eff.type;
-    const mergedCfg = { ...defaultEffectConfig(type), ...(eff.config || {}), ...(activePalettePatch[vid] || {}) };
-    sceneDraftVirtuals[vid] = { action: 'activate', type, config: JSON.parse(JSON.stringify(mergedCfg)) };
-    const fieldsHtml = buildEffectFieldsHtml(vid, type, mergedCfg);
-    const vName = virtualsCache[vid]?.config?.name || vid;
+    const mergedCfg = { ...defaultEffectConfig(type), ...(eff.config || {}), ...(activePalettePatch[targetVid] || {}) };
+    sceneDraftVirtuals[targetVid] = { action: 'activate', type, config: JSON.parse(JSON.stringify(mergedCfg)) };
+    sceneDraftSourceVid[targetVid] = sourceVid;
+    const fieldsHtml = buildEffectFieldsHtml(targetVid, type, mergedCfg);
+    const vName = virtualsCache[targetVid]?.config?.name || targetVid;
     return `<div class="se-vcard">
       <div class="se-head"><span class="se-vname">${escHtml(vName)}</span><span class="se-etype">${escHtml(type)}</span></div>
-      ${buildVirtualMappingBarHtml(vid)}
+      ${buildVirtualMappingBarHtml(targetVid)}
       <div class="se-grid">${fieldsHtml || '<span class="status">No editable properties</span>'}</div>
     </div>`;
   }).join('');
@@ -1449,7 +1475,7 @@ function renderSceneEditor(sceneId){
   const bindInline = () => {
     wireEffectFields(body, sceneDraftVirtuals, true);
     wireVirtualMappingBar(body, sceneDraftVirtuals, (oldVid) => {
-      sceneReplacedVirtuals.add(oldVid);
+      sceneReplacedVirtuals.add(sceneDraftSourceVid[oldVid] || oldVid);
       body.innerHTML = Object.entries(sceneDraftVirtuals).map(([vid, d]) => {
         const fieldsHtml = buildEffectFieldsHtml(vid, d.type, d.config);
         const vName = virtualsCache[vid]?.config?.name || vid;
@@ -1471,16 +1497,21 @@ async function saveEditedScene(asNew){
     return;
   }
   const orig = scenesCache[editingSceneId];
+  const remappedDraft = {};
+  for(const [targetVid, draft] of Object.entries(sceneDraftVirtuals)){
+    const srcVid = sceneDraftSourceVid[targetVid] || targetVid;
+    remappedDraft[srcVid] = draft;
+  }
   const mergedVirtuals = {};
   for(const [vid, oldEntry] of Object.entries(orig.virtuals || {})){
     if(sceneReplacedVirtuals.has(vid)){
       mergedVirtuals[vid] = { action: 'stop' };
       continue;
     }
-    if(sceneDraftVirtuals[vid]) mergedVirtuals[vid] = sceneDraftVirtuals[vid];
+    if(remappedDraft[vid]) mergedVirtuals[vid] = remappedDraft[vid];
     else mergedVirtuals[vid] = oldEntry;
   }
-  for(const [vid, draft] of Object.entries(sceneDraftVirtuals)){
+  for(const [vid, draft] of Object.entries(remappedDraft)){
     if(!(vid in mergedVirtuals)) mergedVirtuals[vid] = draft;
   }
   try{
@@ -1510,6 +1541,7 @@ async function saveEditedScene(asNew){
         body: JSON.stringify({ id: editingSceneId, virtuals: JSON.parse(JSON.stringify(mergedVirtuals)) }),
       });
       for(const vid of Object.keys(mergedVirtuals)) delete activePalettePatch[vid];
+      for(const vid of Object.keys(sceneDraftVirtuals)) delete activePalettePatch[vid];
       toast(`Updated scene "${orig.name || editingSceneId}"`);
       await loadScenes();
       renderSceneEditor(editingSceneId);

@@ -9,8 +9,8 @@
 - [ ] **Improve/change/fix sensitivity & speed sliders** *(Low)* — `unscaleAroundDefault()`, `inferSceneCtlPct()`, `dblclick` reset, and per-deck Sensitivity scoping done; further tuning across custom effect ranges remains open
 - [ ] **Speed slider should mostly affect movement speed** *(Low)* — currently prioritizes movement keys in `buildSpeedPatch()` and falls back to `decay`/`gradient_roll`
 - [ ] **Improve Vibe Macros** *(Low)*
-- [ ] **Improve color picker** *(Low–Medium)*
-- [ ] **Show gradient in effect settings only when needed** *(Low)*
+- [x] **Improve color picker** *(Low–Medium)*
+- [x] **Show gradient in effect settings only when needed** *(Low)*
 - [ ] **Check Target & Hit controls** *(Low)* — Hold-to-FX pads & active-virtual filtering implemented; hardware verification still open
 - [ ] **Separate Palette / Speed / Brightness controls per layer (Main, Background, Flash)** *(Medium)* — independent controls for Main elements, Background (`background_color`, `background_brightness`, `bg_reactive_*`), and Flash/Beat (`beat_flash`, `flash_color`, `strobe_color`, `sparks_color`, `hit_color`), adapting to the active effect schema (`ledfx-control.html`, `ledfx_control/*`)
 - [ ] **Break Hit button (Buildup / Breakdown strip-back)** *(Medium)* — momentary or latched pad that keeps ambient/core elements of the active scene running while muting high-energy layers/hits before a drop (see [IDEAS.md](IDEAS.md#break-hit-button-buildup--breakdown-strip-back))
@@ -20,10 +20,12 @@
 - [x] Better separation between virtuals and tubes in the Virtuals tab (`Virtuals & Tubes` + `#virtViewSeg` toggle)
 - [x] When creating/editing a layout, choose which scenes to copy from other layouts
 - [x] Minimal / Deep House Pack (`front`/`back` `Candle Shimmer`, `Sunset Horizon`, `Deep Pulse`, `Minimal Afterglow`, and `Deep House Duo` in `config/config.json`)
-- [ ] **Scene Variants / Grouping** *(Medium)* — group similar scenes (even with different underlying effects/virtuals) into one card with variant pills, stored in `config.json` (optional `scene_group` + `variant_label` on `Scene`); re-clicking an active grouped tile cycles to the next variant; do not auto-group existing scenes until the user specifies which ones to group
-- [ ] **Setups** *(Medium)*
+- [x] **Scene Variants / Grouping** *(Medium)* — group similar scenes (even with different underlying effects/virtuals) into one card with variant pills, stored in `config.json` (optional `scene_group` + `variant_label` on `Scene`); re-clicking an active grouped tile cycles to the next variant; do not auto-group existing scenes until the user specifies which ones to group
+- [x] **Parent `Duo` Layout Template & Inherited Scenes** *(Medium)* — `LayoutProfile` (`parent_layout_id`, `role_map`, `orientation`), `POST /api/layouts` `provision_from_parent`, `PUT /api/scenes` `layout_id`/`role_map` remapping, and DJ Controller `+ New Pair` / deck `role_map` inheritance & `Vert Fit`/`Horiz Fit` orientation filter (`ledfx/api/layouts.py`, `ledfx/scenes.py`, `ledfx_control/*`)
+- [ ] **Setups** *(Medium)* Multiple Layouts combined, with effects for the whole setup (Multi-Zone Choreography)
+- [ ] **Mirror from Pair / Cross-Layout Sync** *(Medium · alongside Setups)* — mirror frames or effects pixel-identically from another pair/zone, sync palettes across layouts, and combine with whole-rig effects spanning all tubes
 - [ ] **Improve layout tab** *(Medium)*
-- [ ] **Audit scene/layout create & modify flows for accidental overwrites** *(Low)* — clarify which buttons are temporary vs. persisted config changes
+- [x] **Audit scene/layout create & modify flows for accidental overwrites** *(Low)* — clarify which buttons are temporary vs. persisted config changes
 
 ## Audio, BPM & Effects
 - [x] Autogain settings / gain settings

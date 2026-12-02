@@ -553,8 +553,8 @@ let hoverZoneIdx = -1;
   const getRange = () => {
     const rect = canvas.getBoundingClientRect();
     const validFreqs = specFreqs && specFreqs.length === specMel.length && specFreqs.length > 1;
-    const minHz = validFreqs ? Math.max(20, specFreqs[0]) : 20;
-    const maxHz = validFreqs ? Math.max(minHz + 100, specFreqs[specFreqs.length-1]) : 16000;
+    const minHz = 20;
+    const maxHz = validFreqs ? Math.max(15000, specFreqs[specFreqs.length-1]) : 16000;
     const padL = 8, padR = 8, plotW = Math.max(10, rect.width - padL - padR);
     const logMin = Math.log2(minHz), logMax = Math.log2(maxHz);
     return {
@@ -679,8 +679,8 @@ function drawSpectrum(){
   ctx.clearRect(0, 0, W, H);
 
   const validFreqs = specFreqs && specFreqs.length === specMel.length && specFreqs.length > 1;
-  const minHz = validFreqs ? Math.max(20, specFreqs[0]) : 20;
-  const maxHz = validFreqs ? Math.max(minHz + 100, specFreqs[specFreqs.length-1]) : 16000;
+  const minHz = 20;
+  const maxHz = validFreqs ? Math.max(15000, specFreqs[specFreqs.length-1]) : 16000;
   const logMin = Math.log2(minHz), logMax = Math.log2(maxHz);
   const xForHz = hz => padL + ((Math.log2(Math.min(maxHz, Math.max(minHz, hz))) - logMin) / (logMax - logMin)) * plotW;
 
@@ -817,8 +817,9 @@ function drawSpectrum(){
       }
       const bxArr = new Float32Array(n);
       const bwArr = new Float32Array(n);
+      const halfStepL = n > 1 ? Math.abs(xs[1] - xs[0]) * 0.5 : 8;
       for(let i=0; i<n; i++){
-        const left = i === 0 ? padL : (xs[i-1] + xs[i]) * 0.5;
+        const left = i === 0 ? Math.max(padL, xs[0] - halfStepL) : (xs[i-1] + xs[i]) * 0.5;
         const right = i === n - 1 ? (W - padR) : (xs[i] + xs[i+1]) * 0.5;
         bxArr[i] = left + 0.75;
         bwArr[i] = Math.max(2, right - left - 1.5);

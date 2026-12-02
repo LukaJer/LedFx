@@ -480,6 +480,9 @@ class LayoutProfile(LedFxModel):
     grid_rows: int = Field(2, ge=1, le=12)
     grid_cells: dict[str, dict[str, str]] = Field(default_factory=dict)
     virtuals: dict[str, LayoutVirtualMapping] = Field(default_factory=dict)
+    parent_layout_id: str = ""
+    role_map: dict[str, str] = Field(default_factory=dict)
+    orientation: Literal["", "vertical", "horizontal"] = ""
 
 
 @dataclass(frozen=True)

@@ -483,19 +483,22 @@ function syncMainCtlSliders(){
 function recordSceneCtl(){}
 async function restoreSceneCtl(sceneId, deckId){
   const sc = scenesCache[sceneId];
+  const targetDeck = deckId || activeDeckId;
   if(sc?.virtuals){
-    for(const [vid, scEff] of Object.entries(sc.virtuals)){
+    const entries = typeof resolveSceneVirtualsForLayout === 'function'
+      ? resolveSceneVirtualsForLayout(sc, targetDeck)
+      : Object.entries(sc.virtuals).map(([vid, eff]) => ({ sourceVid: vid, targetVid: vid, eff }));
+    for(const { targetVid, eff: scEff } of entries){
       if(!scEff || !scEff.type || scEff.action === 'stop' || scEff.action === 'ignore') continue;
-      const liveEff = virtualsCache[vid]?.effect;
+      const liveEff = virtualsCache[targetVid]?.effect;
       const mergedCfg = liveEff?.type === scEff.type
         ? { ...(liveEff.config || {}), ...(scEff.config || {}) }
         : (scEff.config || {});
-      captureSceneBaseCfg(vid, { type: scEff.type, config: mergedCfg });
+      captureSceneBaseCfg(targetVid, { type: scEff.type, config: mergedCfg });
     }
   }
   const spdPct = 50;
   const snsPct = 50;
-  const targetDeck = deckId || activeDeckId;
   if(targetDeck){
     const dc = getDeckCardCtl(targetDeck);
     dc.spd = spdPct;

@@ -152,15 +152,38 @@ class ScenesEndpoint(RestEndpoint):
                 "info", f"Scene {scene.name} will activate in {ms}s"
             )
 
+        layout_id = data.get("layout_id")
+        role_map = data.get("role_map")
+        if layout_id is not None:
+            if not isinstance(layout_id, str):
+                return await self.invalid_request('"layout_id" must be a string')
+            if layout_id.strip():
+                norm_layout_id = generate_id(layout_id)
+                if norm_layout_id not in self._ledfx.config.layout_profiles:
+                    return await self.invalid_request(
+                        f"Layout '{layout_id}' does not exist"
+                    )
+        if role_map is not None and (
+            not isinstance(role_map, dict)
+            or not all(isinstance(k, str) and isinstance(v, str) for k, v in role_map.items())
+        ):
+            return await self.invalid_request(
+                '"role_map" must be an object mapping strings to strings'
+            )
+
         if action == "activate":
-            activated = self._ledfx.scenes.activate(scene_id)
+            activated = self._ledfx.scenes.activate(
+                scene_id, layout_id=layout_id, role_map=role_map
+            )
             if not activated:
                 return await self.invalid_request(
                     f"Scene {scene_id} could not be activated"
                 )
             return await self.request_success("info", f"Activated {scene.name}")
         elif action == "deactivate":
-            deactivated = self._ledfx.scenes.deactivate(scene_id)
+            deactivated = self._ledfx.scenes.deactivate(
+                scene_id, layout_id=layout_id, role_map=role_map
+            )
             if not deactivated:
                 return await self.invalid_request(
                     f"Scene {scene_id} could not be deactivated"

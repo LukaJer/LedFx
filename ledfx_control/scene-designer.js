@@ -616,7 +616,7 @@ function getVirtualTubeIds(vid){
   return out;
 }
 
-function sceneMatchesDesignerLayout(sc, lid){
+function sceneMatchesDesignerLayout(sc, lid, _depth = 0){
   if(!lid) return true;
   const layout = layoutsCache[lid];
   if(!layout) return true;
@@ -632,7 +632,11 @@ function sceneMatchesDesignerLayout(sc, lid){
     .map(t => t.trim())
     .filter(Boolean);
   const matchesTag = !!(lTag && sTags.includes(lTag));
-  return matchesVirt || matchesTag;
+  if(matchesVirt || matchesTag) return true;
+  if(layout.parent_layout_id && layoutsCache[layout.parent_layout_id] && _depth < 2){
+    return sceneMatchesDesignerLayout(sc, layout.parent_layout_id, _depth + 1);
+  }
+  return false;
 }
 
 function isDesignerPreviewVisible(){
@@ -1270,9 +1274,18 @@ async function saveDesignerScene(forceNew){
     ($('#sdTagsIn')?.value || '').split(',').map(t => t.trim().toLowerCase()).filter(Boolean)
   )].join(',');
 
+  const layoutObj = layoutsCache[sdLayoutId];
+  const revMap = {};
+  if(layoutObj?.parent_layout_id && layoutObj.role_map){
+    for(const [pVid, cVid] of Object.entries(layoutObj.role_map)){
+      revMap[cVid] = pVid;
+    }
+  }
+
   const mergedVirtuals = {};
   for(const [vid, oldEff] of Object.entries(sdPreservedVirtuals)){
-    mergedVirtuals[vid] = JSON.parse(JSON.stringify(oldEff));
+    const outVid = revMap[vid] || vid;
+    mergedVirtuals[outVid] = JSON.parse(JSON.stringify(oldEff));
   }
   for(const [vid, draft] of Object.entries(sdDraftVirtuals)){
     if(!draft || !draft.type) continue;
@@ -1284,7 +1297,8 @@ async function saveDesignerScene(forceNew){
     if(draft.virtual_config && Object.keys(draft.virtual_config).length){
       entry.virtual_config = JSON.parse(JSON.stringify(draft.virtual_config));
     }
-    mergedVirtuals[vid] = entry;
+    const outVid = revMap[vid] || vid;
+    mergedVirtuals[outVid] = entry;
   }
 
   const payload = { name, scene_tags: tags, virtuals: mergedVirtuals };
@@ -1313,15 +1327,23 @@ function renderSceneDesigner(){
     ? getOrderedLayoutEntries(false)
     : Object.entries(layoutsCache || {});
   if(!sdLayoutId || !layoutsCache[sdLayoutId]){
-    sdLayoutId = (activeLayoutId && layoutsCache[activeLayoutId])
+    let defId = (activeLayoutId && layoutsCache[activeLayoutId])
       ? activeLayoutId
       : (layoutEntries[0]?.[0] || '');
+    if(defId && layoutsCache[defId]?.parent_layout_id && layoutsCache[layoutsCache[defId].parent_layout_id]){
+      defId = layoutsCache[defId].parent_layout_id;
+    }
+    sdLayoutId = defId;
   }
 
+  const parentIds = new Set(Object.values(layoutsCache || {}).map(lp => lp?.parent_layout_id).filter(Boolean));
   const layoutSel = $('#sdLayoutSel');
   if(layoutSel){
     layoutSel.innerHTML = layoutEntries.length
-      ? layoutEntries.map(([lid, lp]) => `<option value="${escHtml(lid)}">${escHtml(lp?.name || lid)}</option>`).join('')
+      ? layoutEntries.map(([lid, lp]) => {
+          const isTemplate = !lp?.parent_layout_id && (lp?.enabled === false || parentIds.has(lid));
+          return `<option value="${escHtml(lid)}">${escHtml(lp?.name || lid)}${isTemplate ? ' (Template)' : ''}</option>`;
+        }).join('')
       : '<option value="">No layouts</option>';
     layoutSel.value = sdLayoutId;
   }

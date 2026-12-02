@@ -50,7 +50,14 @@ async function connect(){
     setConnected(true); wsSeen=0; connectWS();
     toast(`Connected to ${info.name} ${info.version}`);
     await Promise.all([loadSchema(), loadGradients(), loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(), loadDevices()]);
+    if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
+    renderDeckTabs();
     renderScenes();
+    if(typeof drawTubePreview === 'function' && !document.hidden && typeof isPreviewVisible === 'function' && isPreviewVisible()){
+      drawTubePreview();
+    }else if(typeof scheduleTubePreview === 'function'){
+      scheduleTubePreview();
+    }
     if(typeof refreshSceneDesignerIfVisible === 'function') refreshSceneDesignerIfVisible();
   }catch(e){
     setConnected(false);
@@ -140,6 +147,7 @@ function extractSceneColors(s){
 }
 
 const deckTagFilter = {};
+const deckOrientFilter = {};
 function getSceneTags(s){
   if(!s || !s.scene_tags) return [];
   return String(s.scene_tags).split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
@@ -149,10 +157,15 @@ function renderTagBadges(tags){
   return `<div class="scene-tags">${tags.map(t => `<span class="stag stag-${escHtml(t)}">${escHtml(t)}</span>`).join('')}</div>`;
 }
 function applyDeckTagFilter(card, tag){
-  card.querySelectorAll('.tag-bar .tag-pill').forEach(b => b.classList.toggle('on', (b.dataset.tag || '') === tag));
+  card.querySelectorAll('.tag-bar .tag-pill[data-tag]').forEach(b => b.classList.toggle('on', (b.dataset.tag || '') === tag));
+  const deckId = card.dataset.deck || '';
+  const orientOn = !!(deckId && deckOrientFilter[deckId]);
+  const orient = (layoutsCache[deckId]?.orientation || '').toLowerCase();
   card.querySelectorAll('.lprev-scenes .scene').forEach(btn => {
     const tags = (btn.dataset.tags || '').split(',').filter(Boolean);
-    btn.hidden = !!(tag && !tags.includes(tag));
+    const hideByTag = !!(tag && !tags.includes(tag));
+    const hideByOrient = !!(orientOn && orient && btn.dataset.orientOk === '0');
+    btn.hidden = hideByTag || hideByOrient;
   });
 }
 async function editSceneTags(sid){
@@ -191,7 +204,35 @@ let layoutEditDevices = new Set();
 let layoutEditVirtuals = new Set();
 let showAllScenes = false;
 
-function sceneMatchesLayoutFor(s, lid){
+function getLayoutRoleMap(lid){
+  const rm = lid ? layoutsCache[lid]?.role_map : null;
+  if(!rm || typeof rm !== 'object' || Array.isArray(rm)) return null;
+  return Object.keys(rm).length ? rm : null;
+}
+
+function resolveSceneVirtualsForLayout(scene, lid){
+  const entries = Object.entries(scene?.virtuals || {});
+  const rm = getLayoutRoleMap(lid);
+  if(rm){
+    return entries
+      .filter(([vid]) => vid in rm)
+      .map(([sourceVid, eff]) => ({ sourceVid, targetVid: rm[sourceVid], eff }));
+  }
+  return entries.map(([vid, eff]) => ({ sourceVid: vid, targetVid: vid, eff }));
+}
+
+function sceneMatchesOrientation(s, orient){
+  const o = String(orient || '').trim().toLowerCase();
+  if(!o) return true;
+  const tags = getSceneTags(s);
+  const hasVert = tags.includes('vertical') || tags.includes('vert');
+  const hasHoriz = tags.includes('horizontal') || tags.includes('horiz');
+  if(o === 'vertical') return !(hasHoriz && !hasVert);
+  if(o === 'horizontal') return !(hasVert && !hasHoriz);
+  return true;
+}
+
+function sceneMatchesLayoutFor(s, lid, _depth = 0){
   if(showAllScenes || !lid) return true;
   const layout = layoutsCache[lid];
   if(!layout) return true;
@@ -201,11 +242,19 @@ function sceneMatchesLayoutFor(s, lid){
   if(tags.includes('all')) return true;
   const layoutVirts = new Set(Object.keys(layout.virtuals || {}));
   const sceneVirts = Object.entries(s?.virtuals || {}).filter(([,e]) => e && e.type).map(([vid]) => vid);
+  let directMatch = false;
   if(layoutVirts.size && sceneVirts.length){
-    return sceneVirts.some(vid => layoutVirts.has(vid));
+    directMatch = sceneVirts.some(vid => layoutVirts.has(vid));
+  }else if(tag){
+    directMatch = tags.includes(tag);
+  }else{
+    directMatch = !layoutVirts.size && !sceneVirts.length;
   }
-  if(tag) return tags.includes(tag);
-  return !layoutVirts.size && !sceneVirts.length;
+  if(directMatch) return true;
+  if(layout.parent_layout_id && layoutsCache[layout.parent_layout_id] && _depth < 2){
+    return sceneMatchesLayoutFor(s, layout.parent_layout_id, _depth + 1);
+  }
+  return false;
 }
 
 function sceneMatchesLayout(s){
@@ -308,7 +357,12 @@ function renderDeckTabs(){
 function renderLayoutsOverview(){
   const box = $('#layoutsOverview');
   if(!box) return;
-  const entries = getOrderedLayoutEntries(false);
+  const parentTemplateIds = new Set(
+    Object.values(layoutsCache || {}).map(lp => lp?.parent_layout_id).filter(Boolean)
+  );
+  const entries = getOrderedLayoutEntries(false).filter(([id, p]) => !(
+    id === 'duo' || (!p?.parent_layout_id && p?.enabled === false && parentTemplateIds.has(id))
+  ));
   if(!entries.length){
     box.innerHTML = '<div class="empty">No saved layouts yet. Configure one below and click Save Layout.</div>';
     return;
@@ -326,7 +380,7 @@ function renderLayoutsOverview(){
         <div class="layout-card-head">
           <div>
             <div class="layout-card-title">${escHtml(p.name || id)}</div>
-            <div class="status">${p.scene_tag ? `tag: ${escHtml(p.scene_tag)} · ` : ''}${devs.length} tube(s) · ${vCount} virtual(s)</div>
+            <div class="status">${p.parent_layout_id ? `&crarr; ${escHtml(layoutsCache[p.parent_layout_id]?.name || p.parent_layout_id)} &middot; ` : ''}${p.orientation ? `${escHtml(p.orientation)} &middot; ` : ''}${p.scene_tag ? `tag: ${escHtml(p.scene_tag)} · ` : ''}${devs.length} tube(s) · ${vCount} virtual(s)</div>
           </div>
           <button class="tgl ${active?'on':''}" data-ltog="${escHtml(id)}" ${conflict ? `title="Conflict: ${escHtml(conflict.devId)} is active in ${escHtml(conflict.layoutName)}"` : ''}>${active ? 'Active' : 'Inactive'}</button>
         </div>
@@ -393,17 +447,36 @@ function renderLayoutsOverview(){
 
 function renderLayoutEditorBoxes(){
   const devBox = $('#layoutDevicesBox'), virtBox = $('#layoutVirtualsBox');
+  const parentId = $('#layoutParentSel')?.value || layoutsCache[layoutEditingId]?.parent_layout_id || '';
+  const reqCount = parentId && layoutsCache[parentId] ? getLayoutDevices(layoutsCache[parentId]).length : 0;
   if(devBox){
+    const devHint = devBox.previousElementSibling;
+    if(devHint){
+      devHint.textContent = reqCount > 0
+        ? `Tubes in this Layout — select exactly ${reqCount} (${layoutEditDevices.size}/${reqCount})`
+        : 'Tubes in this Layout (empty = all tubes)';
+    }
     const used = getUsedActiveDevices(layoutEditingId);
     const allTubes = typeof getTubeDevices === 'function' ? getTubeDevices() : Object.entries(devicesCache);
     const tubes = allTubes.filter(([id]) => !used.has(id) || layoutEditDevices.has(id));
+    const atLimit = reqCount > 0 && layoutEditDevices.size >= reqCount;
     devBox.innerHTML = tubes.length
-      ? tubes.map(([id, d]) => `<button type="button" class="gchip ${layoutEditDevices.has(id)?'sel':''}" data-ldev="${escHtml(id)}">${escHtml(d.config?.name || id)}</button>`).join('')
+      ? tubes.map(([id, d]) => {
+          const isSel = layoutEditDevices.has(id);
+          return `<button type="button" class="gchip ${isSel?'sel':''}" data-ldev="${escHtml(id)}" ${!isSel && atLimit ? 'disabled style="opacity:.45;cursor:not-allowed"' : ''}>${escHtml(d.config?.name || id)}</button>`;
+        }).join('')
       : '<span class="status">All tubes are already assigned to active layouts</span>';
     devBox.querySelectorAll('[data-ldev]').forEach(b => b.addEventListener('click', () => {
       const id = b.dataset.ldev;
-      if(layoutEditDevices.has(id)) layoutEditDevices.delete(id);
-      else layoutEditDevices.add(id);
+      if(layoutEditDevices.has(id)){
+        layoutEditDevices.delete(id);
+      }else{
+        if(reqCount > 0 && layoutEditDevices.size >= reqCount){
+          toast(`Parent "${layoutsCache[parentId]?.name || parentId}" uses exactly ${reqCount} tube(s)`, true);
+          return;
+        }
+        layoutEditDevices.add(id);
+      }
       renderLayoutEditorBoxes();
     }));
   }
@@ -422,13 +495,42 @@ function renderLayoutEditorBoxes(){
   if(typeof renderLayoutCopyScenes === 'function') renderLayoutCopyScenes();
 }
 
+function syncLayoutParentSelect(selectedId){
+  const psel = $('#layoutParentSel');
+  if(!psel) return;
+  const curVal = selectedId !== undefined ? selectedId : psel.value;
+  const candidates = Object.entries(layoutsCache)
+    .filter(([lid, p]) => lid !== layoutEditingId && p && !p.parent_layout_id && getLayoutDevices(p).length > 0)
+    .sort((a, b) => (a[0] === 'duo' ? -1 : b[0] === 'duo' ? 1 : (a[1].name || a[0]).localeCompare(b[1].name || b[0])));
+  const opts = candidates
+    .map(([lid, p]) => {
+      const cnt = getLayoutDevices(p).length;
+      return `<option value="${escHtml(lid)}">Parent: ${escHtml(p.name || lid)} (${cnt} tube${cnt===1?'':'s'})</option>`;
+    })
+    .join('');
+  psel.innerHTML = `<option value="">No parent (standalone)</option>${opts}`;
+  psel.value = (curVal && candidates.some(([lid]) => lid === curVal)) ? curVal : '';
+}
+
+function syncProvisionWrap(isExistingLayout){
+  const wrap = $('#layoutProvisionWrap');
+  const chk = $('#layoutProvisionChk');
+  const hasParent = !!($('#layoutParentSel')?.value);
+  if(wrap) wrap.style.display = hasParent ? 'inline-flex' : 'none';
+  if(chk && !isExistingLayout) chk.checked = hasParent;
+}
+
 function loadLayoutIntoEditor(id){
   layoutEditingId = id || '';
   const p = layoutsCache[id];
+  syncLayoutParentSelect(p ? (p.parent_layout_id || '') : '');
   if(!p){
     $('#layoutNameIn').value = '';
     $('#layoutTagIn').value = '';
+    if($('#layoutOrientSel')) $('#layoutOrientSel').value = '';
     if($('#layoutEnabledChk')) $('#layoutEnabledChk').checked = true;
+    if($('#layoutProvisionChk')) $('#layoutProvisionChk').checked = false;
+    syncProvisionWrap(false);
     layoutEditDevices = new Set();
     layoutEditVirtuals = new Set();
     renderLayoutEditorBoxes();
@@ -436,7 +538,10 @@ function loadLayoutIntoEditor(id){
   }
   $('#layoutNameIn').value = p.name || id;
   $('#layoutTagIn').value = p.scene_tag || '';
+  if($('#layoutOrientSel')) $('#layoutOrientSel').value = p.orientation || '';
   if($('#layoutEnabledChk')) $('#layoutEnabledChk').checked = p.enabled !== false;
+  if($('#layoutProvisionChk')) $('#layoutProvisionChk').checked = false;
+  syncProvisionWrap(true);
   layoutEditDevices = new Set(Array.isArray(p.devices) ? p.devices : []);
   layoutEditVirtuals = new Set(Object.keys(p.virtuals || {}));
   renderLayoutEditorBoxes();
@@ -458,6 +563,7 @@ function syncLayoutUI(){
   sel.innerHTML = `<option value="">New / None</option>` + entries.map(([id, p]) =>
     `<option value="${escHtml(id)}" ${id===curSel?'selected':''}>${escHtml(p.name || id)}${p.scene_tag?` [${escHtml(p.scene_tag)}]`:''}</option>`
   ).join('');
+  syncLayoutParentSelect();
   const cur = layoutsCache[activeLayoutId];
   $('#layoutStatus').textContent = cur
     ? `active: ${cur.name}${cur.scene_tag ? ` · tag "${cur.scene_tag}"` : ''}`
@@ -503,6 +609,66 @@ $('#newLayoutBtn')?.addEventListener('click', () => {
   $('#layoutNameIn')?.focus();
 });
 
+function toRomanNumeral(num){
+  const table = [
+    [1000,'M'],[900,'CM'],[500,'D'],[400,'CD'],
+    [100,'C'],[90,'XC'],[50,'L'],[40,'XL'],
+    [10,'X'],[9,'IX'],[5,'V'],[4,'IV'],[1,'I'],
+  ];
+  let n = Math.max(1, Math.floor(num)), out = '';
+  for(const [val, sym] of table){
+    while(n >= val){ out += sym; n -= val; }
+  }
+  return out;
+}
+
+function nextChildLayoutName(parentId){
+  const baseName = (layoutsCache[parentId]?.name || parentId || 'Pair').trim();
+  const existing = new Set(
+    Object.entries(layoutsCache || {}).map(([id, p]) => (p?.name || id).trim().toLowerCase())
+  );
+  for(let n = 1; n <= 100; n++){
+    const cand = `${baseName} ${toRomanNumeral(n)}`;
+    if(!existing.has(cand.toLowerCase())) return cand;
+  }
+  return `${baseName} ${Object.keys(layoutsCache || {}).length + 1}`;
+}
+
+$('#layoutParentSel')?.addEventListener('change', () => {
+  syncProvisionWrap(false);
+  renderLayoutEditorBoxes();
+  const pid = $('#layoutParentSel')?.value || '';
+  const nameIn = $('#layoutNameIn');
+  if(!layoutEditingId && pid && nameIn){
+    const cur = nameIn.value.trim();
+    const isAutoName = !cur || /\s+(M|CM|D|CD|C|XC|L|XL|X|IX|V|IV|I)+$/i.test(cur);
+    if(isAutoName) nameIn.value = nextChildLayoutName(pid);
+  }
+});
+
+$('#newPairBtn')?.addEventListener('click', () => {
+  if($('#layoutSel')) $('#layoutSel').value = '';
+  loadLayoutIntoEditor('');
+  const standalone = Object.entries(layoutsCache).filter(([, p]) => p && !p.parent_layout_id);
+  const preferredParent = (layoutsCache.duo && !layoutsCache.duo.parent_layout_id ? 'duo' : '')
+    || standalone.find(([, p]) => getLayoutDevices(p).length === 2)?.[0]
+    || standalone.find(([, p]) => getLayoutDevices(p).length > 0)?.[0]
+    || '';
+  if($('#layoutParentSel')) $('#layoutParentSel').value = preferredParent;
+  syncProvisionWrap(false);
+  if($('#layoutProvisionChk')) $('#layoutProvisionChk').checked = !!preferredParent;
+  renderLayoutEditorBoxes();
+  const nameIn = $('#layoutNameIn');
+  if(nameIn && preferredParent){
+    nameIn.value = nextChildLayoutName(preferredParent);
+    nameIn.focus();
+    nameIn.select?.();
+  }else{
+    nameIn?.focus();
+  }
+  toast(preferredParent ? `New Pair using parent "${layoutsCache[preferredParent]?.name || preferredParent}" — pick 2 tubes & Save` : 'Select 2 tubes & a Parent template');
+});
+
 $('#applyLayoutBtn').addEventListener('click', async ()=>{
   const id = $('#layoutSel').value;
   if(!id){ activeLayoutId=''; syncLayoutUI(); renderScenes(); return; }
@@ -524,8 +690,20 @@ $('#saveLayoutBtn').addEventListener('click', async ()=>{
   const scene_tag = $('#layoutTagIn').value.trim();
   if(!name){ toast('Enter a layout name', true); return; }
   const isEnabled = $('#layoutEnabledChk') ? $('#layoutEnabledChk').checked : true;
+  const parent_layout_id = $('#layoutParentSel') ? $('#layoutParentSel').value : '';
+  const orientation = $('#layoutOrientSel') ? $('#layoutOrientSel').value : '';
+  const provision_from_parent = Boolean(parent_layout_id && $('#layoutProvisionChk')?.checked);
   const placedOnGrid = Object.values(gridCells || {}).map(c => c?.deviceId).filter(Boolean);
   const devList = layoutEditDevices.size ? [...layoutEditDevices] : [...new Set(placedOnGrid)];
+  const reqCount = parent_layout_id && layoutsCache[parent_layout_id] ? getLayoutDevices(layoutsCache[parent_layout_id]).length : 0;
+  if(parent_layout_id && reqCount > 0 && devList.length !== reqCount){
+    toast(`Layout with parent "${layoutsCache[parent_layout_id]?.name || parent_layout_id}" requires exactly ${reqCount} tube(s) (currently ${devList.length} selected)`, true);
+    return;
+  }
+  if(provision_from_parent && !devList.length){
+    toast('Select the tubes for this pair before saving', true);
+    return;
+  }
   if(isEnabled && devList.length){
     const conflict = findLayoutTubeConflict(layoutEditingId, devList);
     if(conflict){
@@ -539,13 +717,16 @@ $('#saveLayoutBtn').addEventListener('click', async ()=>{
     scene_tag,
     enabled: isEnabled,
     devices: devList,
+    parent_layout_id,
+    orientation,
+    provision_from_parent,
     grid_cols: typeof gridCols === 'number' ? gridCols : 5,
     grid_rows: typeof gridRows === 'number' ? gridRows : 2,
     grid_cells: typeof sanitizeGridCells === 'function' ? sanitizeGridCells(gridCells) : {},
-    snapshot: true,
+    snapshot: !provision_from_parent,
   };
   if(layoutEditingId && layoutsCache[layoutEditingId]) payload.id = layoutEditingId;
-  if(layoutEditVirtuals.size) payload.virtual_ids = [...layoutEditVirtuals];
+  if(!provision_from_parent && layoutEditVirtuals.size) payload.virtual_ids = [...layoutEditVirtuals];
   try{
     const res = await api('/layouts', {method:'POST', body:JSON.stringify(payload)});
     if(res.layout){
@@ -553,8 +734,9 @@ $('#saveLayoutBtn').addEventListener('click', async ()=>{
       activeLayoutId = res.layout.id;
       layoutEditingId = res.layout.id;
     }
+    if(provision_from_parent && typeof loadVirtuals === 'function') await loadVirtuals();
     await loadLayouts();
-    toast(`Saved layout "${name}"`);
+    toast(provision_from_parent ? `Provisioned pair "${name}"` : `Saved layout "${name}"`);
   }catch(e){
     toast('Save layout failed: '+e.message, true);
   }
@@ -579,14 +761,17 @@ $('#allScenesBtn').addEventListener('click', ()=>{
   renderScenes();
 });
 
-function isSceneLiveActive(s){
+function isSceneLiveActive(s, lid = ''){
   if(!s) return false;
-  const effs = Object.entries(s.virtuals || {}).filter(([,eff]) => eff && eff.type);
+  const resolved = typeof resolveSceneVirtualsForLayout === 'function'
+    ? resolveSceneVirtualsForLayout(s, lid)
+    : Object.entries(s.virtuals || {}).map(([vid, eff]) => ({ sourceVid: vid, targetVid: vid, eff }));
+  const effs = resolved.filter(({ eff }) => eff && eff.type && eff.action !== 'stop' && eff.action !== 'ignore');
   if(!effs.length) return false;
-  if(!Object.keys(virtualsCache || {}).length) return !!s.active;
-  return effs.every(([vid, eff]) => {
-    const lv = virtualsCache[vid];
-    return lv && lv.active && lv.effect && lv.effect.type === eff.type;
+  if(!Object.keys(virtualsCache || {}).length) return !!s.active && !getLayoutRoleMap(lid);
+  return effs.every(({ targetVid, eff }) => {
+    const lv = virtualsCache[targetVid];
+    return !!(lv && lv.active && lv.effect && lv.effect.type === eff.type);
   });
 }
 

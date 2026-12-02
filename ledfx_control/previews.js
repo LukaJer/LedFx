@@ -3,12 +3,31 @@ let layoutCopySelected = new Set();
 function renderLayoutCopyScenes(){
   const sel = $('#layoutCopySrcSel'), box = $('#layoutCopyScenesBox');
   if(!sel || !box) return;
+  const allBtn = $('#layoutCopyAllBtn'), noneBtn = $('#layoutCopyNoneBtn'), copyBtn = $('#layoutCopyScenesBtn');
+  const curParentId = $('#layoutParentSel')?.value || layoutsCache[layoutEditingId]?.parent_layout_id || '';
+  if(curParentId){
+    const pName = layoutsCache[curParentId]?.name || curParentId;
+    sel.innerHTML = `<option value="">Inherited from ${escHtml(pName)}</option>`;
+    sel.disabled = true;
+    if(allBtn) allBtn.disabled = true;
+    if(noneBtn) noneBtn.disabled = true;
+    if(copyBtn) copyBtn.disabled = true;
+    box.innerHTML = `<span class="status">Inherits scenes automatically from <b>${escHtml(pName)}</b> &mdash; no manual copying needed.</span>`;
+    return;
+  }
+  sel.disabled = false;
+  if(allBtn) allBtn.disabled = false;
+  if(noneBtn) noneBtn.disabled = false;
+  if(copyBtn) copyBtn.disabled = false;
   const curSrc = sel.value;
-  const others = Object.entries(layoutsCache).filter(([id]) => id !== layoutEditingId);
-  sel.innerHTML = `<option value="">Choose source layout…</option>` + others.map(([id, p]) =>
+  const others = Object.entries(layoutsCache)
+    .filter(([id, p]) => id !== layoutEditingId && p && !p.parent_layout_id)
+    .sort((a, b) => (a[0] === 'duo' ? -1 : b[0] === 'duo' ? 1 : (a[1].name || a[0]).localeCompare(b[1].name || b[0])));
+  sel.innerHTML = `<option value="">Choose template layout…</option>` + others.map(([id, p]) =>
     `<option value="${escHtml(id)}">${escHtml(p.name || id)}</option>`
   ).join('');
   if(curSrc && others.some(([id]) => id === curSrc)) sel.value = curSrc;
+  else if(others.some(([id]) => id === 'duo')) sel.value = 'duo';
   else if(others.length) sel.value = others[0][0];
 
   const srcId = sel.value;
@@ -167,13 +186,13 @@ function drawTubePreview(){
   if(!activeDeckId && enabledLayouts.length && multiGrid && singleCanvas){
     singleCanvas.hidden = true;
     multiGrid.hidden = false;
-    const key = enabledLayouts.map(([id, p]) => `${id}:${p.name}:${p.scene_tag||''}`).join('|') + '::' + Object.keys(scenesCache).map(k => `${k}=${scenesCache[k]?.scene_tags||''}`).join(',');
+    const key = enabledLayouts.map(([id, p]) => `${id}:${p.name}:${p.scene_tag||''}:${p.parent_layout_id||''}:${p.orientation||''}:${deckOrientFilter[id]?'1':'0'}`).join('|') + '::' + Object.keys(scenesCache).map(k => `${k}=${scenesCache[k]?.scene_tags||''}`).join(',');
     if(key !== multiPreviewKey){
       multiPreviewKey = key;
       if(typeof cancelActiveHits === 'function') cancelActiveHits();
       multiGrid.innerHTML = enabledLayouts.map(([id, p]) => {
         const zIds = Object.keys(scenesCache).filter(sid => !isSceneHidden(sid) && sceneMatchesLayoutFor(scenesCache[sid], id));
-        const activeIds = zIds.filter(sid => isSceneLiveActive(scenesCache[sid]));
+        const activeIds = zIds.filter(sid => isSceneLiveActive(scenesCache[sid], id));
         const preferred = lastDeckScene[id];
         let chosenActive = null;
         if(preferred && activeIds.includes(preferred)){
@@ -187,8 +206,13 @@ function drawTubePreview(){
         }
         const allTags = [...new Set(zIds.flatMap(sid => getSceneTags(scenesCache[sid])))].sort();
         const activeTag = allTags.includes(deckTagFilter[id]) ? deckTagFilter[id] : '';
-        const tagBarHtml = allTags.length
-          ? `<div class="tag-bar"><button class="tag-pill ${!activeTag?'on':''}" data-tag="">All</button>${allTags.map(t => `<button class="tag-pill ${activeTag===t?'on':''}" data-tag="${escHtml(t)}">${escHtml(t)}</button>`).join('')}</div>`
+        const orient = (p.orientation || '').toLowerCase();
+        const orientOn = !!(orient && deckOrientFilter[id]);
+        const orientPillHtml = (orient === 'vertical' || orient === 'horizontal')
+          ? `<button type="button" class="tag-pill ${orientOn ? 'on' : ''}" data-orient-filter="${escHtml(orient)}" title="Filter scenes compatible with ${escHtml(orient)} tubes">${orient === 'vertical' ? 'Vert Fit' : 'Horiz Fit'}</button>`
+          : '';
+        const tagBarHtml = (allTags.length || orientPillHtml)
+          ? `<div class="tag-bar">${allTags.length ? `<button class="tag-pill ${!activeTag?'on':''}" data-tag="">All</button>${allTags.map(t => `<button class="tag-pill ${activeTag===t?'on':''}" data-tag="${escHtml(t)}">${escHtml(t)}</button>`).join('')}` : ''}${orientPillHtml}</div>`
           : '';
         const scyc = getDeckSceneCycle(id);
         const zGroups = typeof groupScenesByRoman === 'function'
@@ -208,14 +232,15 @@ function drawTubePreview(){
               const segStyles = [...new Set(activeEffs.map(([,eff]) => sceneSegmentStyle(eff)))];
               const strip = segStyles.length ? segStyles.map(st => `<span style="${st}"></span>`).join('') : '<span style="background:var(--panel2);opacity:.4"></span>';
               const isCur = g.variants.some(v => v.id === chosenActive);
-              const hide = activeTag && !g.allTags.includes(activeTag);
+              const orientOk = !orient || g.variants.some(v => typeof sceneMatchesOrientation !== 'function' || sceneMatchesOrientation(scenesCache[v.id], orient));
+              const hide = !!(activeTag && !g.allTags.includes(activeTag)) || !!(orientOn && !orientOk);
               const inPool = !scyc.pool || g.variants.some(v => scyc.pool.has(v.id));
               const groupIdsStr = g.variants.map(v => v.id).join(',');
               const badgeHtml = g.variants.length >= 2 ? `<span class="var-badge" title="${g.variants.length} variants">${g.variants.length}&times;</span>` : '';
               const tip = g.variants.length > 1
                 ? g.variants.map(v => `${v.label}: ${v.name}`).join('\n')
                 : g.displayName;
-              return `<button class="scene ${isCur?'cur':''}" data-id="${escHtml(sid)}" data-group-key="${escHtml(g.baseKey)}" data-group-ids="${escHtml(groupIdsStr)}" data-tags="${escHtml(g.allTags.join(','))}" data-fullname="${escHtml(g.displayName)}" title="${escHtml(tip)}" ${hide?'hidden':''}><div class="scene-head"><span class="scene-name">${escHtml(g.displayName)}</span>${badgeHtml}<span class="cyc-pick ${inPool?'on':''}" data-scyc="${escHtml(sid)}" data-group-ids="${escHtml(groupIdsStr)}" title="Include in scene cycle">${inPool?'&#10003;':''}</span></div>${renderTagBadges(g.allTags)}<div class="scene-strip">${strip}</div></button>`;
+              return `<button class="scene ${isCur?'cur':''}" data-id="${escHtml(sid)}" data-group-key="${escHtml(g.baseKey)}" data-group-ids="${escHtml(groupIdsStr)}" data-tags="${escHtml(g.allTags.join(','))}" data-orient-ok="${orientOk?'1':'0'}" data-fullname="${escHtml(g.displayName)}" title="${escHtml(tip)}" ${hide?'hidden':''}><div class="scene-head"><span class="scene-name">${escHtml(g.displayName)}</span>${badgeHtml}<span class="cyc-pick ${inPool?'on':''}" data-scyc="${escHtml(sid)}" data-group-ids="${escHtml(groupIdsStr)}" title="Include in scene cycle">${inPool?'&#10003;':''}</span></div>${renderTagBadges(g.allTags)}<div class="scene-strip">${strip}</div></button>`;
             }).join('')
           : '<span class="status">No scenes for this layout</span>';
         const dc = getDeckCycle(id);
@@ -241,12 +266,16 @@ function drawTubePreview(){
         const palCol = !!deckCollapsed[id + ':pal'];
         const outMode = deckOutMode[id] || '';
         const ctl = typeof getDeckCardCtl === 'function' ? getDeckCardCtl(id) : { bri: 80, spd: 50, sns: 50 };
+        const inheritParts = [];
+        if(p.parent_layout_id) inheritParts.push(`&crarr; ${escHtml(layoutsCache[p.parent_layout_id]?.name || p.parent_layout_id)}`);
+        if(orient) inheritParts.push(escHtml(orient === 'horizontal' ? 'horiz' : orient));
+        const inheritHtml = inheritParts.length ? `<span class="status" style="font-size:10px">${inheritParts.join(' &middot; ')}</span>` : '';
         return `
         <div class="lprev-card" data-deck="${escHtml(id)}">
           <div class="lprev-top">
             <div class="lprev-top-left">
               <div class="lprev-head">
-                <span class="lprev-title" data-open-tab title="Click to open ${escHtml(p.name || id)} tab">${escHtml(p.name || id)}</span>
+                <span class="lprev-title" data-open-tab title="Click to open ${escHtml(p.name || id)} tab">${escHtml(p.name || id)}</span>${inheritHtml}
                 <span class="status" data-meta></span>
               </div>
               <div class="lprev-bri"><input type="range" data-ctl="bri" min="0" max="100" value="${ctl.bri}" title="Layout Brightness"><span class="lprev-bri-val" data-val="bri">${ctl.bri}%</span></div>
@@ -363,11 +392,17 @@ function drawTubePreview(){
             localStorage.setItem('ledfx_deck_collapsed', JSON.stringify(map));
           }catch(err){}
         }));
-        card.querySelectorAll('.tag-bar .tag-pill').forEach(tb => tb.addEventListener('click', e => {
+        card.querySelectorAll('.tag-bar .tag-pill[data-tag]').forEach(tb => tb.addEventListener('click', e => {
           e.stopPropagation();
           const tag = tb.dataset.tag || '';
           deckTagFilter[deckId] = tag;
           applyDeckTagFilter(card, tag);
+        }));
+        card.querySelectorAll('.tag-bar [data-orient-filter]').forEach(ob => ob.addEventListener('click', e => {
+          e.stopPropagation();
+          deckOrientFilter[deckId] = !deckOrientFilter[deckId];
+          ob.classList.toggle('on', !!deckOrientFilter[deckId]);
+          applyDeckTagFilter(card, deckTagFilter[deckId] || '');
         }));
         card.querySelectorAll('.lprev-scenes .scene').forEach(btn => {
           btn.addEventListener('click', e => {
@@ -972,6 +1007,22 @@ $('#arrVirtSel')?.addEventListener('change', () => scheduleLayoutPreview());
 window.addEventListener('resize', () => {
   if(isPreviewVisible()) scheduleTubePreview();
   if(isLayoutPreviewVisible()) scheduleLayoutPreview();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if(!document.hidden){
+    if(isPreviewVisible()) scheduleTubePreview();
+    if(isLayoutPreviewVisible()) scheduleLayoutPreview();
+  }
+});
+
+window.addEventListener('focus', () => {
+  if(!document.hidden && isPreviewVisible()){
+    const multiGrid = $('#multiPreviewGrid');
+    if(!multiPreviewKey && getOrderedLayoutEntries(true).length && multiGrid && !multiGrid.children.length){
+      scheduleTubePreview();
+    }
+  }
 });
 
 renderMacros();

@@ -141,12 +141,27 @@ class Scenes:
         if handle := self._pending.pop(scene_id, None):
             handle.cancel()
 
+    def _resolve_role_map(
+        self,
+        layout_id: str | None = None,
+        role_map: Mapping[str, str] | None = None,
+    ) -> Mapping[str, str] | None:
+        if role_map:
+            return role_map
+        if layout_id:
+            profile = self._ledfx.config.layout_profiles.get(generate_id(layout_id))
+            if profile is not None and profile.role_map:
+                return profile.role_map
+        return None
+
     def activate(
         self,
         scene_id: str,
         save_config_after: bool = True,
         persist: bool = True,
         strict: bool = False,
+        layout_id: str | None = None,
+        role_map: Mapping[str, str] | None = None,
     ) -> bool:
         """Activate a scene with support for action field
 
@@ -159,6 +174,8 @@ class Scenes:
             persist: If False, apply actions at runtime without changing stored
                      virtual effects or requesting configuration saves.
             strict: Return False if any scene entry cannot be applied.
+            layout_id: Optional child layout ID whose role_map remaps scene virtuals.
+            role_map: Optional explicit mapping from parent virtual IDs to target IDs.
         """
         ensure_writable(self._ledfx)
         self.cancel_pending(scene_id)
@@ -167,15 +184,22 @@ class Scenes:
             _LOGGER.error("No scene found with id: %s", scene_id)
             return False
 
+        effective_map = self._resolve_role_map(layout_id=layout_id, role_map=role_map)
         activation_succeeded = True
         for virtual_id, virtual_config in scene.virtuals.items():
-            if self._ledfx.virtuals.get(virtual_id) is None:
+            if effective_map is not None:
+                if virtual_id not in effective_map:
+                    continue
+                target_vid = effective_map[virtual_id]
+            else:
+                target_vid = virtual_id
+            if self._ledfx.virtuals.get(target_vid) is None:
                 # virtual has been deleted since scene was created
                 activation_succeeded = False
                 continue
             try:
                 self._apply(
-                    VirtualIdStr(virtual_id),
+                    VirtualIdStr(target_vid),
                     virtual_config,
                     persist=persist,
                     strict=strict,
@@ -185,13 +209,13 @@ class Scenes:
                 _LOGGER.warning(
                     "Scene %s: virtual %r refused its entry: %s",
                     scene_id,
-                    virtual_id,
+                    target_vid,
                     exc,
                 )
             except Exception:
                 activation_succeeded = False
                 _LOGGER.exception(
-                    "Scene %s: failed to apply virtual %r", scene_id, virtual_id
+                    "Scene %s: failed to apply virtual %r", scene_id, target_vid
                 )
 
         self._ledfx.events.fire_event(SceneActivatedEvent(scene_id))
@@ -317,7 +341,12 @@ class Scenes:
         )
         return generate_default_config(self._ledfx.effects, effect_type)
 
-    def deactivate(self, scene_id):
+    def deactivate(
+        self,
+        scene_id: str,
+        layout_id: str | None = None,
+        role_map: Mapping[str, str] | None = None,
+    ):
         """Deactivate the effects defined in a scene by clearing those virtuals."""
         ensure_writable(self._ledfx)
         self.cancel_pending(scene_id)
@@ -326,20 +355,27 @@ class Scenes:
             _LOGGER.error("No scene found with id: %s", scene_id)
             return False
 
+        effective_map = self._resolve_role_map(layout_id=layout_id, role_map=role_map)
         for virtual_id, virtual_config in scene.virtuals.items():
-            if self._ledfx.virtuals.get(virtual_id) is None:
+            if effective_map is not None:
+                if virtual_id not in effective_map:
+                    continue
+                target_vid = effective_map[virtual_id]
+            else:
+                target_vid = virtual_id
+            if self._ledfx.virtuals.get(target_vid) is None:
                 # virtual has been deleted since scene was created
                 continue
 
             # If the scene has an effect entry for this virtual, clear it
             if not is_empty(virtual_config):
                 try:
-                    self._ledfx.virtuals.clear_effect(VirtualIdStr(virtual_id))
+                    self._ledfx.virtuals.clear_effect(VirtualIdStr(target_vid))
                 except (Invalid, NotFound, Conflict) as exc:
                     _LOGGER.warning("Scene %s: %s", scene_id, exc)
                 except Exception:
                     _LOGGER.exception(
-                        "Scene %s: failed to clear virtual %r", scene_id, virtual_id
+                        "Scene %s: failed to clear virtual %r", scene_id, target_vid
                     )
 
         if self.active_scene_id == scene_id:
@@ -362,7 +398,12 @@ class Scenes:
         self._ledfx.events.fire_event(SceneDeletedEvent(scene_id))
         self.save_to_config()
 
-    def is_active(self, scene_id):
+    def is_active(
+        self,
+        scene_id: str,
+        layout_id: str | None = None,
+        role_map: Mapping[str, str] | None = None,
+    ):
         """Return True when the current virtual state matches the scene definition.
 
         Handles all action types: ignore, stop, forceblack, activate.
@@ -373,8 +414,17 @@ class Scenes:
         if not scene:
             return False
 
+        effective_map = self._resolve_role_map(layout_id=layout_id, role_map=role_map)
+        matched_any = False
         for virtual_id, virtual_config in scene.virtuals.items():
-            virtual = self._ledfx.virtuals.get(virtual_id)
+            if effective_map is not None:
+                if virtual_id not in effective_map:
+                    continue
+                matched_any = True
+                target_vid = effective_map[virtual_id]
+            else:
+                target_vid = virtual_id
+            virtual = self._ledfx.virtuals.get(target_vid)
             if virtual is None:
                 return False
 
@@ -443,7 +493,7 @@ class Scenes:
             # Unknown actions are skipped during activation, so they don't affect active state
             # (treat as "ignore")
 
-        return True
+        return not (effective_map is not None and not matched_any)
 
     def __iter__(self):
         return iter(self._scenes)

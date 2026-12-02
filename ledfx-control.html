@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LedFx Control</title>
-<link rel="stylesheet" href="ledfx_control/control.css?v=sd25">
+<link rel="stylesheet" href="ledfx_control/control.css?v=sd26">
 </head>
 <body>
 <div class="top-energy" title="Audio Energy"><i id="eFill"></i></div>
@@ -594,10 +594,14 @@
     <div class="row2" style="margin:0 0 10px">
       <select id="layoutSel" style="min-width:170px"><option value="">No layout selected</option></select>
       <button class="btn" id="newLayoutBtn" title="Create a new layout profile">+ New</button>
+      <button class="btn" id="newPairBtn" title="Create a new 2-tube pair inheriting scenes from a parent template">+ New Pair</button>
       <button class="btn" id="applyLayoutBtn">Apply Layout</button>
       <button class="btn" id="delLayoutBtn" title="Delete selected layout">Delete</button>
       <input id="layoutNameIn" placeholder="Layout name" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:7px 10px;border-radius:8px;width:150px">
       <input id="layoutTagIn" placeholder="scene_tag (opt)" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:7px 10px;border-radius:8px;width:120px">
+      <select id="layoutParentSel" title="Parent template layout (inherits scenes)" style="min-width:140px"><option value="">No parent (standalone)</option></select>
+      <select id="layoutOrientSel" title="Pair orientation"><option value="">Orientation: Any</option><option value="vertical">Vertical</option><option value="horizontal">Horizontal</option></select>
+      <label class="status" id="layoutProvisionWrap" style="display:none;align-items:center;gap:6px"><input type="checkbox" id="layoutProvisionChk" checked> Auto-create virtuals</label>
       <label class="status" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="layoutEnabledChk" checked> Main Tab</label>
       <button class="btn primary" id="saveLayoutBtn" title="Save layout config, tubes, virtuals &amp; stage grid">Save Layout</button>
     </div>
@@ -681,12 +685,12 @@
 
 <div class="toast" id="toast"></div>
 
-<script defer src="ledfx_control/core.js?v=sd25"></script>
-<script defer src="ledfx_control/scenes-virtuals.js?v=sd25"></script>
-<script defer src="ledfx_control/performance.js?v=sd25"></script>
-<script defer src="ledfx_control/audio-eq.js?v=sd25"></script>
-<script defer src="ledfx_control/previews.js?v=sd25"></script>
-<script defer src="ledfx_control/hype-drop.js?v=sd25"></script>
-<script defer src="ledfx_control/scene-designer.js?v=sd25"></script>
+<script defer src="ledfx_control/core.js?v=sd26"></script>
+<script defer src="ledfx_control/scenes-virtuals.js?v=sd26"></script>
+<script defer src="ledfx_control/performance.js?v=sd26"></script>
+<script defer src="ledfx_control/audio-eq.js?v=sd26"></script>
+<script defer src="ledfx_control/previews.js?v=sd26"></script>
+<script defer src="ledfx_control/hype-drop.js?v=sd26"></script>
+<script defer src="ledfx_control/scene-designer.js?v=sd26"></script>
 </body>
 </html>
