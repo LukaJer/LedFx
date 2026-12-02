@@ -517,6 +517,7 @@ class Scene(LedFxModel):
     name: str
     scene_image: str = "Wallpaper"
     scene_tags: str | None = Field(None, json_schema_extra=_UNSET)
+    scene_notes: str | None = Field(None, json_schema_extra=_UNSET)
     scene_puturl: str | None = Field(None, json_schema_extra=_UNSET)
     scene_payload: str | None = Field(None, json_schema_extra=_UNSET)
     scene_midiactivate: str | None = Field(None, json_schema_extra=_UNSET)

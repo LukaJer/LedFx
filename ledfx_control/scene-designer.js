@@ -15,7 +15,41 @@ let sdCloning = false;
 
 const SD_FAV_KEY = 'ledfx_fav_effects';
 const SD_RECENT_KEY = 'ledfx_recent_effects';
+const SD_NOTES_KEY = 'ledfx_scene_notes';
+const SD_NOTES_OPEN_KEY = 'ledfx_sd_notes_open';
 const SD_CAT_ORDER = ['Tube', 'Classic', 'BPM', '2D', 'Matrix', 'Atmospheric', 'Simple', 'Non-Reactive', 'Diagnostic'];
+
+let localSceneNotes = {};
+try{
+  const savedNotes = JSON.parse(localStorage.getItem(SD_NOTES_KEY) || '{}');
+  if(savedNotes && typeof savedNotes === 'object' && !Array.isArray(savedNotes)) localSceneNotes = savedNotes;
+}catch(e){}
+
+function getSceneNotes(sid){
+  if(!sid) return '';
+  const scNotes = scenesCache[sid]?.scene_notes;
+  if(typeof scNotes === 'string') return scNotes;
+  return typeof localSceneNotes[sid] === 'string' ? localSceneNotes[sid] : '';
+}
+
+function setLocalSceneNotes(sid, text){
+  if(!sid) return;
+  const val = String(text || '');
+  if(val) localSceneNotes[sid] = val;
+  else delete localSceneNotes[sid];
+  try{ localStorage.setItem(SD_NOTES_KEY, JSON.stringify(localSceneNotes)); }catch(e){}
+  if(scenesCache[sid] && typeof scenesCache[sid].scene_notes === 'string'){
+    scenesCache[sid].scene_notes = val;
+  }
+}
+
+function updateDesignerNotesPreview(){
+  const prev = $('#sdNotesPreview');
+  const inp = $('#sdNotesIn');
+  if(!prev || !inp) return;
+  const flat = inp.value.replace(/\s+/g, ' ').trim();
+  prev.textContent = flat ? flat.slice(0, 80) + (flat.length > 80 ? '…' : '') : '';
+}
 
 let sdEffPopVid = '';
 let sdEffPopAnchor = null;
@@ -862,8 +896,9 @@ function renderDesignerSceneList(){
     if(!q) return true;
     const name = String(sc?.name || id).toLowerCase();
     const tags = String(sc?.scene_tags || '').toLowerCase();
+    const notes = getSceneNotes(id).toLowerCase();
     const virts = Object.keys(sc?.virtuals || {}).join(' ').toLowerCase();
-    return name.includes(q) || tags.includes(q) || virts.includes(q) || id.toLowerCase().includes(q);
+    return name.includes(q) || tags.includes(q) || notes.includes(q) || virts.includes(q) || id.toLowerCase().includes(q);
   });
 
   if(!shown.length){
@@ -1252,6 +1287,8 @@ async function loadDesignerScene(sid){
   const sc = sdSceneId ? scenesCache[sdSceneId] : null;
   if($('#sdNameIn')) $('#sdNameIn').value = sc ? (sc.name || sdSceneId) : '';
   if($('#sdTagsIn')) $('#sdTagsIn').value = sc ? (sc.scene_tags || '') : '';
+  if($('#sdNotesIn')) $('#sdNotesIn').value = sdSceneId ? getSceneNotes(sdSceneId) : '';
+  updateDesignerNotesPreview();
 
   sdDraftVirtuals = {};
   sdPreservedVirtuals = {};
@@ -1337,7 +1374,8 @@ async function saveDesignerScene(forceNew){
     mergedVirtuals[outVid] = entry;
   }
 
-  const payload = { name, scene_tags: tags, virtuals: mergedVirtuals };
+  const scene_notes = ($('#sdNotesIn')?.value || '').trim();
+  const payload = { name, scene_tags: tags, scene_notes, virtuals: mergedVirtuals };
   if(!forceNew && sdSceneId && scenesCache[sdSceneId]){
     if(!confirm(`Overwrite existing scene "${scenesCache[sdSceneId].name || sdSceneId}"?`)) return;
     payload.id = sdSceneId;
@@ -1349,9 +1387,11 @@ async function saveDesignerScene(forceNew){
   try{
     const res = await api('/scenes', { method: 'POST', body: JSON.stringify(payload) });
     const savedId = res.scene?.id || (!forceNew ? sdSceneId : '');
+    if(savedId) setLocalSceneNotes(savedId, scene_notes);
     toast(`${payload.id ? 'Updated' : 'Created'} scene "${name}"`);
     await loadScenes();
     if(savedId) sdSceneId = savedId;
+    updateDesignerNotesPreview();
     renderSceneDesigner();
   }catch(e){
     toast('Save scene failed: ' + e.message, true);
@@ -1413,6 +1453,8 @@ $('#sdNewBtn')?.addEventListener('click', () => {
   sdPreservedVirtuals = {};
   if($('#sdNameIn')) $('#sdNameIn').value = '';
   if($('#sdTagsIn')) $('#sdTagsIn').value = '';
+  if($('#sdNotesIn')) $('#sdNotesIn').value = '';
+  updateDesignerNotesPreview();
   renderSceneDesigner();
 });
 
@@ -1440,11 +1482,15 @@ $('#sdDelBtn')?.addEventListener('click', async () => {
   try{
     await api('/scenes', { method: 'DELETE', body: JSON.stringify({ id: sdSceneId }) });
     toast(`Deleted "${sName}"`);
+    const deletedId = sdSceneId;
     sdSceneId = '';
     sdDraftVirtuals = {};
     sdPreservedVirtuals = {};
+    setLocalSceneNotes(deletedId, '');
     if($('#sdNameIn')) $('#sdNameIn').value = '';
     if($('#sdTagsIn')) $('#sdTagsIn').value = '';
+    if($('#sdNotesIn')) $('#sdNotesIn').value = '';
+    updateDesignerNotesPreview();
     await loadScenes();
     renderSceneDesigner();
   }catch(e){
@@ -1469,5 +1515,19 @@ $('#sdAllScenesChk')?.addEventListener('change', () => {
   renderDesignerSceneList();
 });
 $('#sdShowAllVirtChk')?.addEventListener('change', renderDesignerVirtChips);
+
+(() => {
+  const box = $('#sdNotesBox');
+  if(box){
+    try{ box.open = localStorage.getItem(SD_NOTES_OPEN_KEY) === '1'; }catch(e){}
+    box.addEventListener('toggle', () => {
+      try{ localStorage.setItem(SD_NOTES_OPEN_KEY, box.open ? '1' : '0'); }catch(e){}
+    });
+  }
+  $('#sdNotesIn')?.addEventListener('input', e => {
+    updateDesignerNotesPreview();
+    if(sdSceneId) setLocalSceneNotes(sdSceneId, e.target.value);
+  });
+})();
 
 refreshSceneDesignerIfVisible();

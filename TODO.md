@@ -12,8 +12,11 @@
 - [x] **Improve color picker** *(Low–Medium)*
 - [x] **Show gradient in effect settings only when needed** *(Low)*
 - [ ] **Check Target & Hit controls** *(Low)* — Hold-to-FX pads & active-virtual filtering implemented; hardware verification still open
+- [ ] **Sync Hits toggle & Master Hits control** *(Medium)* — option to sync Hold-to-FX hits across active layouts plus a master Hits strip
+- [ ] **Map scenes to Hits (Buildup, Drop, etc.)** *(Medium)* — assign saved scenes to momentary/latched Hit pads for buildup, drop, and custom performance cues
 - [ ] **Separate Palette / Speed / Brightness controls per layer (Main, Background, Flash)** *(Medium)* — independent controls for Main elements, Background (`background_color`, `background_brightness`, `bg_reactive_*`), and Flash/Beat (`beat_flash`, `flash_color`, `strobe_color`, `sparks_color`, `hit_color`), adapting to the active effect schema (`ledfx-control.html`, `ledfx_control/*`)
 - [ ] **Break Hit button (Buildup / Breakdown strip-back)** *(Medium)* — momentary or latched pad that keeps ambient/core elements of the active scene running while muting high-energy layers/hits before a drop (see [IDEAS.md](IDEAS.md#break-hit-button-buildup--breakdown-strip-back))
+- [ ] **Add  a Gradient Editor in Palettes Tab**
 
 ## Scenes, Layouts & Setups
 - [x] Scene tab (`#pane-scenes` Scene Editor & Creator)

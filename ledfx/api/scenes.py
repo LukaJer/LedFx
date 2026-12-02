@@ -224,6 +224,7 @@ class ScenesEndpoint(RestEndpoint):
 
         scene_name = data.get("name")
         scene_tags = data.get("scene_tags")
+        scene_notes = data.get("scene_notes")
         scene_puturl = data.get("scene_puturl")
         scene_payload = data.get("scene_payload")
         scene_midiactivate = data.get("scene_midiactivate")
@@ -235,6 +236,8 @@ class ScenesEndpoint(RestEndpoint):
             return await self.invalid_request('"id" must be a string')
         if scene_name is not None and not isinstance(scene_name, str):
             return await self.invalid_request('"name" must be a string')
+        if scene_notes is not None and not isinstance(scene_notes, str):
+            return await self.invalid_request('"scene_notes" must be a string')
         virtuals = data.get("virtuals")
         if virtuals is not None and not isinstance(virtuals, dict):
             return await self.invalid_request('"virtuals" must be an object')
@@ -266,6 +269,8 @@ class ScenesEndpoint(RestEndpoint):
                 scene_config["name"] = scene_name
             if scene_tags is not None:
                 scene_config["scene_tags"] = scene_tags
+            if scene_notes is not None:
+                scene_config["scene_notes"] = scene_notes
             if scene_puturl is not None:
                 scene_config["scene_puturl"] = scene_puturl
             if scene_payload is not None:
@@ -295,6 +300,7 @@ class ScenesEndpoint(RestEndpoint):
                 "scene_image": scene_image,
                 "scene_puturl": scene_puturl,
                 "scene_tags": scene_tags,
+                "scene_notes": scene_notes,
                 "scene_payload": scene_payload,
                 "scene_midiactivate": scene_midiactivate,
             }
