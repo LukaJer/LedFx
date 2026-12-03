@@ -16,7 +16,7 @@
      </p>
    </div>
 
-.. image:: docs/_static/dj_control.jpg
+.. image:: docs/_static/dj_control_2.jpg
    :alt: LedFx Control DJ Interface
    :align: center
    :width: 100%
