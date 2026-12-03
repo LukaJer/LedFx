@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LedFx Control</title>
-<link rel="stylesheet" href="ledfx_control/control.css?v=sd31">
+<link rel="stylesheet" href="ledfx_control/control.css?v=sd33">
 </head>
 <body>
 <div class="top-energy" title="Audio Energy"><i id="eFill"></i></div>
@@ -272,13 +272,6 @@
         </div>
       </div>
     </div>
-    <details class="sd-notes-box" id="sdNotesBox">
-      <summary class="sd-notes-sum">
-        <span class="sd-notes-lbl">Scene Notes</span>
-        <span class="sd-notes-preview status" id="sdNotesPreview"></span>
-      </summary>
-      <textarea id="sdNotesIn" rows="3" placeholder="Notes for this scene (cue points, mood, tube placement, transitions…)"></textarea>
-    </details>
   </div>
   <div class="sd-grid">
     <div class="sd-side">
@@ -319,6 +312,15 @@
         <div class="sd-virt-chips" id="sdVirtChips"><div class="empty">Select a layout to view virtuals.</div></div>
       </div>
       <div id="sdVirtualCards"><div class="empty">Select a scene on the left or click virtual chips above to compose effects.</div></div>
+      <div class="section sd-notes-sec">
+        <details class="sd-notes-box" id="sdNotesBox" open>
+          <summary class="sd-notes-sum">
+            <span class="sd-notes-lbl">Scene Notes</span>
+            <span class="sd-notes-preview status" id="sdNotesPreview"></span>
+          </summary>
+          <textarea id="sdNotesIn" rows="3" placeholder="Notes for this scene (cue points, mood, tube placement, transitions…)"></textarea>
+        </details>
+      </div>
     </div>
   </div>
 </div>
@@ -650,12 +652,12 @@
 
 <div class="toast" id="toast"></div>
 
-<script defer src="ledfx_control/core.js?v=sd31"></script>
-<script defer src="ledfx_control/scenes-virtuals.js?v=sd31"></script>
-<script defer src="ledfx_control/performance.js?v=sd31"></script>
-<script defer src="ledfx_control/audio-eq.js?v=sd31"></script>
-<script defer src="ledfx_control/previews.js?v=sd31"></script>
-<script defer src="ledfx_control/hype-drop.js?v=sd31"></script>
-<script defer src="ledfx_control/scene-designer.js?v=sd31"></script>
+<script defer src="ledfx_control/core.js?v=sd33"></script>
+<script defer src="ledfx_control/scenes-virtuals.js?v=sd33"></script>
+<script defer src="ledfx_control/performance.js?v=sd33"></script>
+<script defer src="ledfx_control/audio-eq.js?v=sd33"></script>
+<script defer src="ledfx_control/previews.js?v=sd33"></script>
+<script defer src="ledfx_control/hype-drop.js?v=sd33"></script>
+<script defer src="ledfx_control/scene-designer.js?v=sd33"></script>
 </body>
 </html>

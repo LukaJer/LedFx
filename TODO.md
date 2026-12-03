@@ -6,8 +6,9 @@
 - [ ] **Allow all tubes when creating/editing layouts** *(Low)* — show all tubes (not only inactive ones) in the Layout Editor & Stage Grid, with conflict warning/handling on activation
 - [ ] **Restrict layout deletion to Edit mode with confirmation + clarify `Apply`** *(Low)* — remove `Delete` from Overview cards, require `confirm()` inside Edit mode, and clarify what `Apply` does vs `Active` toggle
 - [ ] **Show scene variants even when Scenes section is collapsed** *(Low)* — keep `.variant-bar` visible outside the collapsible scene grid on Main/Deck cards
-- [ ] **Make Scene Notes more visible** *(Low)* — place Scene Notes under the virtual settings box (uncollapsed by default for now) and surface note badges/snippets in the Scene Designer list
 - [ ] **Improve startup (1 reconnect try at boot, then manual Connect All)** *(Low)* — limit initial device reconnect attempts to 1 try at boot and rely on the UI Connect Offline/All button afterward
+- [ ] **check if tube reconnect is really deactivated**
+- [ ] **first specturm bar isn't at the beginning but offset**
 
 ## DJ Controller & Live Performance
 - [ ] **Improve/change/fix sensitivity & speed sliders** *(Low)* — `unscaleAroundDefault()`, `inferSceneCtlPct()`, `dblclick` reset, and per-deck Sensitivity scoping done; further tuning across custom effect ranges remains open
@@ -21,6 +22,8 @@
 - [ ] **Map scenes to Hits (Buildup, Drop, etc.)** *(Medium)* — assign saved scenes to momentary/latched Hit pads for buildup, drop, and custom performance cues
 - [ ] **Separate Palette / Speed / Brightness controls per layer (Main, Background, Flash)** *(High)* — independent controls for Main elements, Background (`background_color`, `background_brightness`, `bg_reactive_*`), and Flash/Beat (`beat_flash`, `flash_color`, `strobe_color`, `sparks_color`, `hit_color`)
 - [ ] **Effects of Macros vs Variants (tbd)** *(Medium)* — define how Vibe Macros layer modifications on top of Variants
+- [ ] **effect queue with preview (for after the drop)**
+- [ ] **Support for APC 40 Controller**
 
 ## Scenes, Layouts & Setups
 - [ ] **Improve Layouts tab** *(Medium)* — remaining polish beyond Edit-mode delete & all-tubes selection
@@ -28,6 +31,7 @@
 - [ ] **Mirror from Pair / Cross-Layout Sync** *(High · alongside Setups)* — mirror frames or effects pixel-identically from another pair/zone, sync palettes across layouts, and combine with whole-rig effects
 - [ ] **Setups (Multi-Zone Choreography)** *(Extreme)* — combine multiple Layouts with whole-rig effects spanning all tubes
 - [ ] **shift Palettes for Scenes (=manual color cycle)**
+- [ ] **Scene Images/Icons**
 
 ## Audio, BPM & Effects
 - [ ] **Energy modifier for number of ring/bar elements in `tube_beat_flash`** *(Low)* — scale `flash_count` / `flash_2_count` dynamically with energy/drop state
@@ -53,7 +57,7 @@
 - [x] Master Energy / "Hype" Macro Dial (`hype-drop.js`, Chill/Groove/Peak snaps, optional `Scale Bri` default OFF, Scene Cycler tag filter, `Cue on Drop` & `Drop Flash`)
 - [x] Improve color picker
 - [x] Show gradient in effect settings only when needed
-- [x] Scene tab replaced by Scene Designer (`#pane-designer`) with Hide-from-Live controls & collapsible Scene Notes
+- [x] Scene tab replaced by Scene Designer (`#pane-designer`) with Hide-from-Live controls & Scene Notes (uncollapsed under Layout Virtuals + list snippets)
 - [x] Better separation between virtuals and tubes in the Virtuals tab (`Virtuals & Tubes` + `#virtViewSeg` toggle)
 - [x] When creating/editing a layout, choose which scenes to copy from other layouts
 - [x] Minimal / Deep House Pack (`front`/`back` `Candle Shimmer`, `Sunset Horizon`, `Deep Pulse`, `Minimal Afterglow`, and `Deep House Duo` in `config/config.json`)

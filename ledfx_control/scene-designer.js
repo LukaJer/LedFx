@@ -16,7 +16,7 @@ let sdCloning = false;
 const SD_FAV_KEY = 'ledfx_fav_effects';
 const SD_RECENT_KEY = 'ledfx_recent_effects';
 const SD_NOTES_KEY = 'ledfx_scene_notes';
-const SD_NOTES_OPEN_KEY = 'ledfx_sd_notes_open';
+const SD_NOTES_OPEN_KEY = 'ledfx_sd_notes_open_v2';
 const SD_CAT_ORDER = ['Tube', 'Classic', 'BPM', '2D', 'Matrix', 'Atmospheric', 'Simple', 'Non-Reactive', 'Diagnostic'];
 
 let localSceneNotes = {};
@@ -909,6 +909,7 @@ function renderDesignerSceneList(){
   box.innerHTML = shown.map(id => {
     const sc = scenesCache[id];
     const hid = typeof isSceneHidden === 'function' ? isSceneHidden(id) : false;
+    const noteText = getSceneNotes(id).replace(/\s+/g, ' ').trim();
     const activeEffs = Object.entries(sc?.virtuals || {}).filter(([, eff]) => eff && eff.type);
     const vList = activeEffs.map(([vid]) => virtualsCache[vid]?.config?.name || vid).slice(0, 2).join(', ')
       + (activeEffs.length > 2 ? ` +${activeEffs.length - 2}` : '');
@@ -925,6 +926,7 @@ function renderDesignerSceneList(){
         </div>
       </div>
       <div class="st-scard-meta">${escHtml(vList || 'empty')}${sc?.scene_tags ? ` · ${escHtml(sc.scene_tags)}` : ''}</div>
+      ${noteText ? `<div class="sd-scene-note-snip" title="${escHtml(noteText)}">&#9998; ${escHtml(noteText)}</div>` : ''}
       <div class="scene-strip">${strip}</div>
     </div>`;
   }).join('');
@@ -1519,14 +1521,17 @@ $('#sdShowAllVirtChk')?.addEventListener('change', renderDesignerVirtChips);
 (() => {
   const box = $('#sdNotesBox');
   if(box){
-    try{ box.open = localStorage.getItem(SD_NOTES_OPEN_KEY) === '1'; }catch(e){}
+    try{ box.open = localStorage.getItem(SD_NOTES_OPEN_KEY) !== '0'; }catch(e){ box.open = true; }
     box.addEventListener('toggle', () => {
       try{ localStorage.setItem(SD_NOTES_OPEN_KEY, box.open ? '1' : '0'); }catch(e){}
     });
   }
   $('#sdNotesIn')?.addEventListener('input', e => {
     updateDesignerNotesPreview();
-    if(sdSceneId) setLocalSceneNotes(sdSceneId, e.target.value);
+    if(sdSceneId){
+      setLocalSceneNotes(sdSceneId, e.target.value);
+      renderDesignerSceneList();
+    }
   });
 })();
 
