@@ -24,6 +24,8 @@
 - [ ] **Effects of Macros vs Variants (tbd)** *(Medium)* — define how Vibe Macros layer modifications on top of Variants
 - [ ] **effect queue with preview (for after the drop)**
 - [ ] **Support for APC 40 Controller**
+- [ ] **add option to keep palette when swithcing variants**
+- [ ] **Cycle through Variants when clicking on a secne multiple times**
 
 ## Scenes, Layouts & Setups
 - [ ] **Improve Layouts tab** *(Medium)* — remaining polish beyond Edit-mode delete & all-tubes selection
@@ -42,7 +44,7 @@
 - [ ] **Fix effects that struggle with fast music** *(Medium)*
 - [ ] **Improve BPM detection** *(High)* — `aubio.tempo` still reads ~40 BPM too high on live tracks even with 160 Hz LPF + confidence/median smoothing (`AudioAnalysisSource.detected_bpm`); Tap is default in `/control` (`#autoBpmBtn`)
 - [ ] **RGBW support** *(High)*
-- [ ] **Beat Detection Threshold**
+- [ ] **Beat Detection Threshold and Beat only active when Bass present feature**
 
 ## Packaging, Performance & Long Term
 - [ ] **Performance improvements** *(Low for UI/API batching · High for deep render/network profiling)*
