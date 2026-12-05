@@ -7,6 +7,7 @@ import numpy as np
 from ledfx.configuration.plugin import PluginConfig
 from ledfx.effects import Effects
 from ledfx.effects.tube_echo import TubeEchoEffect
+from ledfx.effects.tube_fluorescent import TubeFluorescentEffect
 from ledfx.effects.tube_halo import TubeHaloEffect
 from ledfx.effects.tube_tide import TubeTideEffect
 from ledfx.virtuals import restarts_effect
@@ -394,3 +395,31 @@ def test_atmospheric_zero_brightness_overlays_preserve_lit_base() -> None:
     assert np.any(eff_echo_bloom._bloom_cur > 0.0)
     assert eff_echo_bloom.pixels is not None
     assert np.allclose(eff_echo_bloom.pixels, expected_base[None, :], atol=1e-6)
+
+
+def test_tube_fluorescent_modes_sag_and_registration() -> None:
+    fake_ledfx = SimpleNamespace(config_dir=Path("/tmp"), audio=None)
+    effects = Effects(fake_ledfx)
+    assert effects.classes().get("tube_fluorescent") is TubeFluorescentEffect
+    assert TubeFluorescentEffect.RESTART_ON_COLOR_CHANGE is False
+
+    for mode in ("ignition_sputter", "single_tube", "all_tubes", "bar_arc"):
+        for px in (216, 72, 50):
+            eff = _bind_effect(
+                TubeFluorescentEffect,
+                px,
+                {
+                    "flicker_mode": mode,
+                    "trigger_source": "highs",
+                    "sag_amount": 0.8,
+                },
+            )
+            eff._last_hit_time = 0.0
+            eff.audio_data_updated(_make_audio_stub(low=0.85, high=0.9, onset=True))
+            eff._last_time -= 0.02
+            eff.render()
+            assert eff.pixels is not None
+            assert eff.pixels.shape == (px, 3)
+            assert np.all(np.isfinite(eff.pixels))
+            assert eff._sag_env > 0.0
+            assert np.any(eff._strike_env > 0.0)

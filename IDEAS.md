@@ -32,6 +32,12 @@ Ideas tailored to the current **10× WLED 36-segment RGBW tube rig** (`wledbb00`
   - Complementary warm/cool hues across opposing bar pairs (`0+2` vs `1+3`) with a slow vertical ring mist crossfade so tubes read two-toned from different room angles.
 - [ ] **`tube_rain_mist` — Atmospheric Ring Drizzle** *(Low-Medium impact · Low effort · `ring`)*
   - Ultra-slow, low-density falling whole rings with soft 3-ring Gaussian tails and gentle attack/decay.
+- [x] **`tube_fluorescent` — Faulty Industrial Ballast** *(Implemented in `ledfx/effects/tube_fluorescent.py`)*
+  - Dim warehouse ballast hum with high-hat/snare ignition sputters, end-cap arcs, and sub-bass voltage brownout sag.
+- [ ] **`tube_tape_dub` — BPM-Synced Tape Delay Decay** *(High impact · Low-Medium effort)*
+  - Injects an onset pulse into tube `0` / side `0` that hops across tubes at a BPM-synced delay (`1/4`, dotted `1/8`, `1/2`), saturating warmer/darker and blurring wider on every bounce.
+- [ ] **`tube_sub_pressure` — Slow Sub Swell & Static Shear** *(Medium-High impact · Low effort)*
+  - Ignores fast transients; tracks only `< 80 Hz` sub-envelope to push a heavy dark amber/crimson wave outward while `> 6 kHz` static adds subtle grainy edge sparkle.
 
 ---
 

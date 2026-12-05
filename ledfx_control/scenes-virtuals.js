@@ -873,6 +873,27 @@ const EFFECT_FIELD_LAYOUTS = {
       { title: 'Output', sub: 'virtual post-processing', keys: ['mirror', 'flip', 'blur', 'brightness'] },
     ],
   },
+  tube_fluorescent: {
+    labels: {
+      base_color: 'Ballast Base',
+      idle_glow: 'Idle Hum Glow',
+      hum_depth: '50/60Hz Hum',
+      tube_color: 'Tube Color',
+      arc_color: 'Arc Strike Color',
+      flicker_mode: 'Flicker Mode',
+      trigger_source: 'Trigger Source',
+      flicker_rate: 'Sputter Rate (Hz)',
+      min_gap: 'Min Strike Gap (s)',
+      sag_amount: 'Sub-Bass Sag',
+      sag_recovery: 'Sag Recovery',
+    },
+    groups: [
+      { title: 'Ballast & Idle Hum', sub: 'resting warehouse glow', keys: ['base_color', 'idle_glow', 'hum_depth'] },
+      { title: 'Ignition & Arcs', sub: 'faulty starter sputters on transients', keys: ['tube_color', 'arc_color', 'flicker_mode', 'trigger_source', 'sensitivity', 'flicker_rate', 'decay', 'min_gap'] },
+      { title: 'Sub-Bass Brownout', sub: 'heavy kicks pull down ballast voltage', keys: ['sag_amount', 'sag_recovery'] },
+      { title: 'Output', sub: 'virtual post-processing', keys: ['mirror', 'flip', 'blur', 'brightness'] },
+    ],
+  },
 };
 
 function findMatchingGradientName(raw){

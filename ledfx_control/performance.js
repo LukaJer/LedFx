@@ -219,6 +219,11 @@ function buildColorPatch(effType, effConfig, colors, opts){
     patch.halo_mid_color = vMid;
     patch.shimmer_color = vAccent;
   }
+  if(effType === 'tube_fluorescent'){
+    patch.base_color = vBase;
+    patch.tube_color = vBody;
+    patch.arc_color = vAccent;
+  }
   if(effType === 'tube_band_play'){
     const band = String(effConfig?.band || 'lows');
     if(band === 'bass' || band === 'lows' || band === 'beat'){
