@@ -1267,6 +1267,7 @@ function connectWS(){
         else{ visFrames[visId] = px; visFrameAt[visId] = now; }
         if(previewLive && typeof scheduleTubePreview === 'function') scheduleTubePreview();
         if(previewLive && typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview();
+        if(previewLive && typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview();
         if(previewLive && typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview();
       }
       return;
@@ -1395,8 +1396,6 @@ $('#bpmUp').addEventListener('click',()=>{ autoBpm=false; syncBpmModeUI(); bpm =
 let briT; $('#briSlider').addEventListener('input',e=>{ $('#briVal').textContent=e.target.value+'%'; clearTimeout(briT); briT=setTimeout(async()=>{
   const patch = {brightness:e.target.value/100};
   for(const id of targets()){ if(!virtualsCache[id].active) continue; try{ await api(`/virtuals/${id}/effects`,{method:'PUT',body:JSON.stringify({config:patch})}); patchVirtualConfigCache(id, patch); }catch(err){} } },150); });
-// groups
-$('#virtuals').addEventListener('change',e=>{ if(e.target.dataset.role==='group'){ const id=e.target.closest('.vcard').dataset.id; groups[id]=e.target.value; localStorage.setItem('ledfx_groups',JSON.stringify(groups)); } });
 // macros
 const DEFAULT_MACROS = [
   {n:'Warm Groove',    pal:'Warm Amber',   sp:0.50, se:0.60},
@@ -2403,6 +2402,7 @@ $('#tabs').addEventListener('click',e=>{ const b=e.target.closest('button'); if(
   if(b.dataset.t==='eq'){ if(typeof invalidateSpectrumSize === 'function') invalidateSpectrumSize(); requestAnimationFrame(drawSpectrum); }
   if(b.dataset.t==='main'){ renderDeckTabs(); renderScenes(); renderPalettes(); syncPalCycleUI(); syncSceneCycleUI(); syncFullColorUI(); syncMainCtlSliders(); if(typeof renderDeckFxSettings === 'function') renderDeckFxSettings(); if(typeof scheduleTubePreview === 'function') scheduleTubePreview(); }
   if(b.dataset.t==='designer'){ if(typeof renderSceneDesigner === 'function') renderSceneDesigner(); if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview(); }
+  if(b.dataset.t==='virtuals'){ if(typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview(); }
   if(b.dataset.t==='layout'){ if(typeof renderLayoutEditorBoxes === 'function') renderLayoutEditorBoxes(); if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview(); } });
 $('#resync').addEventListener('click',()=>connect());
 // status + scene cycler countdown

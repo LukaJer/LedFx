@@ -537,3 +537,17 @@
   .sd-notes-box[open] .sd-notes-preview{display:none}
   #sdNotesIn{width:100%;box-sizing:border-box;margin-top:8px;background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:10px 12px;border-radius:8px;font-size:14px;line-height:1.45;font-family:inherit;resize:vertical;min-height:72px}
   .sd-scene-note-snip{font-size:11px;color:var(--amber);opacity:.9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .virt-order-box{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .virt-order-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+  .virt-order-strip{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+  .virt-order-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border-radius:8px;border:1px solid var(--line);background:var(--panel);font-size:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .virt-order-chip.inv{border-color:rgba(245,158,11,.55)}
+  .virt-order-num{font-weight:700;color:var(--amber)}
+  .virt-order-arrow{color:var(--muted);font-size:11px}
+  .virt-raw-segs{margin-top:8px;padding-top:6px;border-top:1px solid var(--line)}
+  .virt-raw-list{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;max-height:120px;overflow:auto}
+  .virt-raw-pill{font-size:10px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;padding:2px 6px;border-radius:5px;background:var(--panel);border:1px solid var(--line);color:var(--muted)}
+  .tube-order-num{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:20px;padding:0 5px;border-radius:6px;background:rgba(240,163,54,.14);border:1px solid rgba(240,163,54,.4);color:var(--amber);font-size:11px;font-weight:700;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .tube-card-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+  .tube-card-fields label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--muted)}
+  .tube-card-fields input,.tube-card-fields select{background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:6px 8px;border-radius:7px;font-size:12px;width:100%;box-sizing:border-box}

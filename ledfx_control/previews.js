@@ -117,6 +117,12 @@ function isLayoutPreviewVisible(){
   return pane && !pane.hidden && (!wrap || !wrap.hidden) && !!$('#layoutPreviewCanvas');
 }
 
+function isVirtualsPreviewVisible(){
+  const pane = $('#pane-virtuals');
+  const sub = $('#virtSubVirtuals');
+  return !!(pane && !pane.hidden && (!sub || !sub.hidden) && $('#virtPreviewCanvas'));
+}
+
 if($('#previewLiveBtn')) $('#previewLiveBtn').addEventListener('click', ()=>{
   previewLive = !previewLive;
   const btn = $('#previewLiveBtn');
@@ -1011,17 +1017,67 @@ function drawLayoutPreview(){
   });
 }
 
-$('#arrVirtSel')?.addEventListener('change', () => scheduleLayoutPreview());
+let virtPreviewRaf = 0;
+function scheduleVirtualsPreview(){
+  if(virtPreviewRaf || !isVirtualsPreviewVisible()) return;
+  virtPreviewRaf = requestAnimationFrame(()=>{
+    virtPreviewRaf = 0;
+    drawVirtualsPreview();
+  });
+}
+
+function drawVirtualsPreview(){
+  const canvas = $('#virtPreviewCanvas');
+  if(!canvas || !isVirtualsPreviewVisible()) return;
+  const meta = $('#virtPreviewMeta');
+  const vid = $('#arrVirtSel')?.value || '';
+  const devIds = typeof arrState !== 'undefined' && Array.isArray(arrState) && arrState.some(t => t.included)
+    ? arrState.filter(t => t.included).map(t => t.deviceId)
+    : [...new Set((virtualsCache[vid]?.segments || []).map(s => s[0]).filter(Boolean))];
+  const ownerEntry = vid
+    ? Object.entries(layoutsCache || {}).find(([, lp]) => lp?.virtuals && (vid in lp.virtuals) && lp.grid_cells && Object.keys(lp.grid_cells).length)
+    : null;
+  const gridCellsSrc = ownerEntry?.[1]?.grid_cells || {};
+  const filteredCells = {};
+  if(devIds.length){
+    const devSet = new Set(devIds);
+    const stateMap = typeof arrState !== 'undefined' && Array.isArray(arrState)
+      ? new Map(arrState.map(t => [t.deviceId, t]))
+      : new Map();
+    for(const [k, cell] of Object.entries(gridCellsSrc)){
+      if(cell && devSet.has(cell.deviceId)){
+        const t = stateMap.get(cell.deviceId);
+        const dir = typeof GRID_DIRS !== 'undefined' ? (GRID_DIRS.find(x => x.id === cell.dir) || GRID_DIRS[2]) : { horiz: false };
+        const fx = t ? (dir.horiz ? t.invert : t.flipRot) : isFlipped(cell.flipX);
+        const fy = t ? (dir.horiz ? t.flipRot : t.invert) : isFlipped(cell.flipY);
+        filteredCells[k] = { deviceId: cell.deviceId, dir: cell.dir || 'V+', ...(fx ? { flipX: '1' } : {}), ...(fy ? { flipY: '1' } : {}) };
+      }
+    }
+  }
+  const previewLayout = {
+    devices: devIds,
+    grid_cells: filteredCells,
+    virtuals: vid ? { [vid]: {} } : {},
+  };
+  renderTubeCanvas(canvas, meta, previewLayout, ownerEntry?.[0] || '', vid ? [vid] : null);
+}
+
+$('#arrVirtSel')?.addEventListener('change', () => {
+  scheduleLayoutPreview();
+  scheduleVirtualsPreview();
+});
 
 window.addEventListener('resize', () => {
   if(isPreviewVisible()) scheduleTubePreview();
   if(isLayoutPreviewVisible()) scheduleLayoutPreview();
+  if(isVirtualsPreviewVisible()) scheduleVirtualsPreview();
 });
 
 document.addEventListener('visibilitychange', () => {
   if(!document.hidden){
     if(isPreviewVisible()) scheduleTubePreview();
     if(isLayoutPreviewVisible()) scheduleLayoutPreview();
+    if(isVirtualsPreviewVisible()) scheduleVirtualsPreview();
   }
 });
 

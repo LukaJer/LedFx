@@ -706,13 +706,19 @@ class NetworkedDevice(Device):
 
     def activate(self, *args, **kwargs):
         if self._destination is None:
-            msg = f"Device {self.name}: Failed to activate, is it online?"
-            _LOGGER.warning(msg)
-            callback = partial(self.activate, *args, **kwargs)
-            async_fire_and_forget(
-                self.resolve_address(success_callback=callback),
-                loop=self._ledfx.loop,
-            )
+            if getattr(self._ledfx.config, "auto_reconnect_devices", True):
+                msg = f"Device {self.name}: Failed to activate, is it online?"
+                _LOGGER.warning(msg)
+                callback = partial(self.activate, *args, **kwargs)
+                async_fire_and_forget(
+                    self.resolve_address(success_callback=callback),
+                    loop=self._ledfx.loop,
+                )
+            else:
+                _LOGGER.debug(
+                    "Device %s: Offline and auto_reconnect_devices is disabled.",
+                    self.name,
+                )
         else:
             self._online = True
             super().activate(*args, **kwargs)
@@ -720,10 +726,11 @@ class NetworkedDevice(Device):
     @property
     def destination(self):
         if self._destination is None:
-            _LOGGER.warning(
-                "Device %s: Searching for device... Is it online?", self.name
-            )
-            async_fire_and_forget(self.resolve_address(), loop=self._ledfx.loop)
+            if getattr(self._ledfx.config, "auto_reconnect_devices", True):
+                _LOGGER.warning(
+                    "Device %s: Searching for device... Is it online?", self.name
+                )
+                async_fire_and_forget(self.resolve_address(), loop=self._ledfx.loop)
             return
         else:
             return self._destination

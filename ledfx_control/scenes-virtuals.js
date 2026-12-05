@@ -1603,35 +1603,140 @@ function toggleSceneHidden(sid, force){
 }
 
 let virtViewMode = 'virtuals';
-function renderVirtualsList(){
-  const el = $('#virtuals');
-  if(!el) return;
-  const ids = Object.keys(virtualsCache || {});
-  if(!ids.length){ el.innerHTML = '<div class="empty">No virtuals configured in LedFx yet.</div>'; return; }
-  const logicalIds = ids.filter(id => !virtualsCache[id]?.is_device).sort();
-  const tubeIds = ids.filter(id => !!virtualsCache[id]?.is_device).sort();
+function syncVirtSubtabs(){
+  const subV = $('#virtSubVirtuals'), subT = $('#virtSubTubes');
+  if(subV) subV.hidden = virtViewMode !== 'virtuals';
+  if(subT) subT.hidden = virtViewMode !== 'tubes';
+  const logicalCount = Object.values(virtualsCache || {}).filter(v => v && !v.is_device).length;
+  const tubeList = typeof getTubeDevices === 'function' ? getTubeDevices() : Object.entries(devicesCache || {});
   document.querySelectorAll('#virtViewSeg button').forEach(b => {
     const mode = b.dataset.vv;
     b.classList.toggle('on', mode === virtViewMode);
-    b.textContent = mode === 'virtuals' ? `Virtuals (${logicalIds.length})` : `Tubes (${tubeIds.length})`;
+    b.textContent = mode === 'virtuals' ? `Virtuals (${logicalCount})` : `Physical Tubes (${tubeList.length})`;
   });
-  const shown = virtViewMode === 'tubes' ? tubeIds : logicalIds;
-  if(!shown.length){
-    el.innerHTML = `<div class="empty">No ${virtViewMode === 'tubes' ? 'physical tubes' : 'logical virtuals'} found.</div>`;
+  if(virtViewMode === 'virtuals' && typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview();
+}
+
+function renderPhysicalTubes(){
+  const grid = $('#physicalTubesGrid');
+  if(!grid) return;
+  const tubes = typeof getTubeDevices === 'function'
+    ? getTubeDevices()
+    : Object.entries(devicesCache || {}).filter(([, d]) => d && d.type !== 'dummy');
+  if(!tubes.length){
+    grid.innerHTML = '<div class="empty">No physical tubes loaded yet.</div>';
     return;
   }
-  el.innerHTML = shown.map(id => virtualCard(id, virtualsCache[id])).join('');
-  shown.forEach(id => wireVirtual(id, virtualsCache[id]));
+  grid.innerHTML = tubes.map(([id, d]) => {
+    const cfg = d?.config || {};
+    const online = d?.online !== false;
+    const devVirt = virtualsCache[id];
+    const active = devVirt ? !!devVirt.active : online;
+    const activeIn = Array.isArray(d?.active_virtuals) && d.active_virtuals.length
+      ? d.active_virtuals.map(vid => `<span class="layout-pill">${escHtml(virtualsCache[vid]?.config?.name || vid)}</span>`).join('')
+      : '<span class="status">no active virtual</span>';
+    const invRot = typeof getTubeInvRot === 'function' ? getTubeInvRot(id) : false;
+    const syncMode = cfg.sync_mode || 'DDP';
+    return `
+    <div class="vcard" data-tube-id="${escHtml(id)}">
+      <div class="row">
+        <div>
+          <div class="vname">${escHtml(cfg.name || id)}</div>
+          <div class="veffect">${escHtml(id)} · <span style="color:${online?'var(--ok)':'var(--bad)'}">${online?'online':'offline'}</span> · ${Number(cfg.pixel_count)||36}px</div>
+        </div>
+        <div class="switch ${active?'on':''}" data-tube-act="switch" title="Enable/disable device virtual"><i></i></div>
+      </div>
+      <div class="layout-card-tubes" style="margin-top:6px">${activeIn}</div>
+      <div class="tube-card-fields">
+        <label>Name<input type="text" data-tube-field="name" value="${escHtml(cfg.name || id)}"></label>
+        <label>IP / Host<input type="text" data-tube-field="ip_address" value="${escHtml(cfg.ip_address || '')}"></label>
+        <label>Refresh (Hz)<input type="number" min="10" max="120" data-tube-field="refresh_rate" value="${Number(cfg.refresh_rate) || 62}"></label>
+        <label>Center Offset<input type="number" min="0" max="35" data-tube-field="center_offset" value="${Number(cfg.center_offset) || 0}"></label>
+        <label>Sync Mode
+          <select data-tube-field="sync_mode">
+            ${['DDP','UDP','E131'].map(m => `<option value="${m}" ${syncMode===m?'selected':''}>${m}</option>`).join('')}
+          </select>
+        </label>
+        <label style="justify-content:flex-end">
+          <button type="button" class="tgl ${invRot?'on':''}" data-tube-act="invrot" title="Mark this tube as having inverted 4-bar rotation (bars 3→0)">${invRot?'Inv Rotation ON':'Inv Rotation OFF'}</button>
+        </label>
+      </div>
+      <div class="row2" style="margin:0">
+        <button type="button" class="btn primary" data-tube-act="save">Save</button>
+        <button type="button" class="btn" data-tube-act="reconnect">Reconnect</button>
+        <button type="button" class="btn" data-tube-act="identify" title="Briefly flash this tube white">Identify</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  grid.querySelectorAll('.vcard[data-tube-id]').forEach(card => {
+    const id = card.dataset.tubeId;
+    card.querySelector('[data-tube-act="switch"]')?.addEventListener('click', async e => {
+      const sw = e.currentTarget;
+      const on = !sw.classList.contains('on');
+      try{
+        await api(`/virtuals/${id}`, {method:'PUT', body: JSON.stringify({active: on})});
+        sw.classList.toggle('on', on);
+        if(virtualsCache[id]) virtualsCache[id].active = on;
+      }catch(err){ toast('Toggle failed: ' + err.message, true); }
+    });
+    card.querySelector('[data-tube-act="invrot"]')?.addEventListener('click', e => {
+      const btn = e.currentTarget;
+      const next = !btn.classList.contains('on');
+      if(typeof setTubeInvRot === 'function') setTubeInvRot(id, next);
+      btn.classList.toggle('on', next);
+      btn.textContent = next ? 'Inv Rotation ON' : 'Inv Rotation OFF';
+      if(typeof loadArrangerFromVirtual === 'function' && $('#arrVirtSel')?.value){
+        loadArrangerFromVirtual($('#arrVirtSel').value);
+      }
+      toast(`${devicesCache[id]?.config?.name || id}: Inverted Rotation ${next ? 'ON' : 'OFF'}`);
+    });
+    card.querySelector('[data-tube-act="save"]')?.addEventListener('click', async () => {
+      const patch = {
+        name: (card.querySelector('[data-tube-field="name"]')?.value || '').trim(),
+        ip_address: (card.querySelector('[data-tube-field="ip_address"]')?.value || '').trim(),
+        refresh_rate: Math.max(10, Math.min(120, Number(card.querySelector('[data-tube-field="refresh_rate"]')?.value) || 62)),
+        center_offset: Math.max(0, Number(card.querySelector('[data-tube-field="center_offset"]')?.value) || 0),
+        sync_mode: card.querySelector('[data-tube-field="sync_mode"]')?.value || 'DDP',
+      };
+      if(!patch.name || !patch.ip_address){ toast('Name and IP/Host are required', true); return; }
+      try{
+        await api(`/devices/${id}`, {method:'PUT', body: JSON.stringify({config: patch})});
+        if(devicesCache[id]?.config) Object.assign(devicesCache[id].config, patch);
+        if(typeof refreshArranger === 'function') refreshArranger();
+        renderPhysicalTubes();
+        toast(`Saved "${patch.name}"`);
+      }catch(err){ toast('Save failed: ' + err.message, true); }
+    });
+    card.querySelector('[data-tube-act="reconnect"]')?.addEventListener('click', async () => {
+      try{
+        await api(`/devices/${id}`, {method:'POST', body:'{}'});
+        toast(`Reconnect sent to ${devicesCache[id]?.config?.name || id}`);
+        if(typeof loadDevices === 'function') setTimeout(loadDevices, 800);
+      }catch(err){ toast('Reconnect failed: ' + err.message, true); }
+    });
+    card.querySelector('[data-tube-act="identify"]')?.addEventListener('click', async () => {
+      try{
+        await api(`/virtuals/${id}/effects`, {method:'POST', body: JSON.stringify({type:'singleColor', config:{color:'#ffffff', brightness:1.0}, fallback: 1.0})});
+        toast(`Flashing ${devicesCache[id]?.config?.name || id} for 1s`);
+      }catch(err){ toast('Identify failed: ' + err.message, true); }
+    });
+  });
 }
+
+function renderVirtualsList(){
+  syncVirtSubtabs();
+  renderPhysicalTubes();
+}
+
 $('#virtViewSeg')?.addEventListener('click', e => {
   const b = e.target.closest('button[data-vv]');
   if(!b) return;
   virtViewMode = b.dataset.vv;
-  renderVirtualsList();
+  syncVirtSubtabs();
 });
 
 async function loadVirtuals(){
-  const el = $('#virtuals');
   try{
     const data = await api('/virtuals');
     const virtuals = data.virtuals || data;
@@ -1639,82 +1744,11 @@ async function loadVirtuals(){
     renderVirtualsList();
     refreshArranger();
     if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview();
+    if(typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview();
     if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
     if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview();
-  }catch(e){ el.innerHTML = `<div class="empty">Failed to load virtuals: ${e.message}</div>`; }
-}
-
-function virtualCard(id, v){
-  const active = !!v.active;
-  const effectType = v.effect && v.effect.type ? v.effect.type : null;
-  const opts = effectTypes.map(t => `<option value="${t}" ${t===effectType?'selected':''}>${t}</option>`).join('') || `<option value="">(no effects loaded — see console)</option>`;
-  return `
-  <div class="vcard" data-id="${id}">
-    <div class="row">
-      <div>
-        <div class="vname">${v.config?.name || id}</div>
-        <div class="veffect" data-role="effect">${effectType ? 'effect: ' + effectType : 'no active effect'}</div>
-      </div>
-      <div class="switch ${active?'on':''}" data-role="switch"><i></i></div>
-    </div>
-    <select data-role="group" title="target group">${['All','Accent','Left','Right'].map(g=>`<option ${groups[id]===g?'selected':''}>${g}</option>`).join('')}</select>
-    <select data-role="effectSelect"><option value="">choose effect…</option>${opts}</select>
-    <button class="btn apply" data-role="apply">Apply Effect</button>
-    <div class="sliders" data-role="sliders"></div>
-  </div>`;
-}
-
-function wireVirtual(id, v){
-  const card = document.querySelector(`.vcard[data-id="${id}"]`);
-  card.querySelector('[data-role="switch"]').addEventListener('click', async (e) => {
-    const sw = e.currentTarget;
-    const on = !sw.classList.contains('on');
-    try{
-      await api(`/virtuals/${id}`, {method:'PUT', body: JSON.stringify({active:on})});
-      sw.classList.toggle('on', on);
-      if(virtualsCache[id]) virtualsCache[id].active = on;
-    }catch(err){ toast('Toggle failed: ' + err.message, true); }
-  });
-  card.querySelector('[data-role="apply"]').addEventListener('click', async () => {
-    const type = card.querySelector('[data-role="effectSelect"]').value;
-    if(!type) return;
-    try{
-      await api(`/virtuals/${id}/effects`, {method:'POST', body: JSON.stringify({type, config:{}})});
-      card.querySelector('[data-role="effect"]').textContent = 'effect: ' + type;
-      toast('Effect applied');
-      loadEffectSliders(id, card);
-    }catch(err){ toast('Apply failed: ' + err.message, true); }
-  });
-  if(v.effect && v.effect.type) loadEffectSliders(id, card);
-}
-
-async function loadEffectSliders(id, card){
-  const holder = card.querySelector('[data-role="sliders"]');
-  holder.innerHTML = '';
-  try{
-    const data = await api(`/virtuals/${id}/effects`);
-    const cfg = data.effect?.config || data.config || {};
-    const type = data.effect?.type;
-    if(!type) return;
-    const props = (effectsSchema[type] || {}).schema?.properties || {};
-    Object.entries(props).forEach(([key, def]) => {
-      if(def.type !== 'number' && def.type !== 'integer') return;
-      if(!(key in cfg)) return;
-      const min = def.minimum ?? 0, max = def.maximum ?? 1, step = (max-min)/100 || 0.01;
-      const wrap = document.createElement('div');
-      wrap.className = 'slider';
-      wrap.innerHTML = `<label><span>${key}</span><span>${cfg[key]}</span></label>
-        <input type="range" min="${min}" max="${max}" step="${step}" value="${cfg[key]}">`;
-      const input = wrap.querySelector('input');
-      input.addEventListener('change', async () => {
-        try{
-          await api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:{[key]: Number(input.value)}})});
-          wrap.querySelector('span:last-child').textContent = input.value;
-        }catch(err){ toast('Update failed: ' + err.message, true); }
-      });
-      input.addEventListener('input', () => { wrap.querySelector('span:last-child').textContent = input.value; });
-      holder.appendChild(wrap);
-    });
-  }catch(e){ /* effect has no readable schema, skip sliders */ }
+  }catch(e){
+    if($('#physicalTubesGrid')) $('#physicalTubesGrid').innerHTML = `<div class="empty">Failed to load virtuals: ${e.message}</div>`;
+  }
 }
 

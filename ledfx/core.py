@@ -545,9 +545,10 @@ class LedFxCore:
         self._mpris_now_playing = MPRISNowPlayingProvider(self)
         self._mpris_now_playing.start()
 
-        # TODO: Deferr
         self.devices.create_from_config(self.config.devices)
-        await self.devices.async_initialize_devices()
+        # Run the single startup device initialization in the background so
+        # offline .local mDNS timeouts do not block HTTP server & /control boot.
+        async_fire_and_forget(self.devices.async_initialize_devices(), self.loop)
 
         # Load Sendspin server configurations into audio system BEFORE
         # virtuals, since virtuals with active effects trigger audio
@@ -725,7 +726,7 @@ class LedFxCore:
                 self.config_store.flush_sync()
             except Exception:  # must not skip loop.stop() below
                 _LOGGER.exception("Failed to flush config on shutdown")
-            self.thread_executor.shutdown()
+            self.thread_executor.shutdown(wait=False, cancel_futures=True)
             if self._logqueue_handler is not None:
                 logging.getLogger().removeHandler(self._logqueue_handler)
                 self._logqueue_handler.close()

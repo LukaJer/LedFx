@@ -84,7 +84,11 @@ class NativePacketDevice(NetworkedDevice):
                 candidate = self._make_sender(self._destination)
             self._replace(candidate)
             self._built_settings = self._output_settings()
-            if self._requested and candidate is None:
+            if (
+                self._requested
+                and candidate is None
+                and getattr(self._ledfx.config, "auto_reconnect_devices", True)
+            ):
                 self._schedule_resolution()
 
     def _cancel_retry(self) -> None:
@@ -197,7 +201,8 @@ class NativePacketDevice(NetworkedDevice):
             self._validate_configuration()
             self._requested = True
             if self._destination is None:
-                self._schedule_resolution()
+                if getattr(self._ledfx.config, "auto_reconnect_devices", True):
+                    self._schedule_resolution()
                 return
             candidate = self._make_sender(self._destination)
             self._replace(candidate)

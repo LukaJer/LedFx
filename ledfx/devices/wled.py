@@ -102,7 +102,11 @@ class WLEDDevice(NetworkedDevice):
         with self.device_lock:
             if self.subdevice is None or self._output_changed():
                 self.setup_subdevice()
-                if self._requested and self._destination is None:
+                if (
+                    self._requested
+                    and self._destination is None
+                    and getattr(self._ledfx.config, "auto_reconnect_devices", True)
+                ):
                     self._schedule_wled_resolution()
 
     def setup_subdevice(self):

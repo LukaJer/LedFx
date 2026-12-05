@@ -4,7 +4,6 @@
 - [ ] **Fix tube segment ordering & direction (`Pair` flipped direction + `Libelle` circular vs 2-column numbering)** *(Low–Medium)* — second tube in `Pair` fades at wrong end (`layouts.py` / `tube_beat_flash.py`), and `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
 - [ ] **Fix first spectrum bar offset in EQ & Spectrum** *(Low)* — align the leftmost frequency bin cleanly with the left axis (`audio-eq.js` `drawSpectrum()`)
 - [ ] **Fix Digital Rain settings (`tail`, `width`, `tail segments` have no visible effect + stray white segments)** *(Low–Medium)* — inspect `rain` / `digital_rain` rendering, gradient/palette color mapping (white segments when no white is in gradient), and config parameters
-- [ ] **Fix startup & device auto-reconnect (`auto_reconnect_devices` audit + 1 boot try)** *(Low)* — verify `auto_reconnect_devices = false` truly disables background reconnects, limit initial boot reconnects to 1 try, and rely on UI Connect Offline/All afterward
 - [ ] **Allow all tubes when creating/editing layouts** *(Low)* — show all tubes (not only inactive ones) in the Layout Editor & Stage Grid, with conflict warning/handling on activation
 - [ ] **Restrict layout deletion to Edit mode with confirmation + clarify `Apply`** *(Low)* — remove `Delete` from Overview cards, require `confirm()` inside Edit mode, and clarify what `Apply` does vs `Active` toggle
 - [ ] **Show scene variants even when Scenes section is collapsed** *(Low)* — keep `.variant-bar` visible outside the collapsible scene grid on Main/Deck cards
@@ -24,6 +23,7 @@
 - [ ] **Separate Palette / Speed / Brightness controls per layer (Main, Background, Flash)** *(High)* — independent controls for Main elements, Background (`background_color`, `background_brightness`, `bg_reactive_*`), and Flash/Beat (`beat_flash`, `flash_color`, `strobe_color`, `sparks_color`, `hit_color`)
 
 ## Scenes, Layouts & Setups
+- [ ] **Finish Virtuals & Tubes redesign (WIP)** *(Medium)* — Virtuals/Tubes subtab split, Graphical Stage Grid physical layout view with per-virtual `Flip Y`/`Flip X` toggles, and tube/segment order indicators
 - [ ] **Scene Images / Icons** *(Low–Medium)* — optional icons or thumbnails on scene tiles
 - [ ] **Improve Layouts tab** *(Medium)* — remaining polish beyond Edit-mode delete & all-tubes selection
 - [ ] **Change variants workflow (music-type packs on `tube_beat_flash`) + Keep Palette & re-click cycling** *(High)* — keep the variant's active elements/triggers while applying genre packs (warm/slow decay for house/warehouse, snappy for techno), add a **Keep Palette** option when switching variants, and ensure re-clicking a scene cycles variants
@@ -63,3 +63,4 @@
 - [x] Audit scene/layout create & modify flows for accidental overwrites
 - [x] Autogain settings / gain settings
 - [x] Envelope-Driven Drop & Breakdown Detector (`AudioAnalysisSource._update_energy_envelope`, AGC `_breakdown_hold` freeze, `GraphUpdateEvent` telemetry, `TubeEffectBase` breakdown damping / drop accent, `#stEnergyPill` HUD)
+- [x] Startup & device auto-reconnect (`async_initialize_devices` non-blocking at boot, `auto_reconnect_devices = false` enforced in `NetworkedDevice`/`WLED`/`NativePacketDevice`, non-blocking `thread_executor.shutdown(wait=False, cancel_futures=True)`)

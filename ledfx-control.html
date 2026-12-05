@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LedFx Control</title>
-<link rel="stylesheet" href="ledfx_control/control.css?v=sd33">
+<link rel="stylesheet" href="ledfx_control/control.css?v=sd36">
 </head>
 <body>
 <div class="top-energy" title="Audio Energy"><i id="eFill"></i></div>
@@ -205,40 +205,82 @@
         <h2 style="margin:0">Virtuals &amp; Tubes <span class="fold-count" id="virtCount"></span></h2>
         <div class="seg" id="virtViewSeg">
           <button type="button" data-vv="virtuals" class="on">Virtuals</button>
-          <button type="button" data-vv="tubes">Tubes</button>
+          <button type="button" data-vv="tubes">Physical Tubes</button>
         </div>
       </div>
-      <div class="row2" style="margin:0">
+    </div>
+
+    <div id="virtSubVirtuals">
+      <div class="arr-grid" style="margin-bottom:10px">
+        <label>Virtual
+          <select id="arrVirtSel" style="min-width:190px"><option value="">Connect to load virtuals…</option></select>
+        </label>
+        <button type="button" class="btn" id="newVirtBtn">+ New Virtual</button>
+        <button type="button" class="btn" id="delVirtBtn" style="color:var(--bad)">Delete</button>
+        <button type="button" class="tgl on" id="virtActiveBtn" title="Enable/disable this virtual">Active</button>
+        <label>Target Group
+          <select id="virtGroupSel" title="Target group for Main tab filtering">
+            <option value="All">All</option>
+            <option value="Accent">Accent</option>
+            <option value="Left">Left</option>
+            <option value="Right">Right</option>
+          </select>
+        </label>
+        <label>Rows <input type="number" id="arrRows" min="1" max="32" value="1"></label>
+        <label>Tube Mode
+          <select id="arrGrouping">
+            <option value="4">Ring-Grouped (grouping=4 · 9 rings/tube)</option>
+            <option value="1">Full 36px (grouping=1 · spirals/2D)</option>
+          </select>
+        </label>
+        <label>Mapping
+          <select id="arrMapping">
+            <option value="span">span</option>
+            <option value="copy">copy</option>
+          </select>
+        </label>
+        <button type="button" class="btn primary" id="arrApplyBtn">Apply to Virtual</button>
+      </div>
+
+      <div class="preview-wrap" style="margin-bottom:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+          <span class="status">Physical Tube Layout <span style="opacity:.75">— Flip X / Flip Y map to segment length &amp; bar rotation</span></span>
+          <span class="status" id="virtPreviewMeta">—</span>
+        </div>
+        <canvas id="virtPreviewCanvas" style="width:100%;height:170px;display:block"></canvas>
+        <div class="stage-grid" id="virtStageGrid" style="margin:10px 0 0"></div>
+      </div>
+
+      <div class="virt-order-box">
+        <div class="virt-order-head">
+          <span class="status">Tube &amp; Segment Order</span>
+          <span class="status" id="virtOrderSummary">—</span>
+        </div>
+        <div class="virt-order-strip" id="virtOrderStrip"><span class="status">Select a virtual to inspect segment order.</span></div>
+        <details class="virt-raw-segs" id="virtRawSegsBox">
+          <summary class="status" style="cursor:pointer;user-select:none">Raw Segments</summary>
+          <div class="virt-raw-list" id="virtRawSegs"></div>
+        </details>
+      </div>
+
+      <div class="row2" style="margin:10px 0 8px">
+        <button type="button" class="btn" id="arrPreRow">1×N Row</button>
+        <button type="button" class="btn" id="arrPre2x5">2×5 Grid</button>
+        <button type="button" class="btn" id="arrIncludeOnline">Include Online Only</button>
+        <button type="button" class="btn" id="arrIncludeAll">Include All</button>
+        <button type="button" class="btn" id="arrInvertAlt">Snake Invert (Alt)</button>
+      </div>
+      <div class="tube-list" id="arrTubes"><div class="empty">Connect to LedFx to arrange tubes.</div></div>
+    </div>
+
+    <div id="virtSubTubes" hidden>
+      <div class="row2" style="margin:0 0 12px">
         <button class="tgl on" id="autoConnBtn" title="Auto-retry offline tubes in LedFx">Auto-Connect ON</button>
         <button class="btn" id="connOfflineBtn">Connect Offline</button>
       </div>
+      <div id="offlineDevices" class="row2" style="margin:0 0 12px" hidden></div>
+      <div class="virtuals" id="physicalTubesGrid"><div class="empty">Connect to LedFx to load physical tubes.</div></div>
     </div>
-    <div id="offlineDevices" class="row2" style="margin:0 0 12px" hidden></div>
-    <div class="virtuals" id="virtuals"><div class="empty">Connect to LedFx to load virtuals.</div></div>
-  </div>
-  <div class="section">
-    <h2>Tube Arranger <span style="text-transform:none;font-weight:400">— include/exclude, reorder, invert, and ring-group tubes per logical virtual</span></h2>
-    <div class="arr-grid">
-      <label>Target Virtual
-        <select id="arrVirtSel" style="min-width:170px"><option value="">Connect to load virtuals…</option></select>
-      </label>
-      <label>Rows <input type="number" id="arrRows" min="1" max="32" value="1"></label>
-      <label>Tube Mode
-        <select id="arrGrouping">
-          <option value="4">Ring-Grouped (grouping=4 · 9 rings/tube)</option>
-          <option value="1">Full 36px (grouping=1 · spirals/2D)</option>
-        </select>
-      </label>
-      <button class="btn primary" id="arrApplyBtn">Apply to Virtual</button>
-    </div>
-    <div class="row2" style="margin:0">
-      <button class="btn" id="arrPreRow">1×N Row</button>
-      <button class="btn" id="arrPre2x5">2×5 Grid</button>
-      <button class="btn" id="arrIncludeOnline">Include Online Only</button>
-      <button class="btn" id="arrIncludeAll">Include All</button>
-      <button class="btn" id="arrInvertAlt">Snake Invert (Alt)</button>
-    </div>
-    <div class="tube-list" id="arrTubes"><div class="empty">Connect to LedFx to arrange tubes.</div></div>
   </div>
 </div>
 <div id="pane-designer" class="pane" hidden>
@@ -652,12 +694,12 @@
 
 <div class="toast" id="toast"></div>
 
-<script defer src="ledfx_control/core.js?v=sd33"></script>
-<script defer src="ledfx_control/scenes-virtuals.js?v=sd33"></script>
-<script defer src="ledfx_control/performance.js?v=sd33"></script>
-<script defer src="ledfx_control/audio-eq.js?v=sd33"></script>
-<script defer src="ledfx_control/previews.js?v=sd33"></script>
-<script defer src="ledfx_control/hype-drop.js?v=sd33"></script>
-<script defer src="ledfx_control/scene-designer.js?v=sd33"></script>
+<script defer src="ledfx_control/core.js?v=sd36"></script>
+<script defer src="ledfx_control/scenes-virtuals.js?v=sd36"></script>
+<script defer src="ledfx_control/performance.js?v=sd36"></script>
+<script defer src="ledfx_control/audio-eq.js?v=sd36"></script>
+<script defer src="ledfx_control/previews.js?v=sd36"></script>
+<script defer src="ledfx_control/hype-drop.js?v=sd36"></script>
+<script defer src="ledfx_control/scene-designer.js?v=sd36"></script>
 </body>
 </html>

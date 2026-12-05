@@ -94,6 +94,7 @@ async function loadDevices(){
     const devs = data.devices || {};
     devicesCache = devs;
     refreshArranger();
+    if(typeof renderVirtualsList === 'function') renderVirtualsList();
     if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview();
     if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
     const offline = Object.entries(devs).filter(([,d]) => d && d.online === false);
@@ -1043,16 +1044,30 @@ document.addEventListener('keydown', e => {
   }
 });
 
-// tube arranger
+// tube arranger / unified virtual editor
+let tubeInvRotMap = {};
+try{
+  const savedInvRot = JSON.parse(localStorage.getItem('ledfx_tube_inv_rot') || '{}');
+  if(savedInvRot && typeof savedInvRot === 'object' && !Array.isArray(savedInvRot)) tubeInvRotMap = savedInvRot;
+}catch(e){}
+function getTubeInvRot(devId){ return !!tubeInvRotMap[devId]; }
+function setTubeInvRot(devId, val){
+  if(!devId) return;
+  if(val) tubeInvRotMap[devId] = true;
+  else delete tubeInvRotMap[devId];
+  try{ localStorage.setItem('ledfx_tube_inv_rot', JSON.stringify(tubeInvRotMap)); }catch(e){}
+}
+
 let arrState = [];
 function refreshArranger(){
   const sel = $('#arrVirtSel');
   if(!sel) return;
   const prev = sel.value;
-  const entries = Object.entries(virtualsCache).filter(([,v]) => v && !v.is_device);
+  const entries = Object.entries(virtualsCache).filter(([,v]) => v && !v.is_device).sort((a,b) => (a[1]?.config?.name||a[0]).localeCompare(b[1]?.config?.name||b[0]));
   const list = entries.length ? entries : Object.entries(virtualsCache);
   if(!list.length){
     sel.innerHTML = '<option value="">No virtuals loaded</option>';
+    renderVirtOrderStrip('');
     return;
   }
   sel.innerHTML = list.map(([id, v]) => `<option value="${escHtml(id)}">${escHtml(v.config?.name || id)} (${escHtml(id)})</option>`).join('');
@@ -1061,36 +1076,107 @@ function refreshArranger(){
   if(typeof renderStageGrid === 'function') renderStageGrid();
 }
 
+function buildArrangerSegments(){
+  const chosen = arrState.filter(t => t.included);
+  const segs = [];
+  for(const t of chosen){
+    const px = Math.max(1, t.pixelCount || 36);
+    if(t.flipRot && px >= 4 && px % 4 === 0){
+      const per = Math.floor(px / 4);
+      for(let s = 3; s >= 0; s--){
+        segs.push([t.deviceId, s * per, (s + 1) * per - 1, !!t.invert]);
+      }
+    }else{
+      segs.push([t.deviceId, 0, px - 1, !!t.invert]);
+    }
+  }
+  return segs;
+}
+
+function renderVirtOrderStrip(vid){
+  const strip = $('#virtOrderStrip'), sum = $('#virtOrderSummary'), rawEl = $('#virtRawSegs');
+  if(!strip) return;
+  const v = vid ? virtualsCache[vid] : null;
+  const chosen = arrState.filter(t => t.included);
+  if(!v || !chosen.length){
+    strip.innerHTML = '<span class="status">No tubes included in this virtual.</span>';
+    if(sum) sum.textContent = '0 tubes · 0 segs';
+    if(rawEl) rawEl.innerHTML = '';
+    return;
+  }
+  const previewSegs = buildArrangerSegments();
+  const savedSegs = Array.isArray(v.segments) ? v.segments : [];
+  if(sum){
+    sum.textContent = `${chosen.length} tube(s) · ${previewSegs.length} pending seg(s) (${savedSegs.length} saved)`;
+  }
+  let pxOffset = 0;
+  strip.innerHTML = chosen.map((t, idx) => {
+    const px = Math.max(1, t.pixelCount || 36);
+    const startIdx = pxOffset;
+    const endIdx = pxOffset + px - 1;
+    pxOffset += px;
+    const arrow = t.invert ? '&#9664; inv' : '&#9654;';
+    const rotBadge = t.flipRot ? ' · ↻ bars 3→0' : '';
+    return `${idx > 0 ? '<span class="virt-order-arrow">&rarr;</span>' : ''}<span class="virt-order-chip ${t.invert?'inv':''}"><span class="virt-order-num">#${idx+1}</span><span>${escHtml(t.name)}</span><span class="status">[${startIdx}–${endIdx}] ${arrow}${rotBadge}</span></span>`;
+  }).join('');
+  if(rawEl){
+    const listToShow = savedSegs.length ? savedSegs : previewSegs;
+    rawEl.innerHTML = listToShow.map((s, idx) => {
+      const devName = devicesCache[s[0]]?.config?.name || s[0];
+      return `<span class="virt-raw-pill">#${idx+1} ${escHtml(devName)} [${s[1]}–${s[2]}]${s[3]?' ◀':' ▶'}</span>`;
+    }).join('');
+  }
+}
+
 function loadArrangerFromVirtual(vid){
   const v = virtualsCache[vid];
   if(!v) return;
-  $('#arrRows').value = v.config?.rows || 1;
+  if($('#arrRows')) $('#arrRows').value = v.config?.rows || 1;
   const grp = String(v.config?.grouping || 1);
   const gSel = $('#arrGrouping');
-  if(![...gSel.options].some(o => o.value === grp)){
-    gSel.insertAdjacentHTML('beforeend', `<option value="${escHtml(grp)}">Custom (grouping=${escHtml(grp)})</option>`);
+  if(gSel){
+    if(![...gSel.options].some(o => o.value === grp)){
+      gSel.insertAdjacentHTML('beforeend', `<option value="${escHtml(grp)}">Custom (grouping=${escHtml(grp)})</option>`);
+    }
+    gSel.value = grp;
   }
-  gSel.value = grp;
+  if($('#arrMapping')) $('#arrMapping').value = v.config?.mapping || 'span';
+  if($('#virtActiveBtn')){
+    const act = !!v.active;
+    $('#virtActiveBtn').classList.toggle('on', act);
+    $('#virtActiveBtn').textContent = act ? 'Active' : 'Paused';
+  }
+  if($('#virtGroupSel') && typeof groups !== 'undefined'){
+    $('#virtGroupSel').value = groups[vid] || 'All';
+  }
 
   const segs = Array.isArray(v.segments) ? v.segments : [];
-  const seen = new Set();
-  const next = [];
+  const devSegs = new Map();
   segs.forEach(s => {
     const devId = s[0];
-    if(!devicesCache[devId] || seen.has(devId)) return;
-    seen.add(devId);
+    if(!devicesCache[devId]) return;
+    if(!devSegs.has(devId)) devSegs.set(devId, []);
+    devSegs.get(devId).push(s);
+  });
+
+  const next = [];
+  for(const [devId, list] of devSegs.entries()){
     const d = devicesCache[devId];
+    const px = d.config?.pixel_count || 36;
+    const per = Math.floor(px / 4);
+    const isRevBars = list.length === 4 && Number(list[0][1]) > Number(list[3][1]) && Number(list[0][1]) === 3 * per;
     next.push({
       deviceId: devId,
       name: d.config?.name || devId,
       online: d.online !== false,
-      pixelCount: d.config?.pixel_count || ((Number(s[2]) - Number(s[1]) + 1) || 36),
+      pixelCount: px,
       included: true,
-      invert: Boolean(s[3]),
+      invert: Boolean(list[0][3]),
+      flipRot: isRevBars || getTubeInvRot(devId),
     });
-  });
+  }
   Object.entries(devicesCache).forEach(([devId, d]) => {
-    if(seen.has(devId)) return;
+    if(devSegs.has(devId) || d?.type === 'dummy') return;
     next.push({
       deviceId: devId,
       name: d.config?.name || devId,
@@ -1098,6 +1184,7 @@ function loadArrangerFromVirtual(vid){
       pixelCount: d.config?.pixel_count || 36,
       included: false,
       invert: false,
+      flipRot: getTubeInvRot(devId),
     });
   });
   arrState = next;
@@ -1109,25 +1196,132 @@ function renderArrangerTubes(){
   if(!holder) return;
   if(!arrState.length){
     holder.innerHTML = '<div class="empty">No devices loaded yet.</div>';
+    renderVirtOrderStrip($('#arrVirtSel')?.value || '');
     return;
   }
-  holder.innerHTML = arrState.map((t, i) => `
+  let incOrder = 0;
+  holder.innerHTML = arrState.map((t, i) => {
+    const orderLbl = t.included ? `#${++incOrder}` : '—';
+    return `
     <div class="tube-row ${t.included?'':'excluded'}" data-idx="${i}">
       <div class="tube-main">
+        <span class="tube-order-num">${orderLbl}</span>
         <input type="checkbox" data-act="inc" ${t.included?'checked':''}>
         <span class="tube-name">${escHtml(t.name)}</span>
         <span class="tube-badge ${t.online?'on':''}">${t.online?'online':'offline'} · ${t.pixelCount}px</span>
       </div>
       <div class="tube-controls">
-        <button class="tgl ${t.invert?'on':''}" data-act="inv">${t.invert?'Inverted':'Normal'}</button>
-        <button class="btn" data-act="up" ${i===0?'disabled':''}>&#9650;</button>
-        <button class="btn" data-act="dn" ${i===arrState.length-1?'disabled':''}>&#9660;</button>
+        <button type="button" class="tgl ${t.invert?'on':''}" data-act="inv" title="Reverse ring order along the tube length (0↔35)">${t.invert?'Flip Length ON':'Normal'}</button>
+        <button type="button" class="tgl ${t.flipRot?'on':''}" data-act="rot" title="Invert bar rotation around the 4 tube sides (3→2→1→0)">${t.flipRot?'Inv Rot ON':'Bars 0→3'}</button>
+        <button type="button" class="btn" data-act="up" ${i===0?'disabled':''}>&#9650;</button>
+        <button type="button" class="btn" data-act="dn" ${i===arrState.length-1?'disabled':''}>&#9660;</button>
       </div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
+  renderVirtOrderStrip($('#arrVirtSel')?.value || '');
+  renderVirtualStageGrid();
+  if(typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview();
 }
 
-$('#arrVirtSel').addEventListener('change', e => loadArrangerFromVirtual(e.target.value));
-$('#arrTubes').addEventListener('click', e => {
+function getVirtualGridLayoutItems(vid){
+  const chosen = arrState.filter(t => t.included);
+  if(!chosen.length) return { cols: 1, rows: 1, items: [] };
+  const ownerEntry = vid
+    ? Object.entries(layoutsCache || {}).find(([, lp]) => lp?.virtuals && (vid in lp.virtuals) && lp.grid_cells && Object.keys(lp.grid_cells).length)
+    : null;
+  const srcCells = ownerEntry?.[1]?.grid_cells || {};
+  const devOrder = new Map(chosen.map((t, i) => [t.deviceId, i + 1]));
+  const items = [];
+  const placed = new Set();
+  for(const [key, cell] of Object.entries(srcCells)){
+    if(!cell || !devOrder.has(cell.deviceId)) continue;
+    const [r, c] = key.split(',').map(Number);
+    const dir = GRID_DIRS.find(x => x.id === cell.dir) || GRID_DIRS[2];
+    items.push({ r, c, deviceId: cell.deviceId, dir, order: devOrder.get(cell.deviceId) });
+    placed.add(cell.deviceId);
+  }
+  if(items.length){
+    const minR = Math.min(...items.map(x => x.r));
+    const minC = Math.min(...items.map(x => x.c));
+    items.forEach(x => { x.r -= minR; x.c -= minC; });
+    const maxR = Math.max(...items.map(x => x.r));
+    let extraC = 0;
+    chosen.forEach(t => {
+      if(!placed.has(t.deviceId)){
+        items.push({ r: maxR + 1, c: extraC++, deviceId: t.deviceId, dir: GRID_DIRS[2], order: devOrder.get(t.deviceId) });
+      }
+    });
+  }else{
+    const rowCfg = Math.max(1, Number($('#arrRows')?.value) || 1);
+    const perRow = Math.max(1, Math.ceil(chosen.length / rowCfg));
+    chosen.forEach((t, idx) => {
+      items.push({ r: Math.floor(idx / perRow), c: idx % perRow, deviceId: t.deviceId, dir: GRID_DIRS[2], order: idx + 1 });
+    });
+  }
+  const cols = Math.max(1, Math.max(...items.map(x => x.c)) + 1);
+  const rows = Math.max(1, Math.max(...items.map(x => x.r)) + 1);
+  return { cols, rows, items };
+}
+
+function renderVirtualStageGrid(){
+  const grid = $('#virtStageGrid');
+  if(!grid) return;
+  const vid = $('#arrVirtSel')?.value || '';
+  const { cols, rows, items } = getVirtualGridLayoutItems(vid);
+  if(!items.length){
+    grid.innerHTML = '<div class="empty">Include tubes below to see their stage grid.</div>';
+    return;
+  }
+  const byPos = new Map(items.map(it => [`${it.r},${it.c}`, it]));
+  const stateByDev = new Map(arrState.map(t => [t.deviceId, t]));
+  grid.style.gridTemplateColumns = `repeat(${cols}, minmax(105px, 1fr))`;
+  let html = '';
+  for(let r = 0; r < rows; r++){
+    for(let c = 0; c < cols; c++){
+      const it = byPos.get(`${r},${c}`);
+      if(!it){
+        html += `<div class="gcell" style="opacity:.25;cursor:default">—</div>`;
+        continue;
+      }
+      const t = stateByDev.get(it.deviceId);
+      const name = t?.name || it.deviceId;
+      const dir = it.dir || GRID_DIRS[2];
+      const fx = dir.horiz ? !!t?.invert : !!t?.flipRot;
+      const fy = dir.horiz ? !!t?.flipRot : !!t?.invert;
+      const startEdge = dir.horiz ? (dir.inv ? 'right' : 'left') : (dir.inv ? 'bottom' : 'top');
+      html += `<div class="gcell filled start-${startEdge}" data-vdev="${escHtml(it.deviceId)}" data-horiz="${dir.horiz?'1':'0'}" title="Tube #${it.order}: ${escHtml(name)}">
+        <div style="display:flex;align-items:center;gap:5px"><span class="tube-order-num">#${it.order}</span><span>${escHtml(name)}</span></div>
+        <span class="gdir">${dir.label} · start ${startEdge}</span>
+        <div class="gflips">
+          <button type="button" class="gflip ${fx?'on':''}" data-vflip="x" title="${dir.horiz?'Flip Length (Invert rings)':'Invert Bar Rotation (3→0)'}">Flip X</button>
+          <button type="button" class="gflip ${fy?'on':''}" data-vflip="y" title="${dir.horiz?'Invert Bar Rotation (3→0)':'Flip Length (Invert rings)'}">Flip Y</button>
+        </div>
+      </div>`;
+    }
+  }
+  grid.innerHTML = html;
+}
+
+$('#virtStageGrid')?.addEventListener('click', e => {
+  const flipBtn = e.target.closest('[data-vflip]');
+  if(!flipBtn) return;
+  const cell = flipBtn.closest('[data-vdev]');
+  const devId = cell?.dataset.vdev;
+  if(!devId) return;
+  const t = arrState.find(x => x.deviceId === devId);
+  if(!t) return;
+  const horiz = cell.dataset.horiz === '1';
+  const axis = flipBtn.dataset.vflip;
+  if((horiz && axis === 'x') || (!horiz && axis === 'y')){
+    t.invert = !t.invert;
+  }else{
+    t.flipRot = !t.flipRot;
+  }
+  renderArrangerTubes();
+});
+
+$('#arrVirtSel')?.addEventListener('change', e => loadArrangerFromVirtual(e.target.value));
+$('#arrTubes')?.addEventListener('click', e => {
   const row = e.target.closest('.tube-row');
   if(!row) return;
   const i = Number(row.dataset.idx);
@@ -1135,32 +1329,81 @@ $('#arrTubes').addEventListener('click', e => {
   if(!act) return;
   if(act === 'inc') arrState[i].included = e.target.checked;
   else if(act === 'inv') arrState[i].invert = !arrState[i].invert;
+  else if(act === 'rot') arrState[i].flipRot = !arrState[i].flipRot;
   else if(act === 'up' && i > 0){ [arrState[i-1], arrState[i]] = [arrState[i], arrState[i-1]]; }
   else if(act === 'dn' && i < arrState.length - 1){ [arrState[i], arrState[i+1]] = [arrState[i+1], arrState[i]]; }
   renderArrangerTubes();
 });
-$('#arrPreRow').addEventListener('click', ()=>{ $('#arrRows').value = 1; });
-$('#arrPre2x5').addEventListener('click', ()=>{ $('#arrRows').value = 2; });
-$('#arrIncludeOnline').addEventListener('click', ()=>{ arrState.forEach(t => t.included = t.online); renderArrangerTubes(); });
-$('#arrIncludeAll').addEventListener('click', ()=>{ arrState.forEach(t => t.included = true); renderArrangerTubes(); });
-$('#arrInvertAlt').addEventListener('click', ()=>{
+$('#arrPreRow')?.addEventListener('click', ()=>{ if($('#arrRows')) $('#arrRows').value = 1; });
+$('#arrPre2x5')?.addEventListener('click', ()=>{ if($('#arrRows')) $('#arrRows').value = 2; });
+$('#arrIncludeOnline')?.addEventListener('click', ()=>{ arrState.forEach(t => t.included = t.online); renderArrangerTubes(); });
+$('#arrIncludeAll')?.addEventListener('click', ()=>{ arrState.forEach(t => t.included = true); renderArrangerTubes(); });
+$('#arrInvertAlt')?.addEventListener('click', ()=>{
   let k = 0;
   arrState.forEach(t => { if(t.included){ t.invert = (k % 2 === 1); k++; } });
   renderArrangerTubes();
 });
 
-$('#arrApplyBtn').addEventListener('click', async ()=>{
-  const vid = $('#arrVirtSel').value;
+$('#virtActiveBtn')?.addEventListener('click', async () => {
+  const vid = $('#arrVirtSel')?.value;
+  if(!vid || !virtualsCache[vid]) return;
+  const nextActive = !virtualsCache[vid].active;
+  try{
+    await api(`/virtuals/${vid}`, {method:'PUT', body: JSON.stringify({active: nextActive})});
+    virtualsCache[vid].active = nextActive;
+    $('#virtActiveBtn').classList.toggle('on', nextActive);
+    $('#virtActiveBtn').textContent = nextActive ? 'Active' : 'Paused';
+    toast(`${vid} ${nextActive ? 'activated' : 'paused'}`);
+  }catch(e){ toast('Toggle failed: ' + e.message, true); }
+});
+
+$('#virtGroupSel')?.addEventListener('change', e => {
+  const vid = $('#arrVirtSel')?.value;
+  if(!vid || typeof groups === 'undefined') return;
+  groups[vid] = e.target.value;
+  localStorage.setItem('ledfx_groups', JSON.stringify(groups));
+});
+
+$('#newVirtBtn')?.addEventListener('click', async () => {
+  const name = (prompt('New virtual name:', '') || '').trim();
+  if(!name) return;
+  try{
+    const res = await api('/virtuals', {method:'POST', body: JSON.stringify({config:{name}})});
+    const newId = res.virtual?.id || '';
+    await loadVirtuals();
+    if(newId && $('#arrVirtSel')){
+      $('#arrVirtSel').value = newId;
+      loadArrangerFromVirtual(newId);
+    }
+    toast(`Created virtual "${name}"`);
+  }catch(e){ toast('Create virtual failed: ' + e.message, true); }
+});
+
+$('#delVirtBtn')?.addEventListener('click', async () => {
+  const vid = $('#arrVirtSel')?.value;
+  if(!vid || !virtualsCache[vid]) return;
+  const vName = virtualsCache[vid]?.config?.name || vid;
+  if(!confirm(`Delete virtual "${vName}" (${vid})?`)) return;
+  try{
+    await api(`/virtuals/${vid}`, {method:'DELETE'});
+    toast(`Deleted virtual "${vName}"`);
+    await loadVirtuals();
+  }catch(e){ toast('Delete virtual failed: ' + e.message, true); }
+});
+
+$('#arrApplyBtn')?.addEventListener('click', async ()=>{
+  const vid = $('#arrVirtSel')?.value;
   if(!vid) return;
   const chosen = arrState.filter(t => t.included);
   if(!chosen.length){ toast('Select at least one tube', true); return; }
-  const rows = Math.max(1, Number($('#arrRows').value) || 1);
-  const grouping = Math.max(1, Number($('#arrGrouping').value) || 1);
-  const segments = chosen.map(t => [t.deviceId, 0, Math.max(0, t.pixelCount - 1), t.invert]);
+  const rows = Math.max(1, Number($('#arrRows')?.value) || 1);
+  const grouping = Math.max(1, Number($('#arrGrouping')?.value) || 1);
+  const mapping = $('#arrMapping')?.value || 'span';
+  const segments = buildArrangerSegments();
   try{
-    await api('/virtuals', {method:'POST', body:JSON.stringify({id:vid, config:{rows, grouping}})});
+    await api('/virtuals', {method:'POST', body:JSON.stringify({id:vid, config:{rows, grouping, mapping}})});
     await api(`/virtuals/${vid}`, {method:'POST', body:JSON.stringify({segments})});
-    toast(`Updated "${vid}" (${chosen.length} tubes, rows=${rows}, grouping=${grouping})`);
+    toast(`Updated "${vid}" (${chosen.length} tubes, ${segments.length} segs, rows=${rows}, grouping=${grouping})`);
     await loadVirtuals();
   }catch(e){
     toast('Apply arrangement failed: '+e.message, true);
@@ -1230,15 +1473,10 @@ function renderStageGrid(){
         const d = devicesCache[cell.deviceId];
         const name = d?.config?.name || cell.deviceId;
         const dir = GRID_DIRS.find(x=>x.id===cell.dir) || GRID_DIRS[0];
-        const fx = isFlipped(cell.flipX), fy = isFlipped(cell.flipY);
         const startEdge = dir.horiz ? (dir.inv ? 'right' : 'left') : (dir.inv ? 'bottom' : 'top');
         html += `<div class="gcell filled start-${startEdge}" data-key="${key}" title="Start at ${startEdge} (blue edge)">
           <span>${escHtml(name)}</span>
           <span class="gdir">${dir.label} · start ${startEdge}</span>
-          <div class="gflips">
-            <button type="button" class="gflip ${fx?'on':''}" data-flip="x" title="Mirror horizontally (Flip X)">Flip X</button>
-            <button type="button" class="gflip ${fy?'on':''}" data-flip="y" title="Mirror vertically (Flip Y)">Flip Y</button>
-          </div>
         </div>`;
       }else{
         html += `<div class="gcell" data-key="${key}">+</div>`;
@@ -1260,18 +1498,9 @@ $('#gridPalette').addEventListener('click', e => {
 });
 
 $('#stageGrid').addEventListener('click', e => {
-  const flipBtn = e.target.closest('.gflip');
   const cellEl = e.target.closest('.gcell');
   if(!cellEl) return;
   const key = cellEl.dataset.key;
-  if(flipBtn && gridCells[key]){
-    e.stopPropagation();
-    const fk = flipBtn.dataset.flip === 'x' ? 'flipX' : 'flipY';
-    if(isFlipped(gridCells[key][fk])) delete gridCells[key][fk];
-    else gridCells[key][fk] = '1';
-    renderStageGrid();
-    return;
-  }
   if(gridBrush === '__ERASE__'){
     delete gridCells[key];
   }else if(gridCells[key]){

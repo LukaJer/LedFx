@@ -441,3 +441,46 @@ def test_stale_initialization_update_preserves_current_destination() -> None:
     assert device.config.ip_address == "10.0.0.2"
     assert device._destination == "10.0.0.2"
     assert device.pixel_count != 99
+
+
+def test_auto_reconnect_disabled_skips_activation_and_destination_resolution() -> None:
+    core = MagicMock()
+    core.virtuals = dict[str, object]()
+    core.config.auto_reconnect_devices = False
+    core.loop.is_closed.return_value = False
+
+    wled = WLEDDevice(
+        core,
+        WLEDDevice.Config.model_validate(
+            {
+                "name": "wled-off",
+                "ip_address": "10.0.0.99",
+                "sync_mode": "DDP",
+                "pixel_count": 36,
+            }
+        ),
+    )
+    wled._virtuals_objs = []
+    wled._destination = None
+    with (
+        patch.object(wled, "resolve_address", AsyncMock()) as mock_wled_res,
+        patch.object(wled, "_schedule_wled_resolution") as mock_wled_sched,
+    ):
+        wled.activate()
+        _ = wled.destination
+        wled.update_config({"ip_address": "10.0.0.100"})
+        mock_wled_res.assert_not_called()
+        mock_wled_sched.assert_not_called()
+
+    ddp = DDPDevice(
+        core,
+        DDPDevice.config_model().model_validate(
+            {"name": "ddp-off", "ip_address": "10.0.0.99"}
+        ),
+    )
+    ddp._virtuals_objs = []
+    ddp._destination = None
+    with patch.object(ddp, "_schedule_resolution") as mock_ddp_sched:
+        ddp.activate()
+        ddp.update_config({"ip_address": "10.0.0.100"})
+        mock_ddp_sched.assert_not_called()
