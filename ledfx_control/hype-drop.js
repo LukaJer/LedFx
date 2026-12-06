@@ -2,14 +2,30 @@
 const HYPE_STORAGE_KEY = 'ledfx_hype_state';
 
 let hypeState = (() => {
-  const def = { hype: 55, scaleBri: false, filterCycler: false, cueOnDrop: false, autoDropFlash: false };
+  const def = {
+    hype: 55,
+    scaleSpeed: true,
+    scaleSens: true,
+    scaleDecay: true,
+    scaleBri: false,
+    scaleElements: true,
+    breakLatch: false,
+    filterCycler: false,
+    cueOnDrop: false,
+    autoDropFlash: false,
+  };
   try{
     const raw = JSON.parse(localStorage.getItem(HYPE_STORAGE_KEY) || 'null');
     if(raw && typeof raw === 'object'){
       const h = Number(raw.hype);
       return {
         hype: Number.isFinite(h) ? Math.max(0, Math.min(100, Math.round(h))) : def.hype,
+        scaleSpeed: raw.scaleSpeed !== undefined ? !!raw.scaleSpeed : def.scaleSpeed,
+        scaleSens: raw.scaleSens !== undefined ? !!raw.scaleSens : def.scaleSens,
+        scaleDecay: raw.scaleDecay !== undefined ? !!raw.scaleDecay : def.scaleDecay,
         scaleBri: !!raw.scaleBri,
+        scaleElements: raw.scaleElements !== undefined ? !!raw.scaleElements : def.scaleElements,
+        breakLatch: !!raw.breakLatch,
         filterCycler: !!raw.filterCycler,
         cueOnDrop: !!raw.cueOnDrop,
         autoDropFlash: !!raw.autoDropFlash,
@@ -39,11 +55,12 @@ function getHypeMappedPcts(hype){
 }
 
 function syncHypeTogglesUI(){
-  const briBtn = $('#hypeBriBtn');
-  if(briBtn){
-    briBtn.classList.toggle('on', hypeState.scaleBri);
-    briBtn.textContent = 'Scale Bri ' + (hypeState.scaleBri ? 'ON' : 'OFF');
-  }
+  $('#hypeSpdBtn')?.classList.toggle('on', hypeState.scaleSpeed);
+  $('#hypeSnsBtn')?.classList.toggle('on', hypeState.scaleSens);
+  $('#hypeDecBtn')?.classList.toggle('on', hypeState.scaleDecay);
+  $('#hypeBriBtn')?.classList.toggle('on', hypeState.scaleBri);
+  $('#hypeElemBtn')?.classList.toggle('on', hypeState.scaleElements);
+  $('#energyBreakLatchBtn')?.classList.toggle('on', hypeState.breakLatch);
   const filterBtn = $('#hypeFilterBtn');
   if(filterBtn){
     filterBtn.classList.toggle('on', hypeState.filterCycler);
@@ -144,21 +161,27 @@ function syncHypeUI(syncSliders){
 }
 
 let hypeApplyTimer = null;
-function applyHypeToDevices(){
+async function applyHypeToDevices(zoneOverride){
   if(typeof guardLock === 'function' && guardLock()) return;
   const { briPct, spdPct, snsPct } = getHypeMappedPcts(hypeState.hype);
-  const z = (typeof activeDeckId !== 'undefined' && activeDeckId)
-    ? activeDeckId
-    : ((typeof mainTargetZone !== 'undefined' && mainTargetZone) ? mainTargetZone : undefined);
+  const z = zoneOverride !== undefined
+    ? (zoneOverride || undefined)
+    : ((typeof activeDeckId !== 'undefined' && activeDeckId)
+      ? activeDeckId
+      : ((typeof mainTargetZone !== 'undefined' && mainTargetZone) ? mainTargetZone : undefined));
   const outBlocked = !hypeState.scaleBri ||
     (typeof blackoutOn !== 'undefined' && blackoutOn) ||
     (typeof whiteoutOn !== 'undefined' && whiteoutOn) ||
     (z && typeof deckOutMode !== 'undefined' && (deckOutMode[z] === 'black' || deckOutMode[z] === 'white'));
+  const tasks = [];
   if(!outBlocked && typeof setZoneBrightness === 'function'){
-    setZoneBrightness(briPct / 100, z);
+    tasks.push(setZoneBrightness(briPct / 100, z));
   }
-  if(typeof setSpeed === 'function') setSpeed(spdPct / 100, z, true);
-  if(typeof setSensitivity === 'function') setSensitivity(snsPct / 100, z, true);
+  if(hypeState.scaleSpeed && typeof setSpeed === 'function') tasks.push(setSpeed(spdPct / 100, z, true));
+  if(hypeState.scaleSens && typeof setSensitivity === 'function') tasks.push(setSensitivity(snsPct / 100, z, true));
+  if(hypeState.scaleDecay && typeof setDecay === 'function') tasks.push(setDecay(hypeState.hype / 100, z));
+  if(hypeState.scaleElements && typeof setElements === 'function') tasks.push(setElements(hypeState.hype / 100, z));
+  if(tasks.length) await Promise.all(tasks);
 }
 
 $('#hypeSlider')?.addEventListener('input', e => {
@@ -181,11 +204,40 @@ document.querySelectorAll('.hype-snap').forEach(btn => {
   });
 });
 
+$('#hypeSpdBtn')?.addEventListener('click', () => {
+  hypeState.scaleSpeed = !hypeState.scaleSpeed;
+  saveHypeState();
+  syncHypeTogglesUI();
+});
+$('#hypeSnsBtn')?.addEventListener('click', () => {
+  hypeState.scaleSens = !hypeState.scaleSens;
+  saveHypeState();
+  syncHypeTogglesUI();
+});
+$('#hypeDecBtn')?.addEventListener('click', () => {
+  hypeState.scaleDecay = !hypeState.scaleDecay;
+  saveHypeState();
+  syncHypeTogglesUI();
+});
 $('#hypeBriBtn')?.addEventListener('click', () => {
   hypeState.scaleBri = !hypeState.scaleBri;
   saveHypeState();
   syncHypeTogglesUI();
-  toast(hypeState.scaleBri ? 'Master Hype now scales Brightness' : 'Master Hype keeps Brightness independent');
+  toast(hypeState.scaleBri ? 'Master Energy now scales Brightness' : 'Master Energy keeps Brightness independent');
+});
+$('#hypeElemBtn')?.addEventListener('click', () => {
+  hypeState.scaleElements = !hypeState.scaleElements;
+  saveHypeState();
+  syncHypeTogglesUI();
+});
+$('#energyBreakLatchBtn')?.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  e.stopPropagation();
+  hypeState.breakLatch = !hypeState.breakLatch;
+  saveHypeState();
+  syncHypeTogglesUI();
+  if(!hypeState.breakLatch && breakActive) endBreak();
+  toast(hypeState.breakLatch ? 'Break Latch ON (click Break to toggle)' : 'Break Latch OFF (hold Break)');
 });
 
 $('#hypeFilterBtn')?.addEventListener('click', () => {
@@ -230,16 +282,29 @@ let lastDropHandledAt = 0;
 function syncDropQueueUI(){
   const bar = $('#dropQueueBar');
   const txt = $('#dropQueueText');
+  const sw = $('#dropQueueSwatch');
+  const dropBtn = $('#energyDropBtn');
   const qId = queuedDropScene ? queuedDropScene.id : '';
   document.querySelectorAll('.scene[data-id]').forEach(btn => {
     btn.classList.toggle('drop-queued', !!qId && btn.dataset.id === qId);
   });
+  if(dropBtn){
+    dropBtn.classList.toggle('has-queue', !!queuedDropScene);
+    dropBtn.textContent = queuedDropScene ? 'Drop ▶' : 'Drop';
+  }
   if(bar){
     bar.hidden = !queuedDropScene;
   }
+  if(sw){
+    const cols = queuedDropScene && typeof extractSceneColors === 'function'
+      ? (extractSceneColors(scenesCache[queuedDropScene.id]) || [])
+      : [];
+    sw.innerHTML = cols.length ? cols.slice(0, 4).map(c => `<i style="background:${c}"></i>`).join('') : '';
+    sw.hidden = !cols.length;
+  }
   if(txt){
     const name = queuedDropScene ? (scenesCache[queuedDropScene.id]?.name || queuedDropScene.id) : '—';
-    txt.textContent = queuedDropScene ? `Queued on Drop: ${name}` : 'Queued: —';
+    txt.textContent = queuedDropScene ? `Next on Drop: ${name}` : 'Queued: —';
   }
 }
 
@@ -248,12 +313,204 @@ function clearDropQueue(){
   syncDropQueueUI();
 }
 
-function tryQueueDropScene(id, deckId){
-  if(!hypeState.cueOnDrop) return false;
+function queueDropScene(id, deckId){
+  if(!id) return false;
   queuedDropScene = { id, deckId: deckId || '' };
   syncDropQueueUI();
   if(typeof toast === 'function') toast('Queued for Drop: ' + (scenesCache[id]?.name || id));
   return true;
+}
+
+function tryQueueDropScene(id, deckId){
+  if(!hypeState.cueOnDrop) return false;
+  return queueDropScene(id, deckId);
+}
+
+// ---- Manual Break (momentary / latch) & Drop (fire queued or momentary boost) ----
+let breakActive = false;
+let breakRestoreMap = null;
+let dropBoostActive = false;
+let dropBoostRestoreMap = null;
+
+function getEnergyTargetZone(){
+  return (typeof activeDeckId !== 'undefined' && activeDeckId)
+    ? activeDeckId
+    : ((typeof mainTargetZone !== 'undefined' && mainTargetZone) ? mainTargetZone : undefined);
+}
+
+function buildBreakPatch(effType, curCfg, baseCfg){
+  const props = effectsSchema[effType]?.schema?.properties || {};
+  const has = k => Object.prototype.hasOwnProperty.call(props, k);
+  const patch = {};
+  if(typeof buildSpeedPatch === 'function') Object.assign(patch, buildSpeedPatch(effType, 0.25, baseCfg));
+  if(typeof buildDecayPatch === 'function') Object.assign(patch, buildDecayPatch(effType, 0.20, baseCfg));
+  if(typeof buildSensPatch === 'function') Object.assign(patch, buildSensPatch(effType, 0.30, baseCfg));
+  const curBri = typeof curCfg?.brightness === 'number' ? curCfg.brightness : 1.0;
+  patch.brightness = Number(Math.max(0.15, curBri * 0.55).toFixed(4));
+  if(has('flash_count')) patch.flash_count = 1;
+  if(has('flash_2_enabled')) patch.flash_2_enabled = false;
+  return patch;
+}
+
+function buildDropBoostPatch(effType, curCfg, baseCfg){
+  const props = effectsSchema[effType]?.schema?.properties || {};
+  const has = k => Object.prototype.hasOwnProperty.call(props, k);
+  const patch = {};
+  if(typeof buildSpeedPatch === 'function') Object.assign(patch, buildSpeedPatch(effType, 1.0, baseCfg));
+  if(typeof buildDecayPatch === 'function') Object.assign(patch, buildDecayPatch(effType, 1.0, baseCfg));
+  if(typeof buildSensPatch === 'function') Object.assign(patch, buildSensPatch(effType, 1.0, baseCfg));
+  if(typeof buildElementsPatch === 'function') Object.assign(patch, buildElementsPatch(effType, 1.0, baseCfg));
+  patch.brightness = 1.0;
+  if(has('flash_brightness')) patch.flash_brightness = 1.0;
+  if(has('flash_2_enabled')) patch.flash_2_enabled = true;
+  if(has('flash_2_brightness')) patch.flash_2_brightness = 1.0;
+  if(has('flash_count') && typeof props.flash_count.maximum === 'number'){
+    patch.flash_count = Math.min(props.flash_count.maximum, Math.max(patch.flash_count || 2, 4));
+  }
+  if(has('flash_2_count') && typeof props.flash_2_count.maximum === 'number'){
+    patch.flash_2_count = Math.min(props.flash_2_count.maximum, Math.max(patch.flash_2_count || 2, 4));
+  }
+  return patch;
+}
+
+function snapshotVirtualRestore(z, patchBuilder){
+  const restore = {};
+  const updates = [];
+  for(const id of targets(z)){
+    const v = virtualsCache[id];
+    if(!v?.effect?.type) continue;
+    const props = effectsSchema[v.effect.type]?.schema?.properties || {};
+    const curCfg = v.effect.config || {};
+    const baseCfg = typeof ensureBaseCfgForVirtual === 'function' ? ensureBaseCfgForVirtual(id, v) : curCfg;
+    const patch = patchBuilder(v.effect.type, curCfg, baseCfg);
+    if(!Object.keys(patch).length) continue;
+    const saved = {};
+    for(const k of Object.keys(patch)){
+      if(k in curCfg) saved[k] = curCfg[k];
+      else if(baseCfg && k in baseCfg) saved[k] = baseCfg[k];
+      else if(props[k] && 'default' in props[k]) saved[k] = props[k].default;
+    }
+    restore[id] = saved;
+    updates.push({ id, patch });
+  }
+  return { restore, updates };
+}
+
+async function sendVirtualUpdates(updates){
+  const jobs = updates.map(({ id, patch }) =>
+    api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:patch})})
+      .then(()=>{ if(typeof patchVirtualConfigCache === 'function') patchVirtualConfigCache(id, patch); })
+      .catch(()=>{})
+  );
+  await Promise.all(jobs);
+}
+
+async function restoreVirtualSnapshot(restoreMap){
+  if(!restoreMap) return;
+  const updates = Object.entries(restoreMap)
+    .filter(([, saved]) => saved && Object.keys(saved).length)
+    .map(([id, saved]) => ({ id, patch: saved }));
+  await sendVirtualUpdates(updates);
+}
+
+let breakInFlight = null;
+let dropInFlight = null;
+
+async function startBreak(){
+  if(breakActive || (typeof guardLock === 'function' && guardLock())) return;
+  breakActive = true;
+  $('#energyBreakBtn')?.classList.add('on');
+  const { restore, updates } = snapshotVirtualRestore(getEnergyTargetZone(), buildBreakPatch);
+  breakRestoreMap = restore;
+  const p = sendVirtualUpdates(updates);
+  breakInFlight = p;
+  await p;
+  if(breakInFlight === p) breakInFlight = null;
+}
+
+async function endBreak(){
+  if(!breakActive) return;
+  breakActive = false;
+  $('#energyBreakBtn')?.classList.remove('on');
+  const map = breakRestoreMap;
+  breakRestoreMap = null;
+  if(breakInFlight) await breakInFlight;
+  await restoreVirtualSnapshot(map);
+}
+
+async function startDrop(){
+  if(typeof guardLock === 'function' && guardLock()) return;
+  const inheritedRestore = breakActive ? breakRestoreMap : null;
+  if(breakActive){
+    breakActive = false;
+    $('#energyBreakBtn')?.classList.remove('on');
+    breakRestoreMap = null;
+  }
+  $('#energyDropBtn')?.classList.add('on');
+  if(queuedDropScene){
+    const q = queuedDropScene;
+    clearDropQueue();
+    if(typeof activateScene === 'function') activateScene(q.id, q.deckId, { forceNow: true });
+    if(hypeState.autoDropFlash && typeof triggerOneshotFlash === 'function'){
+      triggerOneshotFlash(q.deckId || getEnergyTargetZone());
+    }
+    return;
+  }
+  if(dropBoostActive) return;
+  dropBoostActive = true;
+  const { restore, updates } = snapshotVirtualRestore(getEnergyTargetZone(), buildDropBoostPatch);
+  if(inheritedRestore){
+    for(const [id, saved] of Object.entries(inheritedRestore)){
+      restore[id] = { ...(restore[id] || {}), ...saved };
+    }
+  }
+  dropBoostRestoreMap = restore;
+  const p = sendVirtualUpdates(updates);
+  dropInFlight = p;
+  if(hypeState.autoDropFlash && typeof triggerOneshotFlash === 'function'){
+    triggerOneshotFlash(getEnergyTargetZone());
+  }
+  await p;
+  if(dropInFlight === p) dropInFlight = null;
+}
+
+async function endDrop(){
+  $('#energyDropBtn')?.classList.remove('on');
+  if(!dropBoostActive) return;
+  dropBoostActive = false;
+  const map = dropBoostRestoreMap;
+  dropBoostRestoreMap = null;
+  if(dropInFlight) await dropInFlight;
+  await restoreVirtualSnapshot(map);
+}
+
+const breakBtnEl = $('#energyBreakBtn');
+if(breakBtnEl){
+  breakBtnEl.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if(hypeState.breakLatch){
+      if(breakActive) endBreak();
+      else startBreak();
+    }else{
+      startBreak();
+    }
+  });
+  const releaseBreak = () => { if(!hypeState.breakLatch && breakActive) endBreak(); };
+  breakBtnEl.addEventListener('pointerup', releaseBreak);
+  breakBtnEl.addEventListener('pointercancel', releaseBreak);
+  breakBtnEl.addEventListener('pointerleave', releaseBreak);
+}
+
+const dropBtnEl = $('#energyDropBtn');
+if(dropBtnEl){
+  dropBtnEl.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    startDrop();
+  });
+  const releaseDrop = () => { endDrop(); };
+  dropBtnEl.addEventListener('pointerup', releaseDrop);
+  dropBtnEl.addEventListener('pointercancel', releaseDrop);
+  dropBtnEl.addEventListener('pointerleave', releaseDrop);
 }
 
 $('#dropQueueFireBtn')?.addEventListener('click', () => {

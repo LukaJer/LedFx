@@ -296,9 +296,9 @@ function drawTubePreview(){
           <div class="lprev-sub">Vibe Macros</div>
           <div class="macros lprev-macros">${macrosHtml}</div>
           <div class="lprev-sub"><span class="lprev-fold ${scCol?'collapsed':''}" data-fold-toggle="scenes"><span class="tri">&#9662;</span> Scenes</span></div>
+          <div class="variant-bar" data-variant-bar hidden></div>
           <div data-fold-body="scenes" class="${scCol?'lprev-box-collapsed':''}">
           ${tagBarHtml}
-          <div class="variant-bar" data-variant-bar hidden></div>
           <div class="lprev-scenes">${zHtml}</div>
           <div class="pal-cyc" style="margin-top:6px">
             <button class="tgl ${scyc.on?'on':''}" data-scyc-btn>${scyc.on?'Scene Cycle ON':'Scene Cycle OFF'}</button>
@@ -316,7 +316,7 @@ function drawTubePreview(){
             <label class="status" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" data-scyc-rand ${scyc.rand?'checked':''}> Shuffle</label>
           </div>
           </div>
-          <div class="lprev-sub" style="display:flex;align-items:center;justify-content:space-between"><span class="lprev-fold ${palCol?'collapsed':''}" data-fold-toggle="pal"><span class="tri">&#9662;</span> Palette</span><button type="button" class="btn full-color-btn" data-full-color style="${deckFullColor[id]?`border-color:${deckFullColor[id]}`:''}" title="Apply a solid pure color to this layout"><span class="fc-dot" style="${deckFullColor[id]?`background:${deckFullColor[id]}`:''}"></span><span>Full Color</span></button></div>
+          <div class="lprev-sub" style="display:flex;align-items:center;justify-content:space-between;gap:8px"><span class="lprev-fold ${palCol?'collapsed':''}" data-fold-toggle="pal"><span class="tri">&#9662;</span> Palette</span><span style="display:inline-flex;align-items:center;gap:6px"><button type="button" class="btn" data-shift-pal title="Rotate the active palette's colors by 1 step" style="padding:4px 9px;font-size:11px">&#8635; Shift</button><button type="button" class="tgl ${typeof isKeepPalette==='function'&&isKeepPalette(id)?'on':''}" data-keep-pal="${escHtml(id)}" aria-pressed="${typeof isKeepPalette==='function'&&isKeepPalette(id)?'true':'false'}" title="Keep the active palette when switching scenes on this layout" style="padding:4px 9px;font-size:11px">Keep Palette</button><button type="button" class="btn full-color-btn" data-full-color style="${deckFullColor[id]?`border-color:${deckFullColor[id]}`:''}" title="Apply a solid pure color to this layout"><span class="fc-dot" style="${deckFullColor[id]?`background:${deckFullColor[id]}`:''}"></span><span>Full Color</span></button></span></div>
           <div data-fold-body="pal" class="${palCol?'lprev-box-collapsed':''}">
           <div class="lprev-pal">${palHtml}</div>
           <div class="pal-cyc">
@@ -412,14 +412,26 @@ function drawTubePreview(){
           applyDeckTagFilter(card, deckTagFilter[deckId] || '');
         }));
         card.querySelectorAll('.lprev-scenes .scene').forEach(btn => {
-          btn.addEventListener('click', e => {
-            e.stopPropagation();
-            if(e.target.closest('.cyc-pick')) return;
+          const resolveTargetId = () => {
             const groupIds = (btn.dataset.groupIds || btn.dataset.id || '').split(',').filter(Boolean);
             const gKey = btn.dataset.groupKey || '';
             const remembered = (typeof lastGroupVariant !== 'undefined' && gKey) ? lastGroupVariant[`${deckId}::${gKey}`] : '';
-            const targetId = (remembered && groupIds.includes(remembered)) ? remembered : btn.dataset.id;
+            return (remembered && groupIds.includes(remembered)) ? remembered : btn.dataset.id;
+          };
+          btn.addEventListener('click', e => {
+            e.stopPropagation();
+            if(e.target.closest('.cyc-pick')) return;
+            const targetId = resolveTargetId();
+            if(e.shiftKey && typeof queueDropScene === 'function'){
+              queueDropScene(targetId, deckId);
+              return;
+            }
             activateScene(targetId, deckId);
+          });
+          btn.addEventListener('contextmenu', e => {
+            e.preventDefault();
+            e.stopPropagation();
+            if(typeof queueDropScene === 'function') queueDropScene(resolveTargetId(), deckId);
           });
         });
         card.querySelectorAll('.lprev-scenes .cyc-pick').forEach(pk => pk.addEventListener('click', e => {
@@ -435,6 +447,10 @@ function drawTubePreview(){
           pk.classList.toggle('on', !allIn);
           pk.textContent = !allIn ? '✓' : '';
         }));
+        card.querySelector('[data-shift-pal]')?.addEventListener('click', e => {
+          e.stopPropagation();
+          if(typeof shiftPaletteColors === 'function') shiftPaletteColors(deckId);
+        });
         card.querySelector('[data-full-color]')?.addEventListener('click', e => {
           e.stopPropagation();
           const btn = e.currentTarget;
@@ -482,6 +498,10 @@ function drawTubePreview(){
           const dc = getDeckCycle(deckId);
           dc.div = Number(e.target.value) || 1;
           dc.nextAt = Date.now();
+        });
+        card.querySelector('[data-keep-pal]')?.addEventListener('click', e => {
+          e.stopPropagation();
+          if(typeof toggleKeepPalette === 'function') toggleKeepPalette(deckId);
         });
         card.querySelector('[data-cyc-all]')?.addEventListener('click', e => {
           e.stopPropagation();

@@ -37,6 +37,12 @@ const PALETTES = [
   {name:'Smoldering Coal', colors:['#3d0400','#c42400']},
   {name:'Sunset Ember', colors:['#6b0a00','#ff4d00']},
   {name:'Amber Glow', colors:['#991b00','#ff7b00']},
+  {name:'Nocturne Streetlamp', colors:['#070b14','#1a2f4b','#e8872a','#ffd7a8']},
+  {name:'Miss You Mist', colors:['#0a0d12','#2e3b4e','#7a94a6','#d9e6f2']},
+  {name:'Vamp Noir', colors:['#090408','#3b0a1a','#b81d3a','#ff8c42']},
+  {name:'Abyssal Echo', colors:['#020b12','#063b4d','#12a89d','#7ef9ff']},
+  {name:'Submerged Moss', colors:['#030f0c','#0b4236','#1fd190','#c8fff0']},
+  {name:'Midnight Surface', colors:['#050816','#162c6b','#3a7ca5','#d6eeff']},
 ];
 let palCycleSelected = null;
 try{
@@ -155,7 +161,7 @@ function buildColorPatch(effType, effConfig, colors, opts){
   const patch = {};
   if(has('gradient')) patch.gradient = grad;
   if(has('use_gradient')) patch.use_gradient = true;
-  if(has('power_gradient')) patch.power_gradient = grad;
+  if(has('power_gradient') && !Array.isArray(props.power_gradient?.enum)) patch.power_gradient = grad;
   if(opts?.roll !== undefined && opts.roll >= 0 && has('gradient_roll')) patch.gradient_roll = Number(opts.roll);
   if(opts?.bgColor && has('background_color')) patch.background_color = opts.bgColor;
   if(has('color_lows')) patch.color_lows = cLow;
@@ -411,8 +417,8 @@ function scaleFromBase(prop, baseVal, val, inv){
     return scaleAroundDefault(prop, v, inv);
   }
   const mult = v >= 0.5
-    ? Math.pow(2.5, (v - 0.5) / 0.5)
-    : Math.pow(4.0, (v - 0.5) / 0.5);
+    ? Math.pow(2.8, (v - 0.5) / 0.5)
+    : Math.pow(1 / 0.35, (v - 0.5) / 0.5);
   const raw = inv ? (b / mult) : (b * mult);
   const clamped = Math.max(min, Math.min(max, raw));
   return prop.type === 'integer' ? Math.round(clamped) : Number(clamped.toFixed(4));
@@ -423,19 +429,18 @@ function buildSpeedPatch(effType, val, baseCfg){
   const has = k => Object.prototype.hasOwnProperty.call(props, k);
   const pick = (k, inv) => scaleFromBase(props[k], baseCfg?.[k], val, inv);
   const patch = {};
-  if(has('step_period')){ const v = pick('step_period', true); if(v !== null) patch.step_period = v; }
-  if(has('scroll_time')){ const v = pick('scroll_time', true); if(v !== null) patch.scroll_time = v; }
-  if(has('speed')){ const v = pick('speed', false); if(v !== null) patch.speed = v; }
-  if(has('scroll_per_sec')){ const v = pick('scroll_per_sec', false); if(v !== null) patch.scroll_per_sec = v; }
-  if(has('gradient_speed')){ const v = pick('gradient_speed', false); if(v !== null) patch.gradient_speed = v; }
-  if(has('roll_speed')){ const v = pick('roll_speed', false); if(v !== null) patch.roll_speed = v; }
-  if(has('base_game_speed')){ const v = pick('base_game_speed', false); if(v !== null) patch.base_game_speed = v; }
-  if(has('add_speed')){ const v = pick('add_speed', false); if(v !== null) patch.add_speed = v; }
-  if(has('wave_speed')){ const v = pick('wave_speed', false); if(v !== null) patch.wave_speed = v; }
-  if(has('element_2_speed')){ const v = pick('element_2_speed', false); if(v !== null) patch.element_2_speed = v; }
-  if(has('twist_speed')){ const v = pick('twist_speed', false); if(v !== null) patch.twist_speed = v; }
-  if(has('warmup_speed')){ const v = pick('warmup_speed', false); if(v !== null) patch.warmup_speed = v; }
-  if(has('cooldown_speed')){ const v = pick('cooldown_speed', false); if(v !== null) patch.cooldown_speed = v; }
+  for(const k of ['step_period','scroll_time','pulse_period']){
+    if(has(k)){ const v = pick(k, true); if(v !== null) patch[k] = v; }
+  }
+  for(const k of [
+    'speed','scroll_per_sec','gradient_speed','roll_speed','base_game_speed',
+    'add_speed','wave_speed','element_2_speed','twist_speed','warmup_speed',
+    'cooldown_speed','drift_speed','idle_speed','velocity','spawn_rate',
+    'flicker_rate','sparkle_rate','strobe_rate','modulation_speed',
+    'speed_option_1','attack_speed','release_speed'
+  ]){
+    if(has(k)){ const v = pick(k, false); if(v !== null) patch[k] = v; }
+  }
   if(!Object.keys(patch).length){
     if(has('strobe_decay')){ const v = pick('strobe_decay', true); if(v !== null) patch.strobe_decay = v; }
     else if(has('decay')){ const v = pick('decay', true); if(v !== null) patch.decay = v; }
@@ -449,11 +454,37 @@ function buildSpeedPatch(effType, val, baseCfg){
   return patch;
 }
 
+function buildDecayPatch(effType, val, baseCfg){
+  const props = effectsSchema[effType]?.schema?.properties || {};
+  const has = k => Object.prototype.hasOwnProperty.call(props, k);
+  const pick = (k, inv) => scaleFromBase(props[k], baseCfg?.[k], val, inv);
+  const patch = {};
+  for(const k of ['decay','flash_2_decay','strobe_decay','strobe_decay_rate','kick_decay','snare_decay','bass_decay_rate','sparks_decay_rate']){
+    if(has(k)){ const v = pick(k, true); if(v !== null) patch[k] = v; }
+  }
+  return patch;
+}
+
+function buildElementsPatch(effType, val, baseCfg){
+  const props = effectsSchema[effType]?.schema?.properties || {};
+  const has = k => Object.prototype.hasOwnProperty.call(props, k);
+  const pick = (k, inv) => scaleFromBase(props[k], baseCfg?.[k], val, inv);
+  const patch = {};
+  for(const k of ['flash_count','flash_2_count','bloom_count']){
+    if(has(k)){ const v = pick(k, false); if(v !== null) patch[k] = Math.max(1, Math.round(v)); }
+  }
+  return patch;
+}
+
 function buildSensPatch(effType, val, baseCfg){
   const props = effectsSchema[effType]?.schema?.properties || {};
   const has = k => Object.prototype.hasOwnProperty.call(props, k);
   const patch = {};
-  for(const k of ['reactivity','sensitivity','multiplier','power_multiplier','spin_multiplier','size_multiplication','speed_multiplication']){
+  for(const k of [
+    'reactivity','sensitivity','flash_2_sensitivity','element_2_sensitivity',
+    'bloom_sensitivity','accent_sensitivity','multiplier','power_multiplier',
+    'spin_multiplier','size_multiplication','speed_multiplication'
+  ]){
     if(has(k)){ const v = scaleFromBase(props[k], baseCfg?.[k], val, false); if(v !== null) patch[k] = v; }
   }
   for(const k of ['lows_sensitivity','mids_sensitivity','high_sensitivity','threshold','threshold_lows','threshold_mids','sparkles_threshold','strobe_threshold']){
@@ -575,6 +606,38 @@ async function setSpeed(val, zoneOverride, _skipRecord){
     if(!v?.effect?.type) continue;
     const baseCfg = ensureBaseCfgForVirtual(id, v);
     const patch = buildSpeedPatch(v.effect.type, val, baseCfg);
+    if(!Object.keys(patch).length) continue;
+    jobs.push(
+      api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:patch})})
+        .then(()=>{ patchVirtualConfigCache(id, patch); })
+        .catch(()=>{})
+    );
+  }
+  await Promise.all(jobs);
+}
+async function setDecay(val, zoneOverride){
+  const jobs = [];
+  for(const id of targets(zoneOverride)){
+    const v = virtualsCache[id];
+    if(!v?.effect?.type) continue;
+    const baseCfg = ensureBaseCfgForVirtual(id, v);
+    const patch = buildDecayPatch(v.effect.type, val, baseCfg);
+    if(!Object.keys(patch).length) continue;
+    jobs.push(
+      api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:patch})})
+        .then(()=>{ patchVirtualConfigCache(id, patch); })
+        .catch(()=>{})
+    );
+  }
+  await Promise.all(jobs);
+}
+async function setElements(val, zoneOverride){
+  const jobs = [];
+  for(const id of targets(zoneOverride)){
+    const v = virtualsCache[id];
+    if(!v?.effect?.type) continue;
+    const baseCfg = ensureBaseCfgForVirtual(id, v);
+    const patch = buildElementsPatch(v.effect.type, val, baseCfg);
     if(!Object.keys(patch).length) continue;
     jobs.push(
       api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:patch})})
@@ -1177,6 +1240,38 @@ const S={target:'All',qnt:'Now',int:'Normal',trans:'Cut',guard:true,lock:false};
 const INT={Soft:.5,Normal:1,Peak:1.8};
 const groups = JSON.parse(localStorage.getItem('ledfx_groups')||'{}');
 let curPalette=PALETTES[0], lastScene='—', taps=[], bpm=0, beatRef=0, buildT=null;
+let keepPaletteMap = {};
+try{
+  const parsed = JSON.parse(localStorage.getItem('ledfx_keep_palette_map') || '{}');
+  if(parsed && typeof parsed === 'object') keepPaletteMap = parsed;
+}catch(e){}
+function isKeepPalette(deckId){
+  const key = deckId || activeDeckId || '__global__';
+  return Boolean(keepPaletteMap[key]);
+}
+function syncKeepPaletteUI(){
+  const btn = $('#keepPaletteBtn');
+  if(btn){
+    const on = isKeepPalette(activeDeckId);
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+  document.querySelectorAll('[data-keep-pal]').forEach(b => {
+    const on = isKeepPalette(b.dataset.keepPal || '');
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+function toggleKeepPalette(deckId){
+  const key = deckId || activeDeckId || '__global__';
+  keepPaletteMap[key] = !keepPaletteMap[key];
+  try{ localStorage.setItem('ledfx_keep_palette_map', JSON.stringify(keepPaletteMap)); }catch(e){}
+  syncKeepPaletteUI();
+  const label = (typeof layoutsCache === 'object' && layoutsCache[key]?.name) || key;
+  toast(`${label}: Keep Palette ${keepPaletteMap[key] ? 'ON' : 'OFF'}`);
+}
+syncKeepPaletteUI();
+$('#keepPaletteBtn')?.addEventListener('click', () => toggleKeepPalette(activeDeckId));
 const callLog=[];
 function logCall(path,method,status,ms){
   callLog.unshift(`${new Date().toLocaleTimeString()}  ${method.padEnd(5)} ${status}  ${ms}ms  ${path}`);
@@ -2109,6 +2204,22 @@ function pickNextIdx(len, curIdx, rand){
   if(next === curIdx) next = (curIdx + 1 + Math.floor(Math.random() * (len - 1))) % len;
   return next;
 }
+function shiftPaletteColors(zoneOverride){
+  if(guardLock()) return;
+  const deckId = zoneOverride !== undefined ? zoneOverride : (activeDeckId || '');
+  const dc = deckId ? getDeckCycle(deckId) : null;
+  const sid = deckId ? lastDeckScene[deckId] : (lastDeckScene[''] || activeSceneId);
+  const sceneCols = sid && typeof extractSceneColors === 'function' ? extractSceneColors(scenesCache[sid]) : null;
+  const base = (dc && dc.pal) || (sceneCols && sceneCols.length > 1 ? { name: scenesCache[sid]?.name || sid, colors: sceneCols } : null) || curPalette || PALETTES[0];
+  if(!base || !Array.isArray(base.colors) || base.colors.length < 2) return;
+  const cols = [...base.colors];
+  cols.push(cols.shift());
+  const nextPal = { ...base, colors: cols };
+  if(dc) dc.pal = nextPal;
+  applyPalette(nextPal, false, deckId);
+}
+$('#shiftPaletteBtn')?.addEventListener('click', () => shiftPaletteColors());
+
 function stepDeckPalCycler(deckId){
   const dc = getDeckCycle(deckId);
   if(dc.busy || !dc.on || S.lock || !HOST) return;

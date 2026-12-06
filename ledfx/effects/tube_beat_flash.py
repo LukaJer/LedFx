@@ -157,6 +157,12 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             le=0.8,
         )
         # Output
+        energy_count_scale: CoercedFloat = Field(
+            0.5,
+            description="Scale Flash 1 & Flash 2 element count with audio energy (0 = off, 1 = half in breakdown / 2x on drop)",
+            ge=0.0,
+            le=1.0,
+        )
         mirror: bool = Field(
             False,
             description="Mirror output across virtual (splits tubes in half symmetrically)",
@@ -316,9 +322,19 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         ):
             self._f2_trigger_hit = True
 
+    def _scaled_count(self, base_count: int, max_count: int) -> int:
+        scale = float(self.config.energy_count_scale)
+        mult = 1.0
+        if scale > 0.0:
+            if self._energy_state == "breakdown":
+                mult = 1.0 - 0.5 * scale
+            elif self._energy_state == "drop":
+                mult = 1.0 + 1.0 * scale
+        return max(1, min(int(round(base_count * mult)), max_count))
+
     def _pick_tubes(self) -> list[int]:
         n = max(1, self._n_tubes)
-        count = max(1, min(int(self.config.flash_count), n))
+        count = self._scaled_count(int(self.config.flash_count), n)
         mode = str(self.config.pick_mode)
         picked: list[int] = []
 
@@ -407,7 +423,7 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
 
         all_slots = self._element_slots(element)
         total = len(all_slots)
-        count = max(1, min(int(self.config.flash_count), total))
+        count = self._scaled_count(int(self.config.flash_count), total)
         mode = str(self.config.pick_mode)
         picked: list[tuple[int, int]] = []
 
@@ -546,9 +562,12 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             ) >= float(self.config.flash_2_min_gap):
                 self._f2_last_hit_time = now
                 f2_element = str(self.config.flash_2_element)
+                f2_all_slots = self._element_slots(f2_element)
                 f2_slots = self._pick_random_slots(
-                    self._element_slots(f2_element),
-                    int(self.config.flash_2_count),
+                    f2_all_slots,
+                    self._scaled_count(
+                        int(self.config.flash_2_count), len(f2_all_slots)
+                    ),
                     self._f2_last_slots,
                 )
                 self._f2_last_slots = list(f2_slots)

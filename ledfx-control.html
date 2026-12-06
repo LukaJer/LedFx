@@ -38,21 +38,30 @@
   <div class="section hype-sec" id="hypeSec">
     <div class="hype-card">
       <div class="hype-head">
-        <div class="hype-title"><span>Master Hype</span><strong id="hypeVal">55%</strong><span class="hype-tier" id="hypeTier">GROOVE</span><span class="hype-scope" id="hypeScope">All Zones</span></div>
+        <div class="hype-title"><span>Master Energy</span><strong id="hypeVal">55%</strong><span class="hype-tier" id="hypeTier">GROOVE</span><span class="hype-scope" id="hypeScope">All Zones</span></div>
         <div class="hype-presets">
           <button type="button" class="btn hype-snap" data-hype="20">Chill</button>
           <button type="button" class="btn hype-snap" data-hype="55">Groove</button>
           <button type="button" class="btn hype-snap" data-hype="95">Peak</button>
+          <span class="hype-sep"></span>
+          <button type="button" class="btn energy-break-btn" id="energyBreakBtn" title="Hold to strip back active effects (dim, slow, soft decay, minimal elements); click pin to latch"><span>Break</span><span class="break-latch-chip" id="energyBreakLatchBtn" role="button" tabindex="0" title="Toggle Latch mode for Break">&#128204;</span></button>
+          <button type="button" class="btn energy-drop-btn" id="energyDropBtn" title="Fire queued scene immediately, or hold to boost current scene to extreme max energy">Drop</button>
         </div>
       </div>
       <input type="range" id="hypeSlider" min="0" max="100" value="55">
       <div class="hype-toggles">
-        <button type="button" class="tgl" id="hypeBriBtn" title="Include master brightness when dragging Master Hype">Scale Bri OFF</button>
-        <button type="button" class="tgl" id="hypeFilterBtn" title="Filter Scene Cycler pool by current Hype tier (Chill / Groove / Peak)">Filter Cycler OFF</button>
-        <button type="button" class="tgl" id="cueDropBtn" title="Wait to switch clicked scene until next detected Drop">Cue on Drop OFF</button>
-        <button type="button" class="tgl" id="autoDropFlashBtn" title="Automatically fire a white accent flash on detected Drop">Drop Flash OFF</button>
+        <button type="button" class="tgl on" id="hypeSpdBtn" title="Scale effect speed with Master Energy">Speed</button>
+        <button type="button" class="tgl on" id="hypeSnsBtn" title="Scale audio sensitivity/reactivity with Master Energy">Sens</button>
+        <button type="button" class="tgl on" id="hypeDecBtn" title="Scale decay inversely with Master Energy (higher = snappier)">Decay</button>
+        <button type="button" class="tgl" id="hypeBriBtn" title="Include master brightness when dragging Master Energy">Bri</button>
+        <button type="button" class="tgl on" id="hypeElemBtn" title="Scale flash element count with Master Energy">Elements</button>
+        <span class="hype-sep"></span>
+        <button type="button" class="tgl" id="hypeFilterBtn" title="Filter Scene Cycler pool by current Energy tier (Chill / Groove / Peak)">Filter Cycler OFF</button>
+        <button type="button" class="tgl" id="cueDropBtn" title="Wait to switch clicked scene until next Drop (or Shift+click / right-click any scene anytime)">Cue on Drop OFF</button>
+        <button type="button" class="tgl" id="autoDropFlashBtn" title="Automatically fire a white accent flash on Drop">Drop Flash OFF</button>
       </div>
       <div class="drop-queue-bar" id="dropQueueBar" hidden>
+        <span class="drop-queue-swatch" id="dropQueueSwatch"></span>
         <span id="dropQueueText">Queued: —</span>
         <button type="button" class="btn" id="dropQueueFireBtn">Fire Now</button>
         <button type="button" class="btn" id="dropQueueClearBtn">&times;</button>
@@ -123,6 +132,8 @@
           <div style="display:flex;align-items:center;gap:10px">
             <h2 class="fold" id="toggleMainPaletteBtn" role="button" tabindex="0" aria-expanded="true" style="margin:0" title="Collapse or expand palettes"><span class="tri">&#9662;</span> Palette</h2>
             <button type="button" class="btn full-color-btn" id="fullColorBtn" title="Apply a solid pure color to this layout"><span class="fc-dot" id="fullColorDot"></span><span>Full Color</span></button>
+            <button type="button" class="tgl" id="keepPaletteBtn" aria-pressed="false" title="Keep the active palette when switching scenes" style="padding:5px 10px;font-size:11px">Keep Palette</button>
+            <button type="button" class="btn" id="shiftPaletteBtn" title="Rotate the active palette's colors by 1 step" style="padding:5px 10px;font-size:11px">&#8635; Shift</button>
           </div>
           <span class="status" id="palCycleInfo">manual</span>
         </div>

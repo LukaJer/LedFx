@@ -283,12 +283,23 @@ function renderScenes(){
     </button>`;
   }).join('');
   el.querySelectorAll('.scene').forEach(b => {
-    b.addEventListener('click', e => {
-      if(e.target.closest('.cyc-pick')) return;
+    const resolveTargetId = () => {
       const groupIds = (b.dataset.groupIds || b.dataset.id || '').split(',').filter(Boolean);
       const remembered = b.dataset.groupKey ? lastGroupVariant[`${scopeKey}::${b.dataset.groupKey}`] : '';
-      const targetId = (remembered && groupIds.includes(remembered)) ? remembered : b.dataset.id;
+      return (remembered && groupIds.includes(remembered)) ? remembered : b.dataset.id;
+    };
+    b.addEventListener('click', e => {
+      if(e.target.closest('.cyc-pick')) return;
+      const targetId = resolveTargetId();
+      if(e.shiftKey && typeof queueDropScene === 'function'){
+        queueDropScene(targetId, activeDeckId || '');
+        return;
+      }
       activateScene(targetId);
+    });
+    b.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      if(typeof queueDropScene === 'function') queueDropScene(resolveTargetId(), activeDeckId || '');
     });
   });
   el.querySelectorAll('.cyc-pick[data-scyc]').forEach(pk => pk.addEventListener('click', e => {
@@ -355,6 +366,10 @@ async function activateScene(id, deckId, opts){
   const scopeKey = targetDeck || '__global__';
   const tok = (sceneActivateTokens[scopeKey] = (sceneActivateTokens[scopeKey] || 0) + 1);
   const sc = scenesCache[id];
+  const keepOn = typeof isKeepPalette === 'function' ? isKeepPalette(targetDeck) : false;
+  const keptPal = keepOn
+    ? ((targetDeck && typeof getDeckCycle === 'function' ? getDeckCycle(targetDeck).pal : null) || (typeof curPalette !== 'undefined' ? curPalette : null))
+    : null;
   const rm = typeof getLayoutRoleMap === 'function' ? getLayoutRoleMap(targetDeck) : null;
   const resolvedEntries = typeof resolveSceneVirtualsForLayout === 'function'
     ? resolveSceneVirtualsForLayout(sc, targetDeck)
@@ -364,7 +379,7 @@ async function activateScene(id, deckId, opts){
   if(sceneActivateTokens[scopeKey] !== tok) return;
   if(targetDeck){
     lastDeckScene[targetDeck] = id;
-    if(typeof getDeckCycle === 'function') getDeckCycle(targetDeck).pal = null;
+    if(typeof getDeckCycle === 'function') getDeckCycle(targetDeck).pal = keptPal || null;
   }
   const actParsed = parseSceneVariantName(scenesCache[id]?.name || id);
   lastGroupVariant[`${targetDeck || '__main__'}::${actParsed.key}`] = id;
@@ -380,7 +395,10 @@ async function activateScene(id, deckId, opts){
       if(!targetDeck && cid){
         lastDeckScene[cid] = id;
         lastGroupVariant[`${cid}::${actParsed.key}`] = id;
-        if(typeof getDeckCycle === 'function') getDeckCycle(cid).pal = null;
+        if(typeof getDeckCycle === 'function'){
+          const keepCid = typeof isKeepPalette === 'function' && isKeepPalette(cid);
+          if(!keepCid) getDeckCycle(cid).pal = null;
+        }
       }
     }
   });
@@ -444,6 +462,15 @@ async function activateScene(id, deckId, opts){
     if(sceneActivateTokens[scopeKey] !== tok) return;
     if(typeof restoreSceneCtl === 'function') await restoreSceneCtl(id, targetDeck);
     if(sceneActivateTokens[scopeKey] !== tok) return;
+    if(typeof applyHypeToDevices === 'function'){
+      if(typeof syncHypeUI === 'function') syncHypeUI(true);
+      await applyHypeToDevices(targetDeck);
+      if(sceneActivateTokens[scopeKey] !== tok) return;
+    }
+    if(keptPal && typeof applyPalette === 'function'){
+      await applyPalette(keptPal, false, targetDeck);
+      if(sceneActivateTokens[scopeKey] !== tok) return;
+    }
     if(typeof blackoutOn !== 'undefined' && blackoutOn && typeof applyBlackoutToVirtuals === 'function'){
       await applyBlackoutToVirtuals(resolvedEntries.map(e => e.targetVid));
     }

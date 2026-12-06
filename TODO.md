@@ -2,21 +2,17 @@
 
 ## Bugs & Quick Fixes
 - [ ] **Fix tube segment ordering & direction (`Pair` flipped direction + `Libelle` circular vs 2-column numbering)** *(Low–Medium)* — second tube in `Pair` fades at wrong end (`layouts.py` / `tube_beat_flash.py`), and `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
-- [ ] **Fix Digital Rain settings (`tail`, `width`, `tail segments` have no visible effect + stray white segments)** *(Low–Medium)* — inspect `rain` / `digital_rain` rendering, gradient/palette color mapping (white segments when no white is in gradient), and config parameters
 - [ ] **Allow all tubes when creating/editing layouts** *(Low)* — show all tubes (not only inactive ones) in the Layout Editor & Stage Grid, with conflict warning/handling on activation
 - [ ] **Restrict layout deletion to Edit mode with confirmation + clarify `Apply`** *(Low)* — remove `Delete` from Overview cards, require `confirm()` inside Edit mode, and clarify what `Apply` does vs `Active` toggle
-- [ ] **Show scene variants even when Scenes section is collapsed** *(Low)* — keep `.variant-bar` visible outside the collapsible scene grid on Main/Deck cards
 
 ## DJ Controller & Live Performance
-- [ ] **Tune Speed & Sensitivity sliders (prioritize movement speed)** *(Low)* — `unscaleAroundDefault()`, `inferSceneCtlPct()`, `dblclick` reset, and per-deck scoping done; refine custom effect ranges and ensure `buildSpeedPatch()` prioritizes movement speed over `decay`/`gradient_roll`
 - [ ] **Improve Vibe Macros** *(Low)*
-- [ ] **Shift Palettes for Scenes (manual color rotation)** *(Low)* — rotate the colors inside the current palette across active scene virtuals on demand
+- [ ] **Improve Palettes (dedicated Background + ~4 Element color slots)** *(Medium)* — structure palettes with an explicit background color plus ~4 distinct element/accent colors so effects map cleanly across layers
 - [ ] **Check Target & Hit controls** *(Low · needs hardware verification)* — Hold-to-FX pads & active-virtual filtering implemented; hardware verification still open
 - [ ] **Add Gradient Editor to Palette Lab tab** *(Medium)* — bring the interactive multi-stop gradient editor into `#pane-lab` to edit/save custom gradients
 - [ ] **Sync Hits toggle & Master Hits control** *(Medium)* — add a Master Hits strip and a per-layout option to tie layout hits to Master Hits
-- [ ] **Rename Master Hype → Master Energy + parameter toggles & manual Buildup / Drop (Break Hit)** *(Medium)* — let user choose which parameters Master Energy scales (speed, decay, sensitivity, reactivity, brightness); replace auto phases with manual **Buildup / Break** (quieter/stripped-back elements, see [IDEAS.md](IDEAS.md#break-hit-button-buildup--breakdown-strip-back)) and **Drop** (max brightness, speed, element count) buttons
+- [ ] **Energy / Break / Drop / Queue settings tab** *(Medium)* — dedicated tab to configure Break strip-back targets, Drop boost intensity/extras, and Scene Queue behavior
 - [ ] **Map scenes to Hits (Buildup, Drop, etc.)** *(Medium)* — assign saved scenes to momentary/latched Hit pads for buildup, drop, and custom performance cues
-- [ ] **Effect queue with preview (for after the drop, tbd)** *(Medium)* — queue next scene/effect with a preview before firing on drop
 - [ ] **Effects of Macros vs Variants (tbd)** *(Medium)* — define how Vibe Macros layer modifications on top of Variants
 - [ ] **Support for APC40 controller (WebMIDI)** *(Medium–High)* — map Akai APC40 pads, faders, and knobs via browser WebMIDI (`navigator.requestMIDIAccess()`)
 - [ ] **Separate Palette / Speed / Brightness controls per layer (Main, Background, Flash)** *(High)* — independent controls for Main elements, Background (`background_color`, `background_brightness`, `bg_reactive_*`), and Flash/Beat (`beat_flash`, `flash_color`, `strobe_color`, `sparks_color`, `hit_color`)
@@ -30,7 +26,6 @@
 - [ ] **Setups (Multi-Zone Choreography)** *(Extreme)* — combine multiple Layouts with whole-rig effects spanning all tubes
 
 ## Audio, BPM & Effects
-- [ ] **Energy modifier for number of ring/bar elements in `tube_beat_flash`** *(Low)* — scale `flash_count` / `flash_2_count` dynamically with energy/drop state
 - [ ] **Beat detection threshold & Beat-only-when-Bass-present gate (tbd)** *(Low–Medium)* — require minimum bass energy and configurable threshold before firing beat triggers
 - [ ] **Time-averaging filter for beat detection (tightly coupled to BPM)** *(Medium)* — smooth/gate beat triggers around the active BPM beat interval / phase window to reject off-beat double triggers and jitter
 - [ ] **Energy/bass strength effect on effect speed** *(Medium)*
@@ -65,3 +60,9 @@
 - [x] Envelope-Driven Drop & Breakdown Detector (`AudioAnalysisSource._update_energy_envelope`, AGC `_breakdown_hold` freeze, `GraphUpdateEvent` telemetry, `TubeEffectBase` breakdown damping / drop accent, `#stEnergyPill` HUD)
 - [x] Startup & device auto-reconnect (`async_initialize_devices` non-blocking at boot, `auto_reconnect_devices = false` enforced in `NetworkedDevice`/`WLED`/`NativePacketDevice`, non-blocking `thread_executor.shutdown(wait=False, cancel_futures=True)`)
 - [x] Fix first spectrum bar offset in EQ & Spectrum (`audio-eq.js` `drawSpectrum()` left edge aligned to `padL`)
+- [x] Improve Digital Rain (`digitalrain2d.py` pixel-accurate NumPy rendering, `element_size`, `direction`, `white_head` toggle, and beat/onset reactivity)
+- [x] Show scene variants even when Scenes section is collapsed (`previews.js` `.variant-bar` moved above `[data-fold-body="scenes"]`)
+- [x] Shift Palettes for Scenes (`shiftPaletteColors()` + `↻ Shift` button in Main and Deck Palette headers)
+- [x] Tune Speed & Sensitivity sliders + Energy decay scaling (`scaleFromBase` smoothed to 0.35x–2.8x, full movement-speed & sensitivity key audit, Master Energy dial inversely scales `decay`)
+- [x] Energy modifier for ring/bar element count in `tube_beat_flash` (`energy_count_scale` slider scaling `flash_count` / `flash_2_count` on breakdown/drop)
+- [x] Master Energy upgrades + Scene Queue (`hype-drop.js` / `ledfx-control.html`: renamed to Master Energy, 5 parameter toggles `Speed`/`Sens`/`Decay`/`Bri`/`Elements`, momentary + latchable **Break** strip-back, momentary **Drop** that fires queued scene or boosts current scene while held, Shift+click/right-click scene queueing with color-swatch preview bar)
