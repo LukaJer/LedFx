@@ -566,7 +566,7 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
                 pulse_lvl = self._base_beat_env
             else:
                 pulse_lvl = self._low
-            base_bri = min(1.0, base_bri * (1.0 + pulse * 1.2 * pulse_lvl))
+            base_bri = min(1.0, base_bri + pulse * pulse_lvl)
         self._base_beat_env *= 0.78 ** (dt * 24.0)
         if self._base_beat_env < 1e-3:
             self._base_beat_env = 0.0

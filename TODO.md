@@ -2,7 +2,6 @@
 
 ## Bugs & Quick Fixes
 - [ ] **Fix tube segment ordering & direction (`Pair` flipped direction + `Libelle` circular vs 2-column numbering)** *(Low–Medium)* — second tube in `Pair` fades at wrong end (`layouts.py` / `tube_beat_flash.py`), and `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
-- [ ] **Fix first spectrum bar offset in EQ & Spectrum** *(Low)* — align the leftmost frequency bin cleanly with the left axis (`audio-eq.js` `drawSpectrum()`)
 - [ ] **Fix Digital Rain settings (`tail`, `width`, `tail segments` have no visible effect + stray white segments)** *(Low–Medium)* — inspect `rain` / `digital_rain` rendering, gradient/palette color mapping (white segments when no white is in gradient), and config parameters
 - [ ] **Allow all tubes when creating/editing layouts** *(Low)* — show all tubes (not only inactive ones) in the Layout Editor & Stage Grid, with conflict warning/handling on activation
 - [ ] **Restrict layout deletion to Edit mode with confirmation + clarify `Apply`** *(Low)* — remove `Delete` from Overview cards, require `confirm()` inside Edit mode, and clarify what `Apply` does vs `Active` toggle
@@ -33,6 +32,7 @@
 ## Audio, BPM & Effects
 - [ ] **Energy modifier for number of ring/bar elements in `tube_beat_flash`** *(Low)* — scale `flash_count` / `flash_2_count` dynamically with energy/drop state
 - [ ] **Beat detection threshold & Beat-only-when-Bass-present gate (tbd)** *(Low–Medium)* — require minimum bass energy and configurable threshold before firing beat triggers
+- [ ] **Time-averaging filter for beat detection (tightly coupled to BPM)** *(Medium)* — smooth/gate beat triggers around the active BPM beat interval / phase window to reject off-beat double triggers and jitter
 - [ ] **Energy/bass strength effect on effect speed** *(Medium)*
 - [ ] **Energy effect on colors** *(Medium)*
 - [ ] **Audio Auto-Gain (AGC) tuning** *(Medium · needs live audio testing)* — live AGC scale / `mel_gain` / `volume` readouts (`#agcReadout`) and `_breakdown_hold` freeze implemented; tuning during live transitions remains open
@@ -64,3 +64,4 @@
 - [x] Autogain settings / gain settings
 - [x] Envelope-Driven Drop & Breakdown Detector (`AudioAnalysisSource._update_energy_envelope`, AGC `_breakdown_hold` freeze, `GraphUpdateEvent` telemetry, `TubeEffectBase` breakdown damping / drop accent, `#stEnergyPill` HUD)
 - [x] Startup & device auto-reconnect (`async_initialize_devices` non-blocking at boot, `auto_reconnect_devices = false` enforced in `NetworkedDevice`/`WLED`/`NativePacketDevice`, non-blocking `thread_executor.shutdown(wait=False, cancel_futures=True)`)
+- [x] Fix first spectrum bar offset in EQ & Spectrum (`audio-eq.js` `drawSpectrum()` left edge aligned to `padL`)

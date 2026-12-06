@@ -15,6 +15,7 @@ const PALETTES = [
   {name:'Lava', colors:['#1c0400','#9a3412','#f97316','#fde047']},
   {name:'Techno White', colors:['#18181b','#52525b','#d4d4d8','#ffffff']},
   {name:'Miami', colors:['#1e1b4b','#ec4899','#f472b6','#2dd4bf']},
+  {name:'Disco', colors:['#7c3aed','#ec4899','#fbbf24','#22d3ee']},
   {name:'Emerald', colors:['#022c22','#047857','#10b981','#a7f3d0']},
   {name:'Police', colors:['#ff001e','#ff3b00','#0044ff','#00a6ff']},
   {name:'Fire & Ice', colors:['#ff2200','#ff7700','#0066ff','#00d9ff']},
@@ -221,8 +222,29 @@ function buildColorPatch(effType, effConfig, colors, opts){
   }
   if(effType === 'tube_fluorescent'){
     patch.base_color = vBase;
+    patch.wave_color = vMid;
+    patch.cathode_color = seq.length >= 3 ? seq[1] : vBody;
     patch.tube_color = vBody;
+    patch.tube_alt_color = seq.length >= 4 ? vMid : vAlt;
+    patch.element_2_color = vFlash2;
     patch.arc_color = vAccent;
+  }
+  if(effType === 'tube_amp_glow'){
+    patch.ember_color = vBase;
+    patch.filament_color = vBody;
+    patch.bloom_color = vAccent;
+    patch.spark_color = vFlash2;
+  }
+  if(effType === 'tube_reese_swell'){
+    patch.base_color = vBase;
+    patch.sub_color = vBody;
+    patch.reese_color = vAccent;
+  }
+  if(effType === 'tube_break_relay'){
+    patch.base_color = vBase;
+    patch.kick_color = vFlash;
+    patch.snare_color = vAccent;
+    patch.hat_color = vFlash2;
   }
   if(effType === 'tube_band_play'){
     const band = String(effConfig?.band || 'lows');
@@ -409,10 +431,19 @@ function buildSpeedPatch(effType, val, baseCfg){
   if(has('roll_speed')){ const v = pick('roll_speed', false); if(v !== null) patch.roll_speed = v; }
   if(has('base_game_speed')){ const v = pick('base_game_speed', false); if(v !== null) patch.base_game_speed = v; }
   if(has('add_speed')){ const v = pick('add_speed', false); if(v !== null) patch.add_speed = v; }
+  if(has('wave_speed')){ const v = pick('wave_speed', false); if(v !== null) patch.wave_speed = v; }
+  if(has('element_2_speed')){ const v = pick('element_2_speed', false); if(v !== null) patch.element_2_speed = v; }
+  if(has('twist_speed')){ const v = pick('twist_speed', false); if(v !== null) patch.twist_speed = v; }
+  if(has('warmup_speed')){ const v = pick('warmup_speed', false); if(v !== null) patch.warmup_speed = v; }
+  if(has('cooldown_speed')){ const v = pick('cooldown_speed', false); if(v !== null) patch.cooldown_speed = v; }
   if(!Object.keys(patch).length){
     if(has('strobe_decay')){ const v = pick('strobe_decay', true); if(v !== null) patch.strobe_decay = v; }
     else if(has('decay')){ const v = pick('decay', true); if(v !== null) patch.decay = v; }
     else if(has('strobe_decay_rate')){ const v = pick('strobe_decay_rate', true); if(v !== null) patch.strobe_decay_rate = v; }
+    else if(has('kick_decay') || has('snare_decay')){
+      if(has('kick_decay')){ const v = pick('kick_decay', true); if(v !== null) patch.kick_decay = v; }
+      if(has('snare_decay')){ const v = pick('snare_decay', true); if(v !== null) patch.snare_decay = v; }
+    }
     else if(has('gradient_roll')){ const v = pick('gradient_roll', false); if(v !== null) patch.gradient_roll = v; }
   }
   return patch;

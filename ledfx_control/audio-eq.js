@@ -818,9 +818,8 @@ function drawSpectrum(){
       }
       const bxArr = new Float32Array(n);
       const bwArr = new Float32Array(n);
-      const halfStepL = n > 1 ? Math.abs(xs[1] - xs[0]) * 0.5 : 8;
       for(let i=0; i<n; i++){
-        const left = i === 0 ? Math.max(padL, xs[0] - halfStepL) : (xs[i-1] + xs[i]) * 0.5;
+        const left = i === 0 ? padL : (xs[i-1] + xs[i]) * 0.5;
         const right = i === n - 1 ? (W - padR) : (xs[i] + xs[i+1]) * 0.5;
         bxArr[i] = left + 0.75;
         bwArr[i] = Math.max(2, right - left - 1.5);
