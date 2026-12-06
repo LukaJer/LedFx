@@ -1,7 +1,10 @@
 import logging
+import math
 import random
+from typing import ClassVar, Literal
 
 import numpy as np
+from PIL import Image, ImageDraw
 from pydantic import Field
 
 from ledfx.configuration.fields import CoercedFloat, CoercedInt, Gradient
@@ -13,105 +16,52 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class Line:
-    """
-    The Line class represents a line in the digital rain effect.
+    """Single falling/rising digital rain drop with sub-pixel NumPy rendering."""
 
-    Attributes:
-        nx (float): The normalized x-coordinate of the line.
-        ny (float): The normalized y-coordinate of the line.
-        color (nparray): The color of the line in RGB format
-        speed (float): speed modifier from normal
-        tail (float): The length of the line's tail.
-        offset (float): The offset of the beat pulse
-        impulse_index (int): The index into the bass, mid, high array.
-
-    Methods:
-        update(run_seconds: float, passed: float, tail: float, impulse: list): Updates the line's position.
-        draw(draw, image, width, beat_osc): Draws the line on the image.
-    """
-
-    def __init__(self, nx, color, offset, speed, fade_multipliers, line_width, segment):
+    def __init__(
+        self,
+        nx: float,
+        color: np.ndarray,
+        head_color: np.ndarray,
+        offset: float,
+        speed: float,
+        direction: int,
+    ) -> None:
         self.nx = nx
-        self.ny = 0
+        self.ny = 0.0 if direction >= 0 else 1.0
         self.color = color
-        # per line modifyer on speed, norm 1.0
+        self.head_color = head_color
         self.speed = speed
         self.tail = 0.5
         self.offset = offset
-        self.impulse_index = int(offset * 3)
-        self.fade_multipliers = fade_multipliers
-        self.num_segments = len(fade_multipliers)
-        self.line_width = line_width
-        self.segment = segment
+        self.impulse_index = int(offset * 3) % 3
+        self.direction = direction
 
-    def update(self, run_seconds, passed, tail, impulse):
-        ###
-        # Update the line's position
-        #
-        # Args:
-        #   run_seconds (float): The number of seconds for a line to run from top to bottom.
-        #   passed (float): The number of seconds since the last update.
-        #   tail (float): The length of the line's tail.
-        #   impulse (list): The impulse array from the audio data.
-        #
-        # Returns:
-        #   bool: True if the line is still visible, False otherwise.
-        ###
-
-        # calculate how much to move
-        movement = passed / run_seconds * (1 + impulse[self.impulse_index])
-        self.tail = tail
-        # adjust for the code lines own speed
-        self.ny += movement * self.speed
-        return self.ny <= (1 + self.tail)
-
-    def draw(self, draw, image, beat_osc):
-        ###
-        # Draw the line on the image
-        #
-        # Args:
-        #   draw: The ImageDraw object to draw on.
-        #   image: The image to draw on.
-        #   beat_osc: The beat oscillator value.
-        ###
-
-        x = int(self.nx * image.width)
-        y = int(self.ny * image.height)
-
-        # Only render tail if segment > 0 (guards against degenerate geometry)
-        if self.segment > 0:
-            for i in range(self.num_segments):
-                y_start = int(y - (self.line_width - 1) - self.segment * i)
-                y_end = int(y_start - self.segment)
-
-                # Use pre-calculated fade and convert once
-                faded_color = (self.color * self.fade_multipliers[i]).astype(np.uint8)
-
-                draw.line(
-                    (x, y_start, x, y_end),
-                    width=self.line_width,
-                    fill=tuple(faded_color),
-                )
-
-        beat_roll = beat_osc + self.offset
-        beat_roll = beat_roll - np.floor(beat_roll)
-
-        # Pre-calculate white color with beat
-        head_color = (
-            np.array([255, 255, 255], dtype=np.float32) * (0.5 + beat_roll * 0.5)
-        ).astype(np.uint8)
-
-        draw.line(
-            (x, int(y), x, int(y - (self.line_width - 1))),
-            width=self.line_width,
-            fill=tuple(head_color),
+    def update(
+        self,
+        run_seconds: float,
+        passed: float,
+        tail: float,
+        impulse: list[float],
+        burst_boost: float,
+    ) -> bool:
+        band_lvl = float(np.clip(impulse[self.impulse_index], 0.0, 2.5))
+        movement = (
+            passed
+            / max(0.2, run_seconds)
+            * (0.45 + 0.95 * band_lvl + 0.75 * burst_boost)
         )
+        self.tail = tail
+        self.ny += self.direction * movement * self.speed
+        if self.direction >= 0:
+            return self.ny <= (1.0 + self.tail + 0.25)
+        return self.ny >= -(self.tail + 0.25)
 
 
 class DigitalRain2d(Twod, GradientEffect):
     NAME = "Digital Rain"
     CATEGORY = "Matrix"
-    # add keys you want hidden or in advanced here
+    RESTART_ON_COLOR_CHANGE: ClassVar[bool] = False
     HIDDEN_KEYS = Twod.HIDDEN_KEYS + ["gradient_roll"]
     ADVANCED_KEYS = Twod.ADVANCED_KEYS + ["tail_segments", "impulse_decay"]
 
@@ -129,12 +79,18 @@ class DigitalRain2d(Twod, GradientEffect):
         add_speed: CoercedFloat = Field(
             30.0, description="Number of code lines to add per second", ge=0.1, le=30.0
         )
+        element_size: CoercedInt = Field(
+            1,
+            description="Pixel size of each raindrop head & column width (ideal for small matrices)",
+            ge=1,
+            le=6,
+        )
         width: CoercedInt = Field(
-            1, description="Width of code lines as % of matrix", ge=1, le=30
+            1, description="Extra width of code lines as % of matrix", ge=1, le=30
         )
         run_seconds: CoercedFloat = Field(
             2.0,
-            description="Minimum number of seconds for a code line to run from top to bottom",
+            description="Minimum number of seconds for a code line to run across the matrix",
             ge=1,
             le=10.0,
         )
@@ -142,7 +98,18 @@ class DigitalRain2d(Twod, GradientEffect):
             67, description="Code line tail length as a % of the matrix", ge=1, le=100
         )
         tail_segments: CoercedInt = Field(
-            10, description="Number of tail segments", ge=2, le=30
+            10,
+            description="Tail step quantization (lower = stepped segments, higher = smooth fade)",
+            ge=2,
+            le=30,
+        )
+        direction: Literal["down", "up", "alternate"] = Field(
+            "down",
+            description="Travel direction of raindrops",
+        )
+        white_head: bool = Field(
+            False,
+            description="Use pure white heads instead of gradient-tinted heads",
         )
         impulse_decay: CoercedFloat = Field(
             0.01,
@@ -159,13 +126,15 @@ class DigitalRain2d(Twod, GradientEffect):
     def __init__(self, ledfx, config):
         super().__init__(ledfx, config)
         self.bar = 0
-        self.lines = []
+        self.lines: list[Line] = []
         self.beat_osc = 0.0
-        self.impulse = [0, 0, 0]
+        self.impulse = [0.0, 0.0, 0.0]
+        self._onset_flash = 0.0
+        self._onset_burst = False
+        self._alt_toggle = False
 
     def config_updated(self, config):
         super().config_updated(config)
-        # copy over your configs here into variables
         self.add_speed = self.config.add_speed
         self.last_added = 0.0
         self.width = self.config.width
@@ -176,95 +145,185 @@ class DigitalRain2d(Twod, GradientEffect):
         self.lows_impulse_filter = self.create_filter(
             alpha_decay=self.config.impulse_decay, alpha_rise=0.99
         )
-
         self.mids_impulse_filter = self.create_filter(
             alpha_decay=self.config.impulse_decay, alpha_rise=0.99
         )
-
         self.high_impulse_filter = self.create_filter(
             alpha_decay=self.config.impulse_decay, alpha_rise=0.99
         )
 
-        self.lows_impulse = 0
-        self.mids_impulse = 0
-        self.high_impulse = 0
+        self.lows_impulse = 0.0
+        self.mids_impulse = 0.0
+        self.high_impulse = 0.0
+        self._onset_flash = 0.0
+        self._onset_burst = False
 
     def do_once(self):
         super().do_once()
         self.count = max(1, int(self.config.count * self.r_width))
-        # Pre-calculate fade multipliers for line tail segments based on config
-        num_segments = max(2, self.config.tail_segments)
-        self.fade_multipliers = np.array(
-            [1.0 - i / (num_segments - 1) for i in range(num_segments)]
-        )
-
-        # Pre-calculate line geometry based on current dimensions
-        self.line_width = max(1, int(self.r_width * (self.config.width / 100.0)))
-        tail_length = int(self.r_height * (self.config.tail / 100.0))
-        self.tail_pixels = tail_length - self.line_width
-
-        # Calculate segment size for tail rendering (guard against degenerate geometry)
-        if self.tail_pixels > 0:
-            self.segment = self.tail_pixels / num_segments
-        else:
-            self.segment = 0  # Skip tail rendering when tail is too short
+        elem = max(1, int(self.config.element_size))
+        pct_w = max(1, round(self.r_width * (self.config.width / 100.0)))
+        self.line_width = min(max(1, self.r_width), max(elem, pct_w))
+        self.head_len = min(max(1, self.r_height), elem)
 
     def audio_data_updated(self, data):
-        # Grab your audio input here, such as bar oscillator
         self.beat_osc = data.beat_oscillator()
 
-        self.lows_impulse = self.lows_impulse_filter.update(
-            data.lows_power(filtered=False) * self.multiplier
-        )
-        self.mids_impulse = self.mids_impulse_filter.update(
-            data.mids_power(filtered=False) * self.multiplier
-        )
-        self.high_impulse = self.high_impulse_filter.update(
-            data.high_power(filtered=False) * self.multiplier
-        )
+        low_val = float(np.max(data.lows_power(filtered=False)))
+        mid_val = float(np.max(data.mids_power(filtered=False)))
+        high_val = float(np.max(data.high_power(filtered=False)))
+        mult = float(self.multiplier)
+
+        self.lows_impulse = float(self.lows_impulse_filter.update(low_val * mult))
+        self.mids_impulse = float(self.mids_impulse_filter.update(mid_val * mult))
+        self.high_impulse = float(self.high_impulse_filter.update(high_val * mult))
         self.impulse = [
             self.lows_impulse,
             self.mids_impulse,
             self.high_impulse,
         ]
+        if mult > 0.0:
+            onset = bool(data.onset())
+            beat_fn = getattr(data, "volume_beat_now", None)
+            vol_beat = bool(beat_fn()) if callable(beat_fn) else False
+            if onset or vol_beat:
+                self._onset_flash = 1.0
+                self._onset_burst = True
 
-    def add_line(self):
-        ###
-        # Add a new code line to the matrix
-        # let off screen deal with line removal
-        ###
-
-        if len(self.lines) < self.count:
-            line_random = random.random()
-            color = self.get_gradient_color(line_random)
-            self.lines.append(
-                Line(
-                    random.random(),
-                    color,
-                    line_random,
-                    0.1 + line_random * 0.9,
-                    self.fade_multipliers,
-                    self.line_width,
-                    self.segment,
-                )
+    def add_line(self) -> None:
+        if len(self.lines) >= self.count:
+            return
+        line_random = random.random()
+        color = np.asarray(self.get_gradient_color(line_random), dtype=np.float64)
+        if self.config.white_head:
+            head_color = np.array([255.0, 255.0, 255.0], dtype=np.float64)
+        else:
+            # Tint head toward the bright end of the gradient instead of pure white
+            tip = np.asarray(
+                self.get_gradient_color(min(1.0, 0.72 + 0.28 * line_random)),
+                dtype=np.float64,
             )
+            head_color = np.clip(tip * 1.28, 0.0, 255.0)
+
+        dir_mode = str(self.config.direction)
+        if dir_mode == "up":
+            direction = -1
+        elif dir_mode == "alternate":
+            self._alt_toggle = not self._alt_toggle
+            direction = 1 if self._alt_toggle else -1
+        else:
+            direction = 1
+
+        self.lines.append(
+            Line(
+                random.random(),
+                color,
+                head_color,
+                line_random,
+                0.25 + line_random * 0.75,
+                direction,
+            )
+        )
 
     def draw(self):
         if self.test:
             self.draw_test(self.m_draw)
 
+        self._onset_flash *= 0.84 ** (max(0.001, self.passed) * 24.0)
+        if self._onset_flash < 1e-3:
+            self._onset_flash = 0.0
+
+        reactive = float(self.multiplier) > 0.0
+        energy = min(1.5, max(self.impulse) * 0.45) if reactive else 1.0
+        eff_add_speed = (
+            max(0.5, self.add_speed * (0.25 + 0.95 * energy))
+            if reactive
+            else self.add_speed
+        )
+
         self.last_added += self.passed
-        while self.last_added >= 1.0 / self.add_speed:
-            self.last_added -= 1.0 / self.add_speed
+        while self.last_added >= 1.0 / eff_add_speed:
+            self.last_added -= 1.0 / eff_add_speed
             self.add_line()
 
-        # Filter out dead lines in one pass instead of removing during iteration
+        if self._onset_burst:
+            self._onset_burst = False
+            for _ in range(max(1, int(self.r_width * 0.25))):
+                self.add_line()
+
         self.lines = [
             line
             for line in self.lines
-            if line.update(self.run_seconds, self.passed, self.tail, self.impulse)
+            if line.update(
+                self.run_seconds,
+                self.passed,
+                self.tail,
+                self.impulse,
+                self._onset_flash if reactive else 0.0,
+            )
         ]
 
-        # Draw all remaining lines
+        w = max(1, int(self.r_width))
+        h = max(1, int(self.r_height))
+        buf = np.zeros((h, w, 3), dtype=np.float64)
+        y_coords = np.arange(h, dtype=np.float64)
+        tail_px = max(0.5, self.tail * h)
+        n_segs = max(2, int(self.config.tail_segments))
+        lw = max(1, int(self.line_width))
+        hl = max(1, int(self.head_len))
+
         for line in self.lines:
-            line.draw(self.m_draw, self.matrix, self.beat_osc)
+            if reactive:
+                band_val = min(
+                    1.2, max(0.0, float(self.impulse[line.impulse_index]) * 0.35)
+                )
+                gain = min(1.3, 0.22 + 0.72 * band_val + 0.4 * self._onset_flash)
+            else:
+                gain = 1.0
+
+            x0 = int(line.nx * max(0, w - lw))
+            x1 = min(w, x0 + lw)
+            head_y = line.ny * max(1, h - 1)
+
+            # Signed distance behind the head along travel direction
+            behind = (
+                (head_y - y_coords)
+                if line.direction >= 0
+                else (y_coords - head_y)
+            )
+
+            # Head block (hl pixels long)
+            head_w = np.clip(1.0 - np.maximum(0.0, behind - (hl - 1)) * 0.8, 0.0, 1.0)
+            head_w = np.where(behind >= -0.45, head_w, 0.0)
+            # Soften leading edge
+            lead = np.where(behind < 0.0, np.clip(1.0 + behind * 2.0, 0.0, 1.0), 1.0)
+            head_w *= lead
+
+            # Tail behind the head block, quantized to tail_segments for crisp digital steps
+            tail_dist = behind - (hl - 0.5)
+            in_tail = (tail_dist > 0.0) & (tail_dist <= tail_px)
+            frac = np.clip(tail_dist / tail_px, 0.0, 1.0)
+            if n_segs < 24:
+                frac = np.floor(frac * n_segs) / float(n_segs)
+            tail_w = np.where(in_tail, np.maximum(0.0, 1.0 - frac), 0.0)
+
+            beat_roll = self.beat_osc + line.offset
+            beat_roll = beat_roll - math.floor(beat_roll)
+            head_mul = (0.55 + 0.45 * beat_roll) * gain
+
+            if np.any(tail_w > 0.0):
+                t_rgb = (
+                    tail_w[:, None, None]
+                    * (line.color[None, None, :] * gain)
+                )
+                buf[:, x0:x1, :] = np.maximum(buf[:, x0:x1, :], t_rgb)
+
+            if np.any(head_w > 0.0):
+                h_rgb = (
+                    head_w[:, None, None]
+                    * (line.head_color[None, None, :] * head_mul)
+                )
+                buf[:, x0:x1, :] = np.maximum(buf[:, x0:x1, :], h_rgb)
+
+        self.matrix = Image.fromarray(np.clip(buf, 0.0, 255.0).astype(np.uint8), "RGB")
+        self.m_draw = ImageDraw.Draw(self.matrix)
