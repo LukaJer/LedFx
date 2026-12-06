@@ -27,6 +27,7 @@
 - [ ] **Setups (Multi-Zone Choreography)** *(Extreme)* — combine multiple Layouts with whole-rig effects spanning all tubes
 
 ## Audio, BPM & Effects
+- [ ] **Bass Gate target setting (Bass only vs. Beat + Bass)** *(Low)* — add a selector in `Beat Gate & Timing` (`beat_gate_target`) to choose whether the gate dampens only `bass` or both `beat` and `bass`
 - [ ] **Time-averaging filter for beat detection (tightly coupled to BPM)** *(Medium)* — smooth/gate beat triggers around the active BPM beat interval / phase window to reject off-beat double triggers and jitter
 - [ ] **Energy/bass strength effect on effect speed** *(Medium)*
 - [ ] **Energy effect on colors** *(Medium)*

@@ -427,7 +427,7 @@ function updateSpectrumData(mel, freqs, telemetry){
   const hasValidFreqs = Boolean(specFreqs && specFreqs.length === mel.length);
   if(specPeaks.length !== mel.length) specPeaks = new Array(mel.length).fill(0);
   for(let i=0; i<mel.length; i++){
-    const norm = Math.min(1, Math.max(0, mel[i] / runMax));
+    const norm = Math.min(1, Math.max(0, mel[i]));
     specPeaks[i] = Math.max(specPeaks[i] * 0.985, norm);
   }
   const bMin = eqState.beat_min_freq || 20, bMax = eqState.beat_max_freq || 100;
@@ -435,8 +435,8 @@ function updateSpectrumData(mel, freqs, telemetry){
   for(let i=0; i<mel.length; i++){
     const f = (hasValidFreqs && specFreqs[i]) ? specFreqs[i] : 20 * Math.pow(800, i / Math.max(1, mel.length - 1));
     if(f >= bMin && f <= bMax){
-      const rawV = Math.max(0, mel[i]);
-      bSum += Math.min(1, rawV / runMax);
+      const rawV = Math.min(1, Math.max(0, mel[i]));
+      bSum += rawV;
       if(rawV > bRawPeak) bRawPeak = rawV;
       bCnt++;
     }
@@ -719,7 +719,7 @@ function drawSpectrum(){
   const ctx = canvas.getContext('2d');
   ctx.save();
   ctx.scale(dpr, dpr);
-  const padL = 8, padR = 8, padT = 26, padB = 24;
+  const padL = 8, padR = 8, padT = 22, padB = 42;
   const plotW = W - padL - padR, plotH = H - padT - padB;
 
   ctx.clearRect(0, 0, W, H);
@@ -737,9 +737,9 @@ function drawSpectrum(){
   const beatMax = eqState.beat_max_freq || 100;
   const beatAlpha = (0.12 + beatPulse * 0.24).toFixed(3);
   const bandZones = [
-    { label: 'BASS', lo: minFreq, hi: bassMax, fill: 'rgba(240,163,54,0.10)', stroke: 'rgba(240,163,54,0.70)', text: '#fcd34d', leftHandleIdx: 2, rightHandleIdx: 3, track: 'top', labelLo: (beatMax > minFreq && beatMax < bassMax - 30) ? beatMax : minFreq },
-    { label: 'MID',  lo: bassMax, hi: midMax,  fill: 'rgba(69,212,131,0.07)', stroke: 'rgba(69,212,131,0.70)', text: '#6ee7b7', rightHandleIdx: 4, track: 'top' },
-    { label: 'HIGH', lo: midMax,  hi: highMax, fill: 'rgba(56,189,248,0.07)', stroke: 'rgba(56,189,248,0.70)', text: '#7dd3fc', rightHandleIdx: 5, track: 'top' },
+    { label: 'BASS', lo: minFreq, hi: bassMax, fill: 'rgba(240,163,54,0.10)', stroke: 'rgba(240,163,54,0.70)', text: '#fcd34d', leftHandleIdx: 2, rightHandleIdx: 3, track: 'below' },
+    { label: 'MID',  lo: bassMax, hi: midMax,  fill: 'rgba(69,212,131,0.07)', stroke: 'rgba(69,212,131,0.70)', text: '#6ee7b7', rightHandleIdx: 4, track: 'below' },
+    { label: 'HIGH', lo: midMax,  hi: highMax, fill: 'rgba(56,189,248,0.07)', stroke: 'rgba(56,189,248,0.70)', text: '#7dd3fc', rightHandleIdx: 5, track: 'below' },
     { label: 'BEAT', lo: beatMin, hi: beatMax, fill: `rgba(244,63,94,${beatAlpha})`, stroke: `rgba(244,63,94,${(0.75 + beatPulse * 0.25).toFixed(2)})`, text: '#fda4af', leftHandleIdx: 0, rightHandleIdx: 1, track: 'bottom', isBeat: true },
   ];
   const n = specMel.length;
@@ -749,16 +749,17 @@ function drawSpectrum(){
     let sum = 0, cnt = 0;
     for(let i=0; i<n; i++){
       const f = (hasFreqs && specFreqs[i]) ? specFreqs[i] : minHz * Math.pow(maxHz / minHz, i / Math.max(1, n - 1));
-      if(f >= lo && f <= hi){ sum += Math.min(1, Math.max(0, specMel[i] / runMax)); cnt++; }
+      if(f >= lo && f <= hi){ sum += Math.min(1, Math.max(0, specMel[i])); cnt++; }
     }
     return cnt ? Math.round((sum / cnt) * 100) : 0;
   };
   const drawHandle = (hz, hIdx, stroke, text, track) => {
     const hx = xForHz(hz);
     const active = dragZoneIdx === hIdx || hoverZoneIdx === hIdx;
+    const isBelow = track === 'below';
     const isBottom = track === 'bottom';
-    const dotY = isBottom ? (padT + plotH - 2) : (padT + 2);
-    const lblY = isBottom ? (padT + plotH - 11) : (padT + 14);
+    const dotY = isBelow ? (padT + plotH + 4) : (isBottom ? (padT + plotH - 2) : (padT + 2));
+    const lblY = isBelow ? (padT + plotH + 17) : (isBottom ? (padT + plotH - 11) : (padT + 14));
     ctx.save();
     ctx.setLineDash([4, 3]);
     ctx.strokeStyle = active ? '#ffffff' : stroke;
@@ -782,8 +783,7 @@ function drawSpectrum(){
       ctx.fillRect(x0, padT, zw, plotH);
       if(bz.isBeat){
         const thr = Math.max(0.05, Math.min(1, eqState.beat_threshold ?? 0.5));
-        const thrNorm = Math.min(1, thr / Math.max(runMax, 0.0001));
-        const thrY = padT + plotH * (1 - thrNorm);
+        const thrY = padT + plotH * (1 - thr);
         ctx.save();
         ctx.setLineDash([5, 3]);
         ctx.strokeStyle = beatPulse > 0.25 ? '#ffffff' : 'rgba(253,164,175,0.92)';
@@ -815,7 +815,8 @@ function drawSpectrum(){
       ctx.fillStyle = bz.text;
       ctx.font = 'bold 10px system-ui,sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(lzw > 58 ? `${bz.label}${pulseDot} ${pct}%` : `${bz.label}${pulseDot}`, lx0 + (x1 - lx0) * 0.5, 14);
+      const labelY = bz.isBeat ? 14 : (padT + plotH + 31);
+      ctx.fillText(lzw > 58 ? `${bz.label}${pulseDot} ${pct}%` : `${bz.label}${pulseDot}`, lx0 + (x1 - lx0) * 0.5, labelY);
     }
     if(bz.leftHandleIdx !== undefined) drawHandle(bz.lo, bz.leftHandleIdx, bz.stroke, bz.text, bz.track);
     if(bz.rightHandleIdx !== undefined) drawHandle(bz.hi, bz.rightHandleIdx, bz.stroke, bz.text, bz.track);
@@ -832,7 +833,7 @@ function drawSpectrum(){
     ctx.font = 'bold 10px ui-monospace,monospace';
     const tw = ctx.measureText(txt).width + 14;
     const tx = Math.min(W - tw - 6, Math.max(6, hx - tw * 0.5));
-    const ty = activeIdx <= 1 ? (padT + plotH - 36) : (padT + 20);
+    const ty = activeIdx <= 1 ? (padT + plotH - 36) : (padT + plotH - 22);
     ctx.fillStyle = 'rgba(15,23,42,0.92)';
     ctx.strokeStyle = hColors[activeIdx];
     ctx.lineWidth = 1;
@@ -896,7 +897,7 @@ function drawSpectrum(){
     const { bx: bxArr, bw: bwArr } = specGeom;
     ctx.fillStyle = specBarGrad;
     for(let i=0; i<n; i++){
-      const norm = Math.min(1, Math.max(0, specMel[i] / runMax));
+      const norm = Math.min(1, Math.max(0, specMel[i]));
       const bh = norm * plotH;
       ctx.fillRect(bxArr[i], padT + plotH - bh, bwArr[i], bh);
     }
