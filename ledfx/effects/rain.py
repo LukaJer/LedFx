@@ -41,11 +41,14 @@ class RainAudioEffect(AudioReactiveEffect):
         raindrop_animation: Annotated[str, OneOf(DROPLET_NAMES)] = Field(
             "Ripple", description="Droplet animation style"
         )
+        speed: CoercedFloat = Field(
+            1.0, description="Droplet animation speed", ge=0.05, le=2.0
+        )
 
     config = TypedConfig(Config)
 
     def on_activate(self, pixel_count):
-        self.drop_frames = np.zeros(self.pixel_count, dtype=int)
+        self.drop_frames = np.zeros(self.pixel_count, dtype=float)
         self.drop_colors = np.zeros((3, self.pixel_count))
         self.pulse_pixels = np.zeros((self.pixel_count, 3))
 
@@ -71,10 +74,10 @@ class RainAudioEffect(AudioReactiveEffect):
     def update_drop_frames(self):
         # Set any drops at final frame back to 0 and remove color data
         finished_drops = self.drop_frames >= self.n_frames - 1
-        self.drop_frames[finished_drops] = 0
+        self.drop_frames[finished_drops] = 0.0
         self.drop_colors[:, finished_drops] = 0
-        # Add one to any running frames
-        self.drop_frames[self.drop_frames > 0] += 1
+        # Advance running frames by configured speed
+        self.drop_frames[self.drop_frames > 0] += self.config.speed
 
     def render(self):
         """
@@ -86,11 +89,20 @@ class RainAudioEffect(AudioReactiveEffect):
         drop_indices = np.flatnonzero(self.drop_frames)
         # TODO vectorize this to remove for loop
         for index in drop_indices:
-            if self.drop_frames[index] >= len(self.drop_animation):
+            frame_pos = self.drop_frames[index]
+            frame_idx = int(frame_pos)
+            if frame_idx >= len(self.drop_animation):
                 continue
+            frac = frame_pos - frame_idx
+            if frac > 0.0 and frame_idx + 1 < len(self.drop_animation):
+                drop_frame = (
+                    self.drop_animation[frame_idx] * (1.0 - frac)
+                    + self.drop_animation[frame_idx + 1] * frac
+                )
+            else:
+                drop_frame = self.drop_animation[frame_idx]
             colored_frame = [
-                self.drop_animation[self.drop_frames[index]]
-                * self.drop_colors[color, index]
+                drop_frame * self.drop_colors[color, index]
                 for color in range(3)
             ]
             overlaid_frames[:, index : index + self.frame_width] += colored_frame

@@ -494,6 +494,32 @@
     </div>
     <div class="status" id="specZonesHint" style="margin-top:6px;font-size:11px">Drag any vertical dashed line on the spectrum to adjust Min Freq and Bass / Mid / High zone cutoffs.</div>
   </div>
+  <div class="section" id="beatGateSec">
+    <div class="row2" style="margin:0 0 8px;justify-content:space-between">
+      <h2 style="margin:0">Beat Gate &amp; Timing</h2>
+      <span class="status" style="font-size:11px">Beat threshold, breakdown damping &amp; future BPM-coupled averaging</span>
+    </div>
+    <div class="audio-strip audio-gain-strip" style="margin-bottom:0">
+      <div class="audio-ctrl">
+        <button type="button" class="tgl on" id="audioBeatBassGateBtn" style="padding:4px 9px;font-size:11px;white-space:nowrap" title="Gate beat triggers and dampen bass/lows power when no beat is present">Bass Gate ON</button>
+      </div>
+      <div class="audio-ctrl">
+        <span class="ac-lbl">Beat Thresh</span>
+        <input type="range" id="audioBeatThreshSlider" min="0.05" max="1.0" step="0.05" value="0.5" title="Minimum beat amplitude/contrast threshold (higher = stricter; shown as THR line on spectrum)">
+        <span class="ac-val" id="audioBeatThreshVal">0.50</span>
+      </div>
+      <div class="audio-ctrl">
+        <span class="ac-lbl">Gate Delay</span>
+        <input type="range" id="audioBeatGateDelaySlider" min="0" max="15" step="0.5" value="5" title="Seconds without a beat before the bass gate kicks in">
+        <span class="ac-val" id="audioBeatGateDelayVal">5.0s</span>
+      </div>
+      <div class="audio-ctrl">
+        <span class="ac-lbl">Gate Level</span>
+        <input type="range" id="audioBeatGateDampenSlider" min="0" max="1" step="0.05" value="0.2" title="Remaining bass/beat level when gated (0% = mute, 100% = no damping)">
+        <span class="ac-val" id="audioBeatGateDampenVal">20%</span>
+      </div>
+    </div>
+  </div>
   <div class="section">
     <div class="eq-bar">
       <div class="row2" style="margin:0">

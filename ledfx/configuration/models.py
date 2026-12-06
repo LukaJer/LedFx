@@ -198,6 +198,28 @@ class AudioAnalysisConfig(LedFxModel):
     beat_max_freq: CoercedInt = Field(
         100, ge=30, le=10000, description="Maximum frequency (Hz) for volume-based beat detection"
     )
+    beat_threshold: CoercedFloat = Field(
+        0.5,
+        ge=0.05,
+        le=1.0,
+        description="Minimum beat amplitude/contrast threshold to trigger a beat (higher = stricter)",
+    )
+    beat_bass_gate: bool = Field(
+        True,
+        description="Gate beat triggers and bass/lows power when no real bass is present (quiet parts & breakdowns)",
+    )
+    beat_gate_delay: CoercedFloat = Field(
+        5.0,
+        ge=0.0,
+        le=30.0,
+        description="Seconds without a detected beat before the bass gate kicks in",
+    )
+    beat_gate_dampen: CoercedFloat = Field(
+        0.2,
+        ge=0.0,
+        le=1.0,
+        description="Remaining bass/beat power multiplier when the bass gate is active (0 = mute, 1 = no damping)",
+    )
 
 
 # Frozen: LedFxConfig and the live audio/melbank objects share these instances,

@@ -1321,6 +1321,8 @@ class AudioAnalysisSource(AudioInputSource):
         self._drop_cooldown_until: float = 0.0
         self._energy_last_ts: float = time.monotonic()
         self._bass_ratio: float = 1.0
+        self._bass_energy_raw: float = 0.0
+        self._last_beat_ts: float = 0.0
         self._breakdown_hold = False
 
     def _get_energy_lock(self) -> contextlib.AbstractContextManager[object]:
@@ -1550,12 +1552,23 @@ class AudioAnalysisSource(AudioInputSource):
 
         self.beat_power_history.appendleft(beat_power)
 
+        beat_thresh = float(getattr(self._config, "beat_threshold", self.beat_min_amplitude))
+        if getattr(self._config, "beat_bass_gate", True):
+            vol = self.volume(filtered=True)
+            min_bass_floor = 0.015 * (beat_thresh / 0.5)
+            with self._get_energy_lock():
+                has_real_bass = self._bass_energy_raw >= min_bass_floor
+            if vol is None or vol <= self._config.min_volume or not has_real_bass:
+                return False
+
         if (
             difference >= self.beat_min_percent_diff
-            and melbank_max >= self.beat_min_amplitude
+            and melbank_max >= beat_thresh
             and time_now - self.beat_prev_time > self.beat_min_time_since
         ):
             self.beat_prev_time = time_now
+            with self._get_energy_lock():
+                self._last_beat_ts = time.monotonic()
             return True
         else:
             return False
@@ -1582,6 +1595,7 @@ class AudioAnalysisSource(AudioInputSource):
                 if mg is not None:
                     mel_gain = max(1e-6, float(mg))
             bass = (float(np.mean(melbank)) * mel_gain) if len(melbank) > 0 else 0.0
+            self._bass_energy_raw = bass
 
             if vol is None or vol <= self._config.min_volume:
                 self._energy_short *= math.exp(-dt / 1.0)
@@ -1655,6 +1669,25 @@ class AudioAnalysisSource(AudioInputSource):
         with self._get_energy_lock():
             return round(float(self._bass_ratio), 2)
 
+    def bass_present(self) -> bool:
+        """Return True when real bass/beat is present (gate kicks in after beat_gate_delay without a beat)."""
+        vol = self.volume(filtered=True)
+        if vol is None or vol <= self._config.min_volume:
+            return False
+        beat_thresh = float(getattr(self._config, "beat_threshold", 0.5))
+        gate_delay = float(getattr(self._config, "beat_gate_delay", 5.0))
+        min_bass_floor = 0.015 * (beat_thresh / 0.5)
+        now = time.monotonic()
+        with self._get_energy_lock():
+            if gate_delay > 0.0:
+                return (
+                    self._last_beat_ts > 0.0
+                    and (now - self._last_beat_ts) <= gate_delay
+                )
+            if self._energy_state == "breakdown":
+                return False
+            return self._bass_energy_raw >= min_bass_floor
+
     def reset_energy_envelope(self) -> None:
         """Reset short/long bass energy envelopes and drop/breakdown state."""
         with self._get_energy_lock():
@@ -1666,6 +1699,8 @@ class AudioAnalysisSource(AudioInputSource):
             self._drop_cooldown_until = 0.0
             self._energy_last_ts = time.monotonic()
             self._bass_ratio = 1.0
+            self._bass_energy_raw = 0.0
+            self._last_beat_ts = 0.0
             self._breakdown_hold = False
 
     def freq_power(self):
@@ -1695,6 +1730,10 @@ class AudioAnalysisSource(AudioInputSource):
         self.freq_power_raw[3] = (
             np.average(high_slice) if len(high_slice) else 0.0
         )
+        if getattr(self._config, "beat_bass_gate", True) and not self.bass_present():
+            damp = float(getattr(self._config, "beat_gate_dampen", 0.2))
+            self.freq_power_raw[0] *= damp
+            self.freq_power_raw[1] *= damp
         np.minimum(self.freq_power_raw, 1, out=self.freq_power_raw)
         self.freq_power_filter.update(self.freq_power_raw)
 

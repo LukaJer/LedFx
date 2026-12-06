@@ -12,12 +12,13 @@
 - [ ] **Add Gradient Editor to Palette Lab tab** *(Medium)* — bring the interactive multi-stop gradient editor into `#pane-lab` to edit/save custom gradients
 - [ ] **Sync Hits toggle & Master Hits control** *(Medium)* — add a Master Hits strip and a per-layout option to tie layout hits to Master Hits
 - [ ] **Energy / Break / Drop / Queue settings tab** *(Medium)* — dedicated tab to configure Break strip-back targets, Drop boost intensity/extras, and Scene Queue behavior
-- [ ] **Map scenes to Hits (Buildup, Drop, etc.)** *(Medium)* — assign saved scenes to momentary/latched Hit pads for buildup, drop, and custom performance cues
+- [ ] **Map scenes to Hits / Break & Drop (Continuous vs. Hit scenes)** *(Medium)* — distinguish continuous base scenes from momentary/latched Hit scenes, and allow assigning dedicated scenes (likely per-layout, tbd) to **Break** (instead of strip-back) and **Drop** (instead of boost) as well as custom Hit pads; releasing a Hit scene always snaps back to the exact previous continuous scene state (including live palette/speed tweaks)
 - [ ] **Effects of Macros vs Variants (tbd)** *(Medium)* — define how Vibe Macros layer modifications on top of Variants
 - [ ] **Support for APC40 controller (WebMIDI)** *(Medium–High)* — map Akai APC40 pads, faders, and knobs via browser WebMIDI (`navigator.requestMIDIAccess()`)
 - [ ] **Separate Palette / Speed / Brightness controls per layer (Main, Background, Flash)** *(High)* — independent controls for Main elements, Background (`background_color`, `background_brightness`, `bg_reactive_*`), and Flash/Beat (`beat_flash`, `flash_color`, `strobe_color`, `sparks_color`, `hit_color`)
 
 ## Scenes, Layouts & Setups
+- [ ] **Merge similar scenes (consolidate energy-only duplicates)** *(Low–Medium)* — audit `config/config.json` scenes that mainly differ in speed/intensity and merge them into cleaner base scenes now that Master Energy handles Chill/Groove/Peak scaling
 - [ ] **Finish Virtuals & Tubes redesign (WIP)** *(Medium)* — Virtuals/Tubes subtab split, Graphical Stage Grid physical layout view with per-virtual `Flip Y`/`Flip X` toggles, and tube/segment order indicators
 - [ ] **Scene Images / Icons** *(Low–Medium)* — optional icons or thumbnails on scene tiles
 - [ ] **Improve Layouts tab** *(Medium)* — remaining polish beyond Edit-mode delete & all-tubes selection
@@ -26,7 +27,6 @@
 - [ ] **Setups (Multi-Zone Choreography)** *(Extreme)* — combine multiple Layouts with whole-rig effects spanning all tubes
 
 ## Audio, BPM & Effects
-- [ ] **Beat detection threshold & Beat-only-when-Bass-present gate (tbd)** *(Low–Medium)* — require minimum bass energy and configurable threshold before firing beat triggers
 - [ ] **Time-averaging filter for beat detection (tightly coupled to BPM)** *(Medium)* — smooth/gate beat triggers around the active BPM beat interval / phase window to reject off-beat double triggers and jitter
 - [ ] **Energy/bass strength effect on effect speed** *(Medium)*
 - [ ] **Energy effect on colors** *(Medium)*
@@ -66,3 +66,4 @@
 - [x] Tune Speed & Sensitivity sliders + Energy decay scaling (`scaleFromBase` smoothed to 0.35x–2.8x, full movement-speed & sensitivity key audit, Master Energy dial inversely scales `decay`)
 - [x] Energy modifier for ring/bar element count in `tube_beat_flash` (`energy_count_scale` slider scaling `flash_count` / `flash_2_count` on breakdown/drop)
 - [x] Master Energy upgrades + Scene Queue (`hype-drop.js` / `ledfx-control.html`: renamed to Master Energy, 5 parameter toggles `Speed`/`Sens`/`Decay`/`Bri`/`Elements`, momentary + latchable **Break** strip-back, momentary **Drop** that fires queued scene or boosts current scene while held, Shift+click/right-click scene queueing with color-swatch preview bar)
+- [x] Beat detection threshold & Bass/Break gate (`beat_threshold` + `beat_bass_gate` in `AudioAnalysisConfig` / `AudioAnalysisSource.bass_present()`, gating `volume_beat_now()`, `beat_power()`, `bass_power()`, and `lows_power()` during quiet parts & breakdowns, with `Beat Thresh` slider & `Bass Gate` toggle in EQ & Spectrum)

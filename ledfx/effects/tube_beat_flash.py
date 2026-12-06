@@ -41,6 +41,12 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             "bass",
             description="Frequency band or beat driving the resting base layer pulse",
         )
+        base_decay: CoercedFloat = Field(
+            0.78,
+            description="Base layer pulse decay (higher = slower fade)",
+            ge=0.1,
+            le=0.98,
+        )
         # Flash 1 (Primary)
         flash_color: Color = Field(
             "#ff7b00", description="Primary flash color on Flash 1 hits"
@@ -204,6 +210,7 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         self._mid = 0.0
         self._high = 0.0
         self._base_beat_env = 0.0
+        self._base_pulse_env = 0.0
         self._low_avg = 0.0
         self._mid_avg = 0.0
         self._high_avg = 0.0
@@ -575,18 +582,28 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
 
         base_bri = float(self.config.base_brightness)
         pulse = float(self.config.base_pulse)
+        base_decay_factor = float(self.config.base_decay) ** (dt * 24.0)
         if pulse > 0.0:
             pulse_src = str(self.config.base_pulse_source)
-            if pulse_src == "mids":
-                pulse_lvl = self._mid
-            elif pulse_src == "highs":
-                pulse_lvl = self._high
-            elif pulse_src == "beat":
+            if pulse_src == "beat":
                 pulse_lvl = self._base_beat_env
             else:
-                pulse_lvl = self._low
+                if pulse_src == "mids":
+                    raw_lvl = self._mid
+                elif pulse_src == "highs":
+                    raw_lvl = self._high
+                else:
+                    raw_lvl = self._low
+                self._base_pulse_env = max(
+                    raw_lvl, self._base_pulse_env * base_decay_factor
+                )
+                if self._base_pulse_env < 1e-3:
+                    self._base_pulse_env = 0.0
+                pulse_lvl = self._base_pulse_env
             base_bri = min(1.0, base_bri + pulse * pulse_lvl)
-        self._base_beat_env *= 0.78 ** (dt * 24.0)
+        else:
+            self._base_pulse_env = 0.0
+        self._base_beat_env *= base_decay_factor
         if self._base_beat_env < 1e-3:
             self._base_beat_env = 0.0
         rest = self._base_rgb * base_bri

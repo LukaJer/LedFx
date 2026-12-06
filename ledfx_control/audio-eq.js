@@ -13,7 +13,7 @@ const EQ_PRESETS = {
   scoop:    {eq_low:6,   eq_low_mid:2,   eq_mid:-6, eq_high_mid:3,  eq_high:6},
   crisp:    {eq_low:0,   eq_low_mid:-2,  eq_mid:0,  eq_high_mid:5,  eq_high:8}
 };
-let eqState = {eq_enabled:false, eq_low:0, eq_low_mid:0, eq_mid:0, eq_high_mid:0, eq_high:0, input_gain:1.0, autogain:false, autogain_target:0.5, autogain_speed:0.5, min_volume:0.2, pitch_method:'yinfft', onset_method:'hfc', pitch_tolerance:0.8, delay_ms:0, beat_min_freq:20, beat_max_freq:100};
+let eqState = {eq_enabled:false, eq_low:0, eq_low_mid:0, eq_mid:0, eq_high_mid:0, eq_high:0, input_gain:1.0, autogain:false, autogain_target:0.5, autogain_speed:0.5, min_volume:0.2, pitch_method:'yinfft', onset_method:'hfc', pitch_tolerance:0.8, delay_ms:0, beat_min_freq:20, beat_max_freq:100, beat_threshold:0.5, beat_bass_gate:true, beat_gate_delay:5.0, beat_gate_dampen:0.2};
 let melbanksState = {max_frequencies:[350, 2000, 15000], min_frequency:20, peak_isolation:0.4, coeffs_type:'matt_mel', samples:24};
 let melbanksSaveTimer = null;
 let eqSaveTimer = null;
@@ -62,6 +62,21 @@ function syncEqUI(){
   const mvSl = $('#audioMinVolSlider'), mvVal = $('#audioMinVolVal');
   if(mvSl) mvSl.value = eqState.min_volume;
   if(mvVal) mvVal.textContent = Number(eqState.min_volume).toFixed(2);
+  const btSl = $('#audioBeatThreshSlider'), btVal = $('#audioBeatThreshVal');
+  if(btSl) btSl.value = eqState.beat_threshold ?? 0.5;
+  if(btVal) btVal.textContent = Number(eqState.beat_threshold ?? 0.5).toFixed(2);
+  const bgBtn = $('#audioBeatBassGateBtn');
+  if(bgBtn){
+    const gateOn = eqState.beat_bass_gate !== false;
+    bgBtn.classList.toggle('on', gateOn);
+    bgBtn.textContent = gateOn ? 'Bass Gate ON' : 'Bass Gate OFF';
+  }
+  const gdSl = $('#audioBeatGateDelaySlider'), gdVal = $('#audioBeatGateDelayVal');
+  if(gdSl) gdSl.value = eqState.beat_gate_delay ?? 5.0;
+  if(gdVal) gdVal.textContent = `${Number(eqState.beat_gate_delay ?? 5.0).toFixed(1)}s`;
+  const gdmSl = $('#audioBeatGateDampenSlider'), gdmVal = $('#audioBeatGateDampenVal');
+  if(gdmSl) gdmSl.value = eqState.beat_gate_dampen ?? 0.2;
+  if(gdmVal) gdmVal.textContent = `${Math.round((eqState.beat_gate_dampen ?? 0.2) * 100)}%`;
   if($('#onsetMethodSel')) $('#onsetMethodSel').value = eqState.onset_method || 'hfc';
   if($('#pitchMethodSel')) $('#pitchMethodSel').value = eqState.pitch_method || 'yinfft';
   if($('#pitchTolSlider')) $('#pitchTolSlider').value = eqState.pitch_tolerance ?? 0.8;
@@ -173,6 +188,10 @@ async function loadAudioConfig(){
     if(!dirtyEqKeys.has('delay_ms') && typeof a.delay_ms === 'number') eqState.delay_ms = a.delay_ms;
     if(!dirtyEqKeys.has('beat_min_freq') && typeof a.beat_min_freq === 'number') eqState.beat_min_freq = a.beat_min_freq;
     if(!dirtyEqKeys.has('beat_max_freq') && typeof a.beat_max_freq === 'number') eqState.beat_max_freq = a.beat_max_freq;
+    if(!dirtyEqKeys.has('beat_threshold') && typeof a.beat_threshold === 'number') eqState.beat_threshold = a.beat_threshold;
+    if(!dirtyEqKeys.has('beat_bass_gate') && typeof a.beat_bass_gate === 'boolean') eqState.beat_bass_gate = a.beat_bass_gate;
+    if(!dirtyEqKeys.has('beat_gate_delay') && typeof a.beat_gate_delay === 'number') eqState.beat_gate_delay = a.beat_gate_delay;
+    if(!dirtyEqKeys.has('beat_gate_dampen') && typeof a.beat_gate_dampen === 'number') eqState.beat_gate_dampen = a.beat_gate_dampen;
     const mb = cfg.melbanks || {};
     if(!dirtyMelbanksKeys.has('max_frequencies') && Array.isArray(mb.max_frequencies) && mb.max_frequencies.length >= 3){
       melbanksState.max_frequencies = mb.max_frequencies.slice(0, 3).map(Number);
@@ -265,6 +284,26 @@ $('#audioMinVolSlider')?.addEventListener('input', e => {
   eqState.min_volume = Number(e.target.value);
   syncEqUI();
   scheduleEqSave('min_volume');
+});
+$('#audioBeatThreshSlider')?.addEventListener('input', e => {
+  eqState.beat_threshold = Number(e.target.value);
+  syncEqUI();
+  scheduleEqSave('beat_threshold');
+});
+$('#audioBeatBassGateBtn')?.addEventListener('click', () => {
+  eqState.beat_bass_gate = !(eqState.beat_bass_gate !== false);
+  syncEqUI();
+  scheduleEqSave('beat_bass_gate');
+});
+$('#audioBeatGateDelaySlider')?.addEventListener('input', e => {
+  eqState.beat_gate_delay = Number(e.target.value);
+  syncEqUI();
+  scheduleEqSave('beat_gate_delay');
+});
+$('#audioBeatGateDampenSlider')?.addEventListener('input', e => {
+  eqState.beat_gate_dampen = Number(e.target.value);
+  syncEqUI();
+  scheduleEqSave('beat_gate_dampen');
 });
 function scheduleMelbanksSave(...keys){
   for(const k of keys) dirtyMelbanksKeys.add(k);
@@ -392,14 +431,20 @@ function updateSpectrumData(mel, freqs, telemetry){
     specPeaks[i] = Math.max(specPeaks[i] * 0.985, norm);
   }
   const bMin = eqState.beat_min_freq || 20, bMax = eqState.beat_max_freq || 100;
-  let bSum = 0, bCnt = 0;
+  let bSum = 0, bCnt = 0, bRawPeak = 0;
   for(let i=0; i<mel.length; i++){
     const f = (hasValidFreqs && specFreqs[i]) ? specFreqs[i] : 20 * Math.pow(800, i / Math.max(1, mel.length - 1));
-    if(f >= bMin && f <= bMax){ bSum += Math.min(1, Math.max(0, mel[i] / runMax)); bCnt++; }
+    if(f >= bMin && f <= bMax){
+      const rawV = Math.max(0, mel[i]);
+      bSum += Math.min(1, rawV / runMax);
+      if(rawV > bRawPeak) bRawPeak = rawV;
+      bCnt++;
+    }
   }
   const bEnergy = bCnt ? (bSum / bCnt) : 0;
+  const beatThr = Math.max(0.05, Math.min(1, eqState.beat_threshold ?? 0.5));
   const now = performance.now();
-  if(bEnergy > 0.08 && bEnergy > beatZoneAvg * 1.45 && (now - lastBeatPulseAt > 120)){
+  if(bRawPeak >= beatThr && bEnergy > beatZoneAvg * 1.45 && (now - lastBeatPulseAt > 120)){
     beatPulse = 1.0;
     lastBeatPulseAt = now;
   }else{
@@ -735,6 +780,27 @@ function drawSpectrum(){
     if(zw > 4){
       ctx.fillStyle = bz.fill;
       ctx.fillRect(x0, padT, zw, plotH);
+      if(bz.isBeat){
+        const thr = Math.max(0.05, Math.min(1, eqState.beat_threshold ?? 0.5));
+        const thrNorm = Math.min(1, thr / Math.max(runMax, 0.0001));
+        const thrY = padT + plotH * (1 - thrNorm);
+        ctx.save();
+        ctx.setLineDash([5, 3]);
+        ctx.strokeStyle = beatPulse > 0.25 ? '#ffffff' : 'rgba(253,164,175,0.92)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(x0, thrY);
+        ctx.lineTo(x1, thrY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if(zw > 28){
+          ctx.font = 'bold 9px ui-monospace,monospace';
+          ctx.fillStyle = '#fda4af';
+          ctx.textAlign = 'left';
+          ctx.fillText(`THR ${thr.toFixed(2)}`, x0 + 4, Math.max(padT + 10, thrY - 4));
+        }
+        ctx.restore();
+      }
       if(bz.isBeat && beatPulse > 0.15){
         ctx.save();
         ctx.strokeStyle = `rgba(244,63,94,${(beatPulse * 0.9).toFixed(2)})`;

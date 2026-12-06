@@ -462,7 +462,7 @@ async function activateScene(id, deckId, opts){
     if(sceneActivateTokens[scopeKey] !== tok) return;
     if(typeof restoreSceneCtl === 'function') await restoreSceneCtl(id, targetDeck);
     if(sceneActivateTokens[scopeKey] !== tok) return;
-    if(typeof applyHypeToDevices === 'function'){
+    if(typeof hypeState !== 'undefined' && hypeState.hype !== 55 && typeof applyHypeToDevices === 'function'){
       if(typeof syncHypeUI === 'function') syncHypeUI(true);
       await applyHypeToDevices(targetDeck);
       if(sceneActivateTokens[scopeKey] !== tok) return;
