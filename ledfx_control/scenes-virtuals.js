@@ -1753,6 +1753,53 @@ function toggleSceneHidden(sid, force){
 }
 
 let virtViewMode = 'virtuals';
+let virtDmxOnly = true;
+let layoutVirtDmxOnly = true;
+function isDmxVirtualId(vid){
+  if(!vid) return false;
+  if(String(vid).toLowerCase().startsWith('dmx-')) return true;
+  const v = (virtualsCache || {})[vid];
+  if(!v) return false;
+  if(v.is_device && (devicesCache || {})[vid]?.type === 'dmx_usb') return true;
+  if(Array.isArray(v.segments) && v.segments.length){
+    return v.segments.every(seg => (devicesCache || {})[seg[0]]?.type === 'dmx_usb');
+  }
+  return false;
+}
+function applyLayoutVirtDmxFilter(){
+  document.querySelectorAll('#layoutVirtualsBox [data-lvirt]').forEach(btn => {
+    const vid = btn.dataset.lvirt || '';
+    if(!vid) return;
+    btn.hidden = layoutVirtDmxOnly && !isDmxVirtualId(vid);
+  });
+}
+$('#layoutVirtDmxOnlyBtn')?.addEventListener('click', () => {
+  layoutVirtDmxOnly = !layoutVirtDmxOnly;
+  $('#layoutVirtDmxOnlyBtn').classList.toggle('on', layoutVirtDmxOnly);
+  applyLayoutVirtDmxFilter();
+});
+function applyVirtDmxFilter(){
+  const sel = $('#arrVirtSel');
+  if(sel){
+    Array.from(sel.options).forEach(opt => {
+      if(!opt.value) return;
+      opt.hidden = virtDmxOnly && !isDmxVirtualId(opt.value);
+    });
+    if(virtDmxOnly && sel.value && !isDmxVirtualId(sel.value)){
+      const first = Array.from(sel.options).find(o => o.value && !o.hidden);
+      if(first){ sel.value = first.value; sel.dispatchEvent(new Event('change')); }
+    }
+  }
+  document.querySelectorAll('#virtuals .vcard[data-vid], #virtualsList [data-vid]').forEach(card => {
+    const vid = card.dataset.vid;
+    card.hidden = virtDmxOnly && !isDmxVirtualId(vid);
+  });
+}
+$('#virtDmxOnlyBtn')?.addEventListener('click', () => {
+  virtDmxOnly = !virtDmxOnly;
+  $('#virtDmxOnlyBtn').classList.toggle('on', virtDmxOnly);
+  applyVirtDmxFilter();
+});
 function syncVirtSubtabs(){
   const subV = $('#virtSubVirtuals'), subT = $('#virtSubTubes');
   if(subV) subV.hidden = virtViewMode !== 'virtuals';
@@ -1765,6 +1812,7 @@ function syncVirtSubtabs(){
     b.textContent = mode === 'virtuals' ? `Virtuals (${logicalCount})` : `Physical Tubes (${tubeList.length})`;
   });
   if(virtViewMode === 'virtuals' && typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview();
+  applyVirtDmxFilter();
 }
 
 function renderPhysicalTubes(){

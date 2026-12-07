@@ -633,6 +633,65 @@ class ImageCacheConfig(LedFxModel):
     max_items: int = 500
 
 
+class DmxFixtureTemplate(LedFxModel):
+    """Parent DMX fixture template defining channel layout & defaults."""
+
+    name: str
+    kind: Literal["color", "strobe", "smoke", "generic"] = "color"
+    channels: list[str] = Field(default_factory=lambda: ["r", "g", "b"])
+    pixel_count: CoercedInt = Field(1, ge=1, le=170)
+
+
+class DmxFixtureInstance(LedFxModel):
+    """Cloned DMX fixture instance referencing a parent template at a DMX start address."""
+
+    name: str
+    template_id: str
+    start_address: CoercedInt = Field(1, ge=1, le=512)
+    device_id: str | None = None
+
+
+def _default_dmx_templates() -> dict[str, DmxFixtureTemplate]:
+    return {
+        "rgb-par-3ch": DmxFixtureTemplate(
+            name="RGB PAR (3ch)",
+            kind="color",
+            channels=["r", "g", "b"],
+            pixel_count=1,
+        ),
+        "washer-drgbw-5ch": DmxFixtureTemplate(
+            name="Washer DRGBW (5ch)",
+            kind="color",
+            channels=["dimmer", "r", "g", "b", "w"],
+            pixel_count=1,
+        ),
+        "strobe-2ch": DmxFixtureTemplate(
+            name="DMX Strobe (2ch)",
+            kind="strobe",
+            channels=["dimmer", "strobe"],
+            pixel_count=1,
+        ),
+        "smoke-1ch": DmxFixtureTemplate(
+            name="Smoke Machine (1ch)",
+            kind="smoke",
+            channels=["smoke"],
+            pixel_count=1,
+        ),
+    }
+
+
+class DmxConfig(LedFxModel):
+    """USB-to-DMX512 universe configuration and fixture patch."""
+
+    transport: Literal["sim", "enttec_pro", "open_dmx"] = "sim"
+    com_port: str = ""
+    refresh_rate: CoercedInt = Field(40, ge=10, le=44)
+    templates: dict[str, DmxFixtureTemplate] = Field(
+        default_factory=_default_dmx_templates
+    )
+    fixtures: dict[str, DmxFixtureInstance] = Field(default_factory=dict)
+
+
 class LedFxConfig(LedFxModel):
     """The persisted config.json (minus schema_version/configuration_version)."""
 
@@ -733,6 +792,10 @@ class LedFxConfig(LedFxModel):
         json_schema_extra=_legacy_type("dict", {}),
     )
     active_layout_id: str = ""
+    dmx: DmxConfig = Field(
+        default_factory=DmxConfig,
+        json_schema_extra={X_LEGACY: {"omit": True}},
+    )
     # Keys older builds only tolerated via ALLOW_EXTRA; not in the legacy schema.
     debug_asyncio: bool = Field(
         False, json_schema_extra={**_RO, X_LEGACY: {"omit": True}}

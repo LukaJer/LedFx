@@ -490,6 +490,7 @@ function renderLayoutEditorBoxes(){
       else layoutEditVirtuals.add(id);
       renderLayoutEditorBoxes();
     }));
+    if(typeof applyLayoutVirtDmxFilter === 'function') applyLayoutVirtDmxFilter();
   }
   if(typeof renderLayoutCopyScenes === 'function') renderLayoutCopyScenes();
 }

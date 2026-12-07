@@ -8,29 +8,31 @@
 </head>
 <body>
 <div class="top-energy" title="Audio Energy"><i id="eFill"></i></div>
-<header>
-  <div class="hdr-brand">
-    <h1>Led<span>Fx</span> Control</h1>
-    <canvas id="hdrSpecCanvas" title="Live audio spectrum (click to open EQ &amp; Spectrum)"></canvas>
+<div class="top-chrome">
+  <div class="top-chrome-left">
+    <header>
+      <div class="hdr-brand">
+        <h1>Led<span>Fx</span> Control</h1>
+        <canvas id="hdrSpecCanvas" title="Live audio spectrum (click to open EQ &amp; Spectrum)"></canvas>
+      </div>
+      <span class="dot" id="dot" title="Connection status (click to open Settings)" style="cursor:pointer;flex-shrink:0" onclick="document.querySelector('#tabs button[data-t=diag]')?.click()"></span>
+    </header>
+    <div class="tabs-bar">
+      <nav class="tabs" id="tabs"><button data-t="main" data-deck="" class="on">Main</button><span id="deckTabs" style="display:contents"></span><button data-t="live-settings">Live Settings</button><button data-t="designer">Scene Designer</button><button data-t="lab">Palette Lab</button><button data-t="eq">EQ &amp; Spectrum</button><button data-t="layout">Layouts</button><button data-t="virtuals">Virtuals &amp; Tubes</button><button data-t="dmx">DMX</button><button data-t="diag">Settings</button></nav>
+    </div>
   </div>
-  <div class="conn">
-    <span class="dot" id="dot"></span>
-    <span class="status" id="statusText">disconnected</span>
-    <button class="tgl on" id="viewModeBtn" title="Toggle between Real device view and Simulated virtual view">Sim View</button>
-    <button class="btn" id="openLedfxUiBtn" title="Open the full LedFx web UI">LedFx UI</button>
-    <input id="host" placeholder="192.168.1.50:8888" />
-    <button class="btn primary" id="connectBtn">Connect</button>
-  </div>
-</header>
-
-<div class="tabs-bar">
-  <nav class="tabs" id="tabs"><button data-t="main" data-deck="" class="on">Main</button><span id="deckTabs" style="display:contents"></span><button data-t="designer">Scene Designer</button><button data-t="lab">Palette Lab</button><button data-t="eq">EQ &amp; Spectrum</button><button data-t="layout">Layouts</button><button data-t="virtuals">Virtuals &amp; Tubes</button><button data-t="diag">Diagnostics</button></nav>
-  <div class="statusbar">
-    <div class="stc" id="stBpmBox" role="button" tabindex="0" title="Click box to tap BPM · Click number to type BPM" style="cursor:pointer;user-select:none"><small>BPM</small><b id="stBpm" title="Click to enter BPM manually">—</b><input type="number" id="stBpmInput" min="30" max="240" hidden><button type="button" class="tgl" id="autoBpmBtn" style="padding:3px 8px;font-size:11px" title="Auto-detect BPM from LedFx audio">Tap</button></div>
-    <button class="stc blackout-big" id="stBlackoutBtn" type="button" title="Toggle Master Blackout (B)"><small>Master</small><b>BLACKOUT</b></button>
-    <button class="stc whiteout-big" id="stWhiteoutBtn" type="button" title="Toggle Master Whiteout"><small>Master</small><b>WHITEOUT</b></button>
-    <div class="stc"><small>Audio</small><span class="status" id="stAudio">no stream</span></div>
-    <div class="stc energy-pill" id="stEnergyPill" title="Live bass energy detector (short vs long term)"><small>Energy</small><span id="stEnergyVal">NORMAL</span><button type="button" class="energy-rst-btn" id="resetEnergyBtn" title="Reset Energy baseline (e.g. after changing EQ or gain)">&#x21BA;</button></div>
+  <div class="hdr-fx-box">
+    <div class="hdr-fx-row">
+      <div class="stc" id="stBpmBox" role="button" tabindex="0" title="Click box to tap BPM · Click number to type BPM" style="cursor:pointer;user-select:none"><small>BPM</small><b id="stBpm" title="Click to enter BPM manually">—</b><input type="number" id="stBpmInput" min="30" max="240" hidden><button type="button" class="tgl" id="autoBpmBtn" style="padding:3px 8px;font-size:11px" title="Auto-detect BPM from LedFx audio">Tap</button></div>
+      <button class="stc blackout-big" id="stBlackoutBtn" type="button" title="Toggle Master Blackout (B)"><small>Master</small><b>BLACKOUT</b></button>
+      <button class="stc whiteout-big" id="stWhiteoutBtn" type="button" title="Toggle Master Whiteout"><small>Master</small><b>WHITEOUT</b></button>
+      <div class="stc energy-pill" id="stEnergyPill" title="Live bass energy detector (short vs long term)"><small>Energy</small><span id="stEnergyVal">NORMAL</span><button type="button" class="energy-rst-btn" id="resetEnergyBtn" title="Reset Energy baseline (e.g. after changing EQ or gain)">&#x21BA;</button></div>
+    </div>
+    <div class="hdr-fx-row">
+      <button type="button" class="btn sm dmx-smoke-btn" id="dmxTopSmokeBtn" title="Hold to fire DMX Smoke Machine">SMOKE</button>
+      <button type="button" class="tgl" id="dmxAutoPuffBtn" style="padding:4px 8px;font-size:11px" title="Auto-puff smoke (configure in Live Settings)">Auto OFF</button>
+      <button type="button" class="btn sm dmx-strobe-btn" id="dmxTopStrobeBtn" title="Hold to fire DMX Strobe (configure in Live Settings)">DMX STROBE</button>
+    </div>
   </div>
 </div>
 <main>
@@ -218,6 +220,7 @@
           <button type="button" data-vv="virtuals" class="on">Virtuals</button>
           <button type="button" data-vv="tubes">Physical Tubes</button>
         </div>
+        <button type="button" class="tgl on" id="virtDmxOnlyBtn" style="padding:5px 10px;font-size:12px" title="Show only DMX-compatible virtuals">DMX Only</button>
       </div>
     </div>
 
@@ -684,7 +687,10 @@
           <div class="ggrid-palette" id="layoutDevicesBox" style="margin:0"></div>
         </div>
         <div id="layoutVirtualsWrap" style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px">
-          <div class="status" style="margin-bottom:6px">Virtuals in this Layout (empty = all virtuals)</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+            <span class="status">Virtuals in this Layout (empty = all virtuals)</span>
+            <button type="button" class="tgl on" id="layoutVirtDmxOnlyBtn" style="padding:3px 9px;font-size:11px" title="Show only DMX-compatible virtuals">DMX Only</button>
+          </div>
           <div class="ggrid-palette" id="layoutVirtualsBox" style="margin:0"></div>
         </div>
       </div>
@@ -721,7 +727,224 @@
     </div>
   </div>
 </div>
+<div id="pane-dmx" class="pane" hidden>
+  <!-- Slim single-line top bar -->
+  <div class="dmx-topbar">
+    <div class="dmx-topbar-left">
+      <div class="seg" id="dmxSubTabs">
+        <button type="button" class="on" data-dmx-sub="devices">Patched Devices</button>
+        <button type="button" data-dmx-sub="types">Device Types</button>
+      </div>
+      <div class="dmx-status-pill">
+        <span class="dmx-status-dot" id="dmxStatusDot"></span>
+        <span id="dmxStatusBadge">Loading…</span>
+      </div>
+    </div>
+    <div class="dmx-topbar-right">
+      <button class="btn sm" id="dmxToggleUniverseBtn" title="Configure USB-DMX transport & serial port">⚙ Universe</button>
+      <button class="btn sm danger" id="dmxBlackoutBtn" title="Zero all 512 DMX channels">Blackout DMX</button>
+    </div>
+  </div>
+
+  <!-- Collapsible Universe Settings Drawer -->
+  <div id="dmxUniverseDrawer" class="dmx-drawer" hidden>
+    <div class="dmx-drawer-hdr">
+      <h3>USB-DMX512 Universe Settings</h3>
+      <div style="display:flex;gap:6px">
+        <button class="btn sm" id="dmxRefreshBtn">Refresh Ports</button>
+        <button class="btn sm" id="dmxCloseUniverseBtn">Close</button>
+      </div>
+    </div>
+    <div class="audio-strip audio-gain-strip" style="margin-bottom:0">
+      <div class="audio-ctrl">
+        <span class="ac-lbl">Transport</span>
+        <select id="dmxTransportSel">
+          <option value="sim">Virtual / Sim (No Hardware)</option>
+          <option value="enttec_pro">ENTTEC DMX USB Pro</option>
+          <option value="open_dmx">Open DMX (FTDI RS-485)</option>
+        </select>
+      </div>
+      <div class="audio-ctrl">
+        <span class="ac-lbl">Serial Port</span>
+        <select id="dmxPortSel" style="min-width:170px"><option value="">— None —</option></select>
+      </div>
+      <div class="audio-ctrl">
+        <span class="ac-lbl">Rate</span>
+        <input type="range" id="dmxRateSlider" min="10" max="44" step="1" value="40">
+        <span class="ac-val" id="dmxRateVal">40 Hz</span>
+      </div>
+      <div class="audio-ctrl">
+        <button class="btn sm primary" id="dmxSaveUniverseBtn">Apply</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Subtab 1: Patched Devices (Map on top -> Add Drawer -> Selected Device Inspector below) -->
+  <div id="dmxSubDevices">
+    <div class="section" style="margin:0">
+      <div class="row2" style="margin:0 0 10px;justify-content:space-between;flex-wrap:wrap;gap:8px">
+        <div style="display:flex;align-items:baseline;gap:10px">
+          <h2 style="margin:0">DMX Address Map</h2>
+          <span class="status" style="font-size:11px">Click a device to inspect · click a free gap to patch there</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <button class="btn sm" id="dmxGroupVirtBtn" title="Combine all color DMX fixtures into a single multi-pixel LedFx Virtual for chases &amp; scenes">Group into Virtual</button>
+          <button class="btn sm on" id="dmxPushModeBtn" title="Push mode: nudging a device pushes colliding neighbors out of the way. Click to allow Overlap.">Mode: Push</button>
+          <button class="btn sm primary" id="dmxOpenAddFixBtn">+ Add Device</button>
+        </div>
+      </div>
+      <div id="dmxOverlapWarn" class="status" style="display:none;color:#fca5a5;margin-bottom:10px;font-weight:600;font-size:12px"></div>
+      <div id="dmxMonitorGrid" class="dmx-map"></div>
+    </div>
+
+    <!-- Collapsible Add / Edit Device Drawer -->
+    <div id="dmxAddFixDrawer" class="dmx-drawer" style="margin-top:12px;margin-bottom:0" hidden>
+      <div class="dmx-drawer-hdr">
+        <h3 id="dmxFixDrawerTitle">Add DMX Device</h3>
+        <button class="btn sm" id="dmxCloseAddFixBtn">Close</button>
+      </div>
+      <input type="hidden" id="dmxFixId">
+      <input type="hidden" id="dmxFixTplSel">
+      <div id="dmxFixTplBoxes" class="dmx-tpl-pick-grid"></div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+        <input type="text" id="dmxFixName" placeholder="Auto-generated name" style="flex:0 1 240px;min-width:160px">
+        <div style="display:flex;align-items:center;gap:6px">
+          <span class="ac-lbl" style="font-size:12px">Start Addr</span>
+          <input type="number" id="dmxFixAddr" min="1" max="512" value="1" style="width:74px;text-align:center;font-family:ui-monospace,monospace">
+        </div>
+        <button class="btn primary" id="dmxSaveFixBtn">+ Add Device</button>
+        <button class="btn" id="dmxResetFixBtn">Cancel</button>
+      </div>
+    </div>
+
+    <!-- Single Selected Device Inspector -->
+    <div id="dmxFixturesList"></div>
+  </div>
+
+  <!-- Subtab 2: Device Types (List + Collapsible New/Edit Drawer) -->
+  <div id="dmxSubTypes" hidden>
+    <div class="section" style="margin:0">
+      <div class="row2" style="margin:0 0 10px;justify-content:space-between;flex-wrap:wrap;gap:8px">
+        <div style="display:flex;align-items:baseline;gap:10px">
+          <h2 style="margin:0">Device Types</h2>
+          <span class="status" style="font-size:11px">Parent channel maps inherited by all patched devices</span>
+        </div>
+        <button class="btn sm primary" id="dmxOpenAddTplBtn">+ New Device Type</button>
+      </div>
+
+      <div id="dmxTemplatesList" class="dmx-tpl-grid"></div>
+
+      <div id="dmxTplDrawer" class="dmx-drawer" style="margin-top:12px;margin-bottom:0" hidden>
+        <div class="dmx-drawer-hdr">
+          <h3 id="dmxTplFormTitle">New Device Type</h3>
+          <button class="btn sm" id="dmxCloseTplBtn">Close</button>
+        </div>
+        <input type="hidden" id="dmxTplId">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px">
+          <input type="text" id="dmxTplName" placeholder="Type name (e.g. Washer 5ch)" style="flex:0 1 240px;min-width:160px">
+          <select id="dmxTplKind" style="width:160px">
+            <option value="color">Color (PAR / Wash)</option>
+            <option value="strobe">Strobe</option>
+            <option value="smoke">Smoke Machine</option>
+            <option value="generic">Generic</option>
+          </select>
+          <div style="display:flex;align-items:center;gap:6px">
+            <span class="ac-lbl" style="font-size:12px">Zones</span>
+            <input type="number" id="dmxTplPixels" min="1" max="170" value="1" style="width:60px;text-align:center">
+          </div>
+        </div>
+        <div style="font-size:11px;opacity:.75;margin-bottom:6px">Click to append channels in order:</div>
+        <div id="dmxChPalette" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">
+          <button type="button" class="btn" data-add-ch="dimmer">+ Dimmer</button>
+          <button type="button" class="btn" data-add-ch="r" style="border-color:rgba(239,68,68,.55);color:#fca5a5">+ R</button>
+          <button type="button" class="btn" data-add-ch="g" style="border-color:rgba(34,197,94,.55);color:#86efac">+ G</button>
+          <button type="button" class="btn" data-add-ch="b" style="border-color:rgba(59,130,246,.55);color:#93c5fd">+ B</button>
+          <button type="button" class="btn" data-add-ch="w" style="border-color:rgba(255,255,255,.45)">+ W</button>
+          <button type="button" class="btn" data-add-ch="strobe" style="border-color:rgba(250,204,21,.55);color:#fde047">+ Strobe</button>
+          <button type="button" class="btn" data-add-ch="smoke" style="border-color:rgba(168,85,247,.55);color:#d8b4fe">+ Smoke</button>
+          <button type="button" class="btn" data-add-ch="const:255">+ Const</button>
+        </div>
+        <div id="dmxChSlots" style="display:flex;flex-wrap:wrap;gap:6px;min-height:38px;padding:8px;border-radius:7px;background:rgba(0,0,0,0.25);border:1px dashed rgba(255,255,255,0.14);margin-bottom:10px"></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end">
+          <button class="btn" id="dmxResetTplBtn">Cancel</button>
+          <button class="btn primary" id="dmxSaveTplBtn">Save Device Type</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="pane-live-settings" class="pane" hidden>
+  <div class="live-set-grid">
+    <div class="section live-set-card" style="border-left:4px solid #a855f7;margin:0">
+      <div class="live-set-hdr">
+        <div>
+          <h2 style="margin:0">Smoke Machine</h2>
+          <span class="status" style="font-size:11px">Header SMOKE &amp; Auto-Puff behavior</span>
+        </div>
+      </div>
+      <div class="live-set-rows">
+        <label class="live-set-row">
+          <span class="live-set-lbl">Auto-Puff Interval</span>
+          <input type="range" id="liveSmokeInterval" min="15" max="300" step="5" value="90" style="accent-color:#a855f7">
+          <span class="live-set-val" id="liveSmokeIntervalVal">90s</span>
+        </label>
+        <label class="live-set-row">
+          <span class="live-set-lbl">Puff Duration</span>
+          <input type="range" id="liveSmokeDuration" min="1" max="15" step="0.5" value="3" style="accent-color:#a855f7">
+          <span class="live-set-val" id="liveSmokeDurationVal">3.0s</span>
+        </label>
+        <label class="live-set-row">
+          <span class="live-set-lbl">Output Power</span>
+          <input type="range" id="liveSmokePower" min="10" max="100" step="5" value="100" style="accent-color:#a855f7">
+          <span class="live-set-val" id="liveSmokePowerVal">100%</span>
+        </label>
+      </div>
+    </div>
+
+    <div class="section live-set-card" style="border-left:4px solid #eab308;margin:0">
+      <div class="live-set-hdr">
+        <div>
+          <h2 style="margin:0">DMX Strobe</h2>
+          <span class="status" style="font-size:11px">Header DMX STROBE target &amp; intensity</span>
+        </div>
+      </div>
+      <div class="live-set-rows">
+        <label class="live-set-row">
+          <span class="live-set-lbl">Strobe Target</span>
+          <select id="liveStrobeTarget" class="live-set-sel">
+            <option value="dmx">DMX Strobe Only</option>
+            <option value="both">DMX Strobe + Tubes</option>
+          </select>
+          <span class="live-set-val" style="opacity:0">—</span>
+        </label>
+        <label class="live-set-row">
+          <span class="live-set-lbl">Strobe Rate</span>
+          <input type="range" id="liveStrobeRate" min="1" max="255" step="1" value="220" style="accent-color:#eab308">
+          <span class="live-set-val" id="liveStrobeRateVal">220</span>
+        </label>
+        <label class="live-set-row">
+          <span class="live-set-lbl">Dimmer Level</span>
+          <input type="range" id="liveStrobeDimmer" min="10" max="100" step="5" value="100" style="accent-color:#eab308">
+          <span class="live-set-val" id="liveStrobeDimmerVal">100%</span>
+        </label>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="pane-diag" class="pane" hidden>
+  <div class="section">
+    <h2>Connection &amp; Settings</h2>
+    <div class="row2" style="flex-wrap:wrap;gap:10px;align-items:center">
+      <span class="status" id="statusText">disconnected</span>
+      <div class="stc" style="padding:4px 10px"><small>Audio</small><span class="status" id="stAudio">no stream</span></div>
+      <button class="tgl on" id="viewModeBtn" title="Toggle between Real device view and Simulated virtual view">Sim View</button>
+      <button class="btn" id="openLedfxUiBtn" title="Open the full LedFx web UI">LedFx UI</button>
+      <input id="host" placeholder="192.168.1.50:8888" style="min-width:170px" />
+      <button class="btn primary" id="connectBtn">Connect</button>
+    </div>
+  </div>
   <div class="section"><h2>Diagnostics</h2>
     <div class="row2"><span class="status" id="diagInfo">—</span><button class="btn" id="resync">Re-sync from LedFx</button></div>
     <pre id="log">no calls yet</pre>
@@ -738,5 +961,6 @@
 <script defer src="ledfx_control/previews.js?v=sd36"></script>
 <script defer src="ledfx_control/hype-drop.js?v=sd36"></script>
 <script defer src="ledfx_control/scene-designer.js?v=sd36"></script>
+<script defer src="ledfx_control/dmx.js?v=sd36"></script>
 </body>
 </html>

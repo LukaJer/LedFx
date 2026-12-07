@@ -6,6 +6,7 @@
 - [ ] **Restrict layout deletion to Edit mode with confirmation + clarify `Apply`** *(Low)* — remove `Delete` from Overview cards, require `confirm()` inside Edit mode, and clarify what `Apply` does vs `Active` toggle
 
 ## DJ Controller & Live Performance
+- [ ] **Live Mode toggle (hide setup/design tabs during a gig)** *(Low)* — one-click Live Mode toggle that hides setup tabs (`Scene Designer`, `Palette Lab`, `Layouts`, `Virtuals & Tubes`, `DMX`, `Settings`) and keeps only `Main`, active layout decks, `Live Settings`, and `EQ & Spectrum`
 - [ ] **Improve Vibe Macros** *(Low)*
 - [ ] **Improve Palettes (dedicated Background + ~4 Element color slots)** *(Medium)* — structure palettes with an explicit background color plus ~4 distinct element/accent colors so effects map cleanly across layers
 - [ ] **Check Target & Hit controls** *(Low · needs hardware verification)* — Hold-to-FX pads & active-virtual filtering implemented; hardware verification still open
@@ -22,6 +23,7 @@
 - [ ] **Finish Virtuals & Tubes redesign (WIP)** *(Medium)* — Virtuals/Tubes subtab split, Graphical Stage Grid physical layout view with per-virtual `Flip Y`/`Flip X` toggles, and tube/segment order indicators
 - [ ] **Scene Images / Icons** *(Low–Medium)* — optional icons or thumbnails on scene tiles
 - [ ] **Improve Layouts tab** *(Medium)* — remaining polish beyond Edit-mode delete & all-tubes selection
+- [ ] **DMX Stage Positioning in Layout Editor** *(Medium–High)* — visual 2D stage placement for DMX PARs, washers, strobes, and smoke machines inside the Layout Editor (feeding into the live DMX preview)
 - [ ] **Change variants workflow (music-type packs on `tube_beat_flash`) + Keep Palette & re-click cycling** *(High)* — keep the variant's active elements/triggers while applying genre packs (warm/slow decay for house/warehouse, snappy for techno), add a **Keep Palette** option when switching variants, and ensure re-clicking a scene cycles variants
 - [ ] **Mirror from Pair / Cross-Layout Sync** *(High · alongside Setups)* — mirror frames or effects pixel-identically from another pair/zone, sync palettes across layouts, and combine with whole-rig effects
 - [ ] **Setups (Multi-Zone Choreography)** *(Extreme)* — combine multiple Layouts with whole-rig effects spanning all tubes
@@ -68,3 +70,4 @@
 - [x] Energy modifier for ring/bar element count in `tube_beat_flash` (`energy_count_scale` slider scaling `flash_count` / `flash_2_count` on breakdown/drop)
 - [x] Master Energy upgrades + Scene Queue (`hype-drop.js` / `ledfx-control.html`: renamed to Master Energy, 5 parameter toggles `Speed`/`Sens`/`Decay`/`Bri`/`Elements`, momentary + latchable **Break** strip-back, momentary **Drop** that fires queued scene or boosts current scene while held, Shift+click/right-click scene queueing with color-swatch preview bar)
 - [x] Beat detection threshold & Bass/Break gate (`beat_threshold` + `beat_bass_gate` in `AudioAnalysisConfig` / `AudioAnalysisSource.bass_present()`, gating `volume_beat_now()`, `beat_power()`, `bass_power()`, and `lows_power()` during quiet parts & breakdowns, with `Beat Thresh` slider & `Bass Gate` toggle in EQ & Spectrum)
+- [x] USB-to-DMX512 subsystem & DMX tab (`dmx_universe.py`, `dmx_usb.py`, `api/dmx.py`, `dmx.js`: Sim/ENTTEC Pro/Open DMX universe, Parent Fixture Templates with visual channel-slot builder, cloned Fixture Instances, interactive DMX Address Map with live RGB/Smoke/Strobe bars + Push/Overlap mode + swap, Group into Virtual, live DMX spotlight preview in `previews.js`, `DMX Only` virtual filter, unified 2-row header FX box with Smoke/Auto-Puff/DMX Strobe, and `Live Settings` + combined `Settings` tabs)

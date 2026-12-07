@@ -651,6 +651,79 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids){
     devs = devs.filter(([id]) => allowed.has(id));
   }
   if(!devs.length){
+    // Fallback: Live DMX / generic virtual spotlight preview (e.g. DMX PARs & Washers)
+    const layoutVids = deckLayout?.virtuals ? Object.keys(deckLayout.virtuals) : [];
+    const activeVids = layoutVids.filter(vid => virtualsCache[vid]);
+    if(activeVids.length){
+      const nowMs = performance.now();
+      const rowH = h / activeVids.length;
+      let liveCount = 0;
+      activeVids.forEach((vid, rIdx) => {
+        const virt = virtualsCache[vid] || {};
+        const vFrame = virtualFrames[vid];
+        const fresh = vFrame && (nowMs - (virtualFrameAt[vid] || 0) <= 3000);
+        if(fresh) liveCount++;
+        const segs = Array.isArray(virt.segments) ? virt.segments : [];
+        let segCount = 0;
+        for(const s of segs) segCount += Math.max(1, (Number(s[2]) || 0) - (Number(s[1]) || 0) + 1);
+        const pxCount = Math.max(1, segCount || (vFrame ? Math.floor(vFrame.length / 3) : 1));
+        const cy = rIdx * rowH + rowH * 0.52;
+        const padX = 28;
+        const stepX = pxCount > 1 ? (w - padX * 2) / (pxCount - 1) : 0;
+        const rad = Math.max(10, Math.min(24, rowH * 0.28, pxCount > 1 ? stepX * 0.34 : 24));
+
+        // Row label
+        ctx.fillStyle = 'rgba(226,232,240,0.7)';
+        ctx.font = 'bold 10px Inter, system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(virt.config?.name || vid, 10, rIdx * rowH + 6);
+
+        for(let i = 0; i < pxCount; i++){
+          const cx = pxCount > 1 ? (padX + i * stepX) : (w / 2);
+          let r = 0, g = 0, b = 0;
+          if(fresh && vFrame && vFrame.length >= 3){
+            const fLen = Math.floor(vFrame.length / 3);
+            const fi = Math.min(fLen - 1, Math.floor((i / pxCount) * fLen));
+            r = Math.max(0, Math.min(255, Math.round(vFrame[fi * 3] || 0)));
+            g = Math.max(0, Math.min(255, Math.round(vFrame[fi * 3 + 1] || 0)));
+            b = Math.max(0, Math.min(255, Math.round(vFrame[fi * 3 + 2] || 0)));
+          }
+          const bri = Math.max(r, g, b) / 255;
+          // Ambient glow halo
+          if(bri > 0.02){
+            const grad = ctx.createRadialGradient(cx, cy, rad * 0.2, cx, cy, rad * 2.1);
+            grad.addColorStop(0, `rgba(${r},${g},${b},${(0.55 * bri).toFixed(2)})`);
+            grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.arc(cx, cy, rad * 2.1, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          // Fixture bezel
+          ctx.fillStyle = '#0f172a';
+          ctx.strokeStyle = bri > 0.08 ? `rgba(${r},${g},${b},0.9)` : 'rgba(255,255,255,0.22)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          // Glowing lens core
+          ctx.fillStyle = `rgb(${r},${g},${b})`;
+          ctx.beginPath();
+          ctx.arc(cx, cy, rad * 0.78, 0, Math.PI * 2);
+          ctx.fill();
+          // Fixture index
+          ctx.fillStyle = 'rgba(255,255,255,0.55)';
+          ctx.font = '9px ui-monospace, monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'top';
+          ctx.fillText(String(i + 1), cx, cy + rad + 4);
+        }
+      });
+      if(meta) meta.textContent = `${activeVids.length} DMX group${activeVids.length===1?'':'s'} · ${liveCount ? 'live' : 'idle'}`;
+      return;
+    }
     if(meta) meta.textContent = deckLayout ? 'no tubes assigned' : 'no tubes';
     ctx.fillStyle = '#74748c';
     ctx.font = '12px Inter, system-ui, sans-serif';

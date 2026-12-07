@@ -12,9 +12,9 @@
         "beat_bass_gate": true,
         "beat_gate_dampen": 0.0,
         "beat_gate_delay": 3.0,
-        "beat_max_freq": 138,
-        "beat_min_freq": 80,
-        "beat_threshold": 0.5,
+        "beat_max_freq": 122,
+        "beat_min_freq": 99,
+        "beat_threshold": 0.55,
         "delay_ms": 0,
         "eq_enabled": true,
         "eq_high": 0.0,
@@ -305,8 +305,381 @@
             },
             "id": "wledbb09",
             "type": "wled"
+        },
+        {
+            "config": {
+                "center_offset": 0,
+                "channels": "r,g,b",
+                "icon_name": "mdi:led-strip",
+                "name": "RGB PAR 3",
+                "pixel_count": 1,
+                "refresh_rate": 40,
+                "start_address": 5,
+                "template_id": "rgb-par-3ch"
+            },
+            "id": "rgb-par-3",
+            "type": "dmx_usb"
+        },
+        {
+            "config": {
+                "center_offset": 0,
+                "channels": "dimmer,r,g,b,w",
+                "icon_name": "mdi:led-strip",
+                "name": "Washer DRGBW 1",
+                "pixel_count": 1,
+                "refresh_rate": 40,
+                "start_address": 8,
+                "template_id": "washer-drgbw-5ch"
+            },
+            "id": "washer-drgbw-1",
+            "type": "dmx_usb"
+        },
+        {
+            "config": {
+                "center_offset": 0,
+                "channels": "r,g,b",
+                "icon_name": "mdi:led-strip",
+                "name": "RGB PAR 4",
+                "pixel_count": 1,
+                "refresh_rate": 40,
+                "start_address": 15,
+                "template_id": "rgb-par-3ch"
+            },
+            "id": "rgb-par-4",
+            "type": "dmx_usb"
+        },
+        {
+            "config": {
+                "center_offset": 0,
+                "channels": "r,g,b",
+                "icon_name": "mdi:led-strip",
+                "name": "RGB PAR 5",
+                "pixel_count": 1,
+                "refresh_rate": 40,
+                "start_address": 18,
+                "template_id": "rgb-par-3ch"
+            },
+            "id": "rgb-par-5",
+            "type": "dmx_usb"
+        },
+        {
+            "config": {
+                "center_offset": 0,
+                "channels": "r,g,b",
+                "icon_name": "mdi:led-strip",
+                "name": "RGB PAR 6",
+                "pixel_count": 1,
+                "refresh_rate": 40,
+                "start_address": 21,
+                "template_id": "rgb-par-3ch"
+            },
+            "id": "rgb-par-6",
+            "type": "dmx_usb"
+        },
+        {
+            "config": {
+                "center_offset": 0,
+                "channels": "r,g,b",
+                "icon_name": "mdi:led-strip",
+                "name": "RGB PAR 7",
+                "pixel_count": 1,
+                "refresh_rate": 40,
+                "start_address": 24,
+                "template_id": "rgb-par-3ch"
+            },
+            "id": "rgb-par-7",
+            "type": "dmx_usb"
+        },
+        {
+            "config": {
+                "center_offset": 0,
+                "channels": "r,g,b",
+                "icon_name": "mdi:led-strip",
+                "name": "RGB PAR 8",
+                "pixel_count": 1,
+                "refresh_rate": 40,
+                "start_address": 27,
+                "template_id": "rgb-par-3ch"
+            },
+            "id": "rgb-par-8",
+            "type": "dmx_usb"
+        },
+        {
+            "config": {
+                "center_offset": 0,
+                "channels": "r,g,b",
+                "icon_name": "mdi:led-strip",
+                "name": "RGB PAR 9",
+                "pixel_count": 1,
+                "refresh_rate": 40,
+                "start_address": 30,
+                "template_id": "rgb-par-3ch"
+            },
+            "id": "rgb-par-9",
+            "type": "dmx_usb"
+        },
+        {
+            "config": {
+                "center_offset": 0,
+                "channels": "r,g,b",
+                "icon_name": "mdi:led-strip",
+                "name": "RGB PAR 10",
+                "pixel_count": 1,
+                "refresh_rate": 40,
+                "start_address": 33,
+                "template_id": "rgb-par-3ch"
+            },
+            "id": "rgb-par-10",
+            "type": "dmx_usb"
+        },
+        {
+            "config": {
+                "center_offset": 0,
+                "channels": "r,g,b",
+                "icon_name": "mdi:led-strip",
+                "name": "RGB PAR 9",
+                "pixel_count": 1,
+                "refresh_rate": 40,
+                "start_address": 30,
+                "template_id": "rgb-par-3ch"
+            },
+            "id": "rgb-par-9-1",
+            "type": "dmx_usb"
+        },
+        {
+            "config": {
+                "center_offset": 0,
+                "channels": "r,g,b",
+                "icon_name": "mdi:led-strip",
+                "name": "SuperPAR 1",
+                "pixel_count": 2,
+                "refresh_rate": 40,
+                "start_address": 28,
+                "template_id": "superpar"
+            },
+            "id": "superpar-1",
+            "type": "dmx_usb"
+        },
+        {
+            "config": {
+                "channels": "dimmer,r,g,b,w",
+                "icon_name": "mdi:led-strip",
+                "name": "Washer DRGBW 2",
+                "pixel_count": 1,
+                "refresh_rate": 40,
+                "start_address": 34,
+                "template_id": "washer-drgbw-5ch"
+            },
+            "id": "washer-drgbw-2",
+            "type": "dmx_usb"
+        },
+        {
+            "config": {
+                "channels": "dimmer,r,g,b,w",
+                "icon_name": "mdi:led-strip",
+                "name": "Washer DRGBW 3",
+                "pixel_count": 1,
+                "refresh_rate": 40,
+                "start_address": 39,
+                "template_id": "washer-drgbw-5ch"
+            },
+            "id": "washer-drgbw-3",
+            "type": "dmx_usb"
+        },
+        {
+            "config": {
+                "channels": "dimmer,r,g,b,w",
+                "icon_name": "mdi:led-strip",
+                "name": "Washer DRGBW 4",
+                "pixel_count": 1,
+                "refresh_rate": 40,
+                "start_address": 44,
+                "template_id": "washer-drgbw-5ch"
+            },
+            "id": "washer-drgbw-4",
+            "type": "dmx_usb"
+        },
+        {
+            "config": {
+                "channels": "r,g,b",
+                "icon_name": "mdi:led-strip",
+                "name": "RGB PAR 10",
+                "pixel_count": 1,
+                "refresh_rate": 40,
+                "start_address": 49,
+                "template_id": "rgb-par-3ch"
+            },
+            "id": "rgb-par-10-dmx",
+            "type": "dmx_usb"
+        },
+        {
+            "config": {
+                "channels": "r,g,b",
+                "icon_name": "mdi:led-strip",
+                "name": "RGB PAR 11",
+                "pixel_count": 1,
+                "refresh_rate": 40,
+                "start_address": 52,
+                "template_id": "rgb-par-3ch"
+            },
+            "id": "rgb-par-11-dmx",
+            "type": "dmx_usb"
         }
     ],
+    "dmx": {
+        "com_port": "",
+        "fixtures": {
+            "dmx-strobe-1": {
+                "device_id": null,
+                "name": "DMX Strobe 1",
+                "start_address": 7,
+                "template_id": "strobe-2ch"
+            },
+            "neebeel": {
+                "device_id": null,
+                "name": "Neebeel",
+                "start_address": 6,
+                "template_id": "smoke-1ch"
+            },
+            "rgb-par-10-dmx": {
+                "device_id": "rgb-par-10-dmx",
+                "name": "RGB PAR 10",
+                "start_address": 49,
+                "template_id": "rgb-par-3ch"
+            },
+            "rgb-par-11-dmx": {
+                "device_id": "rgb-par-11-dmx",
+                "name": "RGB PAR 11",
+                "start_address": 52,
+                "template_id": "rgb-par-3ch"
+            },
+            "rgb-par-4": {
+                "device_id": "rgb-par-4",
+                "name": "RGB PAR 4",
+                "start_address": 9,
+                "template_id": "rgb-par-3ch"
+            },
+            "rgb-par-5": {
+                "device_id": "rgb-par-5",
+                "name": "RGB PAR 5",
+                "start_address": 12,
+                "template_id": "rgb-par-3ch"
+            },
+            "rgb-par-6": {
+                "device_id": "rgb-par-6",
+                "name": "RGB PAR 6",
+                "start_address": 15,
+                "template_id": "rgb-par-3ch"
+            },
+            "rgb-par-7": {
+                "device_id": "rgb-par-7",
+                "name": "RGB PAR 7",
+                "start_address": 18,
+                "template_id": "rgb-par-3ch"
+            },
+            "rgb-par-8": {
+                "device_id": "rgb-par-8",
+                "name": "RGB PAR 8",
+                "start_address": 21,
+                "template_id": "rgb-par-3ch"
+            },
+            "rgb-par-9": {
+                "device_id": "rgb-par-9-1",
+                "name": "RGB PAR 9",
+                "start_address": 24,
+                "template_id": "rgb-par-3ch"
+            },
+            "smoke-machine-2": {
+                "device_id": null,
+                "name": "Smoke Machine 2",
+                "start_address": 27,
+                "template_id": "smoke-1ch"
+            },
+            "superpar-1": {
+                "device_id": "superpar-1",
+                "name": "SuperPAR 1",
+                "start_address": 28,
+                "template_id": "superpar"
+            },
+            "washer-drgbw-1": {
+                "device_id": "washer-drgbw-1",
+                "name": "Washer DRGBW 1",
+                "start_address": 1,
+                "template_id": "washer-drgbw-5ch"
+            },
+            "washer-drgbw-2": {
+                "device_id": "washer-drgbw-2",
+                "name": "Washer DRGBW 2",
+                "start_address": 34,
+                "template_id": "washer-drgbw-5ch"
+            },
+            "washer-drgbw-3": {
+                "device_id": "washer-drgbw-3",
+                "name": "Washer DRGBW 3",
+                "start_address": 39,
+                "template_id": "washer-drgbw-5ch"
+            },
+            "washer-drgbw-4": {
+                "device_id": "washer-drgbw-4",
+                "name": "Washer DRGBW 4",
+                "start_address": 44,
+                "template_id": "washer-drgbw-5ch"
+            }
+        },
+        "refresh_rate": 40,
+        "templates": {
+            "rgb-par-3ch": {
+                "channels": [
+                    "r",
+                    "g",
+                    "b"
+                ],
+                "kind": "color",
+                "name": "RGB PAR (3ch)",
+                "pixel_count": 1
+            },
+            "smoke-1ch": {
+                "channels": [
+                    "smoke"
+                ],
+                "kind": "smoke",
+                "name": "Smoke Machine (1ch)",
+                "pixel_count": 1
+            },
+            "strobe-2ch": {
+                "channels": [
+                    "dimmer",
+                    "strobe"
+                ],
+                "kind": "strobe",
+                "name": "DMX Strobe (2ch)",
+                "pixel_count": 1
+            },
+            "superpar": {
+                "channels": [
+                    "r",
+                    "g",
+                    "b"
+                ],
+                "kind": "color",
+                "name": "SuperPAR",
+                "pixel_count": 2
+            },
+            "washer-drgbw-5ch": {
+                "channels": [
+                    "dimmer",
+                    "r",
+                    "g",
+                    "b",
+                    "w"
+                ],
+                "kind": "color",
+                "name": "Washer DRGBW (5ch)",
+                "pixel_count": 1
+            }
+        },
+        "transport": "sim"
+    },
     "flush_on_deactivate": false,
     "global_brightness": 1.0,
     "global_transitions": true,
@@ -318,6 +691,110 @@
     "instance_id": "65854264-86c4-4c5c-aa1d-745bfd407a19",
     "integrations": [],
     "layout_profiles": {
+        "dmx-rig": {
+            "devices": [],
+            "enabled": true,
+            "grid_cells": {},
+            "grid_cols": 5,
+            "grid_rows": 2,
+            "name": "DMX Rig",
+            "orientation": "",
+            "parent_layout_id": "",
+            "role_map": {},
+            "scene_tag": "dmx",
+            "virtuals": {
+                "dmx-pars": {
+                    "grouping": 1,
+                    "rows": 1,
+                    "segments": [
+                        [
+                            "rgb-par-4",
+                            0,
+                            0,
+                            false
+                        ],
+                        [
+                            "rgb-par-5",
+                            0,
+                            0,
+                            false
+                        ],
+                        [
+                            "rgb-par-6",
+                            0,
+                            0,
+                            false
+                        ],
+                        [
+                            "rgb-par-7",
+                            0,
+                            0,
+                            false
+                        ],
+                        [
+                            "rgb-par-8",
+                            0,
+                            0,
+                            false
+                        ],
+                        [
+                            "rgb-par-9-1",
+                            0,
+                            0,
+                            false
+                        ],
+                        [
+                            "rgb-par-10-dmx",
+                            0,
+                            0,
+                            false
+                        ],
+                        [
+                            "rgb-par-11-dmx",
+                            0,
+                            0,
+                            false
+                        ]
+                    ]
+                },
+                "dmx-wash": {
+                    "grouping": 1,
+                    "rows": 1,
+                    "segments": [
+                        [
+                            "washer-drgbw-1",
+                            0,
+                            0,
+                            false
+                        ],
+                        [
+                            "superpar-1",
+                            0,
+                            1,
+                            false
+                        ],
+                        [
+                            "washer-drgbw-2",
+                            0,
+                            0,
+                            false
+                        ],
+                        [
+                            "washer-drgbw-3",
+                            0,
+                            0,
+                            false
+                        ],
+                        [
+                            "washer-drgbw-4",
+                            0,
+                            0,
+                            false
+                        ]
+                    ]
+                }
+            }
+        },
         "duo": {
             "devices": [
                 "wledbb06",
@@ -4811,6 +5288,114 @@
                         "reactivity": 0.6
                     },
                     "type": "tube_split_vu"
+                }
+            }
+        },
+        "dmx-bass-pulse": {
+            "name": "DMX Bass Pulse",
+            "scene_image": "Wallpaper",
+            "scene_tags": "dmx,groove",
+            "virtuals": {
+                "dmx-pars": {
+                    "config": {
+                        "bass_decay_rate": 0.25,
+                        "blur": 0,
+                        "brightness": 1.0,
+                        "gradient": "linear-gradient(90deg, #00e5ff 0.00%, #6366f1 50.00%, #ff00aa 100.00%)",
+                        "mirror": true
+                    },
+                    "type": "power"
+                },
+                "dmx-wash": {
+                    "config": {
+                        "blur": 0,
+                        "brightness": 0.95,
+                        "gradient": "linear-gradient(90deg, #00e5ff 0.00%, #6366f1 50.00%, #ff00aa 100.00%)"
+                    },
+                    "type": "wavelength"
+                }
+            }
+        },
+        "dmx-chase": {
+            "name": "DMX Chase",
+            "scene_image": "Wallpaper",
+            "scene_tags": "dmx,peak",
+            "virtuals": {
+                "dmx-pars": {
+                    "config": {
+                        "blur": 0,
+                        "bounce": true,
+                        "brightness": 1.0,
+                        "full_grad": true,
+                        "gradient": "linear-gradient(90deg, #00e5ff 0.00%, #6366f1 50.00%, #ff00aa 100.00%)",
+                        "multiplier": 1.5,
+                        "scan_width": 25,
+                        "speed": 18,
+                        "use_grad": true
+                    },
+                    "type": "scan"
+                },
+                "dmx-wash": {
+                    "config": {
+                        "blur": 0,
+                        "brightness": 1.0,
+                        "color_high": "#ffffff",
+                        "color_lows": "#ff0055",
+                        "color_mids": "#00e5ff",
+                        "sensitivity": 0.75
+                    },
+                    "type": "energy"
+                }
+            }
+        },
+        "dmx-strobe-hit": {
+            "name": "DMX Strobe Hit",
+            "scene_image": "Wallpaper",
+            "scene_tags": "dmx,peak",
+            "virtuals": {
+                "dmx-pars": {
+                    "config": {
+                        "beat_decay": 0.5,
+                        "brightness": 1.0,
+                        "strobe_color": "#ffffff",
+                        "strobe_decay_rate": 0.5
+                    },
+                    "type": "strobe"
+                },
+                "dmx-wash": {
+                    "config": {
+                        "blur": 0,
+                        "brightness": 1.0,
+                        "gradient": "linear-gradient(90deg, #ff0033 0.00%, #ffffff 100.00%)"
+                    },
+                    "type": "power"
+                }
+            }
+        },
+        "dmx-warm-wash": {
+            "name": "DMX Warm Wash",
+            "scene_image": "Wallpaper",
+            "scene_tags": "dmx,chill",
+            "virtuals": {
+                "dmx-pars": {
+                    "config": {
+                        "blur": 0,
+                        "brightness": 0.85,
+                        "flip": false,
+                        "gradient": "linear-gradient(90deg, #ff5e00 0.00%, #ff0077 50.00%, #4b0082 100.00%)",
+                        "gradient_roll": 0.3,
+                        "mirror": false
+                    },
+                    "type": "gradient"
+                },
+                "dmx-wash": {
+                    "config": {
+                        "blur": 0,
+                        "brightness": 0.9,
+                        "gradient": "linear-gradient(90deg, #ff5e00 0.00%, #ff0077 50.00%, #4b0082 100.00%)",
+                        "speed": 0.35
+                    },
+                    "type": "fade"
                 }
             }
         },
@@ -15512,52 +16097,30 @@
             },
             "effect": {
                 "config": {
-                    "alt_flash_color": true,
-                    "attack_hold": 0.0,
                     "background_brightness": 1.0,
                     "background_color": "#000000",
-                    "base_brightness": 0.12,
-                    "base_color": "#f0a336",
-                    "base_decay": 0.78,
-                    "base_pulse": 0.43,
-                    "base_pulse_source": "bass",
-                    "beat_flash": 0,
-                    "beat_skip": 1,
-                    "blur": 0.0,
+                    "blur": 1.4,
+                    "bounce": true,
                     "brightness": 1.0,
-                    "color_by_intensity": false,
-                    "decay": 0.68,
-                    "decay_curve": 1.0,
+                    "color_intensity": true,
+                    "color_scan": "#ff00aa",
+                    "count": 2,
                     "diag": false,
-                    "energy_count_scale": 0.5,
-                    "flash_2_brightness": 1.0,
-                    "flash_2_color": "#ffffff",
-                    "flash_2_count": 3,
-                    "flash_2_decay": 0.7424,
-                    "flash_2_element": "ring",
-                    "flash_2_enabled": true,
-                    "flash_2_min_gap": 0.22,
-                    "flash_2_sensitivity": 1.2,
-                    "flash_2_trigger": "mids",
-                    "flash_alt_color": "#8b00ff",
-                    "flash_brightness": 1.0,
-                    "flash_color": "#a855f7",
-                    "flash_color_2": "#c01c28",
-                    "flash_count": 1,
-                    "flash_element": "tube",
-                    "flash_style": "full",
                     "flip": false,
-                    "gradient": "linear-gradient(90deg, rgb(240, 163, 54) 0.00%, rgb(139, 0, 255) 33.33%, rgb(255, 255, 255) 66.67%, rgb(168, 85, 247) 100.00%)",
-                    "gradient_roll": 0,
-                    "min_beat_gap": 0.18,
-                    "mirror": false,
-                    "pick_mode": "random",
-                    "reactivity": 0.73,
-                    "sensitivity": 1.0,
-                    "speed": 6.881,
-                    "trigger_source": "beat"
+                    "frequency_range": "Lows (beat+bass)",
+                    "full_grad": true,
+                    "gradient": "linear-gradient(90deg, rgb(0, 229, 255) 0.00%, rgb(99, 102, 241) 20.00%, rgb(255, 0, 170) 40.00%, rgb(0, 229, 255) 60.00%, rgb(99, 102, 241) 80.00%, rgb(255, 0, 170) 100.00%)",
+                    "gradient_roll": 0.0,
+                    "mirror": true,
+                    "modulate": false,
+                    "modulation_effect": "breath",
+                    "modulation_speed": 0.5,
+                    "multiplier": 3.0,
+                    "scan_width": 9,
+                    "speed": 42,
+                    "use_grad": false
                 },
-                "type": "tube_beat_flash"
+                "type": "scan"
             },
             "effects": {
                 "bar": {
@@ -15682,13 +16245,13 @@
                         "bounce": true,
                         "brightness": 1.0,
                         "color_intensity": true,
-                        "color_scan": "#fdba74",
+                        "color_scan": "#ff00aa",
                         "count": 2,
                         "diag": false,
                         "flip": false,
                         "frequency_range": "Lows (beat+bass)",
                         "full_grad": true,
-                        "gradient": "linear-gradient(90deg, rgb(39, 39, 42) 0.00%, rgb(82, 82, 91) 33.33%, rgb(234, 88, 12) 66.67%, rgb(253, 186, 116) 100.00%)",
+                        "gradient": "linear-gradient(90deg, rgb(0, 229, 255) 0.00%, rgb(99, 102, 241) 20.00%, rgb(255, 0, 170) 40.00%, rgb(0, 229, 255) 60.00%, rgb(99, 102, 241) 80.00%, rgb(255, 0, 170) 100.00%)",
                         "gradient_roll": 0.0,
                         "mirror": true,
                         "modulate": false,
@@ -15751,12 +16314,12 @@
                         "background_brightness": 1.0,
                         "background_color": "#000000",
                         "base_brightness": 0.12,
-                        "base_color": "#f0a336",
+                        "base_color": "#c2410c",
                         "base_decay": 0.78,
                         "base_pulse": 0.43,
                         "base_pulse_source": "bass",
                         "beat_flash": 0,
-                        "beat_skip": 1,
+                        "beat_skip": 2,
                         "blur": 0.0,
                         "brightness": 1.0,
                         "color_by_intensity": false,
@@ -15765,23 +16328,23 @@
                         "diag": false,
                         "energy_count_scale": 0.5,
                         "flash_2_brightness": 1.0,
-                        "flash_2_color": "#ffffff",
+                        "flash_2_color": "#f0a336",
                         "flash_2_count": 3,
                         "flash_2_decay": 0.7424,
-                        "flash_2_element": "ring",
+                        "flash_2_element": "bar",
                         "flash_2_enabled": true,
                         "flash_2_min_gap": 0.22,
                         "flash_2_sensitivity": 1.2,
-                        "flash_2_trigger": "mids",
-                        "flash_alt_color": "#8b00ff",
+                        "flash_2_trigger": "beat",
+                        "flash_alt_color": "#f0a336",
                         "flash_brightness": 1.0,
-                        "flash_color": "#a855f7",
+                        "flash_color": "#ffe08a",
                         "flash_color_2": "#c01c28",
                         "flash_count": 1,
                         "flash_element": "tube",
                         "flash_style": "full",
                         "flip": false,
-                        "gradient": "linear-gradient(90deg, rgb(240, 163, 54) 0.00%, rgb(139, 0, 255) 33.33%, rgb(255, 255, 255) 66.67%, rgb(168, 85, 247) 100.00%)",
+                        "gradient": "linear-gradient(90deg, rgb(58, 15, 2) 0.00%, rgb(194, 65, 12) 33.33%, rgb(240, 163, 54) 66.67%, rgb(255, 224, 138) 100.00%)",
                         "gradient_roll": 0,
                         "min_beat_gap": 0.18,
                         "mirror": false,
@@ -15964,20 +16527,20 @@
                     "config": {
                         "background_brightness": 1.0,
                         "background_color": "#000000",
-                        "beat_flash": 0.42,
+                        "beat_flash": 0.18,
                         "blur": 0.0,
                         "brightness": 1.0,
-                        "color_by_intensity": false,
+                        "color_by_intensity": true,
                         "decay": 0.78,
                         "diag": false,
                         "flip": false,
                         "flip_on_kick": true,
-                        "gradient": "linear-gradient(90deg, rgb(39, 39, 42) 0.00%, rgb(82, 82, 91) 33.33%, rgb(234, 88, 12) 66.67%, rgb(253, 186, 116) 100.00%)",
+                        "gradient": "linear-gradient(90deg, rgb(0, 229, 255) 0.00%, rgb(99, 102, 241) 20.00%, rgb(255, 0, 170) 40.00%, rgb(0, 229, 255) 60.00%, rgb(99, 102, 241) 80.00%, rgb(255, 0, 170) 100.00%)",
                         "gradient_roll": 0.0,
-                        "mirror": false,
-                        "reactivity": 0.75,
-                        "speed": 0.545,
-                        "twist": 1.434
+                        "mirror": true,
+                        "reactivity": 0.6,
+                        "speed": 0.149,
+                        "twist": 0.25
                     },
                     "type": "tube_helix"
                 },
@@ -16123,7 +16686,7 @@
             },
             "id": "rotator3000",
             "is_device": false,
-            "last_effect": "tube_beat_flash",
+            "last_effect": "scan",
             "segments": [
                 [
                     "wledbb00",
@@ -17890,45 +18453,24 @@
             },
             "effect": {
                 "config": {
-                    "alt_flash_color": false,
-                    "attack_hold": 0.02,
+                    "alternate": false,
                     "background_brightness": 1.0,
                     "background_color": "#000000",
-                    "base_brightness": 0.22,
-                    "base_color": "#dc2626",
-                    "base_decay": 0.78,
-                    "base_pulse": 0.33,
-                    "base_pulse_source": "bass",
-                    "beat_skip": 2,
+                    "base_level": 0.12,
+                    "beat_flash": 0.9,
                     "blur": 0.0,
                     "brightness": 1.0,
-                    "decay": 0.8,
-                    "decay_curve": 1.2,
+                    "color_by_intensity": true,
+                    "decay": 0.72,
                     "diag": false,
-                    "energy_count_scale": 0.5,
-                    "flash_2_brightness": 0.95,
-                    "flash_2_color": "#7c3aed",
-                    "flash_2_count": 2,
-                    "flash_2_decay": 0.72,
-                    "flash_2_element": "ring",
-                    "flash_2_enabled": true,
-                    "flash_2_min_gap": 0.22,
-                    "flash_2_sensitivity": 1.4739,
-                    "flash_2_trigger": "mids",
-                    "flash_alt_color": "#f97316",
-                    "flash_brightness": 1.0,
-                    "flash_color": "#c084fc",
-                    "flash_count": 1,
-                    "flash_element": "tube",
-                    "flash_style": "center_out",
                     "flip": false,
-                    "min_beat_gap": 0.18,
-                    "mirror": false,
-                    "pick_mode": "pairs",
-                    "sensitivity": 1.297,
-                    "trigger_source": "beat"
+                    "gradient": "linear-gradient(90deg, rgb(0, 229, 255) 0.00%, rgb(99, 102, 241) 20.00%, rgb(255, 0, 170) 40.00%, rgb(0, 229, 255) 60.00%, rgb(99, 102, 241) 80.00%, rgb(255, 0, 170) 100.00%)",
+                    "gradient_roll": 0.0,
+                    "mirror": true,
+                    "reactivity": 0.6,
+                    "speed": 1.5
                 },
-                "type": "tube_beat_flash"
+                "type": "tube_solid_beat"
             },
             "effects": {
                 "bar": {
@@ -18237,7 +18779,7 @@
                         "background_brightness": 1.0,
                         "background_color": "#000000",
                         "base_brightness": 0.22,
-                        "base_color": "#dc2626",
+                        "base_color": "#c2410c",
                         "base_decay": 0.78,
                         "base_pulse": 0.33,
                         "base_pulse_source": "bass",
@@ -18249,17 +18791,17 @@
                         "diag": false,
                         "energy_count_scale": 0.5,
                         "flash_2_brightness": 0.95,
-                        "flash_2_color": "#7c3aed",
+                        "flash_2_color": "#f0a336",
                         "flash_2_count": 2,
                         "flash_2_decay": 0.72,
                         "flash_2_element": "ring",
                         "flash_2_enabled": true,
                         "flash_2_min_gap": 0.22,
-                        "flash_2_sensitivity": 1.4739,
+                        "flash_2_sensitivity": 1.25,
                         "flash_2_trigger": "mids",
-                        "flash_alt_color": "#f97316",
+                        "flash_alt_color": "#f0a336",
                         "flash_brightness": 1.0,
-                        "flash_color": "#c084fc",
+                        "flash_color": "#ffe08a",
                         "flash_count": 1,
                         "flash_element": "tube",
                         "flash_style": "center_out",
@@ -18267,7 +18809,7 @@
                         "min_beat_gap": 0.18,
                         "mirror": false,
                         "pick_mode": "pairs",
-                        "sensitivity": 1.297,
+                        "sensitivity": 1.1,
                         "trigger_source": "beat"
                     },
                     "type": "tube_beat_flash"
@@ -18535,7 +19077,7 @@
                         "decay": 0.76,
                         "diag": false,
                         "flip": false,
-                        "gradient": "Frost",
+                        "gradient": "linear-gradient(90deg, rgb(58, 15, 2) 0.00%, rgb(194, 65, 12) 33.33%, rgb(240, 163, 54) 66.67%, rgb(255, 224, 138) 100.00%)",
                         "gradient_roll": 0.0,
                         "mirror": true,
                         "reactivity": 0.6,
@@ -18557,7 +19099,7 @@
                         "decay": 0.72,
                         "diag": false,
                         "flip": false,
-                        "gradient": "Dancefloor",
+                        "gradient": "linear-gradient(90deg, rgb(0, 229, 255) 0.00%, rgb(99, 102, 241) 20.00%, rgb(255, 0, 170) 40.00%, rgb(0, 229, 255) 60.00%, rgb(99, 102, 241) 80.00%, rgb(255, 0, 170) 100.00%)",
                         "gradient_roll": 0.0,
                         "mirror": true,
                         "reactivity": 0.6,
@@ -18671,7 +19213,7 @@
             },
             "id": "duo-pillars",
             "is_device": false,
-            "last_effect": "tube_beat_flash",
+            "last_effect": "tube_solid_beat",
             "segments": [
                 [
                     "wledbb07",
@@ -20127,32 +20669,34 @@
             },
             "effect": {
                 "config": {
+                    "accent_attack": 0.18,
+                    "accent_band": "highs",
+                    "accent_brightness": 0.75,
+                    "accent_color": "#ffe08a",
+                    "accent_decay": 0.88,
+                    "accent_element": "ring",
+                    "accent_enabled": false,
+                    "accent_sensitivity": 1.0,
+                    "audio_band": "bass",
                     "background_brightness": 1.0,
                     "background_color": "#000000",
-                    "band": "bass",
-                    "base_brightness": 0.25,
-                    "base_color": "#52525b",
-                    "beat_flash": 0.0,
+                    "base_brightness": 0.28,
+                    "base_color": "#c2410c",
                     "blur": 0.0,
-                    "brightness": 1.0,
-                    "color": "#ea580c",
-                    "color_by_intensity": false,
-                    "decay": 0.7424,
+                    "brightness": 0.85,
+                    "decay": 0.9,
                     "diag": false,
                     "flip": false,
-                    "gradient": "linear-gradient(90deg, rgb(39, 39, 42) 0.00%, rgb(82, 82, 91) 33.33%, rgb(234, 88, 12) 66.67%, rgb(253, 186, 116) 100.00%)",
-                    "gradient_roll": 0.0,
-                    "mirror": false,
-                    "mode": "pulse",
-                    "reactivity": 0.6,
-                    "sensitivity": 1.3,
-                    "smoothing": 0.35,
-                    "sparkle_attack": 0.04,
-                    "sparkle_rate": 6.0,
-                    "speed": 1.4,
-                    "threshold": 0.08
+                    "mirror": true,
+                    "reactivity": 0.75,
+                    "speed": 0.5,
+                    "tide_brightness": 0.95,
+                    "tide_color": "#f0a336",
+                    "tide_mode": "center_breathe",
+                    "tide_width": 0.65,
+                    "tube_spread": 0.25
                 },
-                "type": "tube_band_play"
+                "type": "tube_tide"
             },
             "effects": {
                 "tube_band_play": {
@@ -20189,26 +20733,26 @@
                         "accent_attack": 0.18,
                         "accent_band": "highs",
                         "accent_brightness": 0.75,
-                        "accent_color": "#a855f7",
+                        "accent_color": "#ffe08a",
                         "accent_decay": 0.88,
                         "accent_element": "ring",
                         "accent_enabled": false,
-                        "accent_sensitivity": 1.1791,
+                        "accent_sensitivity": 1.0,
                         "audio_band": "bass",
                         "background_brightness": 1.0,
                         "background_color": "#000000",
                         "base_brightness": 0.28,
-                        "base_color": "#f0a336",
+                        "base_color": "#c2410c",
                         "blur": 0.0,
                         "brightness": 0.85,
                         "decay": 0.9,
                         "diag": false,
                         "flip": false,
                         "mirror": true,
-                        "reactivity": 0.8843,
-                        "speed": 0.5542,
+                        "reactivity": 0.75,
+                        "speed": 0.5,
                         "tide_brightness": 0.95,
-                        "tide_color": "#ffffff",
+                        "tide_color": "#f0a336",
                         "tide_mode": "center_breathe",
                         "tide_width": 0.65,
                         "tube_spread": 0.25
@@ -20218,7 +20762,7 @@
             },
             "id": "libelle-bottom",
             "is_device": false,
-            "last_effect": "tube_band_play",
+            "last_effect": "tube_tide",
             "segments": [
                 [
                     "wled-bb05",
@@ -20257,30 +20801,34 @@
                 "config": {
                     "background_brightness": 1.0,
                     "background_color": "#000000",
-                    "band": "mids",
-                    "base_brightness": 0.45,
-                    "base_color": "#52525b",
-                    "beat_flash": 0.0,
+                    "base_color": "#c2410c",
                     "blur": 0.0,
-                    "brightness": 1.0,
-                    "color": "#ea580c",
-                    "color_by_intensity": false,
-                    "decay": 0.8,
+                    "brightness": 0.8,
+                    "curtain_amount": 0.55,
+                    "curtain_band": "mids",
+                    "curtain_enabled": true,
+                    "curtain_mode": "center_glow",
                     "diag": false,
                     "flip": false,
-                    "gradient": "linear-gradient(90deg, rgb(39, 39, 42) 0.00%, rgb(82, 82, 91) 33.33%, rgb(234, 88, 12) 66.67%, rgb(253, 186, 116) 100.00%)",
-                    "gradient_roll": 0.0,
-                    "mirror": false,
-                    "mode": "head_expand",
-                    "reactivity": 0.6,
-                    "sensitivity": 1.4,
-                    "smoothing": 0.35,
-                    "sparkle_attack": 0.04,
-                    "sparkle_rate": 6.0,
-                    "speed": 1.5,
-                    "threshold": 0.08
+                    "halo_band": "mids",
+                    "halo_brightness": 0.9,
+                    "halo_color": "#ffe08a",
+                    "halo_mid_color": "#f0a336",
+                    "halo_mode": "orbit",
+                    "halo_softness": 1.0,
+                    "mirror": true,
+                    "reactivity": 0.65,
+                    "shadow_floor": 0.14,
+                    "shimmer_band": "highs",
+                    "shimmer_brightness": 0.35,
+                    "shimmer_color": "#ffe08a",
+                    "shimmer_decay": 0.88,
+                    "shimmer_element": "ring",
+                    "shimmer_enabled": false,
+                    "speed": 0.45,
+                    "tube_spread": 0.25
                 },
-                "type": "tube_band_play"
+                "type": "tube_halo"
             },
             "effects": {
                 "tube_band_play": {
@@ -20316,7 +20864,7 @@
                     "config": {
                         "background_brightness": 1.0,
                         "background_color": "#000000",
-                        "base_color": "#f0a336",
+                        "base_color": "#c2410c",
                         "blur": 0.0,
                         "brightness": 0.8,
                         "curtain_amount": 0.55,
@@ -20327,20 +20875,20 @@
                         "flip": false,
                         "halo_band": "mids",
                         "halo_brightness": 0.9,
-                        "halo_color": "#ffffff",
-                        "halo_mid_color": "#8b00ff",
+                        "halo_color": "#ffe08a",
+                        "halo_mid_color": "#f0a336",
                         "halo_mode": "orbit",
                         "halo_softness": 1.0,
                         "mirror": true,
-                        "reactivity": 0.7664,
+                        "reactivity": 0.65,
                         "shadow_floor": 0.14,
                         "shimmer_band": "highs",
                         "shimmer_brightness": 0.35,
-                        "shimmer_color": "#a855f7",
+                        "shimmer_color": "#ffe08a",
                         "shimmer_decay": 0.88,
                         "shimmer_element": "ring",
                         "shimmer_enabled": false,
-                        "speed": 0.4988,
+                        "speed": 0.45,
                         "tube_spread": 0.25
                     },
                     "type": "tube_halo"
@@ -20348,7 +20896,7 @@
             },
             "id": "libelle-mid",
             "is_device": false,
-            "last_effect": "tube_band_play",
+            "last_effect": "tube_halo",
             "segments": [
                 [
                     "wledbb04",
@@ -20385,32 +20933,39 @@
             },
             "effect": {
                 "config": {
+                    "alt_ripple_color": true,
                     "background_brightness": 1.0,
                     "background_color": "#000000",
-                    "band": "highs",
-                    "base_brightness": 0.35,
-                    "base_color": "#ea580c",
-                    "beat_flash": 0.0,
+                    "base_brightness": 0.18,
+                    "base_color": "#c2410c",
+                    "base_pulse": 0.25,
+                    "base_pulse_source": "highs",
+                    "bloom_attack": 0.3,
+                    "bloom_brightness": 0.75,
+                    "bloom_color": "#ffe08a",
+                    "bloom_count": 2,
+                    "bloom_decay": 0.92,
+                    "bloom_element": "bar",
+                    "bloom_enabled": false,
+                    "bloom_sensitivity": 1.0,
+                    "bloom_trigger": "mids",
                     "blur": 0.0,
-                    "brightness": 1.0,
-                    "color": "#fdba74",
-                    "color_by_intensity": false,
-                    "decay": 0.72,
+                    "brightness": 0.82,
                     "diag": false,
                     "flip": false,
-                    "gradient": "linear-gradient(90deg, rgb(39, 39, 42) 0.00%, rgb(82, 82, 91) 33.33%, rgb(234, 88, 12) 66.67%, rgb(253, 186, 116) 100.00%)",
-                    "gradient_roll": 0.0,
                     "mirror": false,
-                    "mode": "ring_sparkle",
-                    "reactivity": 0.6,
-                    "sensitivity": 1.5,
-                    "smoothing": 0.35,
-                    "sparkle_attack": 0.04,
-                    "sparkle_rate": 6.0,
-                    "speed": 1.5,
-                    "threshold": 0.08
+                    "ripple_alt_color": "#ffe08a",
+                    "ripple_brightness": 0.9,
+                    "ripple_color": "#f0a336",
+                    "ripple_min_gap": 0.28,
+                    "ripple_mode": "head_to_tip",
+                    "ripple_scope": "pairs",
+                    "ripple_trigger": "highs",
+                    "ripple_width": 1.5,
+                    "sensitivity": 1.15,
+                    "speed": 0.75
                 },
-                "type": "tube_band_play"
+                "type": "tube_echo"
             },
             "effects": {
                 "tube_band_play": {
@@ -20448,40 +21003,40 @@
                         "background_brightness": 1.0,
                         "background_color": "#000000",
                         "base_brightness": 0.18,
-                        "base_color": "#f0a336",
+                        "base_color": "#c2410c",
                         "base_pulse": 0.25,
                         "base_pulse_source": "highs",
                         "bloom_attack": 0.3,
                         "bloom_brightness": 0.75,
-                        "bloom_color": "#a855f7",
+                        "bloom_color": "#ffe08a",
                         "bloom_count": 2,
                         "bloom_decay": 0.92,
                         "bloom_element": "bar",
                         "bloom_enabled": false,
-                        "bloom_sensitivity": 1.1791,
+                        "bloom_sensitivity": 1.0,
                         "bloom_trigger": "mids",
                         "blur": 0.0,
                         "brightness": 0.82,
                         "diag": false,
                         "flip": false,
                         "mirror": false,
-                        "ripple_alt_color": "#8b00ff",
+                        "ripple_alt_color": "#ffe08a",
                         "ripple_brightness": 0.9,
-                        "ripple_color": "#ffffff",
+                        "ripple_color": "#f0a336",
                         "ripple_min_gap": 0.28,
                         "ripple_mode": "head_to_tip",
                         "ripple_scope": "pairs",
                         "ripple_trigger": "highs",
                         "ripple_width": 1.5,
-                        "sensitivity": 1.3559,
-                        "speed": 0.8313
+                        "sensitivity": 1.15,
+                        "speed": 0.75
                     },
                     "type": "tube_echo"
                 }
             },
             "id": "libelle-top",
             "is_device": false,
-            "last_effect": "tube_band_play",
+            "last_effect": "tube_echo",
             "segments": [
                 [
                     "wled-bb03",
@@ -20532,7 +21087,7 @@
                     "flip_vertical": false,
                     "frequency_range": "Lows (beat+bass)",
                     "gradient": "linear-gradient(90deg, rgb(255, 102, 0) 0.00%, rgb(255, 120, 0) 33.33%, rgb(0, 255, 148) 66.67%, rgb(0, 255, 255) 100.00%)",
-                    "gradient_roll": 0.3725,
+                    "gradient_roll": 0.1749,
                     "lower": 0.03,
                     "mirror": false,
                     "radius": 0.2,
@@ -20648,7 +21203,7 @@
                         "flip_vertical": false,
                         "frequency_range": "Lows (beat+bass)",
                         "gradient": "linear-gradient(90deg, rgb(255, 102, 0) 0.00%, rgb(255, 120, 0) 33.33%, rgb(0, 255, 148) 66.67%, rgb(0, 255, 255) 100.00%)",
-                        "gradient_roll": 0.3725,
+                        "gradient_roll": 0.1749,
                         "lower": 0.03,
                         "mirror": false,
                         "radius": 0.2,
@@ -21149,53 +21704,45 @@
             },
             "effect": {
                 "config": {
-                    "alt_tube_color": true,
-                    "arc_color": "#a7f3d0",
+                    "alt_flash_color": false,
+                    "attack_hold": 0.02,
                     "background_brightness": 1.0,
                     "background_color": "#000000",
-                    "base_color": "#0284c7",
-                    "base_wave_mode": "plasma_wave",
+                    "base_brightness": 0.22,
+                    "base_color": "#00e5ff",
+                    "base_decay": 0.78,
+                    "base_pulse": 0.33,
+                    "base_pulse_source": "bass",
+                    "beat_skip": 2,
                     "blur": 0.0,
-                    "brightness": 0.55,
-                    "cathode_color": "#38bdf8",
-                    "cathode_glow": 0.22,
-                    "decay": 0.96,
+                    "brightness": 1.0,
+                    "decay": 0.8,
+                    "decay_curve": 1.2,
                     "diag": false,
-                    "double_strike_chance": 0.0,
-                    "drop_all_tubes": true,
-                    "dying_ballast": 0.0,
-                    "element_2_brightness": 0.95,
-                    "element_2_color": "#38bdf8",
-                    "element_2_count": 2,
-                    "element_2_decay": 0.88,
-                    "element_2_enabled": true,
-                    "element_2_min_gap": 0.16,
-                    "element_2_motion": "travel_up",
-                    "element_2_sensitivity": 1.4487,
-                    "element_2_shape": "ring",
-                    "element_2_speed": 0.541,
-                    "element_2_trigger": "beat",
-                    "flicker_mode": "chase",
-                    "flicker_rate": 7.0688,
+                    "energy_count_scale": 0.5,
+                    "flash_2_brightness": 0.95,
+                    "flash_2_color": "#6366f1",
+                    "flash_2_count": 2,
+                    "flash_2_decay": 0.72,
+                    "flash_2_element": "ring",
+                    "flash_2_enabled": true,
+                    "flash_2_min_gap": 0.22,
+                    "flash_2_sensitivity": 1.25,
+                    "flash_2_trigger": "mids",
+                    "flash_alt_color": "#6366f1",
+                    "flash_brightness": 1.0,
+                    "flash_color": "#ff00aa",
+                    "flash_count": 1,
+                    "flash_element": "tube",
+                    "flash_style": "center_out",
                     "flip": false,
-                    "hum_depth": 0.03,
-                    "idle_glow": 0.16,
-                    "min_gap": 0.38,
-                    "mirror": true,
-                    "sag_amount": 0.5,
-                    "sag_recovery": 0.45,
-                    "sensitivity": 1.1113,
-                    "strike_style": "ends_meet",
-                    "trigger_source": "beat",
-                    "tube_alt_color": "#38bdf8",
-                    "tube_color": "#38bdf8",
-                    "voltage_mode": "surge",
-                    "wave_amount": 0.45,
-                    "wave_band": "bass",
-                    "wave_color": "#38bdf8",
-                    "wave_speed": 0.3246
+                    "min_beat_gap": 0.18,
+                    "mirror": false,
+                    "pick_mode": "pairs",
+                    "sensitivity": 1.1,
+                    "trigger_source": "beat"
                 },
-                "type": "tube_fluorescent"
+                "type": "tube_beat_flash"
             },
             "effects": {
                 "bar": {
@@ -21210,7 +21757,7 @@
                         "diag": false,
                         "ease_method": "ease_out",
                         "flip": false,
-                        "gradient": "Rainbow",
+                        "gradient": "linear-gradient(90deg, rgb(0, 229, 255) 0.00%, rgb(99, 102, 241) 20.00%, rgb(255, 0, 170) 40.00%, rgb(0, 229, 255) 60.00%, rgb(99, 102, 241) 80.00%, rgb(255, 0, 170) 100.00%)",
                         "gradient_roll": 0.0,
                         "mirror": true,
                         "mode": "wipe",
@@ -21336,11 +21883,11 @@
                         "color_step": 0.1,
                         "diag": false,
                         "flip": false,
-                        "gradient": "linear-gradient(90deg, rgb(255,255,255) 0%, rgb(180,220,255) 100%)",
+                        "gradient": "linear-gradient(90deg, rgb(255, 0, 127) 0.00%, rgb(255, 77, 166) 33.33%, rgb(0, 255, 157) 66.67%, rgb(0, 212, 170) 100.00%)",
                         "gradient_roll": 0.0,
                         "mirror": false,
-                        "strobe_color": "#ffffff",
-                        "strobe_decay_rate": 0.72,
+                        "strobe_color": "#00d4aa",
+                        "strobe_decay_rate": 1.0,
                         "strobe_width": 10
                     },
                     "type": "real_strobe"
@@ -21437,40 +21984,42 @@
                 },
                 "tube_beat_flash": {
                     "config": {
-                        "alt_flash_color": true,
-                        "attack_hold": 0.08,
+                        "alt_flash_color": false,
+                        "attack_hold": 0.02,
                         "background_brightness": 1.0,
                         "background_color": "#000000",
-                        "base_brightness": 0.14,
-                        "base_color": "#ff6600",
-                        "base_pulse": 0.35,
-                        "base_pulse_source": "mids",
-                        "beat_skip": 1,
+                        "base_brightness": 0.22,
+                        "base_color": "#00e5ff",
+                        "base_decay": 0.78,
+                        "base_pulse": 0.33,
+                        "base_pulse_source": "bass",
+                        "beat_skip": 2,
                         "blur": 0.0,
                         "brightness": 1.0,
-                        "decay": 0.84,
-                        "decay_curve": 1.7,
+                        "decay": 0.8,
+                        "decay_curve": 1.2,
                         "diag": false,
-                        "flash_2_brightness": 0.85,
-                        "flash_2_color": "#00ff94",
+                        "energy_count_scale": 0.5,
+                        "flash_2_brightness": 0.95,
+                        "flash_2_color": "#6366f1",
                         "flash_2_count": 2,
-                        "flash_2_decay": 0.65,
+                        "flash_2_decay": 0.72,
                         "flash_2_element": "ring",
                         "flash_2_enabled": true,
-                        "flash_2_min_gap": 0.1,
-                        "flash_2_sensitivity": 0.95,
-                        "flash_2_trigger": "highs",
-                        "flash_alt_color": "#ff7800",
+                        "flash_2_min_gap": 0.22,
+                        "flash_2_sensitivity": 1.25,
+                        "flash_2_trigger": "mids",
+                        "flash_alt_color": "#6366f1",
                         "flash_brightness": 1.0,
-                        "flash_color": "#00ffff",
-                        "flash_count": 2,
-                        "flash_element": "bar",
+                        "flash_color": "#ff00aa",
+                        "flash_count": 1,
+                        "flash_element": "tube",
                         "flash_style": "center_out",
                         "flip": false,
-                        "min_beat_gap": 0.22,
-                        "mirror": true,
+                        "min_beat_gap": 0.18,
+                        "mirror": false,
                         "pick_mode": "pairs",
-                        "sensitivity": 0.85,
+                        "sensitivity": 1.1,
                         "trigger_source": "beat"
                     },
                     "type": "tube_beat_flash"
@@ -21605,7 +22154,7 @@
                     "config": {
                         "background_brightness": 1.0,
                         "background_color": "#000000",
-                        "base_color": "#060312",
+                        "base_color": "#ff007f",
                         "blur": 0.0,
                         "brightness": 0.9,
                         "curtain_amount": 0.92,
@@ -21616,8 +22165,8 @@
                         "flip": false,
                         "halo_band": "mids",
                         "halo_brightness": 1.0,
-                        "halo_color": "#f1f5f9",
-                        "halo_mid_color": "#8b5cf6",
+                        "halo_color": "#00ff9d",
+                        "halo_mid_color": "#ff4da6",
                         "halo_mode": "orbit",
                         "halo_softness": 0.75,
                         "mirror": true,
@@ -21625,7 +22174,7 @@
                         "shadow_floor": 0.04,
                         "shimmer_band": "highs",
                         "shimmer_brightness": 0.85,
-                        "shimmer_color": "#38bdf8",
+                        "shimmer_color": "#00d4aa",
                         "shimmer_decay": 0.88,
                         "shimmer_element": "ring",
                         "shimmer_enabled": false,
@@ -21779,7 +22328,7 @@
             },
             "id": "pair-ii-pillars",
             "is_device": false,
-            "last_effect": "tube_fluorescent",
+            "last_effect": "tube_beat_flash",
             "segments": [
                 [
                     "wledbb09",
@@ -21938,6 +22487,647 @@
                     "wled-bb05",
                     0,
                     35,
+                    false
+                ]
+            ]
+        },
+        {
+            "auto_generated": false,
+            "config": {
+                "center_offset": 0,
+                "complex_segments": false,
+                "frequency_max": 15000,
+                "frequency_min": 20,
+                "grouping": 1,
+                "icon_name": "mdi:led-strip",
+                "mapping": "span",
+                "max_brightness": 1.0,
+                "name": "RGB PAR 3",
+                "preview_only": false,
+                "rotate": 0,
+                "rows": 1,
+                "transition_mode": "Add",
+                "transition_time": 0.4
+            },
+            "effects": {},
+            "id": "rgb-par-3",
+            "is_device": "rgb-par-3",
+            "segments": [
+                [
+                    "rgb-par-3",
+                    0,
+                    0,
+                    false
+                ]
+            ]
+        },
+        {
+            "auto_generated": false,
+            "config": {
+                "center_offset": 0,
+                "complex_segments": false,
+                "frequency_max": 15000,
+                "frequency_min": 20,
+                "grouping": 1,
+                "icon_name": "mdi:led-strip",
+                "mapping": "span",
+                "max_brightness": 1.0,
+                "name": "Washer DRGBW 1",
+                "preview_only": false,
+                "rotate": 0,
+                "rows": 1,
+                "transition_mode": "Add",
+                "transition_time": 0.4
+            },
+            "effects": {},
+            "id": "washer-drgbw-1",
+            "is_device": "washer-drgbw-1",
+            "segments": [
+                [
+                    "washer-drgbw-1",
+                    0,
+                    0,
+                    false
+                ]
+            ]
+        },
+        {
+            "auto_generated": false,
+            "config": {
+                "center_offset": 0,
+                "complex_segments": false,
+                "frequency_max": 15000,
+                "frequency_min": 20,
+                "grouping": 1,
+                "icon_name": "mdi:led-strip",
+                "mapping": "span",
+                "max_brightness": 1.0,
+                "name": "RGB PAR 4",
+                "preview_only": false,
+                "rotate": 0,
+                "rows": 1,
+                "transition_mode": "Add",
+                "transition_time": 0.4
+            },
+            "effects": {},
+            "id": "rgb-par-4",
+            "is_device": "rgb-par-4",
+            "segments": [
+                [
+                    "rgb-par-4",
+                    0,
+                    0,
+                    false
+                ]
+            ]
+        },
+        {
+            "auto_generated": false,
+            "config": {
+                "center_offset": 0,
+                "complex_segments": false,
+                "frequency_max": 15000,
+                "frequency_min": 20,
+                "grouping": 1,
+                "icon_name": "mdi:led-strip",
+                "mapping": "span",
+                "max_brightness": 1.0,
+                "name": "RGB PAR 5",
+                "preview_only": false,
+                "rotate": 0,
+                "rows": 1,
+                "transition_mode": "Add",
+                "transition_time": 0.4
+            },
+            "effects": {},
+            "id": "rgb-par-5",
+            "is_device": "rgb-par-5",
+            "segments": [
+                [
+                    "rgb-par-5",
+                    0,
+                    0,
+                    false
+                ]
+            ]
+        },
+        {
+            "auto_generated": false,
+            "config": {
+                "center_offset": 0,
+                "complex_segments": false,
+                "frequency_max": 15000,
+                "frequency_min": 20,
+                "grouping": 1,
+                "icon_name": "mdi:led-strip",
+                "mapping": "span",
+                "max_brightness": 1.0,
+                "name": "RGB PAR 6",
+                "preview_only": false,
+                "rotate": 0,
+                "rows": 1,
+                "transition_mode": "Add",
+                "transition_time": 0.4
+            },
+            "effects": {},
+            "id": "rgb-par-6",
+            "is_device": "rgb-par-6",
+            "segments": [
+                [
+                    "rgb-par-6",
+                    0,
+                    0,
+                    false
+                ]
+            ]
+        },
+        {
+            "auto_generated": false,
+            "config": {
+                "center_offset": 0,
+                "complex_segments": false,
+                "frequency_max": 15000,
+                "frequency_min": 20,
+                "grouping": 1,
+                "icon_name": "mdi:led-strip",
+                "mapping": "span",
+                "max_brightness": 1.0,
+                "name": "RGB PAR 7",
+                "preview_only": false,
+                "rotate": 0,
+                "rows": 1,
+                "transition_mode": "Add",
+                "transition_time": 0.4
+            },
+            "effects": {},
+            "id": "rgb-par-7",
+            "is_device": "rgb-par-7",
+            "segments": [
+                [
+                    "rgb-par-7",
+                    0,
+                    0,
+                    false
+                ]
+            ]
+        },
+        {
+            "auto_generated": false,
+            "config": {
+                "center_offset": 0,
+                "complex_segments": false,
+                "frequency_max": 15000,
+                "frequency_min": 20,
+                "grouping": 1,
+                "icon_name": "mdi:led-strip",
+                "mapping": "span",
+                "max_brightness": 1.0,
+                "name": "RGB PAR 8",
+                "preview_only": false,
+                "rotate": 0,
+                "rows": 1,
+                "transition_mode": "Add",
+                "transition_time": 0.4
+            },
+            "effects": {},
+            "id": "rgb-par-8",
+            "is_device": "rgb-par-8",
+            "segments": [
+                [
+                    "rgb-par-8",
+                    0,
+                    0,
+                    false
+                ]
+            ]
+        },
+        {
+            "auto_generated": false,
+            "config": {
+                "center_offset": 0,
+                "complex_segments": false,
+                "frequency_max": 15000,
+                "frequency_min": 20,
+                "grouping": 1,
+                "icon_name": "mdi:led-strip",
+                "mapping": "span",
+                "max_brightness": 1.0,
+                "name": "RGB PAR 9",
+                "preview_only": false,
+                "rotate": 0,
+                "rows": 1,
+                "transition_mode": "Add",
+                "transition_time": 0.4
+            },
+            "effects": {},
+            "id": "rgb-par-9",
+            "is_device": "rgb-par-9",
+            "segments": [
+                [
+                    "rgb-par-9",
+                    0,
+                    0,
+                    false
+                ]
+            ]
+        },
+        {
+            "auto_generated": false,
+            "config": {
+                "center_offset": 0,
+                "complex_segments": false,
+                "frequency_max": 15000,
+                "frequency_min": 20,
+                "grouping": 1,
+                "icon_name": "mdi:led-strip",
+                "mapping": "span",
+                "max_brightness": 1.0,
+                "name": "RGB PAR 10",
+                "preview_only": false,
+                "rotate": 0,
+                "rows": 1,
+                "transition_mode": "Add",
+                "transition_time": 0.4
+            },
+            "effects": {},
+            "id": "rgb-par-10",
+            "is_device": "rgb-par-10",
+            "segments": [
+                [
+                    "rgb-par-10",
+                    0,
+                    0,
+                    false
+                ]
+            ]
+        },
+        {
+            "auto_generated": false,
+            "config": {
+                "center_offset": 0,
+                "complex_segments": false,
+                "frequency_max": 15000,
+                "frequency_min": 20,
+                "grouping": 1,
+                "icon_name": "mdi:led-strip",
+                "mapping": "span",
+                "max_brightness": 1.0,
+                "name": "RGB PAR 9",
+                "preview_only": false,
+                "rotate": 0,
+                "rows": 1,
+                "transition_mode": "Add",
+                "transition_time": 0.4
+            },
+            "effects": {},
+            "id": "rgb-par-9-1",
+            "is_device": "rgb-par-9-1",
+            "segments": [
+                [
+                    "rgb-par-9-1",
+                    0,
+                    0,
+                    false
+                ]
+            ]
+        },
+        {
+            "auto_generated": false,
+            "config": {
+                "center_offset": 0,
+                "complex_segments": false,
+                "frequency_max": 15000,
+                "frequency_min": 20,
+                "grouping": 1,
+                "icon_name": "mdi:led-strip",
+                "mapping": "span",
+                "max_brightness": 1.0,
+                "name": "SuperPAR 1",
+                "preview_only": false,
+                "rotate": 0,
+                "rows": 1,
+                "transition_mode": "Add",
+                "transition_time": 0.4
+            },
+            "effects": {},
+            "id": "superpar-1",
+            "is_device": "superpar-1",
+            "segments": [
+                [
+                    "superpar-1",
+                    0,
+                    1,
+                    false
+                ]
+            ]
+        },
+        {
+            "active": true,
+            "auto_generated": false,
+            "config": {
+                "center_offset": 0,
+                "complex_segments": false,
+                "frequency_max": 15000,
+                "frequency_min": 20,
+                "grouping": 1,
+                "icon_name": "mdi:spotlight-beam",
+                "mapping": "span",
+                "max_brightness": 1.0,
+                "name": "DMX PARs",
+                "preview_only": false,
+                "rotate": 0,
+                "rows": 1,
+                "transition_mode": "Add",
+                "transition_time": 0.4
+            },
+            "effect": {
+                "config": {
+                    "background_brightness": 1.0,
+                    "background_color": "#000000",
+                    "blur": 0.0,
+                    "brightness": 0.85,
+                    "diag": false,
+                    "flip": false,
+                    "gradient": "linear-gradient(90deg, #ff5e00 0.00%, #ff0077 50.00%, #4b0082 100.00%)",
+                    "gradient_roll": 0.3,
+                    "mirror": false,
+                    "modulate": false,
+                    "modulation_effect": "sine",
+                    "modulation_speed": 0.5,
+                    "speed": 1.0
+                },
+                "type": "gradient"
+            },
+            "effects": {
+                "gradient": {
+                    "config": {
+                        "background_brightness": 1.0,
+                        "background_color": "#000000",
+                        "blur": 0.0,
+                        "brightness": 0.85,
+                        "diag": false,
+                        "flip": false,
+                        "gradient": "linear-gradient(90deg, #ff5e00 0.00%, #ff0077 50.00%, #4b0082 100.00%)",
+                        "gradient_roll": 0.3,
+                        "mirror": false,
+                        "modulate": false,
+                        "modulation_effect": "sine",
+                        "modulation_speed": 0.5,
+                        "speed": 1.0
+                    },
+                    "type": "gradient"
+                },
+                "power": {
+                    "config": {
+                        "background_brightness": 1.0,
+                        "background_color": "#000000",
+                        "bass_decay_rate": 0.25,
+                        "blur": 0.0,
+                        "brightness": 1.0,
+                        "diag": false,
+                        "flip": false,
+                        "gradient": "linear-gradient(90deg, #00e5ff 0.00%, #6366f1 50.00%, #ff00aa 100.00%)",
+                        "gradient_roll": 0.0,
+                        "mirror": true,
+                        "sparks_color": "#ffffff",
+                        "sparks_decay_rate": 0.15
+                    },
+                    "type": "power"
+                },
+                "scan": {
+                    "config": {
+                        "background_brightness": 1.0,
+                        "background_color": "#000000",
+                        "blur": 0.0,
+                        "bounce": true,
+                        "brightness": 1.0,
+                        "color_intensity": true,
+                        "color_scan": "#ff0000",
+                        "count": 1,
+                        "diag": false,
+                        "flip": false,
+                        "frequency_range": "Lows (beat+bass)",
+                        "full_grad": true,
+                        "gradient": "linear-gradient(90deg, #00e5ff 0.00%, #6366f1 50.00%, #ff00aa 100.00%)",
+                        "gradient_roll": 0.0,
+                        "mirror": false,
+                        "modulate": false,
+                        "modulation_effect": "sine",
+                        "modulation_speed": 0.5,
+                        "multiplier": 1.5,
+                        "scan_width": 25,
+                        "speed": 18,
+                        "use_grad": true
+                    },
+                    "type": "scan"
+                },
+                "strobe": {
+                    "config": {
+                        "background_brightness": 1.0,
+                        "background_color": "#000000",
+                        "beat_decay": 0.5,
+                        "blur": 0.0,
+                        "brightness": 1.0,
+                        "diag": false,
+                        "flip": false,
+                        "gradient": "linear-gradient(90deg, rgb(0, 255, 255) 0%, rgb(0, 0, 255) 100%)",
+                        "gradient_roll": 0.0,
+                        "mirror": false,
+                        "strobe_color": "#ffffff",
+                        "strobe_decay": 1.5,
+                        "strobe_decay_rate": 0.5,
+                        "strobe_frequency": "1/4 (.o. )",
+                        "strobe_pattern": ".*.*"
+                    },
+                    "type": "strobe"
+                }
+            },
+            "id": "dmx-pars",
+            "is_device": false,
+            "last_effect": "gradient",
+            "segments": [
+                [
+                    "rgb-par-4",
+                    0,
+                    0,
+                    false
+                ],
+                [
+                    "rgb-par-5",
+                    0,
+                    0,
+                    false
+                ],
+                [
+                    "rgb-par-6",
+                    0,
+                    0,
+                    false
+                ],
+                [
+                    "rgb-par-7",
+                    0,
+                    0,
+                    false
+                ],
+                [
+                    "rgb-par-8",
+                    0,
+                    0,
+                    false
+                ],
+                [
+                    "rgb-par-9-1",
+                    0,
+                    0,
+                    false
+                ],
+                [
+                    "rgb-par-10-dmx",
+                    0,
+                    0,
+                    false
+                ],
+                [
+                    "rgb-par-11-dmx",
+                    0,
+                    0,
+                    false
+                ]
+            ]
+        },
+        {
+            "active": true,
+            "auto_generated": false,
+            "config": {
+                "center_offset": 0,
+                "complex_segments": false,
+                "frequency_max": 15000,
+                "frequency_min": 20,
+                "grouping": 1,
+                "icon_name": "mdi:lamp",
+                "mapping": "span",
+                "max_brightness": 1.0,
+                "name": "DMX Wash",
+                "preview_only": false,
+                "rotate": 0,
+                "rows": 1,
+                "transition_mode": "Add",
+                "transition_time": 0.4
+            },
+            "effect": {
+                "config": {
+                    "background_brightness": 1.0,
+                    "background_color": "#000000",
+                    "blur": 0.0,
+                    "brightness": 0.9,
+                    "diag": false,
+                    "flip": false,
+                    "gradient": "linear-gradient(90deg, #ff5e00 0.00%, #ff0077 50.00%, #4b0082 100.00%)",
+                    "gradient_roll": 0.0,
+                    "mirror": false,
+                    "speed": 0.35
+                },
+                "type": "fade"
+            },
+            "effects": {
+                "energy": {
+                    "config": {
+                        "background_brightness": 1.0,
+                        "background_color": "#000000",
+                        "blur": 0.0,
+                        "brightness": 1.0,
+                        "color_cycler": false,
+                        "color_high": "#ffffff",
+                        "color_lows": "#ff0055",
+                        "color_mids": "#00e5ff",
+                        "diag": false,
+                        "flip": false,
+                        "mirror": true,
+                        "mixing_mode": "additive",
+                        "sensitivity": 0.75
+                    },
+                    "type": "energy"
+                },
+                "fade": {
+                    "config": {
+                        "background_brightness": 1.0,
+                        "background_color": "#000000",
+                        "blur": 0.0,
+                        "brightness": 0.9,
+                        "diag": false,
+                        "flip": false,
+                        "gradient": "linear-gradient(90deg, #ff5e00 0.00%, #ff0077 50.00%, #4b0082 100.00%)",
+                        "gradient_roll": 0.0,
+                        "mirror": false,
+                        "speed": 0.35
+                    },
+                    "type": "fade"
+                },
+                "power": {
+                    "config": {
+                        "background_brightness": 1.0,
+                        "background_color": "#000000",
+                        "bass_decay_rate": 0.05,
+                        "blur": 0.0,
+                        "brightness": 1.0,
+                        "diag": false,
+                        "flip": false,
+                        "gradient": "linear-gradient(90deg, #ff0033 0.00%, #ffffff 100.00%)",
+                        "gradient_roll": 0.0,
+                        "mirror": true,
+                        "sparks_color": "#ffffff",
+                        "sparks_decay_rate": 0.15
+                    },
+                    "type": "power"
+                },
+                "wavelength": {
+                    "config": {
+                        "background_brightness": 1.0,
+                        "background_color": "#000000",
+                        "blur": 0.0,
+                        "brightness": 0.95,
+                        "diag": false,
+                        "flip": false,
+                        "gradient": "linear-gradient(90deg, #00e5ff 0.00%, #6366f1 50.00%, #ff00aa 100.00%)",
+                        "gradient_roll": 0.0,
+                        "mirror": false
+                    },
+                    "type": "wavelength"
+                }
+            },
+            "id": "dmx-wash",
+            "is_device": false,
+            "last_effect": "fade",
+            "segments": [
+                [
+                    "washer-drgbw-1",
+                    0,
+                    0,
+                    false
+                ],
+                [
+                    "superpar-1",
+                    0,
+                    1,
+                    false
+                ],
+                [
+                    "washer-drgbw-2",
+                    0,
+                    0,
+                    false
+                ],
+                [
+                    "washer-drgbw-3",
+                    0,
+                    0,
+                    false
+                ],
+                [
+                    "washer-drgbw-4",
+                    0,
+                    0,
                     false
                 ]
             ]
