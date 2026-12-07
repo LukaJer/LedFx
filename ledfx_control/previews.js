@@ -1141,8 +1141,10 @@ function drawVirtualsPreview(){
       if(cell && devSet.has(cell.deviceId)){
         const t = stateMap.get(cell.deviceId);
         const dir = typeof GRID_DIRS !== 'undefined' ? (GRID_DIRS.find(x => x.id === cell.dir) || GRID_DIRS[2]) : { horiz: false };
-        const fx = t ? (dir.horiz ? t.invert : t.flipRot) : isFlipped(cell.flipX);
-        const fy = t ? (dir.horiz ? t.flipRot : t.invert) : isFlipped(cell.flipY);
+        const pendingInv = t ? (!!t.invert !== !!t.savedInvert) : false;
+        const pendingRot = t ? (!!t.flipRot !== !!t.savedFlipRot) : false;
+        const fx = isFlipped(cell.flipX) !== (dir.horiz ? pendingInv : pendingRot);
+        const fy = isFlipped(cell.flipY) !== (dir.horiz ? pendingRot : pendingInv);
         filteredCells[k] = { deviceId: cell.deviceId, dir: cell.dir || 'V+', ...(fx ? { flipX: '1' } : {}), ...(fy ? { flipY: '1' } : {}) };
       }
     }

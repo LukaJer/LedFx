@@ -247,7 +247,7 @@
   .layout-card-tubes{display:flex;flex-wrap:wrap;gap:4px}
   .layout-pill{font-size:10px;padding:2px 7px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);color:var(--muted)}
   .top-energy{height:5px;width:100%;background:var(--panel2);overflow:hidden}
-  .top-energy i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--amber),var(--amber2));transition:width 60ms linear}
+  .top-energy i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#45d483 0%,#45d483 70%,#f0a336 70%,#f0a336 90%,#ff5a7a 90%,#ff5a7a 100%);background-size:100vw 100%;transition:width 60ms linear}
   .fold{display:inline-flex;align-items:center;gap:7px;cursor:pointer;user-select:none}
   .fold:hover{color:var(--text)}
   .fold .tri{display:inline-block;font-size:11px;line-height:1;transition:transform .15s ease;color:var(--amber)}

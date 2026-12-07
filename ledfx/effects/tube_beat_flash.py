@@ -234,6 +234,7 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
 
     @override
     def config_updated(self, config: object) -> None:
+        self.mirror = False
         self._update_rgb()
 
     @staticmethod

@@ -56,6 +56,7 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
 
     @override
     def config_updated(self, config: object) -> None:
+        self.mirror = False
         GradientEffect.config_updated(self, config)
 
     @staticmethod

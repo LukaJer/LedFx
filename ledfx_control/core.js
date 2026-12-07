@@ -39,6 +39,20 @@ async function api(path, opts){
 
 $('#connectBtn').addEventListener('click', connect);
 $('#host').addEventListener('keydown', e => { if(e.key === 'Enter') connect(); });
+$('#reloadConfigBtn')?.addEventListener('click', async () => {
+  try{
+    const res = await api('/config', { method: 'POST', body: JSON.stringify({ action: 'reload' }) });
+    toast(res.payload?.reason || 'Reloaded config.json from disk');
+    await Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadDevices()]);
+    if(typeof loadDmxState === 'function') await loadDmxState();
+    if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
+    renderDeckTabs();
+    renderScenes();
+    if(typeof refreshSceneDesignerIfVisible === 'function') refreshSceneDesignerIfVisible();
+  }catch(e){
+    toast('Reload config failed: ' + e.message, true);
+  }
+});
 
 async function connect(){
   HOST = $('#host').value.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
@@ -215,9 +229,10 @@ function resolveSceneVirtualsForLayout(scene, lid){
   const entries = Object.entries(scene?.virtuals || {});
   const rm = getLayoutRoleMap(lid);
   if(rm){
+    const ownVirts = layoutsCache[lid]?.virtuals || {};
     return entries
-      .filter(([vid]) => vid in rm)
-      .map(([sourceVid, eff]) => ({ sourceVid, targetVid: rm[sourceVid], eff }));
+      .filter(([vid]) => (vid in rm) || (vid in ownVirts))
+      .map(([sourceVid, eff]) => ({ sourceVid, targetVid: (sourceVid in rm) ? rm[sourceVid] : sourceVid, eff }));
   }
   return entries.map(([vid, eff]) => ({ sourceVid: vid, targetVid: vid, eff }));
 }

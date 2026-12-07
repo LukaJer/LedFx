@@ -103,13 +103,28 @@ class ConfigEndpoint(RestEndpoint):
         )
 
     async def post(self, request: web.Request) -> web.Response:
-        """Import a complete config (leniently) and restart LedFx."""
+        """Import a complete config (leniently) and restart LedFx, or hot-reload from disk."""
         try:
             raw = await request.json()
         except JSONDecodeError:
             return await self.json_decode_error()
         if not isinstance(raw, dict):
             return await self.invalid_request("Imported config is not a LedFx config.")
+        if raw.get("action") == "reload":
+            store = self._ledfx.config_store
+            reloaded = type(store).load(store.config_dir)
+            if reloaded.unreadable:
+                return await self.internal_error(
+                    "Failed to reload config.json from disk."
+                )
+            store.data.scenes = reloaded.data.scenes
+            store.data.layout_profiles = reloaded.data.layout_profiles
+            store.data.active_layout_id = reloaded.data.active_layout_id
+            store.data.dmx = reloaded.data.dmx
+            return await self.request_success(
+                "success",
+                f"Reloaded {len(store.data.scenes)} scenes and {len(store.data.layout_profiles)} layouts from disk.",
+            )
         # Lenient validation would drop a newer release's fields yet report success.
         if schema_version_of(raw) > CURRENT_SCHEMA_VERSION:
             return await self.invalid_request(

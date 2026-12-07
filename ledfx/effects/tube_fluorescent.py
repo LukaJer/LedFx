@@ -708,10 +708,17 @@ class TubeFluorescentEffect(AudioReactiveEffect):
                 self._color_toggle = 1 - self._color_toggle
 
                 dbl_chance = float(self.config.double_strike_chance)
+                shared_side = self._rng.randrange(sides)
+                shared_dbl = (
+                    not is_drop
+                    and dbl_chance > 0.0
+                    and self._rng.random() < dbl_chance
+                )
+                shared_retrig = now + self._rng.uniform(0.07, 0.12)
                 for t in targets:
                     self._strike_color_idx[t] = c_idx
                     if mode == "bar_arc" and not is_drop:
-                        s = self._rng.randrange(sides)
+                        s = shared_side if self.config.mirror else self._rng.randrange(sides)
                         self._strike_env[t, s, :] = 1.0
                         self._arc_env[t, s, :] = 1.0
                     else:
@@ -721,7 +728,10 @@ class TubeFluorescentEffect(AudioReactiveEffect):
                         self._strike_age[t] = 0.0
                         if mode == "ignition_sputter":
                             self._sputter_timer[t] = 0.14
-                        if (
+                        if self.config.mirror:
+                            if shared_dbl:
+                                self._retrigger_at[t] = shared_retrig
+                        elif (
                             not is_drop
                             and dbl_chance > 0.0
                             and self._rng.random() < dbl_chance

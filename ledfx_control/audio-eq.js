@@ -54,6 +54,10 @@ function syncEqUI(){
     agBtn.classList.toggle('on', !!eqState.autogain);
     agBtn.textContent = eqState.autogain ? 'Auto ON' : 'Auto OFF';
   }
+  const energyPill = $('#stEnergyPill');
+  if(energyPill) energyPill.hidden = !eqState.autogain;
+  const energyBadge = $('#eqEnergyBadge');
+  if(energyBadge) energyBadge.hidden = !eqState.autogain;
   if(agTgt) agTgt.value = eqState.autogain_target;
   if(agVal) agVal.textContent = Number(eqState.autogain_target).toFixed(2);
   const agSpd = $('#audioAutogainSpeed'), agSpdVal = $('#audioAutogainSpeedVal');
@@ -1147,10 +1151,16 @@ function buildArrangerSegments(){
   const segs = [];
   for(const t of chosen){
     const px = Math.max(1, t.pixelCount || 36);
-    if(t.flipRot && px >= 4 && px % 4 === 0){
+    if((t.flipRot || t.invert) && px >= 4 && px % 4 === 0){
       const per = Math.floor(px / 4);
-      for(let s = 3; s >= 0; s--){
-        segs.push([t.deviceId, s * per, (s + 1) * per - 1, !!t.invert]);
+      if(t.flipRot){
+        for(let s = 3; s >= 0; s--){
+          segs.push([t.deviceId, s * per, (s + 1) * per - 1, !!t.invert]);
+        }
+      }else{
+        for(let s = 0; s < 4; s++){
+          segs.push([t.deviceId, s * per, (s + 1) * per - 1, !!t.invert]);
+        }
       }
     }else{
       segs.push([t.deviceId, 0, px - 1, !!t.invert]);
@@ -1239,6 +1249,8 @@ function loadArrangerFromVirtual(vid){
       included: true,
       invert: Boolean(list[0][3]),
       flipRot: isRevBars || getTubeInvRot(devId),
+      savedInvert: Boolean(list[0][3]),
+      savedFlipRot: isRevBars,
     });
   }
   Object.entries(devicesCache).forEach(([devId, d]) => {
@@ -1251,6 +1263,8 @@ function loadArrangerFromVirtual(vid){
       included: false,
       invert: false,
       flipRot: getTubeInvRot(devId),
+      savedInvert: false,
+      savedFlipRot: false,
     });
   });
   arrState = next;

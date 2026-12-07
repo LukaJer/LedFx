@@ -1416,6 +1416,7 @@ function connectWS(){
     const agcGain = m.agc_gain ?? m.data?.agc_gain;
     const melGain = m.mel_gain ?? m.data?.mel_gain;
     const audioVol = m.volume ?? m.data?.volume;
+    if(typeof audioVol === 'number' && Number.isFinite(audioVol)) inputAmp = Math.max(0, Math.min(1, audioVol));
     const energyState = m.energy_state ?? m.data?.energy_state;
     const dropNow = Boolean(m.drop_now ?? m.data?.drop_now);
     const bassRatio = m.bass_ratio ?? m.data?.bass_ratio;
@@ -1431,12 +1432,16 @@ function connectWS(){
     }
   };
 }
-let lastEnergyWidth = '', lastAudioText = '';
+let lastEnergyWidth = '', lastAudioText = '', inputAmp = 0, inputAmpSmooth = 0;
 const eFillEl = $('#eFill'), stAudioEl = $('#stAudio');
 setInterval(()=>{
   if(document.hidden) return;
   const on=Date.now()-lastAudio<2000;
-  const wStr = on ? Math.min(100, Math.round(energy*1000)/10)+'%' : '0%';
+  const target = on ? inputAmp : 0;
+  const coeff = target > inputAmpSmooth ? 0.45 : 0.14;
+  inputAmpSmooth += (target - inputAmpSmooth) * coeff;
+  if(inputAmpSmooth < 0.002) inputAmpSmooth = 0;
+  const wStr = Math.min(100, Math.round(inputAmpSmooth*1000)/10)+'%';
   if(eFillEl && wStr !== lastEnergyWidth){ lastEnergyWidth = wStr; eFillEl.style.width = wStr; }
   const aTxt = on ? 'live from LedFx' : (ws&&ws.readyState===1 ? 'connected, no data' : 'no stream');
   if(stAudioEl && aTxt !== lastAudioText){ lastAudioText = aTxt; stAudioEl.textContent = aTxt; }
