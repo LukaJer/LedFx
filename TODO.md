@@ -39,6 +39,8 @@
 - [ ] **Check sound-to-light algorithm** *(Medium · needs live audio testing)*
 - [ ] **Fix effects that struggle with fast music** *(Medium)*
 - [ ] **Review effects/scene code & better mirroring settings** *(Medium)* — audit tube vs. 1D effect mirroring (`self.mirror` vs. `config.mirror`, `span` vs. `copy` virtuals) and expose clearer symmetry/mirroring controls per scene/effect
+- [ ] **Sparkle settings for `tube_piston`** *(Low)* — add configurable sparkle/glitter overlay controls (amount, color, high-band sensitivity) to `ledfx/effects/tube_piston.py`
+- [ ] **`tube_monolith_shadow` settings layout & accent punch** *(Low)* — organize settings cleanly in the Scene Editor and improve accent separation / higher spark intensity in `ledfx/effects/tube_monolith_shadow.py`
 - [ ] **Improve BPM detection** *(High)* — `aubio.tempo` still reads ~40 BPM too high on live tracks even with 160 Hz LPF + confidence/median smoothing (`AudioAnalysisSource.detected_bpm`); Tap is default in `/control` (`#autoBpmBtn`)
 - [ ] **RGBW support** *(High)*
 
