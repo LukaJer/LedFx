@@ -14,6 +14,7 @@
 - [ ] **better tube monolith options**
 - [ ] **BUG layouts aren't clickable on the Main tab**
 - [ ] **auto beat frequencies and range detection, long term: beat prediction so processing delay gets removed**
+- [ ] **scenes for LeRi and top, mid, bottom**
 
 ## Bugs & Quick Fixes
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
