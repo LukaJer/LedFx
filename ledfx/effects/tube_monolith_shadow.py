@@ -252,6 +252,12 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
             punch = np.clip(raw, 0.0, 2.0)[..., None]
             grid = grid * (1.0 - cut) + self._accent_rgb[None, None, None, :] * punch
 
+        grid = TubeEffectBase.mirror_tube_sides(
+            grid,
+            enabled=bool(self.config.mirror),
+            n_tubes=self._n_tubes,
+            sides=self._sides,
+        )
         flat_rgb = grid.reshape(-1, 3)
         if len(flat_rgb) == self.pixel_count:
             self.pixels = np.clip(flat_rgb, 0.0, 255.0)

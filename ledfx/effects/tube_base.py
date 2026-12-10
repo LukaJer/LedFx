@@ -105,6 +105,25 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
         mid = (self._n_tubes - 1) / 2.0
         return np.abs(idx - mid)
 
+    @staticmethod
+    def mirror_tube_sides(
+        grid: np.ndarray, *, enabled: bool, n_tubes: int, sides: int
+    ) -> np.ndarray:
+        """Mirror the 4-side (X) axis on the second half of tubes when enabled."""
+        if (
+            not enabled
+            or n_tubes <= 1
+            or sides <= 1
+            or grid.ndim < 3
+            or grid.shape[0] != n_tubes
+            or grid.shape[1] != sides
+        ):
+            return grid
+        out = grid.copy()
+        half = n_tubes // 2
+        out[half:] = out[half:, ::-1, ...]
+        return out
+
     def _render_grid(self, intensity: np.ndarray) -> None:
         mirror_sides = (
             self.config.mirror
@@ -115,9 +134,12 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
             and intensity.shape[1] == self._sides
         )
         if mirror_sides:
-            half = self._n_tubes // 2
-            intensity = intensity.copy()
-            intensity[half:] = intensity[half:, ::-1, :]
+            intensity = self.mirror_tube_sides(
+                intensity,
+                enabled=True,
+                n_tubes=self._n_tubes,
+                sides=self._sides,
+            )
         flat = np.clip(intensity.reshape(-1), 0.0, 1.0)
         if len(flat) != self.pixel_count:
             out = np.zeros(self.pixel_count, dtype=np.float64)

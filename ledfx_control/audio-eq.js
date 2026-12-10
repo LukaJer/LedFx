@@ -1328,7 +1328,7 @@ function loadArrangerFromVirtual(vid){
       pixelCount: px,
       included: true,
       invert: Boolean(list[0][3]),
-      flipRot: isRevBars || getTubeInvRot(devId),
+      flipRot: isRevBars,
       savedInvert: Boolean(list[0][3]),
       savedFlipRot: isRevBars,
     });
@@ -1481,6 +1481,11 @@ $('#virtStageGrid')?.addEventListener('click', e => {
 });
 
 $('#arrVirtSel')?.addEventListener('change', e => loadArrangerFromVirtual(e.target.value));
+['#arrMapping', '#arrRows', '#arrGrouping'].forEach(sel => {
+  $(sel)?.addEventListener('change', () => {
+    if(typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview();
+  });
+});
 $('#arrTubes')?.addEventListener('click', e => {
   const row = e.target.closest('.tube-row');
   if(!row) return;

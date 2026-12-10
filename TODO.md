@@ -2,7 +2,6 @@
 
 ## Bugs & Quick Fixes
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
-- [ ] **Refactor live preview rendering & tube flip/orientation logic** *(Medium)* — unify physical tube orientation (`grid_cells` `dir`/`flipX`/`flipY`), virtual segment mapping (`span`/`copy`/split-device `copy`, `invert`/`flipRot`), and `previews.js` / `audio-eq.js` pixel-mapping helpers into a single shared source of truth so Sim View, Virtuals Preview, and physical hardware cannot drift out of sync
 
 ## DJ Controller & Live Performance
 - [ ] **Improve Master Energy bar layout (`#hypeSec`)** *(Low)* — tighten and rebalance the Master Energy bar layout (header, slider, parameter/action toggles, Break/Drop controls)
@@ -76,3 +75,4 @@
 - [x] Consolidated 11 duplicate standalone scenes in `config/config.json` (Pair, Single Tube, DMX; Libelle untouched) and renamed surviving scenes
 - [x] Unified **Genre / Vibe Packs** (`ledfx/api/genre_packs.py`, `LedFxConfig.genre_packs` / `active_genre_pack_id`), **Master Energy genre ranges** (`House`, `DnB`, `Techno`, `Warehouse` + custom create/edit/save/delete in Live Settings), **Palette Moods** (mood palettes on top + collapsible Other Palettes + auto-checked cycle pool), per-layout **Keep Palette** live-color preservation + Variant Bar `Keep Pal` toggle, and **re-click variant cycling** (`I → II → III → I`) on Main & Deck scene tiles
 - [x] **BPM-coupled beat filter & Auto BPM smoothing** (`active_bpm` & `beat_lockout_pct` in `AudioAnalysisConfig`, BPM-scaled rolling baseline + refractory lockout in `volume_beat_now()`, longer median + outlier rejection + breakdown freeze in `detected_bpm()`, active BPM sync from `/control`, and **BPM Lockout** slider + `Off` / `DnB 38%` / `4/4 68%` pills in EQ & Spectrum)
+- [x] **Live preview rendering & tube flip/orientation refactor** (unified `mapVirtualFrameToDevicePixels()` in `previews.js`, pending-segment simulation via `virtualOverrides` in `drawVirtualsPreview()`, fixed `loadArrangerFromVirtual()` `tubeInvRotMap` override bug, split-device `copy` in `virtuals.py`, shared `TubeEffectBase.mirror_tube_sides()` across all tube effects, and unit tests in `tests/test_tube_mapping_and_mirror.py`)

@@ -322,6 +322,12 @@ class TubeBandPlayEffect(TubeEffectBase):
             ring_w = np.clip(1.0 - dist / 1.15, 0.0, 1.0) * lvl
             blend[:, :, :] = ring_w[None, :, None]
 
+        blend = self.mirror_tube_sides(
+            blend,
+            enabled=bool(self.config.mirror),
+            n_tubes=self._n_tubes,
+            sides=self._sides,
+        )
         flat = np.clip(blend.reshape(-1), 0.0, 1.0)
         if len(flat) != self.pixel_count:
             buf = np.zeros(self.pixel_count, dtype=np.float64)

@@ -844,6 +844,12 @@ class TubeFluorescentEffect(AudioReactiveEffect):
             e2_w4 = e2_w[..., None]
             grid = grid * (1.0 - e2_w4) + self._e2_rgb[None, None, None, :] * e2_w4
 
+        grid = TubeEffectBase.mirror_tube_sides(
+            grid,
+            enabled=bool(self.config.mirror),
+            n_tubes=self._n_tubes,
+            sides=self._sides,
+        )
         flat_rgb = grid.reshape(-1, 3)
         if len(flat_rgb) == self.pixel_count:
             self.pixels = np.clip(flat_rgb, 0.0, 255.0)

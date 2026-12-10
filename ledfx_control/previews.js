@@ -638,7 +638,81 @@ function drawTubePreview(){
   }
 }
 
-function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids){
+// Single source of truth for mapping a virtual frame onto a physical device's pixel buffer.
+// Mirrors ledfx/virtuals.py (_flush_simple_segments): handles span, copy, split-device copy,
+// 2D matrix rows, and per-segment inversion.
+function mapVirtualFrameToDevicePixels(virt, vFrame, vShape, devId, pixelCount){
+  const vCount = vFrame ? Math.floor(vFrame.length / 3) : 0;
+  if(!vCount || !Array.isArray(virt?.segments) || !virt.segments.length) return null;
+  const isCopy = virt?.config?.mapping === 'copy';
+  let totalPhys = 0;
+  let maxSegLen = 0;
+  let devTotalLen = 0;
+  let devSegCount = 0;
+  let devMaxSegLen = 0;
+  for(const seg of virt.segments){
+    const sl = Math.max(0, (Number(seg[2]) || 0) - (Number(seg[1]) || 0) + 1);
+    totalPhys += sl;
+    if(sl > maxSegLen) maxSegLen = sl;
+    if(seg[0] === devId && sl > 0){
+      devTotalLen += sl;
+      devSegCount++;
+      if(sl > devMaxSegLen) devMaxSegLen = sl;
+    }
+  }
+  if(!totalPhys || !devSegCount) return null;
+  const splitDevCopy = isCopy && devSegCount > 1 && devTotalLen === maxSegLen && devMaxSegLen < maxSegLen;
+  const virtRows = Math.max(1, Number(virt?.config?.rows) || 1);
+  const virtCols = totalPhys / virtRows;
+  const fRows = Array.isArray(vShape) ? (Number(vShape[0]) || 1) : 1;
+  const fCols = Array.isArray(vShape) ? (Number(vShape[1]) || vCount) : vCount;
+  const use2D = virtRows > 1 && fRows > 1 && fRows * fCols === vCount && totalPhys % virtRows === 0;
+  const out = new Uint8Array(pixelCount * 3);
+  for(let p = 0; p < out.length; p += 3){ out[p] = 20; out[p + 1] = 20; out[p + 2] = 32; }
+  let offset = 0;
+  let devOffset = 0;
+  for(const seg of virt.segments){
+    const sDev = seg[0], start = Number(seg[1]) || 0, end = Number(seg[2]) || 0, inv = !!seg[3];
+    const segLen = Math.max(0, end - start + 1);
+    if(sDev === devId && segLen > 0){
+      for(let k = 0; k < segLen; k++){
+        const dst = inv ? (end - k) : (start + k);
+        if(dst >= 0 && dst < pixelCount){
+          const doff = dst * 3;
+          if(use2D){
+            const vIdx = offset + k;
+            const vr = Math.floor(vIdx / virtCols);
+            const vc = vIdx % virtCols;
+            const fr = Math.min(fRows - 1, Math.max(0, Math.round((vr + 0.5) * fRows / virtRows - 0.5)));
+            const fc = Math.min(fCols - 1, Math.max(0, Math.round((vc + 0.5) * fCols / virtCols - 0.5)));
+            const soff = (fr * fCols + fc) * 3;
+            out[doff] = vFrame[soff];
+            out[doff + 1] = vFrame[soff + 1];
+            out[doff + 2] = vFrame[soff + 2];
+          }else{
+            const pos = splitDevCopy
+              ? (devOffset + k + 0.5) * (vCount / devTotalLen) - 0.5
+              : isCopy
+                ? (k + 0.5) * (vCount / segLen) - 0.5
+                : (offset + k + 0.5) * (vCount / totalPhys) - 0.5;
+            const i0 = Math.max(0, Math.min(vCount - 1, Math.floor(pos)));
+            const i1 = Math.max(0, Math.min(vCount - 1, i0 + 1));
+            const t = Math.max(0, Math.min(1, pos - i0));
+            const s0 = i0 * 3, s1 = i1 * 3;
+            out[doff] = (vFrame[s0] + (vFrame[s1] - vFrame[s0]) * t + 0.5) | 0;
+            out[doff + 1] = (vFrame[s0 + 1] + (vFrame[s1 + 1] - vFrame[s0 + 1]) * t + 0.5) | 0;
+            out[doff + 2] = (vFrame[s0 + 2] + (vFrame[s1 + 2] - vFrame[s0 + 2]) * t + 0.5) | 0;
+          }
+        }
+      }
+      devOffset += segLen;
+    }
+    offset += segLen;
+  }
+  return out;
+}
+
+function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtualOverrides){
   if(!canvas) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = canvas.clientWidth || 640;
@@ -754,7 +828,11 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids){
   const prefRank = Array.isArray(preferredVids) && preferredVids.length
     ? new Map(preferredVids.map((id, i) => [id, i]))
     : null;
-  const orderedVirtuals = viewMode === 'real' ? null : Object.entries(virtualsCache).sort((a, b) => {
+  const virtSource = virtualOverrides
+    ? Object.entries(virtualsCache).map(([id, v]) => [id, virtualOverrides[id] || v])
+    : Object.entries(virtualsCache);
+  const forceSimOverride = !!virtualOverrides;
+  const orderedVirtuals = (viewMode === 'real' && !forceSimOverride) ? null : virtSource.sort((a, b) => {
     const aAct = a[1]?.active ? 1 : 0;
     const bAct = b[1]?.active ? 1 : 0;
     if(aAct !== bAct) return bAct - aAct;
@@ -778,77 +856,8 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids){
   function getTubePixelsFromVirtuals(devId, pixelCount){
     for(const [vid, virt] of orderedVirtuals){
       const vFrame = virtualFrames[vid];
-      const vCount = vFrame ? Math.floor(vFrame.length / 3) : 0;
-      if(!virt?.active || !vCount || (now - (virtualFrameAt[vid] || 0) > 2000) || !Array.isArray(virt?.segments) || !virt.segments.length) continue;
-      const isCopy = virt?.config?.mapping === 'copy';
-      let totalPhys = 0;
-      let maxSegLen = 0;
-      let devTotalLen = 0;
-      let devSegCount = 0;
-      let devMaxSegLen = 0;
-      for(const seg of virt.segments){
-        const sl = Math.max(0, (Number(seg[2]) || 0) - (Number(seg[1]) || 0) + 1);
-        totalPhys += sl;
-        if(sl > maxSegLen) maxSegLen = sl;
-        if(seg[0] === devId && sl > 0){
-          devTotalLen += sl;
-          devSegCount++;
-          if(sl > devMaxSegLen) devMaxSegLen = sl;
-        }
-      }
-      if(!totalPhys) continue;
-      const splitDevCopy = isCopy && devSegCount > 1 && devTotalLen === maxSegLen && devMaxSegLen < maxSegLen;
-      const vShape = virtualShapes[vid];
-      const virtRows = Math.max(1, Number(virt?.config?.rows) || 1);
-      const virtCols = totalPhys / virtRows;
-      const fRows = Array.isArray(vShape) ? (Number(vShape[0]) || 1) : 1;
-      const fCols = Array.isArray(vShape) ? (Number(vShape[1]) || vCount) : vCount;
-      const use2D = virtRows > 1 && fRows > 1 && fRows * fCols === vCount && totalPhys % virtRows === 0;
-      let offset = 0;
-      let devOffset = 0;
-      let out = null;
-      for(const seg of virt.segments){
-        const sDev = seg[0], start = Number(seg[1]) || 0, end = Number(seg[2]) || 0, inv = !!seg[3];
-        const segLen = Math.max(0, end - start + 1);
-        if(sDev === devId && segLen > 0){
-          if(!out){
-            out = new Uint8Array(pixelCount * 3);
-            for(let p = 0; p < out.length; p += 3){ out[p] = 20; out[p + 1] = 20; out[p + 2] = 32; }
-          }
-          for(let k = 0; k < segLen; k++){
-            const dst = inv ? (end - k) : (start + k);
-            if(dst >= 0 && dst < pixelCount){
-              const doff = dst * 3;
-              if(use2D){
-                const vIdx = offset + k;
-                const vr = Math.floor(vIdx / virtCols);
-                const vc = vIdx % virtCols;
-                const fr = Math.min(fRows - 1, Math.max(0, Math.round((vr + 0.5) * fRows / virtRows - 0.5)));
-                const fc = Math.min(fCols - 1, Math.max(0, Math.round((vc + 0.5) * fCols / virtCols - 0.5)));
-                const soff = (fr * fCols + fc) * 3;
-                out[doff] = vFrame[soff];
-                out[doff + 1] = vFrame[soff + 1];
-                out[doff + 2] = vFrame[soff + 2];
-              }else{
-                const pos = splitDevCopy
-                  ? (devOffset + k + 0.5) * (vCount / devTotalLen) - 0.5
-                  : isCopy
-                    ? (k + 0.5) * (vCount / segLen) - 0.5
-                    : (offset + k + 0.5) * (vCount / totalPhys) - 0.5;
-                const i0 = Math.max(0, Math.min(vCount - 1, Math.floor(pos)));
-                const i1 = Math.max(0, Math.min(vCount - 1, i0 + 1));
-                const t = Math.max(0, Math.min(1, pos - i0));
-                const s0 = i0 * 3, s1 = i1 * 3;
-                out[doff] = (vFrame[s0] + (vFrame[s1] - vFrame[s0]) * t + 0.5) | 0;
-                out[doff + 1] = (vFrame[s0 + 1] + (vFrame[s1 + 1] - vFrame[s0 + 1]) * t + 0.5) | 0;
-                out[doff + 2] = (vFrame[s0 + 2] + (vFrame[s1 + 2] - vFrame[s0 + 2]) * t + 0.5) | 0;
-              }
-            }
-          }
-          devOffset += segLen;
-        }
-        offset += segLen;
-      }
+      if(!virt?.active || !vFrame || (now - (virtualFrameAt[vid] || 0) > 2000)) continue;
+      const out = mapVirtualFrameToDevicePixels(virt, vFrame, virtualShapes[vid], devId, pixelCount);
       if(out) return { pixels: out, vid };
     }
     return null;
@@ -859,8 +868,18 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids){
   for(const [id, dev] of devs){
     const n = dev?.config?.pixel_count || 36;
     const directFresh = visFrames[id]?.length && (dev?.online !== false || (now - (visFrameAt[id] || 0) < 1500));
-    if(viewMode === 'real'){
+    if(viewMode === 'real' && !forceSimOverride){
       if(directFresh){
+        resolvedPixels[id] = visFrames[id];
+        streaming++;
+      }
+    }else if(forceSimOverride){
+      const fromVirt = getTubePixelsFromVirtuals(id, n);
+      if(fromVirt){
+        resolvedPixels[id] = fromVirt.pixels;
+        viaVirt++;
+        if(!simVid) simVid = fromVirt.vid;
+      }else if(directFresh){
         resolvedPixels[id] = visFrames[id];
         streaming++;
       }
@@ -1067,9 +1086,9 @@ function drawLayoutPreview(){
   const cellW = Math.max(40, (w - padX * 2 - gapX * (perRow - 1)) / perRow);
   const cellH = Math.max(24, (h - padY * 2 - gapY * (rows - 1)) / rows);
 
-  const totalPhys = segs.reduce((acc, s) => acc + Math.max(0, (Number(s[2]) || 0) - (Number(s[1]) || 0) + 1), 0) || 1;
   const vFrame = virtualFrames[selId];
-  let vOffset = 0;
+  const vShape = virtualShapes[selId];
+  const mappedByDev = new Map();
 
   segs.forEach((seg, i) => {
     const devId = seg[0], start = Number(seg[1]) || 0, end = Number(seg[2]) || 0, inv = !!seg[3];
@@ -1089,9 +1108,15 @@ function drawLayoutPreview(){
     const stripH = Math.max(6, cellH - 24);
     const stripX = x + 6;
     const stripW = Math.max(12, cellW - 12);
-    const frame = visFrames[devId];
+    let frame = visFrames[devId];
+    if(!frame && vFrame){
+      if(!mappedByDev.has(devId)){
+        const devPx = devicesCache[devId]?.config?.pixel_count || Math.max(36, end + 1);
+        mappedByDev.set(devId, mapVirtualFrameToDevicePixels(virt, vFrame, vShape, devId, devPx));
+      }
+      frame = mappedByDev.get(devId);
+    }
     const fCount = frame ? Math.floor(frame.length / 3) : 0;
-    const vCount = vFrame ? Math.floor(vFrame.length / 3) : 0;
     const count = Math.max(1, end - start + 1);
     const pxW = stripW / count;
     const drawPxW = Math.max(1, pxW - (pxW > 3 ? 0.6 : 0));
@@ -1104,18 +1129,6 @@ function drawLayoutPreview(){
           const off = srcIdx * 3;
           cr = frame[off]; cg = frame[off + 1]; cb = frame[off + 2];
         }
-      }else if(vCount){
-        const isCopy = virt.config?.mapping === 'copy';
-        const pos = isCopy
-          ? (k + 0.5) * (vCount / count) - 0.5
-          : (vOffset + k + 0.5) * (vCount / totalPhys) - 0.5;
-        const i0 = Math.max(0, Math.min(vCount - 1, Math.floor(pos)));
-        const i1 = Math.max(0, Math.min(vCount - 1, i0 + 1));
-        const t = Math.max(0, Math.min(1, pos - i0));
-        const s0 = i0 * 3, s1 = i1 * 3;
-        cr = (vFrame[s0] + (vFrame[s1] - vFrame[s0]) * t + 0.5) | 0;
-        cg = (vFrame[s0 + 1] + (vFrame[s1 + 1] - vFrame[s0 + 1]) * t + 0.5) | 0;
-        cb = (vFrame[s0 + 2] + (vFrame[s1 + 2] - vFrame[s0 + 2]) * t + 0.5) | 0;
       }
       const rgb = (cr << 16) | (cg << 8) | cb;
       if(rgb !== lastRgb){
@@ -1124,7 +1137,6 @@ function drawLayoutPreview(){
       }
       ctx.fillRect(stripX + k * pxW, stripY, drawPxW, stripH);
     }
-    vOffset += count;
 
     const name = (devicesCache[devId]?.config?.name || devId).slice(0, 12);
     ctx.fillStyle = '#c5c5d8';
@@ -1156,30 +1168,42 @@ function drawVirtualsPreview(){
     ? Object.entries(layoutsCache || {}).find(([, lp]) => lp?.virtuals && (vid in lp.virtuals) && lp.grid_cells && Object.keys(lp.grid_cells).length)
     : null;
   const gridCellsSrc = ownerEntry?.[1]?.grid_cells || {};
+  // Keep grid_cells strictly as physical mounting orientation; simulate pending
+  // arranger segments/mapping directly via virtualOverrides (no flipX/flipY XOR hacks).
   const filteredCells = {};
   if(devIds.length){
     const devSet = new Set(devIds);
-    const stateMap = typeof arrState !== 'undefined' && Array.isArray(arrState)
-      ? new Map(arrState.map(t => [t.deviceId, t]))
-      : new Map();
     for(const [k, cell] of Object.entries(gridCellsSrc)){
       if(cell && devSet.has(cell.deviceId)){
-        const t = stateMap.get(cell.deviceId);
-        const dir = typeof GRID_DIRS !== 'undefined' ? (GRID_DIRS.find(x => x.id === cell.dir) || GRID_DIRS[2]) : { horiz: false };
-        const pendingInv = t ? (!!t.invert !== !!t.savedInvert) : false;
-        const pendingRot = t ? (!!t.flipRot !== !!t.savedFlipRot) : false;
-        const fx = isFlipped(cell.flipX) !== (dir.horiz ? pendingInv : pendingRot);
-        const fy = isFlipped(cell.flipY) !== (dir.horiz ? pendingRot : pendingInv);
+        const fx = isFlipped(cell.flipX);
+        const fy = isFlipped(cell.flipY);
         filteredCells[k] = { deviceId: cell.deviceId, dir: cell.dir || 'V+', ...(fx ? { flipX: '1' } : {}), ...(fy ? { flipY: '1' } : {}) };
       }
     }
+  }
+  let virtualOverrides = null;
+  if(vid && virtualsCache[vid] && typeof buildArrangerSegments === 'function' && Array.isArray(arrState) && arrState.some(t => t.included)){
+    const pendingSegs = buildArrangerSegments();
+    const baseVirt = virtualsCache[vid];
+    virtualOverrides = {
+      [vid]: {
+        ...baseVirt,
+        segments: pendingSegs,
+        config: {
+          ...(baseVirt.config || {}),
+          rows: Math.max(1, Number($('#arrRows')?.value) || baseVirt.config?.rows || 1),
+          grouping: Math.max(1, Number($('#arrGrouping')?.value) || baseVirt.config?.grouping || 1),
+          mapping: $('#arrMapping')?.value || baseVirt.config?.mapping || 'span',
+        },
+      },
+    };
   }
   const previewLayout = {
     devices: devIds,
     grid_cells: filteredCells,
     virtuals: vid ? { [vid]: {} } : {},
   };
-  renderTubeCanvas(canvas, meta, previewLayout, ownerEntry?.[0] || '', vid ? [vid] : null);
+  renderTubeCanvas(canvas, meta, previewLayout, ownerEntry?.[0] || '', vid ? [vid] : null, virtualOverrides);
 }
 
 $('#arrVirtSel')?.addEventListener('change', () => {
