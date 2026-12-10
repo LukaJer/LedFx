@@ -1,8 +1,15 @@
 # TODO
 
 ## Next Up
-- [ ] **Palettes with Background (dedicated Background + ~4 Element color slots)** *(Medium)* — structure palettes with an explicit background color plus ~4 distinct element/accent colors so effects map cleanly across layers
+- [ ] **Palettes with Background (dedicated Background + ~4 Element color slots)** *(Medium)* — structure palettes with an explicit background color plus ~4 distinct element/accent colors so effects map cleanly across layers, background handling (e.g. ignore or keep) TBD
 - [ ] **Better Scene Cards & Hover Preview** *(Low for cached snapshot thumbnails · Low–Medium for simulated JS mini-canvas · Medium–High for true backend-rendered preview)* — make scene cards visually distinct while staying minimalist, plus a floating mini-preview popover on hover without disturbing live LEDs
+- [ ] **split mids into lower and upper mids**
+- [ ] **option do drop for 2s after break release**
+- [ ] **future of speed and sensitivity sliders**
+- [ ] **improve Vibe/Genre settings (Ambient, any maybe mood presets for selected palettes)**
+- [ ] **lower energy should bring min more ambient light (e.g. higher background brightness, lower beat pulse)**
+- [ ] **rework scene energies vs tags (e.g. seperate boxes for different energies/moods) or have a similar selection as mood palettes**
+- [ ] effect idea: base canon: fires three rings from the tube sides which fly torward the middle on each beat or so**
 
 ## Bugs & Quick Fixes
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
