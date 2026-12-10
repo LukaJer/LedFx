@@ -1289,6 +1289,7 @@ async function loadDesignerScene(sid){
   const sc = sdSceneId ? scenesCache[sdSceneId] : null;
   if($('#sdNameIn')) $('#sdNameIn').value = sc ? (sc.name || sdSceneId) : '';
   if($('#sdTagsIn')) $('#sdTagsIn').value = sc ? (sc.scene_tags || '') : '';
+  if(typeof syncDesignerQuickTags === 'function') syncDesignerQuickTags();
   if($('#sdNotesIn')) $('#sdNotesIn').value = sdSceneId ? getSceneNotes(sdSceneId) : '';
   updateDesignerNotesPreview();
 
@@ -1455,6 +1456,7 @@ $('#sdNewBtn')?.addEventListener('click', () => {
   sdPreservedVirtuals = {};
   if($('#sdNameIn')) $('#sdNameIn').value = '';
   if($('#sdTagsIn')) $('#sdTagsIn').value = '';
+  if(typeof syncDesignerQuickTags === 'function') syncDesignerQuickTags();
   if($('#sdNotesIn')) $('#sdNotesIn').value = '';
   updateDesignerNotesPreview();
   renderSceneDesigner();
@@ -1491,6 +1493,7 @@ $('#sdDelBtn')?.addEventListener('click', async () => {
     setLocalSceneNotes(deletedId, '');
     if($('#sdNameIn')) $('#sdNameIn').value = '';
     if($('#sdTagsIn')) $('#sdTagsIn').value = '';
+  if(typeof syncDesignerQuickTags === 'function') syncDesignerQuickTags();
     if($('#sdNotesIn')) $('#sdNotesIn').value = '';
     updateDesignerNotesPreview();
     await loadScenes();
@@ -1498,6 +1501,54 @@ $('#sdDelBtn')?.addEventListener('click', async () => {
   }catch(e){
     toast('Delete failed: ' + e.message, true);
   }
+});
+
+function syncDesignerQuickTags(){
+  const inp = $('#sdTagsIn');
+  const box = $('#sdQuickTags');
+  if(!inp || !box) return;
+  const cur = new Set(inp.value.split(',').map(t => t.trim().toLowerCase()).filter(Boolean));
+  box.querySelectorAll('[data-qtag]').forEach(b => {
+    const tag = b.dataset.qtag;
+    const active = cur.has(tag);
+    b.classList.toggle('on', active);
+    b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    b.textContent = (active ? '✓ ' : '+ ') + tag;
+  });
+}
+
+let _sdTagsSaveT = null;
+async function autoSaveDesignerTags(){
+  if(!sdSceneId || !scenesCache[sdSceneId]) return;
+  const sc = scenesCache[sdSceneId];
+  const tags = [...new Set(
+    ($('#sdTagsIn')?.value || '').split(',').map(t => t.trim().toLowerCase()).filter(Boolean)
+  )].join(',');
+  if((sc.scene_tags || '') === tags) return;
+  const payload = {
+    id: sdSceneId,
+    name: sc.name || sdSceneId,
+    scene_tags: tags,
+    virtuals: sc.virtuals || {},
+  };
+  if(sc.scene_notes !== undefined) payload.scene_notes = sc.scene_notes;
+  if(sc.scene_group !== undefined) payload.scene_group = sc.scene_group;
+  if(sc.variant_label !== undefined) payload.variant_label = sc.variant_label;
+  try{
+    await api('/scenes', { method: 'POST', body: JSON.stringify(payload) });
+    sc.scene_tags = tags;
+    renderDesignerSceneList();
+    if(typeof renderScenes === 'function') renderScenes();
+    if(typeof renderLiveSceneTriggerSelects === 'function') renderLiveSceneTriggerSelects();
+  }catch(e){
+    toast('Tag save failed: ' + e.message, true);
+  }
+}
+
+$('#sdTagsIn')?.addEventListener('input', () => {
+  syncDesignerQuickTags();
+  clearTimeout(_sdTagsSaveT);
+  _sdTagsSaveT = setTimeout(autoSaveDesignerTags, 400);
 });
 
 $('#sdQuickTags')?.addEventListener('click', e => {
@@ -1509,6 +1560,9 @@ $('#sdQuickTags')?.addEventListener('click', e => {
   if(cur.has(tag)) cur.delete(tag);
   else cur.add(tag);
   inp.value = [...cur].join(', ');
+  syncDesignerQuickTags();
+  clearTimeout(_sdTagsSaveT);
+  autoSaveDesignerTags();
 });
 
 $('#sdSceneSearch')?.addEventListener('input', renderDesignerSceneList);

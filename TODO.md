@@ -2,6 +2,7 @@
 
 ## Bugs & Quick Fixes
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
+- [ ] **Refactor live preview rendering & tube flip/orientation logic** *(Medium)* — unify physical tube orientation (`grid_cells` `dir`/`flipX`/`flipY`), virtual segment mapping (`span`/`copy`/split-device `copy`, `invert`/`flipRot`), and `previews.js` / `audio-eq.js` pixel-mapping helpers into a single shared source of truth so Sim View, Virtuals Preview, and physical hardware cannot drift out of sync
 
 ## DJ Controller & Live Performance
 - [ ] **Improve Master Energy bar layout (`#hypeSec`)** *(Low)* — tighten and rebalance the Master Energy bar layout (header, slider, parameter/action toggles, Break/Drop controls)

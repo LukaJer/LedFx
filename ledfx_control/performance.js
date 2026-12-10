@@ -1136,7 +1136,7 @@ async function hitDown(h, btn, zoneOverride){
         const eff = virtualsCache[id].effect;
         const cfg = eff.config || {};
         const restoreCfg = {};
-        for(const [k] of SPEED_INFER_KEYS){
+        for(const k of Object.keys(buildSpeedPatch(eff.type, 0.5, cfg))){
           if(k in cfg) restoreCfg[k] = cfg[k];
         }
         if('brightness' in cfg) restoreCfg.brightness = cfg.brightness;
@@ -1638,7 +1638,7 @@ $('#bpmUp').addEventListener('click',()=>{ autoBpm=false; syncBpmModeUI(); bpm =
 // brightness
 let briT; $('#briSlider').addEventListener('input',e=>{ $('#briVal').textContent=e.target.value+'%'; clearTimeout(briT); briT=setTimeout(async()=>{
   const patch = {brightness:e.target.value/100};
-  for(const id of targets()){ if(!virtualsCache[id].active) continue; try{ await api(`/virtuals/${id}/effects`,{method:'PUT',body:JSON.stringify({config:patch})}); patchVirtualConfigCache(id, patch); }catch(err){} } },150); });
+  for(const id of targets()){ if(!virtualsCache[id]?.active) continue; try{ await api(`/virtuals/${id}/effects`,{method:'PUT',body:JSON.stringify({config:patch})}); patchVirtualConfigCache(id, patch); }catch(err){} } },150); });
 // macros
 const DEFAULT_MACROS = [
   {n:'Warm Groove',    pal:'Warm Amber',   sp:0.50, se:0.60},

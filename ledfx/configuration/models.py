@@ -542,6 +542,20 @@ class EnergyRange(LedFxModel):
     bri_mid: float | None = Field(None, ge=0.0, le=1.0)
     bri_max: float = Field(1.0, ge=0.0, le=1.0)
 
+    @model_validator(mode="after")
+    def _validate_bounds(self) -> "EnergyRange":
+        for prefix in ("speed", "sens", "decay", "elements", "bri"):
+            lo = getattr(self, f"{prefix}_min")
+            mid = getattr(self, f"{prefix}_mid")
+            hi = getattr(self, f"{prefix}_max")
+            if lo > hi:
+                raise ValueError(f"{prefix}_min ({lo}) must be <= {prefix}_max ({hi})")
+            if mid is not None and not (lo <= mid <= hi):
+                raise ValueError(
+                    f"{prefix}_mid ({mid}) must be between {prefix}_min ({lo}) and {prefix}_max ({hi})"
+                )
+        return self
+
 
 class GenrePack(LedFxModel):
     """Unified genre/mood pack defining energy curve range, mood palettes, and optional effect feel."""
@@ -668,6 +682,7 @@ class NowPlayingAlbumArt(LedFxModel):
 
 
 class NowPlayingConfig(LedFxModel):
+    enabled: bool = False
     gradient: NowPlayingGradient = NowPlayingGradient()
     track_text: NowPlayingTrackText = NowPlayingTrackText()
     album_art: NowPlayingAlbumArt = NowPlayingAlbumArt()

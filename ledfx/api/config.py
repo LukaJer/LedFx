@@ -121,9 +121,27 @@ class ConfigEndpoint(RestEndpoint):
             store.data.layout_profiles = reloaded.data.layout_profiles
             store.data.active_layout_id = reloaded.data.active_layout_id
             store.data.dmx = reloaded.data.dmx
+            store.data.genre_packs = reloaded.data.genre_packs
+            store.data.active_genre_pack_id = (
+                reloaded.data.active_genre_pack_id
+            )
+            reloaded_virts = {v.id: v for v in reloaded.data.virtuals}
+            for v_entry in store.data.virtuals:
+                rv = reloaded_virts.get(v_entry.id)
+                if rv is not None and rv.segments != v_entry.segments:
+                    v_entry.segments = rv.segments
+                    live_v = self._ledfx.virtuals.get(v_entry.id)
+                    if live_v is not None:
+                        try:
+                            live_v.update_segments(rv.segments)
+                        except ValueError:
+                            _LOGGER.warning(
+                                "Skipped invalid reloaded segments for virtual %s",
+                                v_entry.id,
+                            )
             return await self.request_success(
                 "success",
-                f"Reloaded {len(store.data.scenes)} scenes and {len(store.data.layout_profiles)} layouts from disk.",
+                f"Reloaded {len(store.data.scenes)} scenes, {len(store.data.layout_profiles)} layouts, and virtual segments from disk.",
             )
         # Lenient validation would drop a newer release's fields yet report success.
         if schema_version_of(raw) > CURRENT_SCHEMA_VERSION:

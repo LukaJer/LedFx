@@ -285,7 +285,7 @@ def main():
         else:
             p.nice(15)
 
-    if args.offline_mode is False:
+    if args.offline_mode is False and os.environ.get("LEDFX_ENABLE_SENTRY") == "1":
         setup_sentry()
 
     if args.sentry_test:

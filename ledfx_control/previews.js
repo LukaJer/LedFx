@@ -782,8 +782,22 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids){
       if(!virt?.active || !vCount || (now - (virtualFrameAt[vid] || 0) > 2000) || !Array.isArray(virt?.segments) || !virt.segments.length) continue;
       const isCopy = virt?.config?.mapping === 'copy';
       let totalPhys = 0;
-      for(const seg of virt.segments) totalPhys += Math.max(0, (Number(seg[2]) || 0) - (Number(seg[1]) || 0) + 1);
+      let maxSegLen = 0;
+      let devTotalLen = 0;
+      let devSegCount = 0;
+      let devMaxSegLen = 0;
+      for(const seg of virt.segments){
+        const sl = Math.max(0, (Number(seg[2]) || 0) - (Number(seg[1]) || 0) + 1);
+        totalPhys += sl;
+        if(sl > maxSegLen) maxSegLen = sl;
+        if(seg[0] === devId && sl > 0){
+          devTotalLen += sl;
+          devSegCount++;
+          if(sl > devMaxSegLen) devMaxSegLen = sl;
+        }
+      }
       if(!totalPhys) continue;
+      const splitDevCopy = isCopy && devSegCount > 1 && devTotalLen === maxSegLen && devMaxSegLen < maxSegLen;
       const vShape = virtualShapes[vid];
       const virtRows = Math.max(1, Number(virt?.config?.rows) || 1);
       const virtCols = totalPhys / virtRows;
@@ -791,6 +805,7 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids){
       const fCols = Array.isArray(vShape) ? (Number(vShape[1]) || vCount) : vCount;
       const use2D = virtRows > 1 && fRows > 1 && fRows * fCols === vCount && totalPhys % virtRows === 0;
       let offset = 0;
+      let devOffset = 0;
       let out = null;
       for(const seg of virt.segments){
         const sDev = seg[0], start = Number(seg[1]) || 0, end = Number(seg[2]) || 0, inv = !!seg[3];
@@ -815,9 +830,11 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids){
                 out[doff + 1] = vFrame[soff + 1];
                 out[doff + 2] = vFrame[soff + 2];
               }else{
-                const pos = isCopy
-                  ? (k + 0.5) * (vCount / segLen) - 0.5
-                  : (offset + k + 0.5) * (vCount / totalPhys) - 0.5;
+                const pos = splitDevCopy
+                  ? (devOffset + k + 0.5) * (vCount / devTotalLen) - 0.5
+                  : isCopy
+                    ? (k + 0.5) * (vCount / segLen) - 0.5
+                    : (offset + k + 0.5) * (vCount / totalPhys) - 0.5;
                 const i0 = Math.max(0, Math.min(vCount - 1, Math.floor(pos)));
                 const i1 = Math.max(0, Math.min(vCount - 1, i0 + 1));
                 const t = Math.max(0, Math.min(1, pos - i0));
@@ -828,6 +845,7 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids){
               }
             }
           }
+          devOffset += segLen;
         }
         offset += segLen;
       }

@@ -62,6 +62,7 @@ function evalTriCurve(lo, mid, hi, t){
 }
 let genrePacksCache = {};
 let activeGenrePackId = '';
+let genrePacksInitialized = false;
 let prePackPalPool = null;
 let editingPackId = '';
 let packDraft = null;
@@ -487,9 +488,12 @@ function getSceneTriggerEntry(zoneId){
   const key = zoneId || '__all__';
   return sceneTriggerMap[key] || sceneTriggerMap['__all__'] || { breakScene: '', dropScene: '', hitScene: '' };
 }
-function snapshotFullVirtualEffects(z){
+function snapshotFullVirtualEffects(z, zoneIds){
   const snap = {};
-  for(const id of targets(z)){
+  const idList = Array.isArray(zoneIds) && zoneIds.length
+    ? [...new Set(zoneIds.flatMap(zid => targets(zid || undefined)))]
+    : targets(z);
+  for(const id of idList){
     const v = virtualsCache[id];
     if(!v) continue;
     snap[id] = {
@@ -503,28 +507,93 @@ function snapshotFullVirtualEffects(z){
 async function restoreFullVirtualEffects(snap){
   if(!snap) return;
   const jobs = Object.entries(snap).map(([id, s]) => {
-    if(s.type){
+    if(s.active && s.type){
       return api(`/virtuals/${id}/effects`, {
         method: 'POST',
         body: JSON.stringify({ type: s.type, config: s.config || {} }),
       }).then(() => {
-        if(virtualsCache[id]) virtualsCache[id].effect = { type: s.type, config: s.config || {} };
+        if(virtualsCache[id]){
+          virtualsCache[id].active = true;
+          virtualsCache[id].effect = { type: s.type, config: s.config || {} };
+        }
       }).catch(() => {});
     }
+    // Stop any virtual that wasn't active before the momentary scene fired
     return api(`/virtuals/${id}/effects`, { method: 'DELETE' }).then(() => {
-      if(virtualsCache[id]) virtualsCache[id].effect = {};
+      if(virtualsCache[id]){
+        virtualsCache[id].active = false;
+        virtualsCache[id].effect = {};
+      }
     }).catch(() => {});
   });
   await Promise.all(jobs);
+  if(typeof loadVirtuals === 'function') await loadVirtuals().catch(() => {});
+  if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
 }
-async function activateMomentaryScene(sceneId){
-  if(!sceneId || !scenesCache[sceneId]) return false;
-  await api('/scenes', { method: 'PUT', body: JSON.stringify({ id: sceneId, action: 'activate' }) });
+async function activateMomentaryScene(sceneId, zoneId){
+  const sc = sceneId ? scenesCache[sceneId] : null;
+  if(!sc) return false;
+  const rm = (zoneId && typeof getLayoutRoleMap === 'function') ? getLayoutRoleMap(zoneId) : null;
+  const resolved = typeof resolveSceneVirtualsForLayout === 'function'
+    ? resolveSceneVirtualsForLayout(sc, zoneId || '')
+    : Object.entries(sc.virtuals || {}).map(([vid, eff]) => ({ sourceVid: vid, targetVid: vid, eff }));
+
+  // Optimistically mark target virtuals active so Sim View renders on the very first frame
+  const activeSet = new Set();
+  for(const { targetVid, eff } of resolved){
+    if(targetVid && eff && eff.type && eff.action !== 'stop' && eff.action !== 'ignore'){
+      activeSet.add(targetVid);
+      if(virtualsCache[targetVid]){
+        virtualsCache[targetVid].active = true;
+        virtualsCache[targetVid].effect = { type: eff.type, config: eff.config ? JSON.parse(JSON.stringify(eff.config)) : {} };
+      }
+    }
+  }
+  // Stop stale overlapping virtuals in this zone so they don't fight the Drop/Break scene
+  const staleStopJobs = [];
+  for(const id of targets(zoneId || undefined)){
+    if(!activeSet.has(id) && virtualsCache[id]?.active){
+      virtualsCache[id].active = false;
+      staleStopJobs.push(api(`/virtuals/${id}/effects`, { method: 'DELETE' }).catch(() => {}));
+    }
+  }
+  const activateBody = { id: sceneId, action: 'activate' };
+  if(rm && zoneId) activateBody.layout_id = zoneId;
+  await Promise.all([
+    ...staleStopJobs,
+    api('/scenes', { method: 'PUT', body: JSON.stringify(activateBody) }),
+  ]);
+  if(typeof loadVirtuals === 'function') await loadVirtuals().catch(() => {});
+  if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
   return true;
+}
+function collectMomentarySceneJobs(z, field){
+  if(z){
+    const sid = getSceneTriggerEntry(z)[field];
+    return (sid && scenesCache[sid]) ? [{ zoneId: z, sceneId: sid }] : [];
+  }
+  const activeIds = (typeof activeLayoutIds !== 'undefined' && Array.isArray(activeLayoutIds) && activeLayoutIds.length)
+    ? activeLayoutIds
+    : Object.keys(layoutsCache || {});
+  const jobs = [];
+  const seen = new Set();
+  for(const lid of activeIds){
+    const sid = getSceneTriggerEntry(lid)[field];
+    if(sid && scenesCache[sid]){
+      const key = `${lid}::${sid}`;
+      if(!seen.has(key)){ seen.add(key); jobs.push({ zoneId: lid, sceneId: sid }); }
+    }
+  }
+  if(!jobs.length){
+    const fallback = sceneTriggerMap['__all__']?.[field];
+    if(fallback && scenesCache[fallback]) jobs.push({ zoneId: '', sceneId: fallback });
+  }
+  return jobs;
 }
 
 let breakInFlight = null;
 let dropInFlight = null;
+let hitSceneInFlight = null;
 let breakFullRestore = null;
 let dropFullRestore = null;
 let hitSceneRestore = null;
@@ -535,22 +604,26 @@ let lastBreakdownHandledAt = 0;
 
 async function startHitSceneHold(zoneId){
   if(typeof guardLock === 'function' && guardLock()) return false;
-  const entry = getSceneTriggerEntry(zoneId);
-  if(!entry.hitScene || !scenesCache[entry.hitScene]){
+  const hitJobs = collectMomentarySceneJobs(zoneId, 'hitScene');
+  if(!hitJobs.length){
     if(typeof toast === 'function') toast('No Hit Scene assigned — configure in Live Settings', true);
     return false;
   }
   if(hitSceneActive) return true;
   hitSceneActive = true;
-  hitSceneRestore = snapshotFullVirtualEffects(zoneId);
+  hitSceneRestore = snapshotFullVirtualEffects(zoneId, hitJobs.map(j => j.zoneId));
+  const p = Promise.all(hitJobs.map(j => activateMomentaryScene(j.sceneId, j.zoneId)));
+  hitSceneInFlight = p;
   try{
-    await activateMomentaryScene(entry.hitScene);
+    await p;
     return true;
   }catch(e){
     hitSceneActive = false;
     hitSceneRestore = null;
     if(typeof toast === 'function') toast('Hit Scene failed: ' + e.message, true);
     return false;
+  }finally{
+    if(hitSceneInFlight === p) hitSceneInFlight = null;
   }
 }
 
@@ -559,6 +632,7 @@ async function endHitSceneHold(){
   hitSceneActive = false;
   const snap = hitSceneRestore;
   hitSceneRestore = null;
+  if(hitSceneInFlight) await hitSceneInFlight.catch(() => {});
   await restoreFullVirtualEffects(snap);
 }
 
@@ -567,11 +641,11 @@ async function startBreak(){
   breakActive = true;
   $('#energyBreakBtn')?.classList.add('on');
   const z = getEnergyTargetZone();
-  const entry = getSceneTriggerEntry(z);
-  if(entry.breakScene && scenesCache[entry.breakScene]){
-    breakFullRestore = snapshotFullVirtualEffects(z);
+  const breakJobs = collectMomentarySceneJobs(z, 'breakScene');
+  if(breakJobs.length){
+    breakFullRestore = snapshotFullVirtualEffects(z, breakJobs.map(j => j.zoneId));
     breakRestoreMap = null;
-    const p = activateMomentaryScene(entry.breakScene).catch(() => {});
+    const p = Promise.all(breakJobs.map(j => activateMomentaryScene(j.sceneId, j.zoneId))).catch(() => {});
     breakInFlight = p;
     await p;
     if(breakInFlight === p) breakInFlight = null;
@@ -624,11 +698,11 @@ async function startDrop(){
   if(dropBoostActive) return;
   dropBoostActive = true;
   const z = getEnergyTargetZone();
-  const entry = getSceneTriggerEntry(z);
-  if(entry.dropScene && scenesCache[entry.dropScene]){
-    dropFullRestore = inheritedFull || snapshotFullVirtualEffects(z);
+  const dropJobs = collectMomentarySceneJobs(z, 'dropScene');
+  if(dropJobs.length){
+    dropFullRestore = inheritedFull || snapshotFullVirtualEffects(z, dropJobs.map(j => j.zoneId));
     dropBoostRestoreMap = null;
-    const p = activateMomentaryScene(entry.dropScene).catch(() => {});
+    const p = Promise.all(dropJobs.map(j => activateMomentaryScene(j.sceneId, j.zoneId))).catch(() => {});
     dropInFlight = p;
     if(hypeState.autoDropFlash && typeof triggerOneshotFlash === 'function'){
       triggerOneshotFlash(z);
@@ -925,9 +999,8 @@ const PACK_RANGE_FIELDS = [
   { key: 'bri',      label: 'Bri',      minK: 'bri_min',      midK: 'bri_mid',      maxK: 'bri_max' },
 ];
 
-function applyPackPalettePool(packId){
-  if(!hypeState.packDrivePalettes) return;
-  const pack = packId ? genrePacksCache[packId] : null;
+function applyPackPalettePool(packId, forceRestore){
+  const pack = (hypeState.packDrivePalettes && packId) ? genrePacksCache[packId] : null;
   if(pack && Array.isArray(pack.palettes) && pack.palettes.length){
     if(!prePackPalPool && typeof palCycleSelected !== 'undefined' && palCycleSelected){
       prePackPalPool = new Set(palCycleSelected);
@@ -942,7 +1015,7 @@ function applyPackPalettePool(packId){
         if(dc && dc.pool) dc.pool = new Set(moodSet);
       }
     }
-  }else if(prePackPalPool){
+  }else if((!packId || forceRestore) && prePackPalPool){
     if(typeof palCycleSelected !== 'undefined'){
       palCycleSelected = new Set(prePackPalPool);
       if(typeof savePalCyclePool === 'function') savePalCyclePool();
@@ -960,29 +1033,12 @@ function applyPackPalettePool(packId){
   if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
 }
 
-function renderHypePackBar(){
-  const box = $('#hypePackPills');
-  if(!box) return;
-  const entries = Object.entries(genrePacksCache || {});
-  const offHtml = `<button type="button" class="pack-pill ${!activeGenrePackId ? 'on' : ''}" data-pack-id="" style="--pack-col:#94a3b8">Off</button>`;
-  const pillsHtml = entries.map(([id, p]) => {
-    const col = p?.color || '#7c3aed';
-    const isOn = activeGenrePackId === id;
-    return `<button type="button" class="pack-pill ${isOn ? 'on' : ''}" data-pack-id="${escHtml(id)}" style="--pack-col:${escHtml(col)}" title="${escHtml(p?.name || id)} (${(p?.palettes || []).length} mood palettes)"><span class="pack-dot" style="background:${escHtml(col)}"></span>${escHtml(p?.name || id)}</button>`;
-  }).join('');
-  box.innerHTML = offHtml + pillsHtml;
-  box.querySelectorAll('[data-pack-id]').forEach(btn => {
-    btn.addEventListener('click', () => selectGenrePack(btn.dataset.packId || ''));
-  });
-}
-
 async function selectGenrePack(packId, opts){
   const nextId = (packId && genrePacksCache[packId]) ? packId : '';
   activeGenrePackId = nextId;
   if(nextId) editingPackId = nextId;
   else editingPackId = '';
   packDraft = null;
-  renderHypePackBar();
   renderLivePackManager();
   syncHypeUI(true);
   applyPackPalettePool(nextId);
@@ -1205,6 +1261,7 @@ window.renderLivePackManager = renderLivePackManager;
 
 async function loadGenrePacks(){
   try{
+    const prevActive = activeGenrePackId;
     const data = await api('/genre_packs');
     genrePacksCache = data?.packs || {};
     activeGenrePackId = data?.active_genre_pack_id || '';
@@ -1213,10 +1270,11 @@ async function loadGenrePacks(){
       editingPackId = activeGenrePackId;
     }
     packDraft = null;
-    renderHypePackBar();
     renderLivePackManager();
     syncHypeUI(false);
-    if(activeGenrePackId) applyPackPalettePool(activeGenrePackId);
+    const shouldSyncPool = !genrePacksInitialized || prevActive !== activeGenrePackId;
+    genrePacksInitialized = true;
+    if(shouldSyncPool && activeGenrePackId) applyPackPalettePool(activeGenrePackId);
     else if(typeof renderPalettes === 'function') renderPalettes();
   }catch(e){
     if(typeof logCall === 'function') logCall('loadGenrePacks: ' + e.message, 'GET', 'err', 0);
@@ -1235,17 +1293,12 @@ $('#packDrivePalBtn')?.addEventListener('click', () => {
   hypeState.packDrivePalettes = !hypeState.packDrivePalettes;
   saveHypeState();
   syncHypeTogglesUI();
-  if(hypeState.packDrivePalettes && activeGenrePackId) applyPackPalettePool(activeGenrePackId);
-  else{
-    if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
-    if(typeof renderPalettes === 'function') renderPalettes();
-    if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+  if(hypeState.packDrivePalettes && activeGenrePackId){
+    applyPackPalettePool(activeGenrePackId);
+  }else{
+    applyPackPalettePool('', true);
   }
   toast(`Pack Mood Palettes ${hypeState.packDrivePalettes ? 'ON' : 'OFF'}`);
-});
-$('#packEditJumpBtn')?.addEventListener('click', () => {
-  document.querySelector('#tabs button[data-t="live-settings"]')?.click();
-  setTimeout(() => $('#liveGenrePacksCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 40);
 });
 
 $('#livePackName')?.addEventListener('input', e => {
@@ -1254,7 +1307,9 @@ $('#livePackName')?.addEventListener('input', e => {
 $('#livePackColor')?.addEventListener('input', e => {
   if(packDraft){
     packDraft.color = e.target.value;
-    renderLivePackEditor();
+    document.querySelectorAll('#livePackRanges .tri-slider').forEach(el => {
+      el.style.setProperty('--tri-col', packDraft.color);
+    });
   }
 });
 $('#livePackPalAllBtn')?.addEventListener('click', () => {
@@ -1315,7 +1370,6 @@ $('#livePackSaveBtn')?.addEventListener('click', async () => {
     activeGenrePackId = res?.id || res?.active_genre_pack_id || activeGenrePackId;
     editingPackId = activeGenrePackId;
     packDraft = null;
-    renderHypePackBar();
     renderLivePackManager();
     syncHypeUI(true);
     applyPackPalettePool(activeGenrePackId);
@@ -1335,7 +1389,6 @@ $('#livePackDelBtn')?.addEventListener('click', async () => {
     activeGenrePackId = res?.active_genre_pack_id || '';
     editingPackId = activeGenrePackId;
     packDraft = null;
-    renderHypePackBar();
     renderLivePackManager();
     syncHypeUI(true);
     applyPackPalettePool(activeGenrePackId);
@@ -1350,10 +1403,12 @@ $('#livePackResetBtn')?.addEventListener('click', async () => {
     const res = await api('/genre_packs', { method: 'PUT', body: JSON.stringify({ action: 'reset_defaults' }) });
     genrePacksCache = res?.packs || genrePacksCache;
     packDraft = null;
-    renderHypePackBar();
     renderLivePackManager();
     syncHypeUI(true);
-    if(activeGenrePackId) applyPackPalettePool(activeGenrePackId);
+    if(activeGenrePackId){
+      applyPackPalettePool(activeGenrePackId);
+      if(hypeState.packDriveEnergy) applyHypeToDevices();
+    }
     toast('Restored built-in Genre Packs');
   }catch(e){
     toast('Reset packs failed: ' + e.message, true);

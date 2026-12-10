@@ -1119,30 +1119,76 @@ class Virtual:
                                     oneshot.apply(seg, start, stop)
                         data.append((seg, device_start, device_end))
                 elif self._config.mapping == "copy":
-                    for (
-                        start,
-                        stop,
-                        step,
-                        device_start,
-                        device_end,
-                    ) in segments:
-                        target_physical_len = device_end - device_start + 1
+                    total_dev_len = sum(
+                        device_end - device_start + 1
+                        for _, _, _, device_start, device_end in segments
+                    )
+                    split_device_copy = (
+                        len(segments) > 1
+                        and total_dev_len == self.pixel_count
+                        and all(
+                            (device_end - device_start + 1) < self.pixel_count
+                            for _, _, _, device_start, device_end in segments
+                        )
+                    )
+                    if split_device_copy:
                         target_effect_len = self._get_effective_pixel_count(
-                            target_physical_len
+                            total_dev_len
                         )
-                        # In copy mode, we need to scale the effect and afterwards expand the
-                        # pixel groups separately for every segment, because pre-calculating once
-                        # and scaling would lead to incorrect pixel group lengths.
-                        seg = interpolate_pixels(pixels, target_effect_len)[::step]
-                        seg = self._effective_to_physical_pixels(
-                            seg, target_physical_len
+                        dev_pixels = interpolate_pixels(
+                            pixels, target_effect_len
                         )
-                        if self._oneshots:
-                            seg = seg.copy()
-                            for oneshot in tuple(self._oneshots):
-                                if oneshot.active:
-                                    oneshot.apply(seg, start, stop)
-                        data.append((seg, device_start, device_end))
+                        dev_pixels = self._effective_to_physical_pixels(
+                            dev_pixels, total_dev_len
+                        )
+                        dev_offset = 0
+                        for (
+                            start,
+                            stop,
+                            step,
+                            device_start,
+                            device_end,
+                        ) in segments:
+                            seg_len = device_end - device_start + 1
+                            seg = dev_pixels[dev_offset : dev_offset + seg_len][
+                                ::step
+                            ]
+                            dev_offset += seg_len
+                            if self._oneshots:
+                                seg = seg.copy()
+                                for oneshot in tuple(self._oneshots):
+                                    if oneshot.active:
+                                        oneshot.apply(seg, start, stop)
+                            data.append((seg, device_start, device_end))
+                    else:
+                        for (
+                            start,
+                            stop,
+                            step,
+                            device_start,
+                            device_end,
+                        ) in segments:
+                            target_physical_len = device_end - device_start + 1
+                            target_effect_len = (
+                                self._get_effective_pixel_count(
+                                    target_physical_len
+                                )
+                            )
+                            # In copy mode, we need to scale the effect and afterwards expand the
+                            # pixel groups separately for every segment, because pre-calculating once
+                            # and scaling would lead to incorrect pixel group lengths.
+                            seg = interpolate_pixels(
+                                pixels, target_effect_len
+                            )[::step]
+                            seg = self._effective_to_physical_pixels(
+                                seg, target_physical_len
+                            )
+                            if self._oneshots:
+                                seg = seg.copy()
+                                for oneshot in tuple(self._oneshots):
+                                    if oneshot.active:
+                                        oneshot.apply(seg, start, stop)
+                            data.append((seg, device_start, device_end))
                 device.update_pixels(self.id, data)
 
     def _flush_complex_segments(self, pixels):

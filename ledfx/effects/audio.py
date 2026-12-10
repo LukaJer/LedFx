@@ -1489,8 +1489,12 @@ class AudioAnalysisSource(AudioInputSource):
         vol = self.volume(filtered=True)
         if vol is None or vol <= self._config.min_volume:
             return self._stable_bpm
-        # Freeze Auto BPM updates during breakdowns or when bass is absent
-        if getattr(self, "_breakdown_hold", False) or not self.bass_present():
+        # Freeze Auto BPM updates during breakdowns; only gate on bass_present()
+        # once an initial stable BPM has been acquired so high beat_threshold
+        # doesn't block initial tempo lock.
+        if getattr(self, "_breakdown_hold", False) or (
+            self._stable_bpm is not None and not self.bass_present()
+        ):
             return self._stable_bpm
         now = time.monotonic()
         if now - self._bpm_last_sample_ts < 0.25:

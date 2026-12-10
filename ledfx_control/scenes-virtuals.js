@@ -383,8 +383,8 @@ async function activateScene(id, deckId, opts){
   const keepOn = typeof isKeepPalette === 'function' ? isKeepPalette(targetDeck) : false;
   const keptPal = keepOn
     ? ((targetDeck && typeof getDeckCycle === 'function' ? getDeckCycle(targetDeck).pal : null)
-      || (typeof curPalette !== 'undefined' ? curPalette : null)
-      || (typeof extractLivePaletteForZone === 'function' ? extractLivePaletteForZone(targetDeck) : null))
+      || (typeof extractLivePaletteForZone === 'function' ? extractLivePaletteForZone(targetDeck) : null)
+      || (typeof curPalette !== 'undefined' ? curPalette : null))
     : null;
   const rm = typeof getLayoutRoleMap === 'function' ? getLayoutRoleMap(targetDeck) : null;
   const resolvedEntries = typeof resolveSceneVirtualsForLayout === 'function'

@@ -537,13 +537,14 @@ class LedFxCore:
         # while virtuals load, below).
         self.now_playing = NowPlayingService(self)
 
-        # Start SMTC Now Playing provider (Windows-only; no-op elsewhere)
-        self._smtc_now_playing = SMTCNowPlayingProvider(self)
-        self._smtc_now_playing.start()
+        if self.config.now_playing.enabled:
+            # Start SMTC Now Playing provider (Windows-only; no-op elsewhere)
+            self._smtc_now_playing = SMTCNowPlayingProvider(self)
+            self._smtc_now_playing.start()
 
-        # Start MPRIS Now Playing provider (Linux-only; no-op elsewhere)
-        self._mpris_now_playing = MPRISNowPlayingProvider(self)
-        self._mpris_now_playing.start()
+            # Start MPRIS Now Playing provider (Linux-only; no-op elsewhere)
+            self._mpris_now_playing = MPRISNowPlayingProvider(self)
+            self._mpris_now_playing.start()
 
         self.devices.create_from_config(self.config.devices)
         # Run the single startup device initialization in the background so

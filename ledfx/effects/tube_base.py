@@ -106,6 +106,18 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
         return np.abs(idx - mid)
 
     def _render_grid(self, intensity: np.ndarray) -> None:
+        mirror_sides = (
+            self.config.mirror
+            and self._n_tubes > 1
+            and self._sides > 1
+            and intensity.ndim == 3
+            and intensity.shape[0] == self._n_tubes
+            and intensity.shape[1] == self._sides
+        )
+        if mirror_sides:
+            half = self._n_tubes // 2
+            intensity = intensity.copy()
+            intensity[half:] = intensity[half:, ::-1, :]
         flat = np.clip(intensity.reshape(-1), 0.0, 1.0)
         if len(flat) != self.pixel_count:
             out = np.zeros(self.pixel_count, dtype=np.float64)
@@ -127,15 +139,26 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
             pos = np.zeros(self.pixel_count, dtype=np.float64)
             offsets = self._tube_phase_offsets()
             span = 1.0 / max(1.0, float(np.max(offsets)) + 1.0)
+            half = self._n_tubes // 2
             for t in range(self._n_tubes):
                 s = t * per_tube
                 e = min(self.pixel_count, s + per_tube)
                 start_pos = float(offsets[t]) * span
-                pos[s:e] = np.clip(
+                tube_pos = np.clip(
                     np.linspace(start_pos, start_pos + span, e - s, endpoint=False),
                     0.0,
                     1.0,
                 )
+                if (
+                    mirror_sides
+                    and t >= half
+                    and (e - s) == self._sides * self._segs
+                ):
+                    tube_pos = (
+                        tube_pos.reshape(self._sides, self._segs)[::-1, :]
+                        .reshape(-1)
+                    )
+                pos[s:e] = tube_pos
             cols = self.get_gradient_color_vectorized1d(pos)
             self.pixels = cols * flat[:, None]
             self.roll_gradient()
