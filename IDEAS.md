@@ -34,6 +34,8 @@ Ideas tailored to the current **10× WLED 36-segment RGBW tube rig** (`wledbb00`
   - Ultra-slow, low-density falling whole rings with soft 3-ring Gaussian tails and gentle attack/decay.
 - [x] **`tube_fluorescent` — Faulty Industrial Ballast** *(Implemented in `ledfx/effects/tube_fluorescent.py`)*
   - Dim warehouse ballast hum with high-hat/snare ignition sputters, end-cap arcs, and sub-bass voltage brownout sag.
+- [x] **`tube_monolith_shadow` — Negative-Space Industrial Monolith** *(Implemented in `ledfx/effects/tube_monolith_shadow.py`)*
+  - Glowing monolith surface carved by dark bass shadow slices, center splits, or blackout dips, with high-frequency metallic sparks.
 - [ ] **`tube_tape_dub` — BPM-Synced Tape Delay Decay** *(High impact · Low-Medium effort)*
   - Injects an onset pulse into tube `0` / side `0` that hops across tubes at a BPM-synced delay (`1/4`, dotted `1/8`, `1/2`), saturating warmer/darker and blurring wider on every bounce.
 - [ ] **`tube_sub_pressure` — Slow Sub Swell & Static Shear** *(Medium-High impact · Low effort)*

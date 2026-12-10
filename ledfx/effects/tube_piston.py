@@ -4,7 +4,7 @@ import numpy as np
 from pydantic import Field
 
 from ledfx.color import parse_color
-from ledfx.configuration.fields import Color
+from ledfx.configuration.fields import CoercedFloat, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.tube_base import TubeEffectBase
 
@@ -17,6 +17,24 @@ class TubePistonEffect(TubeEffectBase):
     class Config(TubeEffectBase.Config):
         sparkle_color: Color = Field(
             "#ffffff", description="Hi-hat sparkle color on upper frequencies"
+        )
+        sparkle_amount: CoercedFloat = Field(
+            0.75,
+            description="Brightness / intensity of hi-hat sparkles (0 = off)",
+            ge=0.0,
+            le=1.5,
+        )
+        sparkle_sensitivity: CoercedFloat = Field(
+            1.0,
+            description="High-frequency sensitivity for triggering sparkles",
+            ge=0.1,
+            le=2.5,
+        )
+        sparkle_decay: CoercedFloat = Field(
+            0.82,
+            description="How long hi-hat sparkles linger before fading",
+            ge=0.4,
+            le=0.96,
         )
         mirror: bool = Field(
             False, description="Fire piston from center outward"
@@ -48,12 +66,20 @@ class TubePistonEffect(TubeEffectBase):
         self._piston = max(
             self._low, self._piston * (float(self.config.decay) ** (dt * 30.0))
         )
-        self._spark *= 0.82 ** (dt * 30.0)
-        if self._high > 0.35:
-            t_idx = np.random.randint(0, self._n_tubes)
-            s_idx = np.random.randint(0, self._sides)
-            k_idx = np.random.randint(0, self._segs)
-            self._spark[t_idx, s_idx, k_idx] = min(1.0, self._high * 1.4)
+        spark_amt = float(self.config.sparkle_amount)
+        self._spark *= float(self.config.sparkle_decay) ** (dt * 30.0)
+        if spark_amt > 0.005:
+            s_sens = float(self.config.sparkle_sensitivity)
+            if self._high > (0.35 / max(0.25, s_sens)):
+                lvl = min(1.0, self._high * 1.4 * s_sens)
+                hits = 2 if lvl > 0.85 else 1
+                for _ in range(hits):
+                    t_idx = np.random.randint(0, self._n_tubes)
+                    s_idx = np.random.randint(0, self._sides)
+                    k_idx = np.random.randint(0, self._segs)
+                    self._spark[t_idx, s_idx, k_idx] = max(
+                        self._spark[t_idx, s_idx, k_idx], lvl
+                    )
 
         segs = np.arange(self._segs, dtype=np.float64)
         if self.config.mirror:
@@ -68,8 +94,9 @@ class TubePistonEffect(TubeEffectBase):
         grid = np.broadcast_to(bar[None, None, :], self._grid.shape).copy()
         self._render_grid(grid)
 
-        spark_flat = self._spark.reshape(-1, 1)
-        if spark_flat.shape[0] == self.pixel_count:
-            self.pixels = np.clip(
-                self.pixels + spark_flat * self._spark_color, 0.0, 255.0
-            )
+        if spark_amt > 0.005:
+            spark_flat = self._spark.reshape(-1, 1) * spark_amt
+            if spark_flat.shape[0] == self.pixel_count:
+                self.pixels = np.clip(
+                    self.pixels + spark_flat * self._spark_color, 0.0, 255.0
+                )

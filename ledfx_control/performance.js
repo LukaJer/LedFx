@@ -686,6 +686,7 @@ const HITS = [
   {name:'Bloom', kind:'oneshot', color:'white', ramp:400, hold:100, fade:1200},
   {name:'Palette Punch', kind:'punch'},
   {name:'Hold Dim', kind:'hold-dim', cls:'', badge:'HOLD'},
+  {name:'Hit Scene', kind:'hit-scene', cls:'hit-build', badge:'HOLD'},
 ];
 const hitSnapshots = {}, hitIntervals = {}, hitPressTokens = {}, buildUpState = {}, hitHoldPending = {}, activeOverlayHolds = {}, activeHoldMeta = {};
 const FX_SETTINGS_KEY = 'ledfx_fx_pad_settings_v2';
@@ -1023,6 +1024,13 @@ async function hitDown(h, btn, zoneOverride){
     }
   }
   try{
+    if(h.kind === 'hit-scene'){
+      if(typeof startHitSceneHold === 'function'){
+        const ok = await startHitSceneHold(effZone);
+        if(!ok) btn.classList.remove('active');
+      }
+      return;
+    }
     if(h.kind==='oneshot'){ const m=INT[S.int]; await tool({tool:'oneshot', color:h.color, ramp:h.ramp, hold:Math.round(h.hold*m), fade:Math.round(h.fade*m)}, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids); }
     else if(h.kind==='punch'){ const fxs = getFxPadSettings(meta.effZone); const c = fxs.punchAuto ? (curPalette.colors[2] || curPalette.colors[curPalette.colors.length - 1] || '#e84a0c') : (fxs.punchColor || '#e84a0c'); const m=INT[S.int]; await tool({tool:'oneshot', color:c, ramp:10, hold:Math.round(120*m), fade:Math.round(250*m)}, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids); }
     else if(h.kind==='hold-overlay'){
@@ -1155,6 +1163,11 @@ async function hitUp(h, btn, zoneOverride){
     };
   })();
   delete activeHoldMeta[key];
+  if(h.kind === 'hit-scene'){
+    btn.classList.remove('active');
+    if(typeof endHitSceneHold === 'function') await endHitSceneHold(meta.effZone);
+    return;
+  }
   if(h.kind !== 'oneshot' && h.kind !== 'punch'){
     hitPressTokens[key] = (hitPressTokens[key] || 0) + 1;
   }
@@ -1291,7 +1304,7 @@ function quantWait(mode){
   return new Promise(r=>setTimeout(r, unit-((now-(beatRef||now))%unit)));
 }
 // live audio energy meter (LedFx websocket, graph_update events)
-let ws=null, wsReconnectT=null, wsWasDropped=false, lastAudio=0, runMax=0.0001, wsSeen=0, levels=null, energy=0;
+let ws=null, wsReconnectT=null, wsWasDropped=false, lastAudio=0, lastWsMsg=0, runMax=0.0001, wsSeen=0, levels=null, energy=0;
 let previewLive = true, viewMode = localStorage.getItem('ledfx_view_mode') || 'sim', visFrames = {}, visFrameAt = {}, virtualFrames = {}, virtualShapes = {}, virtualFrameAt = {}, previewRaf = 0;
 function syncViewModeUI(){
   const btn = $('#viewModeBtn');
@@ -1363,6 +1376,7 @@ function connectWS(){
   const sock=new WebSocket(`ws://${HOST}/api/websocket`);
   ws=sock;
   sock.onopen=()=>{
+    lastWsMsg = Date.now();
     setConnected(true);
     sock.send(JSON.stringify({id:1,type:'subscribe_event',event_type:'graph_update',event_filter:{}}));
     logCall('subscribe graph_update','WS','sent',0);
@@ -1376,6 +1390,7 @@ function connectWS(){
     }
   };
   sock.onmessage=ev=>{
+    lastWsMsg = Date.now();
     let m; try{ m=JSON.parse(ev.data); }catch(e){ return; }
     const evtType = m.event_type || m.data?.event_type;
     if(evtType === 'visualisation_update'){
@@ -1420,7 +1435,9 @@ function connectWS(){
     const energyState = m.energy_state ?? m.data?.energy_state;
     const dropNow = Boolean(m.drop_now ?? m.data?.drop_now);
     const bassRatio = m.bass_ratio ?? m.data?.bass_ratio;
-    updateSpectrumData(arr, freqs, { agcGain, melGain, audioVol, energyState, dropNow, bassRatio });
+    const bassGateActive = m.bass_gate_active ?? m.data?.bass_gate_active;
+    updateSpectrumData(arr, freqs, { agcGain, melGain, audioVol, energyState, dropNow, bassRatio, bassGateActive });
+    if(typeof updateBassGateBadge === 'function') updateBassGateBadge(bassGateActive);
     if(typeof handleEnergyTelemetry === 'function') handleEnergyTelemetry({ energyState, dropNow, bassRatio });
   };
   sock.onerror=()=>logCall('websocket error','WS','err',0);
@@ -1445,7 +1462,19 @@ setInterval(()=>{
   if(eFillEl && wStr !== lastEnergyWidth){ lastEnergyWidth = wStr; eFillEl.style.width = wStr; }
   const aTxt = on ? 'live from LedFx' : (ws&&ws.readyState===1 ? 'connected, no data' : 'no stream');
   if(stAudioEl && aTxt !== lastAudioText){ lastAudioText = aTxt; stAudioEl.textContent = aTxt; }
+  if(HOST && ws && ws.readyState === 1 && lastWsMsg > 0 && (Date.now() - lastWsMsg) > 8000){
+    wsWasDropped = true;
+    lastWsMsg = Date.now();
+    logCall('websocket silent >8s, reconnecting','WS','warn',0);
+    connectWS();
+  }
 },60);
+document.addEventListener('visibilitychange', () => {
+  if(!document.hidden && HOST && (!ws || ws.readyState !== 1)){
+    wsWasDropped = true;
+    connectWS();
+  }
+});
 // segmented controls
 document.querySelectorAll('.seg').forEach(g=>g.addEventListener('click',e=>{
   const b=e.target.closest('button'); if(!b) return;

@@ -12,6 +12,7 @@
         "beat_bass_gate": true,
         "beat_gate_dampen": 0.0,
         "beat_gate_delay": 4.5,
+        "beat_gate_target": "bass_only",
         "beat_max_freq": 117,
         "beat_min_freq": 74,
         "beat_threshold": 0.55,
@@ -5021,7 +5022,7 @@
             }
         },
         "candle-helix": {
-            "name": "Candle Helix",
+            "name": "DNA Test",
             "scene_image": "Wallpaper",
             "scene_tags": "chill,house",
             "virtuals": {
@@ -5044,7 +5045,7 @@
             }
         },
         "deep-house-duo": {
-            "name": "Deep House Duo",
+            "name": "Onion Rings",
             "scene_image": "Wallpaper",
             "scene_tags": "chill,house",
             "virtuals": {
@@ -5249,25 +5250,6 @@
                         "strobe_decay_rate": 0.55
                     },
                     "type": "real_strobe"
-                }
-            }
-        },
-        "dj-ring-beat": {
-            "name": "DJ Ring Beat",
-            "scene_image": "Wallpaper",
-            "scene_tags": "house",
-            "virtuals": {
-                "duo-pillars": {
-                    "action": "activate",
-                    "config": {
-                        "beat_flash": 0.85,
-                        "color_by_intensity": true,
-                        "decay": 0.76,
-                        "gradient": "Frost",
-                        "mirror": true,
-                        "ring_width": 0.38
-                    },
-                    "type": "tube_ring_beat"
                 }
             }
         },
@@ -5673,7 +5655,7 @@
             }
         },
         "dmx-sym-breathe": {
-            "name": "DMX Sym Breathe",
+            "name": "DMX Heavy Breathing",
             "scene_image": "Wallpaper",
             "scene_tags": "dmx,chill",
             "virtuals": {
@@ -5725,33 +5707,6 @@
                         "mirror": true
                     },
                     "type": "gradient"
-                }
-            }
-        },
-        "dmx-warm-wash": {
-            "name": "DMX Warm Wash",
-            "scene_image": "Wallpaper",
-            "scene_tags": "dmx,chill",
-            "virtuals": {
-                "dmx-pars": {
-                    "config": {
-                        "blur": 0,
-                        "brightness": 0.85,
-                        "flip": false,
-                        "gradient": "linear-gradient(90deg, #ff5e00 0.00%, #ff0077 50.00%, #4b0082 100.00%)",
-                        "gradient_roll": 0.3,
-                        "mirror": false
-                    },
-                    "type": "gradient"
-                },
-                "dmx-wash": {
-                    "config": {
-                        "blur": 0,
-                        "brightness": 0.9,
-                        "gradient": "linear-gradient(90deg, #ff5e00 0.00%, #ff0077 50.00%, #4b0082 100.00%)",
-                        "speed": 0.35
-                    },
-                    "type": "fade"
                 }
             }
         },
@@ -5922,7 +5877,7 @@
             }
         },
         "ember-drift": {
-            "name": "Ember Drift",
+            "name": "Slow Cooker",
             "scene_image": "Wallpaper",
             "scene_tags": "chill,house",
             "virtuals": {
@@ -5935,25 +5890,6 @@
                         "speed": 8.0
                     },
                     "type": "fade"
-                }
-            }
-        },
-        "fire-mist": {
-            "name": "Fire Mist",
-            "scene_image": "Wallpaper",
-            "scene_tags": "chill,house",
-            "virtuals": {
-                "duo-matrix": {
-                    "action": "activate",
-                    "config": {
-                        "brightness": 0.6,
-                        "density": 0.12,
-                        "density_vertical": 0.1,
-                        "gradient": "linear-gradient(90deg, rgb(45,4,0) 0%, rgb(195,35,0) 50%, rgb(255,95,0) 100%)",
-                        "lower": 0.03,
-                        "twist": 0.1
-                    },
-                    "type": "plasma2d"
                 }
             }
         },
@@ -6155,25 +6091,6 @@
                 }
             }
         },
-        "front-ambient-plasma": {
-            "name": "Ambient Plasma",
-            "scene_image": "Wallpaper",
-            "scene_tags": "chill",
-            "virtuals": {
-                "duo-matrix": {
-                    "action": "activate",
-                    "config": {
-                        "brightness": 0.75,
-                        "density": 0.3,
-                        "density_vertical": 0.25,
-                        "gradient": "linear-gradient(90deg, rgb(20,220,180) 0%, rgb(70,120,255) 50%, rgb(180,70,255) 100%)",
-                        "lower": 0.1,
-                        "twist": 0.2
-                    },
-                    "type": "plasma2d"
-                }
-            }
-        },
         "front-candle-shimmer": {
             "name": "Candle Shimmer",
             "scene_image": "Wallpaper",
@@ -6200,35 +6117,6 @@
                         "spread": 1
                     },
                     "type": "tube_lighthouse"
-                }
-            }
-        },
-        "front-helix": {
-            "name": "Helix",
-            "scene_image": "Wallpaper",
-            "scene_tags": "trippy",
-            "virtuals": {
-                "duo-pillars": {
-                    "action": "activate",
-                    "config": {
-                        "background_brightness": 1,
-                        "background_color": "#000000",
-                        "beat_flash": 0,
-                        "blur": 0,
-                        "brightness": 1,
-                        "color_by_intensity": false,
-                        "decay": 0.78,
-                        "diag": false,
-                        "flip": false,
-                        "flip_on_kick": true,
-                        "gradient": "Dancefloor",
-                        "gradient_roll": 0,
-                        "mirror": true,
-                        "reactivity": 0.7,
-                        "speed": 0.248,
-                        "twist": 0.25
-                    },
-                    "type": "tube_helix"
                 }
             }
         },
@@ -6343,34 +6231,8 @@
                 }
             }
         },
-        "front-lava-glow": {
-            "name": "Lava Glow",
-            "scene_image": "Wallpaper",
-            "scene_tags": "chill",
-            "virtuals": {
-                "duo-copy": {
-                    "action": "activate",
-                    "config": {
-                        "background_brightness": 1,
-                        "background_color": "#000000",
-                        "blur": 0,
-                        "brightness": 0.8,
-                        "contrast": 0.4,
-                        "diag": false,
-                        "fix_hues": true,
-                        "flip": false,
-                        "gradient": "linear-gradient(90deg, rgb(255,50,20) 0%, rgb(255,155,30) 55%, rgb(180,30,120) 100%)",
-                        "gradient_roll": 0,
-                        "mirror": false,
-                        "reactivity": 0.35,
-                        "speed": 0.35
-                    },
-                    "type": "lava_lamp"
-                }
-            }
-        },
         "front-minimal-afterglow": {
-            "name": "Minimal Afterglow",
+            "name": "Goo Lagoon",
             "scene_image": "Wallpaper",
             "scene_tags": "chill,house",
             "virtuals": {
@@ -6385,42 +6247,6 @@
                         "twist": 0.1
                     },
                     "type": "plasma2d"
-                }
-            }
-        },
-        "front-slow-fade": {
-            "name": "Slow Fade",
-            "scene_image": "Wallpaper",
-            "scene_tags": "chill",
-            "virtuals": {
-                "duo-pillars": {
-                    "action": "activate",
-                    "config": {
-                        "blur": 1.0,
-                        "brightness": 0.8,
-                        "gradient": "linear-gradient(90deg, rgb(255,94,58) 0%, rgb(160,60,255) 50%, rgb(0,190,255) 100%)",
-                        "speed": 2.5
-                    },
-                    "type": "fade"
-                }
-            }
-        },
-        "front-smooth-gradient": {
-            "name": "Smooth Gradient",
-            "scene_image": "Wallpaper",
-            "scene_tags": "chill",
-            "virtuals": {
-                "duo-copy": {
-                    "action": "activate",
-                    "config": {
-                        "blur": 1.5,
-                        "brightness": 0.8,
-                        "gradient": "linear-gradient(90deg, rgb(255,140,66) 0%, rgb(255,60,120) 50%, rgb(80,120,255) 100%)",
-                        "gradient_roll": 1.5,
-                        "mirror": false,
-                        "speed": 1.0
-                    },
-                    "type": "gradient"
                 }
             }
         },
@@ -6508,7 +6334,7 @@
             }
         },
         "front-sunset-horizon": {
-            "name": "Sunset Horizon",
+            "name": "Tide Pod",
             "scene_image": "Wallpaper",
             "scene_tags": "chill,house",
             "virtuals": {
@@ -6611,7 +6437,7 @@
             }
         },
         "hearth-glow": {
-            "name": "Hearth Glow",
+            "name": "Floor Is Lava",
             "scene_image": "Wallpaper",
             "scene_tags": "chill,house",
             "virtuals": {
@@ -9045,27 +8871,8 @@
                 }
             }
         },
-        "peak-industrial-1": {
-            "name": "Peak Industrial",
-            "scene_image": "Wallpaper",
-            "scene_tags": "dynamic",
-            "virtuals": {
-                "single-tube": {
-                    "action": "activate",
-                    "config": {
-                        "beat_decay": 1.5,
-                        "brightness": 1.0,
-                        "gradient": "linear-gradient(90deg, #ffffff 0%, #ff2a2a 50%, #fbbf24 100%)",
-                        "strobe_decay": 1.0,
-                        "strobe_frequency": "1/4 (.o. )",
-                        "strobe_pattern": "****"
-                    },
-                    "type": "strobe"
-                }
-            }
-        },
         "plain-strobe": {
-            "name": "Plain Strobe",
+            "name": "Flashbang Out",
             "scene_image": "Wallpaper",
             "scene_tags": "dynamic",
             "virtuals": {
@@ -9189,7 +8996,7 @@
             }
         },
         "red-dusk": {
-            "name": "Red Dusk",
+            "name": "Smooth Operator",
             "scene_image": "Wallpaper",
             "scene_tags": "chill,house",
             "virtuals": {
@@ -10506,27 +10313,6 @@
                 }
             }
         },
-        "velvet-tide": {
-            "name": "Velvet Tide",
-            "scene_image": "Wallpaper",
-            "scene_tags": "chill,house",
-            "virtuals": {
-                "duo-pillars": {
-                    "action": "activate",
-                    "config": {
-                        "beat_flash": 0.04,
-                        "brightness": 0.65,
-                        "decay": 0.95,
-                        "gradient": "linear-gradient(90deg, rgb(85,15,40) 0%, rgb(205,65,25) 55%, rgb(255,155,60) 100%)",
-                        "mirror": true,
-                        "reactivity": 0.15,
-                        "ripple": 0.6,
-                        "speed": 0.2
-                    },
-                    "type": "tube_wave"
-                }
-            }
-        },
         "vftl-abyssal-swell": {
             "name": "VTFL V",
             "scene_image": "icon:mdi:waves",
@@ -10942,25 +10728,6 @@
                         "tube_spread": 0.25
                     },
                     "type": "tube_halo"
-                }
-            }
-        },
-        "warm-haze": {
-            "name": "Warm Haze",
-            "scene_image": "Wallpaper",
-            "scene_tags": "chill,house",
-            "virtuals": {
-                "duo-matrix": {
-                    "action": "activate",
-                    "config": {
-                        "brightness": 0.62,
-                        "density": 0.14,
-                        "density_vertical": 0.12,
-                        "gradient": "linear-gradient(90deg, rgb(35,8,18) 0%, rgb(185,45,20) 45%, rgb(255,140,40) 80%, rgb(255,205,110) 100%)",
-                        "lower": 0.04,
-                        "twist": 0.12
-                    },
-                    "type": "plasma2d"
                 }
             }
         },
@@ -11741,7 +11508,7 @@
                     "gradient": "linear-gradient(90deg, rgb(0, 0, 0) 0.00%, rgb(240, 163, 54) 33.33%, rgb(0, 0, 0) 66.67%, rgb(240, 163, 54) 100.00%)",
                     "gradient_roll": 0.0,
                     "mirror": false,
-                    "strobe_decay": 1.0,
+                    "strobe_decay": 1.6903,
                     "strobe_frequency": "1/4 (.o. )",
                     "strobe_pattern": "****"
                 },
@@ -12494,7 +12261,7 @@
                         "gradient": "linear-gradient(90deg, rgb(0, 0, 0) 0.00%, rgb(240, 163, 54) 33.33%, rgb(0, 0, 0) 66.67%, rgb(240, 163, 54) 100.00%)",
                         "gradient_roll": 0.0,
                         "mirror": false,
-                        "strobe_decay": 1.0,
+                        "strobe_decay": 1.6903,
                         "strobe_frequency": "1/4 (.o. )",
                         "strobe_pattern": "****"
                     },
@@ -12926,7 +12693,7 @@
                     "ease_method": "linear",
                     "flip": false,
                     "gradient": "linear-gradient(90deg, rgb(59, 7, 100) 0.00%, rgb(147, 51, 234) 33.33%, rgb(9, 9, 11) 66.67%, rgb(225, 29, 72) 100.00%)",
-                    "gradient_roll": 7.4254,
+                    "gradient_roll": 6.944,
                     "mirror": true,
                     "mode": "wipe",
                     "skip_every": 1
@@ -12982,7 +12749,7 @@
                         "ease_method": "linear",
                         "flip": false,
                         "gradient": "linear-gradient(90deg, rgb(59, 7, 100) 0.00%, rgb(147, 51, 234) 33.33%, rgb(9, 9, 11) 66.67%, rgb(225, 29, 72) 100.00%)",
-                        "gradient_roll": 7.4254,
+                        "gradient_roll": 6.944,
                         "mirror": true,
                         "mode": "wipe",
                         "skip_every": 1
@@ -14138,7 +13905,7 @@
                     "mirror_effect": true,
                     "points": 21,
                     "rotate": 0,
-                    "scroll_time": 0.1,
+                    "scroll_time": 0.1069,
                     "size": 4,
                     "test": false
                 },
@@ -14223,7 +13990,7 @@
                         "mirror_effect": true,
                         "points": 21,
                         "rotate": 0,
-                        "scroll_time": 0.1,
+                        "scroll_time": 0.1069,
                         "size": 4,
                         "test": false
                     },
@@ -16787,7 +16554,7 @@
             ]
         },
         {
-            "active": false,
+            "active": true,
             "auto_generated": false,
             "config": {
                 "center_offset": 0,
@@ -16807,45 +16574,31 @@
             },
             "effect": {
                 "config": {
-                    "alt_flash_color": false,
-                    "attack_hold": 0.0,
                     "background_brightness": 1.0,
                     "background_color": "#000000",
-                    "base_brightness": 0.08,
-                    "base_color": "#12a89d",
-                    "base_decay": 0.9,
-                    "base_pulse": 0.0,
+                    "base_brightness": 0.14,
+                    "base_color": "#c2410c",
+                    "base_pulse": 0.26,
                     "base_pulse_source": "bass",
-                    "beat_skip": 1,
                     "blur": 0.0,
-                    "brightness": 1.0,
-                    "decay": 0.2917,
-                    "decay_curve": 1.0,
+                    "brightness": 0.94,
                     "diag": false,
-                    "energy_count_scale": 0.5,
-                    "flash_2_brightness": 1.0,
-                    "flash_2_color": "#7ef9ff",
-                    "flash_2_count": 3,
-                    "flash_2_decay": 0.2625,
-                    "flash_2_element": "ring",
-                    "flash_2_enabled": false,
-                    "flash_2_min_gap": 0.08,
-                    "flash_2_sensitivity": 2.5709,
-                    "flash_2_trigger": "highs",
-                    "flash_alt_color": "#7ef9ff",
-                    "flash_brightness": 1.0,
-                    "flash_color": "#7ef9ff",
-                    "flash_count": 3,
-                    "flash_element": "tube",
-                    "flash_style": "full",
                     "flip": false,
-                    "min_beat_gap": 0.14,
-                    "mirror": true,
-                    "pick_mode": "random",
-                    "sensitivity": 2.1424,
-                    "trigger_source": "beat"
+                    "hat_color": "#f0a336",
+                    "hat_decay": 0.68,
+                    "hat_min_gap": 0.18,
+                    "kick_color": "#ffe08a",
+                    "kick_decay": 0.95,
+                    "kick_style": "bottom_half",
+                    "min_kick_gap": 0.26,
+                    "min_snare_gap": 0.28,
+                    "mirror": false,
+                    "sensitivity": 1.3802,
+                    "snare_color": "#ffe08a",
+                    "snare_decay": 0.95,
+                    "snare_style": "full_tube"
                 },
-                "type": "tube_beat_flash"
+                "type": "tube_break_relay"
             },
             "effects": {
                 "bar": {
@@ -17034,42 +16787,42 @@
                 },
                 "tube_beat_flash": {
                     "config": {
-                        "alt_flash_color": false,
+                        "alt_flash_color": true,
                         "attack_hold": 0.0,
                         "background_brightness": 1.0,
                         "background_color": "#000000",
-                        "base_brightness": 0.08,
-                        "base_color": "#12a89d",
-                        "base_decay": 0.9,
-                        "base_pulse": 0.0,
+                        "base_brightness": 0.16,
+                        "base_color": "#c2410c",
+                        "base_decay": 0.78,
+                        "base_pulse": 0.4,
                         "base_pulse_source": "bass",
                         "beat_skip": 1,
                         "blur": 0.0,
-                        "brightness": 1.0,
-                        "decay": 0.2917,
+                        "brightness": 0.95,
+                        "decay": 0.9227,
                         "decay_curve": 1.0,
                         "diag": false,
                         "energy_count_scale": 0.5,
-                        "flash_2_brightness": 1.0,
-                        "flash_2_color": "#7ef9ff",
-                        "flash_2_count": 3,
-                        "flash_2_decay": 0.2625,
+                        "flash_2_brightness": 0.85,
+                        "flash_2_color": "#f0a336",
+                        "flash_2_count": 2,
+                        "flash_2_decay": 0.8044,
                         "flash_2_element": "ring",
-                        "flash_2_enabled": false,
-                        "flash_2_min_gap": 0.08,
-                        "flash_2_sensitivity": 2.5709,
+                        "flash_2_enabled": true,
+                        "flash_2_min_gap": 0.22,
+                        "flash_2_sensitivity": 1.1701,
                         "flash_2_trigger": "highs",
-                        "flash_alt_color": "#7ef9ff",
+                        "flash_alt_color": "#f0a336",
                         "flash_brightness": 1.0,
-                        "flash_color": "#7ef9ff",
-                        "flash_count": 3,
-                        "flash_element": "tube",
-                        "flash_style": "full",
+                        "flash_color": "#ffe08a",
+                        "flash_count": 2,
+                        "flash_element": "bar",
+                        "flash_style": "center_out",
                         "flip": false,
-                        "min_beat_gap": 0.14,
+                        "min_beat_gap": 0.26,
                         "mirror": true,
                         "pick_mode": "random",
-                        "sensitivity": 2.1424,
+                        "sensitivity": 1.1169,
                         "trigger_source": "beat"
                     },
                     "type": "tube_beat_flash"
@@ -17098,113 +16851,113 @@
                     "config": {
                         "background_brightness": 1.0,
                         "background_color": "#000000",
-                        "base_brightness": 0.24,
-                        "base_color": "#12a89d",
-                        "base_pulse": 0.3,
+                        "base_brightness": 0.14,
+                        "base_color": "#c2410c",
+                        "base_pulse": 0.26,
                         "base_pulse_source": "bass",
                         "blur": 0.0,
                         "brightness": 0.94,
                         "diag": false,
                         "flip": false,
-                        "hat_color": "#7ef9ff",
+                        "hat_color": "#f0a336",
                         "hat_decay": 0.68,
                         "hat_min_gap": 0.18,
-                        "kick_color": "#7ef9ff",
-                        "kick_decay": 0.3062,
+                        "kick_color": "#ffe08a",
+                        "kick_decay": 0.95,
                         "kick_style": "bottom_half",
                         "min_kick_gap": 0.26,
                         "min_snare_gap": 0.28,
-                        "mirror": true,
-                        "sensitivity": 2.4637,
-                        "snare_color": "#7ef9ff",
-                        "snare_decay": 0.2844,
-                        "snare_style": "bar_slam"
+                        "mirror": false,
+                        "sensitivity": 1.3802,
+                        "snare_color": "#ffe08a",
+                        "snare_decay": 0.95,
+                        "snare_style": "full_tube"
                     },
                     "type": "tube_break_relay"
                 },
                 "tube_echo": {
                     "config": {
-                        "alt_ripple_color": false,
+                        "alt_ripple_color": true,
                         "background_brightness": 1.0,
                         "background_color": "#000000",
-                        "base_brightness": 0.2,
-                        "base_color": "#12a89d",
-                        "base_pulse": 0.18,
-                        "base_pulse_source": "mids",
-                        "bloom_attack": 0.248,
-                        "bloom_brightness": 0.72,
-                        "bloom_color": "#7ef9ff",
-                        "bloom_count": 3,
-                        "bloom_decay": 0.458,
+                        "base_brightness": 0.22,
+                        "base_color": "#c2410c",
+                        "base_pulse": 0.25,
+                        "base_pulse_source": "bass",
+                        "bloom_attack": 0.094,
+                        "bloom_brightness": 0.75,
+                        "bloom_color": "#ffe08a",
+                        "bloom_count": 1,
+                        "bloom_decay": 0.4348,
                         "bloom_element": "tube",
                         "bloom_enabled": true,
-                        "bloom_sensitivity": 2.1424,
+                        "bloom_sensitivity": 1.0637,
                         "bloom_trigger": "beat",
                         "blur": 0.0,
                         "brightness": 1.0,
                         "diag": false,
                         "flip": false,
                         "mirror": false,
-                        "ripple_alt_color": "#7ef9ff",
-                        "ripple_brightness": 0.92,
-                        "ripple_color": "#7ef9ff",
-                        "ripple_min_gap": 0.5,
-                        "ripple_mode": "center_out",
+                        "ripple_alt_color": "#ffe08a",
+                        "ripple_brightness": 0.95,
+                        "ripple_color": "#f0a336",
+                        "ripple_min_gap": 0.4,
+                        "ripple_mode": "head_to_tip",
                         "ripple_scope": "all_tubes",
                         "ripple_trigger": "bass",
-                        "ripple_width": 1.518,
-                        "sensitivity": 2.1424,
-                        "speed": 2.5078
+                        "ripple_width": 2.0,
+                        "sensitivity": 1.0637,
+                        "speed": 1.1976
                     },
                     "type": "tube_echo"
                 },
                 "tube_fluorescent": {
                     "config": {
-                        "alt_tube_color": false,
-                        "arc_color": "#7ef9ff",
+                        "alt_tube_color": true,
+                        "arc_color": "#ffe08a",
                         "background_brightness": 1.0,
                         "background_color": "#000000",
-                        "base_color": "#12a89d",
-                        "base_wave_mode": "plasma_wave",
+                        "base_color": "#c2410c",
+                        "base_wave_mode": "bar_spin",
                         "blur": 0.0,
-                        "brightness": 1.0,
-                        "cathode_color": "#7ef9ff",
-                        "cathode_glow": 0.45,
-                        "decay": 0.2698,
+                        "brightness": 0.9,
+                        "cathode_color": "#f0a336",
+                        "cathode_glow": 0.3,
+                        "decay": 0.96,
                         "diag": false,
-                        "double_strike_chance": 0.3,
+                        "double_strike_chance": 0.0,
                         "drop_all_tubes": true,
-                        "dying_ballast": 0.45,
-                        "element_2_brightness": 0.85,
-                        "element_2_color": "#7ef9ff",
-                        "element_2_count": 5,
-                        "element_2_decay": 0.78,
+                        "dying_ballast": 0.0,
+                        "element_2_brightness": 0.82,
+                        "element_2_color": "#f0a336",
+                        "element_2_count": 2,
+                        "element_2_decay": 0.88,
                         "element_2_enabled": true,
                         "element_2_min_gap": 0.16,
-                        "element_2_motion": "travel_down",
-                        "element_2_sensitivity": 2.5709,
-                        "element_2_shape": "bolt",
-                        "element_2_speed": 4.6526,
-                        "element_2_trigger": "highs",
-                        "flicker_mode": "ignition_sputter",
-                        "flicker_rate": 21.8674,
+                        "element_2_motion": "spin",
+                        "element_2_sensitivity": 1.1701,
+                        "element_2_shape": "bar",
+                        "element_2_speed": 0.6365,
+                        "element_2_trigger": "continuous",
+                        "flicker_mode": "center_out",
+                        "flicker_rate": 5.8753,
                         "flip": false,
-                        "hum_depth": 0.12,
-                        "idle_glow": 0.14,
-                        "min_gap": 0.09,
+                        "hum_depth": 0.03,
+                        "idle_glow": 0.2,
+                        "min_gap": 0.42,
                         "mirror": true,
-                        "sag_amount": 0.7,
-                        "sag_recovery": 0.65,
-                        "sensitivity": 1.5682,
+                        "sag_amount": 0.45,
+                        "sag_recovery": 0.5,
+                        "sensitivity": 1.0105,
                         "strike_style": "ends_meet",
-                        "trigger_source": "highs",
-                        "tube_alt_color": "#7ef9ff",
-                        "tube_color": "#7ef9ff",
-                        "voltage_mode": "sag",
-                        "wave_amount": 0.35,
-                        "wave_band": "bass",
-                        "wave_color": "#7ef9ff",
-                        "wave_speed": 3.7221
+                        "trigger_source": "beat",
+                        "tube_alt_color": "#f0a336",
+                        "tube_color": "#f0a336",
+                        "voltage_mode": "surge",
+                        "wave_amount": 0.45,
+                        "wave_band": "mids",
+                        "wave_color": "#f0a336",
+                        "wave_speed": 0.5386
                     },
                     "type": "tube_fluorescent"
                 },
@@ -17356,25 +17109,25 @@
                 },
                 "tube_reese_swell": {
                     "config": {
-                        "attack_speed": 12.7948,
+                        "attack_speed": 5.3857,
                         "background_brightness": 1.0,
                         "background_color": "#000000",
-                        "base_brightness": 0.16,
-                        "base_color": "#12a89d",
+                        "base_brightness": 0.12,
+                        "base_color": "#0b031a",
                         "blur": 0.0,
-                        "brightness": 0.92,
+                        "brightness": 0.55,
                         "diag": false,
                         "flip": false,
-                        "grit_shimmer": 0.45,
+                        "grit_shimmer": 0.6,
                         "mirror": true,
-                        "reese_color": "#7ef9ff",
-                        "release_speed": 3.7221,
-                        "sensitivity": 2.9993,
-                        "spread_mode": "center_out",
-                        "sub_color": "#7ef9ff",
-                        "swell_brightness": 0.95,
-                        "twist_depth": 0.6,
-                        "twist_speed": 1.2795
+                        "reese_color": "#7cff00",
+                        "release_speed": 1.6647,
+                        "sensitivity": 1.5424,
+                        "spread_mode": "bottom_up",
+                        "sub_color": "#7c00ff",
+                        "swell_brightness": 0.9,
+                        "twist_depth": 0.65,
+                        "twist_speed": 0.6365
                     },
                     "type": "tube_reese_swell"
                 },
@@ -17448,7 +17201,7 @@
             },
             "id": "rotator3000",
             "is_device": false,
-            "last_effect": "tube_beat_flash",
+            "last_effect": "tube_break_relay",
             "segments": [
                 [
                     "wledbb00",
@@ -17511,26 +17264,29 @@
                 "config": {
                     "background_brightness": 1.0,
                     "background_color": "#000000",
+                    "base_color": "#c2410c",
                     "bass_decay": 0.72,
-                    "beat_flash": 0.66,
+                    "beat_flash": 0.0,
                     "blur": 0.0,
-                    "brightness": 1.0,
+                    "brightness": 0.95,
                     "color_by_intensity": false,
-                    "decay": 0.2844,
+                    "decay": 0.98,
                     "diag": false,
-                    "drift_speed": 32.5685,
+                    "drift_speed": 13.0923,
                     "flip": false,
-                    "gradient": "linear-gradient(90deg, rgb(5, 8, 22) 0.00%, rgb(22, 44, 107) 33.33%, rgb(58, 124, 165) 66.67%, rgb(214, 238, 255) 100.00%)",
+                    "gradient": "linear-gradient(90deg, rgb(58, 15, 2) 0.00%, rgb(194, 65, 12) 33.33%, rgb(240, 163, 54) 66.67%, rgb(255, 224, 138) 100.00%)",
                     "gradient_roll": 0.0,
                     "idle_glow": 0.0,
                     "kick_cooldown": 0.22,
-                    "mirror": false,
-                    "reactivity": 1.0,
-                    "segment_length": 9,
-                    "single_side_line": false,
-                    "speed": 3.4895,
-                    "strobe_color": "#d6eeff",
-                    "strobe_decay": 0.2698
+                    "min_beat_gap": 0.26,
+                    "mirror": true,
+                    "reactivity": 0.7202,
+                    "segment_length": 3,
+                    "sensitivity": 1.05,
+                    "single_side_line": true,
+                    "speed": 1.4027,
+                    "strobe_color": "#ffe08a",
+                    "strobe_decay": 0.95
                 },
                 "type": "tube_kick_strobe"
             },
@@ -18091,26 +17847,29 @@
                     "config": {
                         "background_brightness": 1.0,
                         "background_color": "#000000",
+                        "base_color": "#c2410c",
                         "bass_decay": 0.72,
-                        "beat_flash": 0.66,
+                        "beat_flash": 0.0,
                         "blur": 0.0,
-                        "brightness": 1.0,
+                        "brightness": 0.95,
                         "color_by_intensity": false,
-                        "decay": 0.2844,
+                        "decay": 0.98,
                         "diag": false,
-                        "drift_speed": 32.5685,
+                        "drift_speed": 13.0923,
                         "flip": false,
-                        "gradient": "linear-gradient(90deg, rgb(5, 8, 22) 0.00%, rgb(22, 44, 107) 33.33%, rgb(58, 124, 165) 66.67%, rgb(214, 238, 255) 100.00%)",
+                        "gradient": "linear-gradient(90deg, rgb(58, 15, 2) 0.00%, rgb(194, 65, 12) 33.33%, rgb(240, 163, 54) 66.67%, rgb(255, 224, 138) 100.00%)",
                         "gradient_roll": 0.0,
                         "idle_glow": 0.0,
                         "kick_cooldown": 0.22,
-                        "mirror": false,
-                        "reactivity": 1.0,
-                        "segment_length": 9,
-                        "single_side_line": false,
-                        "speed": 3.4895,
-                        "strobe_color": "#d6eeff",
-                        "strobe_decay": 0.2698
+                        "min_beat_gap": 0.26,
+                        "mirror": true,
+                        "reactivity": 0.7202,
+                        "segment_length": 3,
+                        "sensitivity": 1.05,
+                        "single_side_line": true,
+                        "speed": 1.4027,
+                        "strobe_color": "#ffe08a",
+                        "strobe_decay": 0.95
                     },
                     "type": "tube_kick_strobe"
                 },
@@ -18284,10 +18043,10 @@
                     "mirror": true,
                     "modulate": false,
                     "modulation_effect": "sine",
-                    "modulation_speed": 1.0,
-                    "multiplier": 4.1776,
+                    "modulation_speed": 0.9351,
+                    "multiplier": 5.0,
                     "scan_width": 22,
-                    "speed": 72,
+                    "speed": 68,
                     "use_grad": true
                 },
                 "type": "scan"
@@ -18430,10 +18189,10 @@
                         "mirror": true,
                         "modulate": false,
                         "modulation_effect": "sine",
-                        "modulation_speed": 1.0,
-                        "multiplier": 4.1776,
+                        "modulation_speed": 0.9351,
+                        "multiplier": 5.0,
                         "scan_width": 22,
-                        "speed": 72,
+                        "speed": 68,
                         "use_grad": true
                     },
                     "type": "scan"
@@ -18648,7 +18407,7 @@
                     "gradient_roll": 0.0,
                     "mirror": false,
                     "strobe_color": "#d6eeff",
-                    "strobe_decay_rate": 0.1823,
+                    "strobe_decay_rate": 0.3081,
                     "strobe_width": 10
                 },
                 "type": "real_strobe"
@@ -18850,7 +18609,7 @@
                         "gradient_roll": 0.0,
                         "mirror": false,
                         "strobe_color": "#d6eeff",
-                        "strobe_decay_rate": 0.1823,
+                        "strobe_decay_rate": 0.3081,
                         "strobe_width": 10
                     },
                     "type": "real_strobe"
@@ -19074,7 +18833,7 @@
                     "gradient_roll": 0.0,
                     "mirror": false,
                     "strobe_color": "#d6eeff",
-                    "strobe_decay_rate": 0.1823,
+                    "strobe_decay_rate": 0.3081,
                     "strobe_width": 10
                 },
                 "type": "real_strobe"
@@ -19109,7 +18868,7 @@
                         "gradient_roll": 0.0,
                         "mirror": false,
                         "strobe_color": "#d6eeff",
-                        "strobe_decay_rate": 0.1823,
+                        "strobe_decay_rate": 0.3081,
                         "strobe_width": 10
                     },
                     "type": "real_strobe"
@@ -19209,27 +18968,45 @@
             },
             "effect": {
                 "config": {
-                    "accent_amount": 0.65,
-                    "accent_color": "#d6eeff",
+                    "alt_flash_color": false,
+                    "attack_hold": 0.02,
                     "background_brightness": 1.0,
                     "background_color": "#000000",
-                    "base_brightness": 0.45,
-                    "base_color": "#162c6b",
-                    "bass_sensitivity": 0.9,
+                    "base_brightness": 0.22,
+                    "base_color": "#c2410c",
+                    "base_decay": 0.78,
+                    "base_pulse": 0.33,
+                    "base_pulse_source": "bass",
+                    "beat_skip": 2,
                     "blur": 0.0,
                     "brightness": 1.0,
-                    "carve_mode": "center_split",
+                    "decay": 0.8,
+                    "decay_curve": 1.2,
                     "diag": false,
+                    "energy_count_scale": 0.5,
+                    "flash_2_brightness": 0.95,
+                    "flash_2_color": "#f0a336",
+                    "flash_2_count": 2,
+                    "flash_2_decay": 0.72,
+                    "flash_2_element": "ring",
+                    "flash_2_enabled": true,
+                    "flash_2_min_gap": 0.22,
+                    "flash_2_sensitivity": 1.7379,
+                    "flash_2_trigger": "mids",
+                    "flash_alt_color": "#f0a336",
+                    "flash_brightness": 1.0,
+                    "flash_color": "#ffe08a",
+                    "flash_count": 1,
+                    "flash_element": "tube",
+                    "flash_style": "center_out",
                     "flip": false,
-                    "high_sensitivity": 0.4668,
-                    "hum_depth": 0.18,
-                    "mirror": true,
-                    "shadow_decay": 0.8,
-                    "shadow_depth": 0.98,
-                    "shadow_width": 1.6,
-                    "speed": 4.1874
+                    "min_beat_gap": 0.18,
+                    "mirror": false,
+                    "pick_mode": "pairs",
+                    "sensitivity": 1.5293,
+                    "trigger_source": "beat"
                 },
-                "type": "tube_monolith_shadow"
+                "type": "tube_beat_flash"
             },
             "effects": {
                 "bar": {
@@ -19308,14 +19085,14 @@
                     "config": {
                         "background_brightness": 1.0,
                         "background_color": "#000000",
-                        "blur": 1.0,
-                        "brightness": 0.8,
+                        "blur": 2.0,
+                        "brightness": 0.65,
                         "diag": false,
                         "flip": false,
                         "gradient": "linear-gradient(90deg, rgb(58, 15, 2) 0.00%, rgb(194, 65, 12) 33.33%, rgb(240, 163, 54) 66.67%, rgb(255, 224, 138) 100.00%)",
                         "gradient_roll": 0.0,
                         "mirror": false,
-                        "speed": 2.5
+                        "speed": 8.8676
                     },
                     "type": "fade"
                 },
@@ -19363,15 +19140,16 @@
                         "brightness": 0.8,
                         "diag": false,
                         "flip": false,
-                        "high_color": "#ffd7a8",
-                        "high_sensitivity": 0.1326,
-                        "lows_color": "#070b14",
-                        "lows_sensitivity": 0.1326,
-                        "mids_color": "#1a2f4b",
-                        "mids_sensitivity": 0.1326,
+                        "high_color": "#ffe08a",
+                        "high_sensitivity": 0.1272,
+                        "lows_color": "#3a0f02",
+                        "lows_sensitivity": 0.1272,
+                        "mids_color": "#c2410c",
+                        "mids_sensitivity": 0.1272,
                         "mirror": true,
                         "pulse_strip": "Off",
-                        "raindrop_animation": "Ripple"
+                        "raindrop_animation": "Ripple",
+                        "speed": 1.1084
                     },
                     "type": "rain"
                 },
@@ -19534,41 +19312,41 @@
                 "tube_beat_flash": {
                     "config": {
                         "alt_flash_color": false,
-                        "attack_hold": 0.0,
+                        "attack_hold": 0.02,
                         "background_brightness": 1.0,
                         "background_color": "#000000",
-                        "base_brightness": 0.08,
-                        "base_color": "#162c6b",
-                        "base_decay": 0.9,
-                        "base_pulse": 0.0,
+                        "base_brightness": 0.22,
+                        "base_color": "#c2410c",
+                        "base_decay": 0.78,
+                        "base_pulse": 0.33,
                         "base_pulse_source": "bass",
-                        "beat_skip": 1,
+                        "beat_skip": 2,
                         "blur": 0.0,
                         "brightness": 1.0,
-                        "decay": 0.817,
-                        "decay_curve": 1.0,
+                        "decay": 0.8,
+                        "decay_curve": 1.2,
                         "diag": false,
                         "energy_count_scale": 0.5,
-                        "flash_2_brightness": 1.0,
-                        "flash_2_color": "#3a7ca5",
-                        "flash_2_count": 1,
-                        "flash_2_decay": 0.7353,
+                        "flash_2_brightness": 0.95,
+                        "flash_2_color": "#f0a336",
+                        "flash_2_count": 2,
+                        "flash_2_decay": 0.72,
                         "flash_2_element": "ring",
-                        "flash_2_enabled": false,
-                        "flash_2_min_gap": 0.08,
-                        "flash_2_sensitivity": 1.3861,
-                        "flash_2_trigger": "highs",
-                        "flash_alt_color": "#3a7ca5",
+                        "flash_2_enabled": true,
+                        "flash_2_min_gap": 0.22,
+                        "flash_2_sensitivity": 1.7379,
+                        "flash_2_trigger": "mids",
+                        "flash_alt_color": "#f0a336",
                         "flash_brightness": 1.0,
-                        "flash_color": "#d6eeff",
+                        "flash_color": "#ffe08a",
                         "flash_count": 1,
                         "flash_element": "tube",
-                        "flash_style": "full",
+                        "flash_style": "center_out",
                         "flip": false,
-                        "min_beat_gap": 0.14,
-                        "mirror": true,
-                        "pick_mode": "random",
-                        "sensitivity": 1.1551,
+                        "min_beat_gap": 0.18,
+                        "mirror": false,
+                        "pick_mode": "pairs",
+                        "sensitivity": 1.5293,
                         "trigger_source": "beat"
                     },
                     "type": "tube_beat_flash"
@@ -19599,12 +19377,12 @@
                         "background_brightness": 1.0,
                         "background_color": "#000000",
                         "base_brightness": 0.14,
-                        "base_color": "#e2e8f0",
+                        "base_color": "#c2410c",
                         "base_pulse": 0.35,
                         "base_pulse_source": "bass",
                         "bloom_attack": 0.35,
                         "bloom_brightness": 0.45,
-                        "bloom_color": "#22d3ee",
+                        "bloom_color": "#ffe08a",
                         "bloom_count": 2,
                         "bloom_decay": 0.9,
                         "bloom_element": "bar",
@@ -19616,9 +19394,9 @@
                         "diag": false,
                         "flip": false,
                         "mirror": true,
-                        "ripple_alt_color": "#94a3b8",
+                        "ripple_alt_color": "#ffe08a",
                         "ripple_brightness": 0.85,
-                        "ripple_color": "#06b6d4",
+                        "ripple_color": "#f0a336",
                         "ripple_min_gap": 0.45,
                         "ripple_mode": "head_to_tip",
                         "ripple_scope": "pairs",
@@ -19632,50 +19410,50 @@
                 "tube_fluorescent": {
                     "config": {
                         "alt_tube_color": false,
-                        "arc_color": "#d6eeff",
+                        "arc_color": "#ffe08a",
                         "background_brightness": 1.0,
                         "background_color": "#000000",
-                        "base_color": "#162c6b",
+                        "base_color": "#c2410c",
                         "base_wave_mode": "plasma_wave",
                         "blur": 0.0,
-                        "brightness": 1.0,
-                        "cathode_color": "#3a7ca5",
-                        "cathode_glow": 0.45,
-                        "decay": 0.7557,
+                        "brightness": 0.95,
+                        "cathode_color": "#f0a336",
+                        "cathode_glow": 0.22,
+                        "decay": 0.74,
                         "diag": false,
                         "double_strike_chance": 0.3,
                         "drop_all_tubes": true,
-                        "dying_ballast": 0.45,
-                        "element_2_brightness": 0.85,
-                        "element_2_color": "#3a7ca5",
-                        "element_2_count": 5,
+                        "dying_ballast": 0.2,
+                        "element_2_brightness": 0.9,
+                        "element_2_color": "#f0a336",
+                        "element_2_count": 2,
                         "element_2_decay": 0.78,
                         "element_2_enabled": true,
                         "element_2_min_gap": 0.16,
-                        "element_2_motion": "travel_down",
-                        "element_2_sensitivity": 1.3861,
-                        "element_2_shape": "bolt",
-                        "element_2_speed": 2.1717,
-                        "element_2_trigger": "highs",
+                        "element_2_motion": "travel_up",
+                        "element_2_sensitivity": 1.4149,
+                        "element_2_shape": "ring",
+                        "element_2_speed": 2.2169,
+                        "element_2_trigger": "beat",
                         "flicker_mode": "ignition_sputter",
-                        "flicker_rate": 19.5454,
+                        "flicker_rate": 8.8676,
                         "flip": false,
-                        "hum_depth": 0.12,
-                        "idle_glow": 0.14,
-                        "min_gap": 0.09,
+                        "hum_depth": 0.14,
+                        "idle_glow": 0.16,
+                        "min_gap": 0.28,
                         "mirror": true,
-                        "sag_amount": 0.7,
-                        "sag_recovery": 0.65,
-                        "sensitivity": 1.5247,
+                        "sag_amount": 0.75,
+                        "sag_recovery": 0.6,
+                        "sensitivity": 1.3559,
                         "strike_style": "ends_meet",
                         "trigger_source": "highs",
-                        "tube_alt_color": "#3a7ca5",
-                        "tube_color": "#3a7ca5",
+                        "tube_alt_color": "#f0a336",
+                        "tube_color": "#f0a336",
                         "voltage_mode": "sag",
                         "wave_amount": 0.35,
                         "wave_band": "bass",
-                        "wave_color": "#3a7ca5",
-                        "wave_speed": 1.7374
+                        "wave_color": "#f0a336",
+                        "wave_speed": 1.7735
                     },
                     "type": "tube_fluorescent"
                 },
@@ -19784,20 +19562,20 @@
                     "config": {
                         "background_brightness": 1.0,
                         "background_color": "#000000",
-                        "beat_flash": 0.0,
+                        "beat_flash": 0.65,
                         "blur": 0.0,
-                        "brightness": 0.62,
+                        "brightness": 1.0,
                         "color_by_intensity": false,
-                        "decay": 0.94,
+                        "decay": 0.78,
                         "diag": false,
                         "flip": false,
-                        "gradient": "linear-gradient(90deg, rgb(240, 163, 54) 0.00%, rgb(168, 85, 247) 33.33%, rgb(139, 0, 255) 66.67%, rgb(255, 255, 255) 100.00%)",
+                        "gradient": "linear-gradient(90deg, rgb(58, 15, 2) 0.00%, rgb(194, 65, 12) 33.33%, rgb(240, 163, 54) 66.67%, rgb(255, 224, 138) 100.00%)",
                         "gradient_roll": 0.0,
                         "mirror": true,
-                        "orientation": "Horizontal",
-                        "reactivity": 0.1887,
-                        "speed": 1.5917,
-                        "spread": 1.0
+                        "orientation": "Vertical",
+                        "reactivity": 0.8254,
+                        "speed": 2.4386,
+                        "spread": 0.35
                     },
                     "type": "tube_lighthouse"
                 },
@@ -19815,13 +19593,13 @@
                         "carve_mode": "center_split",
                         "diag": false,
                         "flip": false,
-                        "high_sensitivity": 0.4668,
+                        "high_sensitivity": 0.2179,
                         "hum_depth": 0.18,
                         "mirror": true,
                         "shadow_decay": 0.8,
                         "shadow_depth": 0.98,
                         "shadow_width": 1.6,
-                        "speed": 4.1874
+                        "speed": 8.0
                     },
                     "type": "tube_monolith_shadow"
                 },
@@ -19983,19 +19761,19 @@
                     "config": {
                         "background_brightness": 1.0,
                         "background_color": "#000000",
-                        "beat_flash": 0.04,
+                        "beat_flash": 0.05,
                         "blur": 0.0,
-                        "brightness": 0.65,
+                        "brightness": 0.68,
                         "color_by_intensity": false,
-                        "decay": 0.95,
+                        "decay": 0.93,
                         "diag": false,
                         "flip": false,
-                        "gradient": "linear-gradient(90deg, rgb(85,15,40) 0%, rgb(205,65,25) 55%, rgb(255,155,60) 100%)",
+                        "gradient": "linear-gradient(90deg, rgb(58, 15, 2) 0.00%, rgb(194, 65, 12) 33.33%, rgb(240, 163, 54) 66.67%, rgb(255, 224, 138) 100.00%)",
                         "gradient_roll": 0.0,
                         "mirror": true,
-                        "reactivity": 0.15,
-                        "ripple": 0.6,
-                        "speed": 0.2
+                        "reactivity": 0.2594,
+                        "ripple": 0.55,
+                        "speed": 0.266
                     },
                     "type": "tube_wave"
                 },
@@ -20016,7 +19794,7 @@
             },
             "id": "duo-pillars",
             "is_device": false,
-            "last_effect": "tube_monolith_shadow",
+            "last_effect": "tube_beat_flash",
             "segments": [
                 [
                     "wledbb07",
@@ -20057,26 +19835,25 @@
                     "background_color": "#000000",
                     "background_mode": "additive",
                     "blur": 0.0,
-                    "brightness": 1.0,
-                    "center_smoothing": 0.5,
+                    "brightness": 0.58,
+                    "density": 0.12,
+                    "density_vertical": 0.1,
                     "diag": false,
                     "dump": false,
                     "flip": false,
                     "flip_horizontal": false,
                     "flip_vertical": false,
                     "frequency_range": "Lows (beat+bass)",
-                    "gradient": "linear-gradient(90deg, rgb(240, 163, 54) 0.00%, rgb(168, 85, 247) 33.33%, rgb(139, 0, 255) 66.67%, rgb(255, 255, 255) 100.00%)",
-                    "gradient_roll": 0.0,
-                    "gradient_scale": 1.5,
-                    "idle_speed": 0.7479,
-                    "invert": false,
+                    "gradient": "linear-gradient(90deg, rgb(58, 15, 2) 0.00%, rgb(194, 65, 12) 33.33%, rgb(240, 163, 54) 66.67%, rgb(255, 224, 138) 100.00%)",
+                    "gradient_roll": 0.3505,
+                    "lower": 0.05,
                     "mirror": false,
-                    "power_multiplier": 1.0,
+                    "radius": 0.2,
                     "rotate": 0,
-                    "stretch_height": 1.0,
-                    "test": false
+                    "test": false,
+                    "twist": 0.1
                 },
-                "type": "concentric"
+                "type": "plasma2d"
             },
             "effects": {
                 "concentric": {
@@ -20093,13 +19870,13 @@
                         "flip_horizontal": false,
                         "flip_vertical": false,
                         "frequency_range": "Lows (beat+bass)",
-                        "gradient": "linear-gradient(90deg, rgb(240, 163, 54) 0.00%, rgb(168, 85, 247) 33.33%, rgb(139, 0, 255) 66.67%, rgb(255, 255, 255) 100.00%)",
+                        "gradient": "linear-gradient(90deg, rgb(58, 15, 2) 0.00%, rgb(194, 65, 12) 33.33%, rgb(240, 163, 54) 66.67%, rgb(255, 224, 138) 100.00%)",
                         "gradient_roll": 0.0,
                         "gradient_scale": 1.5,
-                        "idle_speed": 0.7479,
+                        "idle_speed": 0.2446,
                         "invert": false,
                         "mirror": false,
-                        "power_multiplier": 1.0,
+                        "power_multiplier": 0.7125,
                         "rotate": 0,
                         "stretch_height": 1.0,
                         "test": false
@@ -20177,23 +19954,23 @@
                         "background_color": "#000000",
                         "background_mode": "additive",
                         "blur": 0.0,
-                        "brightness": 0.75,
-                        "density": 0.3,
-                        "density_vertical": 0.25,
+                        "brightness": 0.58,
+                        "density": 0.12,
+                        "density_vertical": 0.1,
                         "diag": false,
                         "dump": false,
                         "flip": false,
                         "flip_horizontal": false,
                         "flip_vertical": false,
                         "frequency_range": "Lows (beat+bass)",
-                        "gradient": "linear-gradient(90deg, rgb(240, 163, 54) 0.00%, rgb(168, 85, 247) 33.33%, rgb(139, 0, 255) 66.67%, rgb(255, 255, 255) 100.00%)",
-                        "gradient_roll": 0.3162,
-                        "lower": 0.1,
+                        "gradient": "linear-gradient(90deg, rgb(58, 15, 2) 0.00%, rgb(194, 65, 12) 33.33%, rgb(240, 163, 54) 66.67%, rgb(255, 224, 138) 100.00%)",
+                        "gradient_roll": 0.3505,
+                        "lower": 0.05,
                         "mirror": false,
                         "radius": 0.2,
                         "rotate": 0,
                         "test": false,
-                        "twist": 0.2
+                        "twist": 0.1
                     },
                     "type": "plasma2d"
                 },
@@ -20223,7 +20000,7 @@
                         "accent_decay": 0.88,
                         "accent_element": "ring",
                         "accent_enabled": false,
-                        "accent_sensitivity": 2.5361,
+                        "accent_sensitivity": 1.1791,
                         "audio_band": "bass",
                         "background_brightness": 1.0,
                         "background_color": "#000000",
@@ -20235,8 +20012,8 @@
                         "diag": false,
                         "flip": false,
                         "mirror": true,
-                        "reactivity": 0.8454,
-                        "speed": 0.9191,
+                        "reactivity": 0.5306,
+                        "speed": 0.3104,
                         "tide_brightness": 0.95,
                         "tide_color": "#7c2d12",
                         "tide_mode": "center_breathe",
@@ -20248,7 +20025,7 @@
             },
             "id": "duo-matrix",
             "is_device": false,
-            "last_effect": "concentric",
+            "last_effect": "plasma2d",
             "segments": [
                 [
                     "wledbb07",
@@ -20715,8 +20492,8 @@
                     "mirror": false,
                     "modulate": false,
                     "modulation_effect": "sine",
-                    "modulation_speed": 0.6504,
-                    "speed": 0.3296
+                    "modulation_speed": 0.5487,
+                    "speed": 0.2781
                 },
                 "type": "singleColor"
             },
@@ -20878,8 +20655,8 @@
                         "mirror": false,
                         "modulate": false,
                         "modulation_effect": "sine",
-                        "modulation_speed": 0.6504,
-                        "speed": 0.3296
+                        "modulation_speed": 0.5487,
+                        "speed": 0.2781
                     },
                     "type": "singleColor"
                 },
@@ -21113,8 +20890,8 @@
                     "mirror": false,
                     "modulate": false,
                     "modulation_effect": "sine",
-                    "modulation_speed": 0.6504,
-                    "speed": 0.3296
+                    "modulation_speed": 0.5487,
+                    "speed": 0.2781
                 },
                 "type": "singleColor"
             },
@@ -21184,8 +20961,8 @@
                         "mirror": false,
                         "modulate": false,
                         "modulation_effect": "sine",
-                        "modulation_speed": 0.6504,
-                        "speed": 0.3296
+                        "modulation_speed": 0.5487,
+                        "speed": 0.2781
                     },
                     "type": "singleColor"
                 }
@@ -21257,7 +21034,7 @@
                     "gradient": "linear-gradient(90deg, rgb(7, 11, 20) 0.00%, rgb(26, 47, 75) 33.33%, rgb(232, 135, 42) 66.67%, rgb(255, 215, 168) 100.00%)",
                     "gradient_roll": 0.0037,
                     "gradient_scale": 1.5,
-                    "idle_speed": 0.8105,
+                    "idle_speed": 0.758,
                     "invert": false,
                     "mirror": false,
                     "power_multiplier": 1.0,
@@ -21286,7 +21063,7 @@
                         "gradient": "linear-gradient(90deg, rgb(7, 11, 20) 0.00%, rgb(26, 47, 75) 33.33%, rgb(232, 135, 42) 66.67%, rgb(255, 215, 168) 100.00%)",
                         "gradient_roll": 0.0037,
                         "gradient_scale": 1.5,
-                        "idle_speed": 0.8105,
+                        "idle_speed": 0.758,
                         "invert": false,
                         "mirror": false,
                         "power_multiplier": 1.0,
@@ -21448,7 +21225,7 @@
             ]
         },
         {
-            "active": false,
+            "active": true,
             "auto_generated": false,
             "config": {
                 "center_offset": 0,
@@ -21471,26 +21248,26 @@
                     "accent_attack": 0.18,
                     "accent_band": "highs",
                     "accent_brightness": 0.75,
-                    "accent_color": "#7ef9ff",
+                    "accent_color": "#ffe08a",
                     "accent_decay": 0.88,
                     "accent_element": "ring",
                     "accent_enabled": false,
-                    "accent_sensitivity": 2.1424,
+                    "accent_sensitivity": 1.1791,
                     "audio_band": "bass",
                     "background_brightness": 1.0,
                     "background_color": "#000000",
                     "base_brightness": 0.28,
-                    "base_color": "#12a89d",
+                    "base_color": "#c2410c",
                     "blur": 0.0,
                     "brightness": 0.85,
                     "decay": 0.9,
                     "diag": false,
                     "flip": false,
                     "mirror": true,
-                    "reactivity": 1.0,
-                    "speed": 1.1632,
+                    "reactivity": 0.8843,
+                    "speed": 0.5542,
                     "tide_brightness": 0.95,
-                    "tide_color": "#7ef9ff",
+                    "tide_color": "#f0a336",
                     "tide_mode": "center_breathe",
                     "tide_width": 0.65,
                     "tube_spread": 0.25
@@ -21532,26 +21309,26 @@
                         "accent_attack": 0.18,
                         "accent_band": "highs",
                         "accent_brightness": 0.75,
-                        "accent_color": "#7ef9ff",
+                        "accent_color": "#ffe08a",
                         "accent_decay": 0.88,
                         "accent_element": "ring",
                         "accent_enabled": false,
-                        "accent_sensitivity": 2.1424,
+                        "accent_sensitivity": 1.1791,
                         "audio_band": "bass",
                         "background_brightness": 1.0,
                         "background_color": "#000000",
                         "base_brightness": 0.28,
-                        "base_color": "#12a89d",
+                        "base_color": "#c2410c",
                         "blur": 0.0,
                         "brightness": 0.85,
                         "decay": 0.9,
                         "diag": false,
                         "flip": false,
                         "mirror": true,
-                        "reactivity": 1.0,
-                        "speed": 1.1632,
+                        "reactivity": 0.8843,
+                        "speed": 0.5542,
                         "tide_brightness": 0.95,
-                        "tide_color": "#7ef9ff",
+                        "tide_color": "#f0a336",
                         "tide_mode": "center_breathe",
                         "tide_width": 0.65,
                         "tube_spread": 0.25
@@ -21578,7 +21355,7 @@
             ]
         },
         {
-            "active": false,
+            "active": true,
             "auto_generated": false,
             "config": {
                 "center_offset": 0,
@@ -21600,7 +21377,7 @@
                 "config": {
                     "background_brightness": 1.0,
                     "background_color": "#000000",
-                    "base_color": "#12a89d",
+                    "base_color": "#c2410c",
                     "blur": 0.0,
                     "brightness": 0.8,
                     "curtain_amount": 0.55,
@@ -21611,20 +21388,20 @@
                     "flip": false,
                     "halo_band": "mids",
                     "halo_brightness": 0.9,
-                    "halo_color": "#7ef9ff",
-                    "halo_mid_color": "#7ef9ff",
+                    "halo_color": "#ffe08a",
+                    "halo_mid_color": "#f0a336",
                     "halo_mode": "orbit",
                     "halo_softness": 1.0,
                     "mirror": true,
-                    "reactivity": 1.0,
+                    "reactivity": 0.7664,
                     "shadow_floor": 0.14,
                     "shimmer_band": "highs",
                     "shimmer_brightness": 0.35,
-                    "shimmer_color": "#7ef9ff",
+                    "shimmer_color": "#ffe08a",
                     "shimmer_decay": 0.88,
                     "shimmer_element": "ring",
                     "shimmer_enabled": false,
-                    "speed": 1.0468,
+                    "speed": 0.4988,
                     "tube_spread": 0.25
                 },
                 "type": "tube_halo"
@@ -21663,7 +21440,7 @@
                     "config": {
                         "background_brightness": 1.0,
                         "background_color": "#000000",
-                        "base_color": "#12a89d",
+                        "base_color": "#c2410c",
                         "blur": 0.0,
                         "brightness": 0.8,
                         "curtain_amount": 0.55,
@@ -21674,20 +21451,20 @@
                         "flip": false,
                         "halo_band": "mids",
                         "halo_brightness": 0.9,
-                        "halo_color": "#7ef9ff",
-                        "halo_mid_color": "#7ef9ff",
+                        "halo_color": "#ffe08a",
+                        "halo_mid_color": "#f0a336",
                         "halo_mode": "orbit",
                         "halo_softness": 1.0,
                         "mirror": true,
-                        "reactivity": 1.0,
+                        "reactivity": 0.7664,
                         "shadow_floor": 0.14,
                         "shimmer_band": "highs",
                         "shimmer_brightness": 0.35,
-                        "shimmer_color": "#7ef9ff",
+                        "shimmer_color": "#ffe08a",
                         "shimmer_decay": 0.88,
                         "shimmer_element": "ring",
                         "shimmer_enabled": false,
-                        "speed": 1.0468,
+                        "speed": 0.4988,
                         "tube_spread": 0.25
                     },
                     "type": "tube_halo"
@@ -21712,7 +21489,7 @@
             ]
         },
         {
-            "active": false,
+            "active": true,
             "auto_generated": false,
             "config": {
                 "center_offset": 0,
@@ -21736,33 +21513,33 @@
                     "background_brightness": 1.0,
                     "background_color": "#000000",
                     "base_brightness": 0.18,
-                    "base_color": "#12a89d",
+                    "base_color": "#c2410c",
                     "base_pulse": 0.25,
                     "base_pulse_source": "highs",
                     "bloom_attack": 0.3,
                     "bloom_brightness": 0.75,
-                    "bloom_color": "#7ef9ff",
-                    "bloom_count": 5,
+                    "bloom_color": "#ffe08a",
+                    "bloom_count": 2,
                     "bloom_decay": 0.92,
                     "bloom_element": "bar",
                     "bloom_enabled": false,
-                    "bloom_sensitivity": 2.1424,
+                    "bloom_sensitivity": 1.1791,
                     "bloom_trigger": "mids",
                     "blur": 0.0,
                     "brightness": 0.82,
                     "diag": false,
                     "flip": false,
                     "mirror": false,
-                    "ripple_alt_color": "#7ef9ff",
+                    "ripple_alt_color": "#ffe08a",
                     "ripple_brightness": 0.9,
-                    "ripple_color": "#7ef9ff",
+                    "ripple_color": "#f0a336",
                     "ripple_min_gap": 0.28,
                     "ripple_mode": "head_to_tip",
                     "ripple_scope": "pairs",
                     "ripple_trigger": "highs",
                     "ripple_width": 1.5,
-                    "sensitivity": 2.4637,
-                    "speed": 1.7447
+                    "sensitivity": 1.3559,
+                    "speed": 0.8313
                 },
                 "type": "tube_echo"
             },
@@ -21802,33 +21579,33 @@
                         "background_brightness": 1.0,
                         "background_color": "#000000",
                         "base_brightness": 0.18,
-                        "base_color": "#12a89d",
+                        "base_color": "#c2410c",
                         "base_pulse": 0.25,
                         "base_pulse_source": "highs",
                         "bloom_attack": 0.3,
                         "bloom_brightness": 0.75,
-                        "bloom_color": "#7ef9ff",
-                        "bloom_count": 5,
+                        "bloom_color": "#ffe08a",
+                        "bloom_count": 2,
                         "bloom_decay": 0.92,
                         "bloom_element": "bar",
                         "bloom_enabled": false,
-                        "bloom_sensitivity": 2.1424,
+                        "bloom_sensitivity": 1.1791,
                         "bloom_trigger": "mids",
                         "blur": 0.0,
                         "brightness": 0.82,
                         "diag": false,
                         "flip": false,
                         "mirror": false,
-                        "ripple_alt_color": "#7ef9ff",
+                        "ripple_alt_color": "#ffe08a",
                         "ripple_brightness": 0.9,
-                        "ripple_color": "#7ef9ff",
+                        "ripple_color": "#f0a336",
                         "ripple_min_gap": 0.28,
                         "ripple_mode": "head_to_tip",
                         "ripple_scope": "pairs",
                         "ripple_trigger": "highs",
                         "ripple_width": 1.5,
-                        "sensitivity": 2.4637,
-                        "speed": 1.7447
+                        "sensitivity": 1.3559,
+                        "speed": 0.8313
                     },
                     "type": "tube_echo"
                 }
@@ -21886,7 +21663,7 @@
                     "flip_vertical": false,
                     "frequency_range": "Lows (beat+bass)",
                     "gradient": "linear-gradient(90deg, rgb(255, 102, 0) 0.00%, rgb(255, 120, 0) 33.33%, rgb(0, 255, 148) 66.67%, rgb(0, 255, 255) 100.00%)",
-                    "gradient_roll": 0.1929,
+                    "gradient_roll": 0.1627,
                     "lower": 0.03,
                     "mirror": false,
                     "radius": 0.2,
@@ -22002,7 +21779,7 @@
                         "flip_vertical": false,
                         "frequency_range": "Lows (beat+bass)",
                         "gradient": "linear-gradient(90deg, rgb(255, 102, 0) 0.00%, rgb(255, 120, 0) 33.33%, rgb(0, 255, 148) 66.67%, rgb(0, 255, 255) 100.00%)",
-                        "gradient_roll": 0.1929,
+                        "gradient_roll": 0.1627,
                         "lower": 0.03,
                         "mirror": false,
                         "radius": 0.2,
@@ -22515,30 +22292,30 @@
                     "beat_skip": 2,
                     "blur": 0.0,
                     "brightness": 1.0,
-                    "decay": 0.3573,
+                    "decay": 0.6039,
                     "decay_curve": 1.2,
                     "diag": false,
                     "energy_count_scale": 0.5,
                     "flash_2_brightness": 0.95,
                     "flash_2_color": "#6366f1",
-                    "flash_2_count": 3,
-                    "flash_2_decay": 0.3573,
+                    "flash_2_count": 2,
+                    "flash_2_decay": 0.6039,
                     "flash_2_element": "ring",
                     "flash_2_enabled": true,
                     "flash_2_min_gap": 0.22,
-                    "flash_2_sensitivity": 2.0145,
+                    "flash_2_sensitivity": 2.0505,
                     "flash_2_trigger": "mids",
                     "flash_alt_color": "#6366f1",
                     "flash_brightness": 1.0,
                     "flash_color": "#ff00aa",
-                    "flash_count": 3,
+                    "flash_count": 2,
                     "flash_element": "tube",
                     "flash_style": "center_out",
                     "flip": false,
                     "min_beat_gap": 0.18,
                     "mirror": false,
                     "pick_mode": "pairs",
-                    "sensitivity": 1.7728,
+                    "sensitivity": 1.8046,
                     "trigger_source": "beat"
                 },
                 "type": "tube_beat_flash"
@@ -22795,30 +22572,30 @@
                         "beat_skip": 2,
                         "blur": 0.0,
                         "brightness": 1.0,
-                        "decay": 0.3573,
+                        "decay": 0.6039,
                         "decay_curve": 1.2,
                         "diag": false,
                         "energy_count_scale": 0.5,
                         "flash_2_brightness": 0.95,
                         "flash_2_color": "#6366f1",
-                        "flash_2_count": 3,
-                        "flash_2_decay": 0.3573,
+                        "flash_2_count": 2,
+                        "flash_2_decay": 0.6039,
                         "flash_2_element": "ring",
                         "flash_2_enabled": true,
                         "flash_2_min_gap": 0.22,
-                        "flash_2_sensitivity": 2.0145,
+                        "flash_2_sensitivity": 2.0505,
                         "flash_2_trigger": "mids",
                         "flash_alt_color": "#6366f1",
                         "flash_brightness": 1.0,
                         "flash_color": "#ff00aa",
-                        "flash_count": 3,
+                        "flash_count": 2,
                         "flash_element": "tube",
                         "flash_style": "center_out",
                         "flip": false,
                         "min_beat_gap": 0.18,
                         "mirror": false,
                         "pick_mode": "pairs",
-                        "sensitivity": 1.7728,
+                        "sensitivity": 1.8046,
                         "trigger_source": "beat"
                     },
                     "type": "tube_beat_flash"
@@ -23176,14 +22953,14 @@
                     "beat_skip": 2,
                     "blur": 0.0,
                     "brightness": 0.55,
-                    "decay": 0.3573,
+                    "decay": 0.6039,
                     "decay_curve": 1.9,
                     "diag": false,
                     "energy_count_scale": 0.5,
                     "flash_2_brightness": 1.0,
                     "flash_2_color": "#ffd7a8",
-                    "flash_2_count": 3,
-                    "flash_2_decay": 0.3573,
+                    "flash_2_count": 2,
+                    "flash_2_decay": 0.6039,
                     "flash_2_element": "ring",
                     "flash_2_enabled": false,
                     "flash_2_min_gap": 0.08,
@@ -23192,7 +22969,7 @@
                     "flash_alt_color": "#ffd7a8",
                     "flash_brightness": 1.0,
                     "flash_color": "#ffd7a8",
-                    "flash_count": 3,
+                    "flash_count": 2,
                     "flash_element": "bar",
                     "flash_style": "center_out",
                     "flip": false,
@@ -23219,14 +22996,14 @@
                         "beat_skip": 2,
                         "blur": 0.0,
                         "brightness": 0.55,
-                        "decay": 0.3573,
+                        "decay": 0.6039,
                         "decay_curve": 1.9,
                         "diag": false,
                         "energy_count_scale": 0.5,
                         "flash_2_brightness": 1.0,
                         "flash_2_color": "#ffd7a8",
-                        "flash_2_count": 3,
-                        "flash_2_decay": 0.3573,
+                        "flash_2_count": 2,
+                        "flash_2_decay": 0.6039,
                         "flash_2_element": "ring",
                         "flash_2_enabled": false,
                         "flash_2_min_gap": 0.08,
@@ -23235,7 +23012,7 @@
                         "flash_alt_color": "#ffd7a8",
                         "flash_brightness": 1.0,
                         "flash_color": "#ffd7a8",
-                        "flash_count": 3,
+                        "flash_count": 2,
                         "flash_element": "bar",
                         "flash_style": "center_out",
                         "flip": false,
@@ -23652,7 +23429,7 @@
                     "gradient_roll": 0.0,
                     "mirror": true,
                     "reactivity": 1.0,
-                    "speed": 1.0
+                    "speed": 0.8436
                 },
                 "type": "block_reflections"
             },
@@ -23690,7 +23467,7 @@
                         "gradient_roll": 0.0,
                         "mirror": true,
                         "reactivity": 1.0,
-                        "speed": 1.0
+                        "speed": 0.8436
                     },
                     "type": "block_reflections"
                 },
@@ -23928,7 +23705,7 @@
                     "fade_rate": 0.25,
                     "flip": false,
                     "gradient": "linear-gradient(90deg, #39ff14 0.00%, #00e5ff 50.00%, #9b00ff 100.00%)",
-                    "gradient_roll": 7.4254,
+                    "gradient_roll": 6.2646,
                     "mirror": true,
                     "responsiveness": 0.15
                 },
@@ -24016,7 +23793,7 @@
                         "fade_rate": 0.25,
                         "flip": false,
                         "gradient": "linear-gradient(90deg, #39ff14 0.00%, #00e5ff 50.00%, #9b00ff 100.00%)",
-                        "gradient_roll": 7.4254,
+                        "gradient_roll": 6.2646,
                         "mirror": true,
                         "responsiveness": 0.15
                     },
@@ -24146,7 +23923,7 @@
             ]
         },
         {
-            "active": false,
+            "active": true,
             "auto_generated": false,
             "config": {
                 "center_offset": 0,
@@ -24168,21 +23945,19 @@
                 "config": {
                     "background_brightness": 1.0,
                     "background_color": "#000000",
-                    "beat_offset": 0.0,
-                    "beat_skip": "none",
-                    "blur": 0.0,
+                    "blur": 1.5,
                     "brightness": 1.0,
-                    "color_step": 0.125,
+                    "color_high": "#ffe08a",
+                    "color_lows": "#3a0f02",
+                    "color_mids": "#c2410c",
+                    "decay_per_sec": 0.45,
                     "diag": false,
-                    "ease_method": "ease_out",
                     "flip": false,
-                    "gradient": "linear-gradient(90deg, rgb(240, 163, 54) 0.00%, rgb(168, 85, 247) 33.33%, rgb(139, 0, 255) 66.67%, rgb(255, 255, 255) 100.00%)",
-                    "gradient_roll": 0.7356,
                     "mirror": false,
-                    "mode": "wipe",
-                    "skip_every": 1
+                    "scroll_per_sec": 0.7205,
+                    "threshold": 0.212
                 },
-                "type": "bar"
+                "type": "scroll_plus"
             },
             "effects": {
                 "bar": {
@@ -24197,13 +23972,31 @@
                         "diag": false,
                         "ease_method": "ease_out",
                         "flip": false,
-                        "gradient": "linear-gradient(90deg, rgb(240, 163, 54) 0.00%, rgb(168, 85, 247) 33.33%, rgb(139, 0, 255) 66.67%, rgb(255, 255, 255) 100.00%)",
-                        "gradient_roll": 0.7356,
+                        "gradient": "linear-gradient(90deg, rgb(58, 15, 2) 0.00%, rgb(194, 65, 12) 33.33%, rgb(240, 163, 54) 66.67%, rgb(255, 224, 138) 100.00%)",
+                        "gradient_roll": 0.3162,
                         "mirror": false,
                         "mode": "wipe",
                         "skip_every": 1
                     },
                     "type": "bar"
+                },
+                "gradient": {
+                    "config": {
+                        "background_brightness": 1.0,
+                        "background_color": "#000000",
+                        "blur": 2.0,
+                        "brightness": 0.62,
+                        "diag": false,
+                        "flip": false,
+                        "gradient": "linear-gradient(90deg, rgb(58, 15, 2) 0.00%, rgb(194, 65, 12) 33.33%, rgb(240, 163, 54) 66.67%, rgb(255, 224, 138) 100.00%)",
+                        "gradient_roll": 0.45,
+                        "mirror": false,
+                        "modulate": false,
+                        "modulation_effect": "sine",
+                        "modulation_speed": 0.5542,
+                        "speed": 1.1084
+                    },
+                    "type": "gradient"
                 },
                 "real_strobe": {
                     "config": {
@@ -24246,7 +24039,7 @@
             },
             "id": "duo-copy",
             "is_device": false,
-            "last_effect": "bar",
+            "last_effect": "scroll_plus",
             "segments": [
                 [
                     "wledbb07",

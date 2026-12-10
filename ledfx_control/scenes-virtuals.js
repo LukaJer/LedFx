@@ -56,7 +56,9 @@ function groupScenesByRoman(ids){
     const primary = g.variants[0];
     const tagSet = new Set();
     for(const v of g.variants){
-      for(const t of getSceneTags(scenesCache[v.id])) tagSet.add(t);
+      for(const t of getSceneTags(scenesCache[v.id])){
+        if(!(typeof HIDDEN_MAIN_TAGS !== 'undefined' && HIDDEN_MAIN_TAGS.has(t))) tagSet.add(t);
+      }
     }
     return {
       baseKey: g.baseKey,
@@ -1753,7 +1755,6 @@ function toggleSceneHidden(sid, force){
 }
 
 let virtViewMode = 'virtuals';
-let virtDmxOnly = true;
 let layoutVirtDmxOnly = true;
 function isDmxVirtualId(vid){
   if(!vid) return false;
@@ -1778,41 +1779,18 @@ $('#layoutVirtDmxOnlyBtn')?.addEventListener('click', () => {
   $('#layoutVirtDmxOnlyBtn').classList.toggle('on', layoutVirtDmxOnly);
   applyLayoutVirtDmxFilter();
 });
-function applyVirtDmxFilter(){
-  const sel = $('#arrVirtSel');
-  if(sel){
-    Array.from(sel.options).forEach(opt => {
-      if(!opt.value) return;
-      opt.hidden = virtDmxOnly && !isDmxVirtualId(opt.value);
-    });
-    if(virtDmxOnly && sel.value && !isDmxVirtualId(sel.value)){
-      const first = Array.from(sel.options).find(o => o.value && !o.hidden);
-      if(first){ sel.value = first.value; sel.dispatchEvent(new Event('change')); }
-    }
-  }
-  document.querySelectorAll('#virtuals .vcard[data-vid], #virtualsList [data-vid]').forEach(card => {
-    const vid = card.dataset.vid;
-    card.hidden = virtDmxOnly && !isDmxVirtualId(vid);
-  });
-}
-$('#virtDmxOnlyBtn')?.addEventListener('click', () => {
-  virtDmxOnly = !virtDmxOnly;
-  $('#virtDmxOnlyBtn').classList.toggle('on', virtDmxOnly);
-  applyVirtDmxFilter();
-});
 function syncVirtSubtabs(){
   const subV = $('#virtSubVirtuals'), subT = $('#virtSubTubes');
   if(subV) subV.hidden = virtViewMode !== 'virtuals';
   if(subT) subT.hidden = virtViewMode !== 'tubes';
-  const logicalCount = Object.values(virtualsCache || {}).filter(v => v && !v.is_device).length;
+  const logicalCount = Object.entries(virtualsCache || {}).filter(([id, v]) => v && !v.is_device && !isDmxVirtualId(id)).length;
   const tubeList = typeof getTubeDevices === 'function' ? getTubeDevices() : Object.entries(devicesCache || {});
   document.querySelectorAll('#virtViewSeg button').forEach(b => {
     const mode = b.dataset.vv;
     b.classList.toggle('on', mode === virtViewMode);
-    b.textContent = mode === 'virtuals' ? `Virtuals (${logicalCount})` : `Physical Tubes (${tubeList.length})`;
+    b.textContent = mode === 'virtuals' ? `Tube Virtuals (${logicalCount})` : `Physical Tubes (${tubeList.length})`;
   });
   if(virtViewMode === 'virtuals' && typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview();
-  applyVirtDmxFilter();
 }
 
 function renderPhysicalTubes(){
@@ -1925,6 +1903,7 @@ function renderPhysicalTubes(){
 function renderVirtualsList(){
   syncVirtSubtabs();
   renderPhysicalTubes();
+  if(typeof window.renderDmxVirtuals === 'function') window.renderDmxVirtuals();
 }
 
 $('#virtViewSeg')?.addEventListener('click', e => {

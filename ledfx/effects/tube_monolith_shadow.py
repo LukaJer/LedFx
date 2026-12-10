@@ -7,7 +7,7 @@ import numpy as np
 from pydantic import Field
 
 from ledfx.color import parse_color
-from ledfx.configuration.fields import CoercedFloat
+from ledfx.configuration.fields import CoercedFloat, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.audio import AudioReactiveEffect
 from ledfx.effects.tube_base import TubeEffectBase
@@ -22,7 +22,8 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
     RESTART_ON_COLOR_CHANGE: ClassVar[bool] = False
 
     class Config(AudioReactiveEffect.Config):
-        base_color: str = Field(
+        # Monolith base layer
+        base_color: Color = Field(
             "#b8c8d0",
             description="Steady monolith glow color",
         )
@@ -38,17 +39,18 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
             ge=0.0,
             le=0.5,
         )
-        speed: CoercedFloat = Field(
-            1.4,
-            description="Shadow slice travel speed",
-            ge=0.1,
-            le=8.0,
-        )
+        # Shadow carve layer
         carve_mode: Literal[
             "slice_up", "slice_down", "center_split", "blackout_dip"
         ] = Field(
             "slice_up",
             description="How bass/kick carves dark shadow space into the monolith",
+        )
+        speed: CoercedFloat = Field(
+            1.4,
+            description="Shadow slice travel speed",
+            ge=0.1,
+            le=8.0,
         )
         shadow_depth: CoercedFloat = Field(
             0.95,
@@ -74,15 +76,16 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
             ge=0.1,
             le=2.0,
         )
-        accent_color: str = Field(
+        # Accent / spark layer
+        accent_color: Color = Field(
             "#ff3b1f",
-            description="High-frequency metallic spark / shadow-edge accent color",
+            description="High-frequency metallic spark / accent color",
         )
         accent_amount: CoercedFloat = Field(
-            0.45,
-            description="Brightness of high-frequency static/rim sparks",
+            0.85,
+            description="Intensity of high-frequency static sparks (0 = off, >1 = overdrive)",
             ge=0.0,
-            le=1.0,
+            le=2.0,
         )
         high_sensitivity: CoercedFloat = Field(
             0.85,
@@ -158,22 +161,28 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
         h_sens = float(self.config.high_sensitivity)
         if (
             float(self.config.accent_amount) > 0.01
-            and high_delta > (0.18 / max(0.25, h_sens))
-            and high > 0.20
+            and high_delta > (0.15 / max(0.25, h_sens))
+            and high > 0.16
         ):
             n = max(1, self._n_tubes)
             sides = max(1, self._sides)
             segs = max(1, self._segs)
-            t = self._rng.randrange(n)
-            s = self._rng.randrange(sides)
-            k = self._rng.randrange(segs)
-            lvl = min(1.0, high * h_sens)
-            if self.config.mirror and n > 1:
-                pair = [t % 3, (t % 3) + 3] if n == 6 else [t, n - 1 - t]
-                for pt in pair:
-                    self._spark_grid[pt, s, k] = max(self._spark_grid[pt, s, k], lvl)
-            else:
-                self._spark_grid[t, s, k] = max(self._spark_grid[t, s, k], lvl)
+            lvl = min(1.0, max(0.55, high * h_sens * 1.35))
+            hits = 2 if lvl > 0.78 else 1
+            for _ in range(hits):
+                t = self._rng.randrange(n)
+                s = self._rng.randrange(sides)
+                k = self._rng.randrange(segs)
+                if self.config.mirror and n > 1:
+                    pair = [t % 3, (t % 3) + 3] if n == 6 else [t, n - 1 - t]
+                    for pt in pair:
+                        self._spark_grid[pt, s, k] = max(
+                            self._spark_grid[pt, s, k], lvl
+                        )
+                else:
+                    self._spark_grid[t, s, k] = max(
+                        self._spark_grid[t, s, k], lvl
+                    )
 
     @override
     def render(self) -> None:
@@ -234,12 +243,14 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
             * np.broadcast_to(lit[None, None, :], (n, sides, segs))[..., None]
         )
 
-        # High-frequency static/rim sparks
-        self._spark_grid *= 0.72 ** (dt * 30.0)
+        # High-frequency static/rim sparks with crisp base-layer separation
+        self._spark_grid *= 0.78 ** (dt * 30.0)
         acc_amt = float(self.config.accent_amount)
         if acc_amt > 0.005 and np.any(self._spark_grid > 0.01):
-            sw = np.clip(self._spark_grid * acc_amt, 0.0, 1.0)[..., None]
-            grid = grid * (1.0 - sw) + self._accent_rgb[None, None, None, :] * sw
+            raw = self._spark_grid * acc_amt
+            cut = np.clip(raw * 1.6, 0.0, 1.0)[..., None]
+            punch = np.clip(raw, 0.0, 2.0)[..., None]
+            grid = grid * (1.0 - cut) + self._accent_rgb[None, None, None, :] * punch
 
         flat_rgb = grid.reshape(-1, 3)
         if len(flat_rgb) == self.pixel_count:

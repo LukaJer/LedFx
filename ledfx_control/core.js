@@ -162,6 +162,7 @@ function extractSceneColors(s){
 
 const deckTagFilter = {};
 const deckOrientFilter = {};
+const HIDDEN_MAIN_TAGS = new Set(['break', 'drop', 'hit']);
 function getSceneTags(s){
   if(!s || !s.scene_tags) return [];
   return String(s.scene_tags).split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
@@ -406,8 +407,7 @@ function renderLayoutsOverview(){
           <button class="btn" data-lmove="${escHtml(id)}" data-dir="-1" ${idx===0?'disabled':''} style="padding:5px 8px;font-size:12px" title="Move earlier on Main page">&larr;</button>
           <button class="btn" data-lmove="${escHtml(id)}" data-dir="1" ${idx===entries.length-1?'disabled':''} style="padding:5px 8px;font-size:12px" title="Move later on Main page">&rarr;</button>
           <button class="btn" data-ledit="${escHtml(id)}" style="padding:5px 10px;font-size:12px">Edit</button>
-          <button class="btn" data-lapply="${escHtml(id)}" style="padding:5px 10px;font-size:12px">Apply</button>
-          <button class="btn" data-ldel="${escHtml(id)}" style="padding:5px 10px;font-size:12px">Delete</button>
+          <button class="btn" data-lapply="${escHtml(id)}" style="padding:5px 10px;font-size:12px" title="Push this layout's saved virtual segments &amp; geometry to LedFx now">Apply</button>
         </div>
       </div>`;
   }).join('');
@@ -446,17 +446,6 @@ function renderLayoutsOverview(){
       toast(`Layout "${layoutsCache[id]?.name || id}" applied`);
     }catch(e){ toast('Apply layout failed: '+e.message, true); }
   }));
-  box.querySelectorAll('[data-ldel]').forEach(b => b.addEventListener('click', async () => {
-    const id = b.dataset.ldel;
-    try{
-      await api('/layouts', {method:'DELETE', body:JSON.stringify({id})});
-      if(activeLayoutId === id) activeLayoutId = '';
-      if(activeDeckId === id) activeDeckId = '';
-      if(layoutEditingId === id) closeLayoutEditor();
-      await loadLayouts();
-      toast('Layout deleted');
-    }catch(e){ toast('Delete layout failed: '+e.message, true); }
-  }));
 }
 
 function renderLayoutEditorBoxes(){
@@ -471,15 +460,17 @@ function renderLayoutEditorBoxes(){
         : 'Tubes in this Layout (empty = all tubes)';
     }
     const used = getUsedActiveDevices(layoutEditingId);
-    const allTubes = typeof getTubeDevices === 'function' ? getTubeDevices() : Object.entries(devicesCache);
-    const tubes = allTubes.filter(([id]) => !used.has(id) || layoutEditDevices.has(id));
+    const tubes = typeof getTubeDevices === 'function' ? getTubeDevices() : Object.entries(devicesCache);
     const atLimit = reqCount > 0 && layoutEditDevices.size >= reqCount;
     devBox.innerHTML = tubes.length
       ? tubes.map(([id, d]) => {
           const isSel = layoutEditDevices.has(id);
-          return `<button type="button" class="gchip ${isSel?'sel':''}" data-ldev="${escHtml(id)}" ${!isSel && atLimit ? 'disabled style="opacity:.45;cursor:not-allowed"' : ''}>${escHtml(d.config?.name || id)}</button>`;
+          const inOther = used.get(id);
+          const title = inOther ? `Currently active in "${inOther.layoutName}" (deactivate that layout before activating this one)` : '';
+          const badge = inOther ? ' •' : '';
+          return `<button type="button" class="gchip ${isSel?'sel':''}" data-ldev="${escHtml(id)}" ${title ? `title="${escHtml(title)}"` : ''} ${!isSel && atLimit ? 'disabled style="opacity:.45;cursor:not-allowed"' : (inOther && !isSel ? 'style="border-color:rgba(245,158,11,.45)"' : '')}>${escHtml(d.config?.name || id)}${badge}</button>`;
         }).join('')
-      : '<span class="status">All tubes are already assigned to active layouts</span>';
+      : '<span class="status">No physical tubes loaded</span>';
     devBox.querySelectorAll('[data-ldev]').forEach(b => b.addEventListener('click', () => {
       const id = b.dataset.ldev;
       if(layoutEditDevices.has(id)){
@@ -614,6 +605,8 @@ function syncLayoutUI(){
   }
   const saveBtn = $('#saveLayoutBtn');
   if(saveBtn) saveBtn.textContent = editing ? 'Update Layout' : 'Create Layout';
+  const delBtn = $('#deleteLayoutBtn');
+  if(delBtn) delBtn.hidden = !editing;
   renderDeckTabs();
   renderLayoutsOverview();
   renderLayoutEditorBoxes();
@@ -641,6 +634,21 @@ $('#newLayoutBtn')?.addEventListener('click', () => {
 
 $('#cancelLayoutBtn')?.addEventListener('click', () => {
   closeLayoutEditor();
+});
+
+$('#deleteLayoutBtn')?.addEventListener('click', async () => {
+  const id = layoutEditingId;
+  if(!id || !layoutsCache[id]) return;
+  const name = layoutsCache[id].name || id;
+  if(!confirm(`Delete layout "${name}"? This cannot be undone.`)) return;
+  try{
+    await api('/layouts', {method:'DELETE', body:JSON.stringify({id})});
+    if(activeLayoutId === id) activeLayoutId = '';
+    if(activeDeckId === id) activeDeckId = '';
+    closeLayoutEditor();
+    await loadLayouts();
+    toast(`Layout "${name}" deleted`);
+  }catch(e){ toast('Delete layout failed: '+e.message, true); }
 });
 
 $('#layoutProvisionChk')?.addEventListener('change', () => {

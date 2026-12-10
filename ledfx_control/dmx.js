@@ -885,10 +885,13 @@
 
   // Live Settings (Smoke Auto-Puff & DMX Strobe) persisted in localStorage
   const LIVE_SETTINGS_KEY = 'ledfx_live_dmx_settings';
-  let liveSettings = { smokeInterval: 90, smokeDuration: 3, smokePower: 100, strobeTarget: 'dmx', strobeRate: 220, strobeDimmer: 100 };
+  let liveSettings = { smokeInterval: 90, smokeDuration: 3, smokePower: 100, strobeDmx: true, strobeTubes: false, strobeRate: 220, strobeDimmer: 100 };
   try{
     const saved = JSON.parse(localStorage.getItem(LIVE_SETTINGS_KEY) || 'null');
-    if(saved && typeof saved === 'object') liveSettings = Object.assign(liveSettings, saved);
+    if(saved && typeof saved === 'object'){
+      if(saved.strobeTarget === 'both' && saved.strobeTubes === undefined) saved.strobeTubes = true;
+      liveSettings = Object.assign(liveSettings, saved);
+    }
   }catch(_){}
   function saveLiveSettings(){
     try{ localStorage.setItem(LIVE_SETTINGS_KEY, JSON.stringify(liveSettings)); }catch(_){}
@@ -900,7 +903,8 @@
     if($('#liveSmokeDurationVal')) $('#liveSmokeDurationVal').textContent = `${Number(liveSettings.smokeDuration).toFixed(1)}s`;
     if($('#liveSmokePower')) $('#liveSmokePower').value = String(liveSettings.smokePower);
     if($('#liveSmokePowerVal')) $('#liveSmokePowerVal').textContent = `${liveSettings.smokePower}%`;
-    if($('#liveStrobeTarget')) $('#liveStrobeTarget').value = liveSettings.strobeTarget || 'dmx';
+    $('#liveStrobeTgtDmx')?.classList.toggle('on', liveSettings.strobeDmx !== false);
+    $('#liveStrobeTgtTubes')?.classList.toggle('on', !!liveSettings.strobeTubes);
     if($('#liveStrobeRate')) $('#liveStrobeRate').value = String(liveSettings.strobeRate);
     if($('#liveStrobeRateVal')) $('#liveStrobeRateVal').textContent = String(liveSettings.strobeRate);
     if($('#liveStrobeDimmer')) $('#liveStrobeDimmer').value = String(liveSettings.strobeDimmer);
@@ -909,7 +913,8 @@
   $('#liveSmokeInterval')?.addEventListener('input', e => { liveSettings.smokeInterval = Number(e.target.value); syncLiveSettingsUI(); saveLiveSettings(); });
   $('#liveSmokeDuration')?.addEventListener('input', e => { liveSettings.smokeDuration = Number(e.target.value); syncLiveSettingsUI(); saveLiveSettings(); });
   $('#liveSmokePower')?.addEventListener('input', e => { liveSettings.smokePower = Number(e.target.value); syncLiveSettingsUI(); saveLiveSettings(); });
-  $('#liveStrobeTarget')?.addEventListener('change', e => { liveSettings.strobeTarget = e.target.value; saveLiveSettings(); });
+  $('#liveStrobeTgtDmx')?.addEventListener('click', () => { liveSettings.strobeDmx = !(liveSettings.strobeDmx !== false); syncLiveSettingsUI(); saveLiveSettings(); });
+  $('#liveStrobeTgtTubes')?.addEventListener('click', () => { liveSettings.strobeTubes = !liveSettings.strobeTubes; syncLiveSettingsUI(); saveLiveSettings(); });
   $('#liveStrobeRate')?.addEventListener('input', e => { liveSettings.strobeRate = Number(e.target.value); syncLiveSettingsUI(); saveLiveSettings(); });
   $('#liveStrobeDimmer')?.addEventListener('input', e => { liveSettings.strobeDimmer = Number(e.target.value); syncLiveSettingsUI(); saveLiveSettings(); });
   syncLiveSettingsUI();
@@ -918,12 +923,13 @@
   async function triggerDmxKind(kind, val, btnSel){
     const btn = btnSel ? $(btnSel) : null;
     if(btn) btn.classList.toggle('on', val > 0);
-    if(kind === 'strobe' && liveSettings.strobeTarget === 'both'){
-      const pad = document.querySelector('#fxPads [data-fx="strobe"]');
+    if(kind === 'strobe' && liveSettings.strobeTubes){
+      const pad = document.querySelector('#hits .hit-strobe');
       if(pad){
         pad.dispatchEvent(new PointerEvent(val > 0 ? 'pointerdown' : 'pointerup', { bubbles: true }));
       }
     }
+    if(kind === 'strobe' && liveSettings.strobeDmx === false) return;
     try{
       await api('/dmx', { method:'POST', body:JSON.stringify({ action:'trigger', kind, value:val }) });
     }catch(_){}
@@ -1000,12 +1006,165 @@
     }
   });
 
+  let dmxShowDeviceVirtuals = false;
+  function getDmxColorDevices(){
+    return Object.entries(devicesCache || {})
+      .filter(([, d]) => d && d.type === 'dmx_usb')
+      .sort((a, b) => (a[1]?.config?.name || a[0]).localeCompare(b[1]?.config?.name || b[0], undefined, {numeric: true, sensitivity: 'base'}));
+  }
+
+  function renderDmxVirtuals(){
+    const listEl = $('#dmxVirtualsList');
+    const isDmx = vid => typeof isDmxVirtualId === 'function' && isDmxVirtualId(vid);
+    const allDmxVirts = Object.entries(virtualsCache || {})
+      .filter(([id, v]) => v && isDmx(id))
+      .sort((a, b) => {
+        if(!!a[1].is_device !== !!b[1].is_device) return a[1].is_device ? 1 : -1;
+        return (a[1]?.config?.name || a[0]).localeCompare(b[1]?.config?.name || b[0], undefined, {numeric: true, sensitivity: 'base'});
+      });
+    const logicalCount = allDmxVirts.filter(([, v]) => !v.is_device).length;
+    const subBtn = document.querySelector('#dmxSubTabs button[data-dmx-sub="virtuals"]');
+    if(subBtn) subBtn.textContent = `DMX Virtuals (${logicalCount})`;
+    if(!listEl) return;
+
+    const shown = dmxShowDeviceVirtuals ? allDmxVirts : allDmxVirts.filter(([, v]) => !v.is_device);
+    if(!shown.length){
+      listEl.innerHTML = `<div class="empty">${allDmxVirts.length ? 'No grouped DMX virtuals yet. Click <b>+ Group All Color</b> or <b>+ New DMX Virtual</b>, or enable <b>Single-Fixture Virtuals</b>.' : 'No DMX virtuals found. Add color DMX fixtures first.'}</div>`;
+      return;
+    }
+
+    const colorDevs = getDmxColorDevices();
+    listEl.innerHTML = shown.map(([id, v]) => {
+      const cfg = v.config || {};
+      const active = !!v.active;
+      const isDev = !!v.is_device;
+      const eff = v.effect?.type ? `${v.effect.type}` : 'idle';
+      const mapping = cfg.mapping || 'span';
+      const grp = typeof getVirtGroup === 'function' ? getVirtGroup(id) : 'All';
+      const segs = Array.isArray(v.segments) ? v.segments : [];
+      const includedIds = new Set(segs.map(s => s[0]));
+      const segPills = segs.length
+        ? segs.map(s => `<span class="layout-pill">${escHtml(devicesCache?.[s[0]]?.config?.name || s[0])}</span>`).join('')
+        : '<span class="status">no fixtures assigned</span>';
+      const devChecks = !isDev && colorDevs.length ? `
+        <div class="dmx-virt-devs" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
+          ${colorDevs.map(([did, d]) => {
+            const on = includedIds.has(did);
+            return `<label class="sd-chk" style="background:rgba(255,255,255,0.04);border:1px solid ${on ? 'rgba(99,102,241,0.55)' : 'rgba(255,255,255,0.1)'};padding:3px 7px;border-radius:6px;font-size:11px;cursor:pointer">
+              <input type="checkbox" data-dmxv-dev="${escHtml(did)}" ${on ? 'checked' : ''}> ${escHtml(d.config?.name || did)}
+            </label>`;
+          }).join('')}
+        </div>` : '';
+
+      return `
+      <div class="vcard" data-dmx-vid="${escHtml(id)}">
+        <div class="row">
+          <div>
+            <div class="vname">${escHtml(cfg.name || id)} ${isDev ? '<span class="layout-pill" style="font-size:10px;opacity:.75">fixture</span>' : ''}</div>
+            <div class="veffect">${escHtml(id)} · ${escHtml(eff)} · ${segs.length} seg${segs.length === 1 ? '' : 's'}</div>
+          </div>
+          <div class="switch ${active ? 'on' : ''}" data-dmxv-act="switch" title="Enable/disable DMX virtual"><i></i></div>
+        </div>
+        <div class="layout-card-tubes" style="margin-top:6px">${segPills}</div>
+        <div class="tube-card-fields" style="margin-top:8px">
+          <label>Target Group
+            <select data-dmxv-field="group">
+              ${['All','Accent','Left','Right'].map(g => `<option value="${g}" ${grp === g ? 'selected' : ''}>${g}</option>`).join('')}
+            </select>
+          </label>
+          ${!isDev ? `
+          <label>Mapping
+            <select data-dmxv-field="mapping">
+              <option value="span" ${mapping === 'span' ? 'selected' : ''}>span</option>
+              <option value="copy" ${mapping === 'copy' ? 'selected' : ''}>copy</option>
+            </select>
+          </label>` : ''}
+        </div>
+        ${devChecks}
+        ${!isDev ? `
+        <div class="row2" style="margin:8px 0 0">
+          <button type="button" class="btn sm primary" data-dmxv-act="save">Save</button>
+          <button type="button" class="btn sm" data-dmxv-act="delete" style="color:var(--bad)">Delete</button>
+        </div>` : ''}
+      </div>`;
+    }).join('');
+
+    listEl.querySelectorAll('.vcard[data-dmx-vid]').forEach(card => {
+      const vid = card.dataset.dmxVid;
+      card.querySelector('[data-dmxv-act="switch"]')?.addEventListener('click', async e => {
+        const sw = e.currentTarget;
+        const on = !sw.classList.contains('on');
+        try{
+          await api(`/virtuals/${vid}`, { method: 'PUT', body: JSON.stringify({ active: on }) });
+          sw.classList.toggle('on', on);
+          if(virtualsCache[vid]) virtualsCache[vid].active = on;
+        }catch(err){ toast('Toggle failed: ' + err.message, true); }
+      });
+      card.querySelector('[data-dmxv-field="group"]')?.addEventListener('change', e => {
+        if(typeof setVirtGroup === 'function') setVirtGroup(vid, e.target.value);
+        toast(`${virtualsCache[vid]?.config?.name || vid} → ${e.target.value}`);
+      });
+      card.querySelector('[data-dmxv-act="save"]')?.addEventListener('click', async () => {
+        const mapping = card.querySelector('[data-dmxv-field="mapping"]')?.value || 'span';
+        const checked = Array.from(card.querySelectorAll('input[data-dmxv-dev]:checked')).map(el => el.dataset.dmxvDev);
+        const segs = checked.map(did => {
+          const px = Math.max(1, Number(devicesCache?.[did]?.config?.pixel_count) || 1);
+          return [did, 0, px - 1, false];
+        });
+        try{
+          await api(`/virtuals/${vid}`, {
+            method: 'PUT',
+            body: JSON.stringify({ segments: segs, config: { mapping } }),
+          });
+          toast(`Saved "${virtualsCache[vid]?.config?.name || vid}" (${segs.length} fixtures)`);
+          if(typeof loadVirtuals === 'function') loadVirtuals();
+        }catch(err){ toast('Save failed: ' + err.message, true); }
+      });
+      card.querySelector('[data-dmxv-act="delete"]')?.addEventListener('click', async () => {
+        if(!confirm(`Delete DMX virtual "${virtualsCache[vid]?.config?.name || vid}"?`)) return;
+        try{
+          await api(`/virtuals/${vid}`, { method: 'DELETE' });
+          toast(`Deleted "${vid}"`);
+          if(typeof refreshAll === 'function') refreshAll();
+        }catch(err){ toast('Delete failed: ' + err.message, true); }
+      });
+    });
+  }
+  window.renderDmxVirtuals = renderDmxVirtuals;
+
+  $('#dmxVirtShowDevBtn')?.addEventListener('click', e => {
+    dmxShowDeviceVirtuals = !dmxShowDeviceVirtuals;
+    e.currentTarget.classList.toggle('on', dmxShowDeviceVirtuals);
+    renderDmxVirtuals();
+  });
+  $('#dmxVirtGroupAllBtn')?.addEventListener('click', () => $('#dmxGroupVirtBtn')?.click());
+  $('#dmxVirtNewBtn')?.addEventListener('click', async () => {
+    const vName = prompt('Name for new DMX virtual:', 'DMX Group');
+    if(!vName || !vName.trim()) return;
+    try{
+      const res = await api('/virtuals', {
+        method: 'POST',
+        body: JSON.stringify({ config: { name: vName.trim(), mapping: 'span', rows: 1 } }),
+      });
+      const newId = res?.virtual?.id || res?.id || '';
+      const colorDevs = getDmxColorDevices();
+      if(newId && colorDevs.length){
+        const segs = colorDevs.map(([did, d]) => [did, 0, Math.max(1, Number(d?.config?.pixel_count) || 1) - 1, false]);
+        await api(`/virtuals/${newId}`, { method: 'PUT', body: JSON.stringify({ segments: segs }) });
+      }
+      if(typeof refreshAll === 'function') refreshAll();
+      toast(`Created DMX virtual "${vName.trim()}"`);
+    }catch(err){ toast('Create failed: ' + err.message, true); }
+  });
+
   function setDmxSubTab(sub){
     $('#dmxSubDevices').hidden = (sub !== 'devices');
+    $('#dmxSubVirtuals').hidden = (sub !== 'virtuals');
     $('#dmxSubTypes').hidden = (sub !== 'types');
     document.querySelectorAll('#dmxSubTabs button[data-dmx-sub]').forEach(b => {
       b.classList.toggle('on', b.dataset.dmxSub === sub);
     });
+    if(sub === 'virtuals') renderDmxVirtuals();
   }
   $('#dmxSubTabs')?.addEventListener('click', e => {
     const b = e.target.closest('button[data-dmx-sub]');
@@ -1019,6 +1178,7 @@
     if(!b) return;
     if(b.dataset.t === 'dmx'){
       loadDmxState(false);
+      renderDmxVirtuals();
       if(!dmxPollTimer){
         dmxPollTimer = setInterval(() => { if(isDmxVisible() && !isDraggingFader) loadDmxState(true); }, 600);
       }

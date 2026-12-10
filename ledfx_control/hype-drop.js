@@ -413,14 +413,114 @@ async function restoreVirtualSnapshot(restoreMap){
   await sendVirtualUpdates(updates);
 }
 
+// ---- Full Virtual Effect Snapshot & Per-Layout Break/Drop/Hit Scene Mapping ----
+const SCENE_TRIG_KEY = 'ledfx_scene_triggers_v1';
+let sceneTriggerMap = (() => {
+  try{
+    const raw = JSON.parse(localStorage.getItem(SCENE_TRIG_KEY) || 'null');
+    if(raw && typeof raw === 'object') return raw;
+  }catch(e){}
+  return {};
+})();
+function saveSceneTriggerMap(){
+  try{ localStorage.setItem(SCENE_TRIG_KEY, JSON.stringify(sceneTriggerMap)); }catch(e){}
+}
+function getSceneTriggerEntry(zoneId){
+  const key = zoneId || '__all__';
+  return sceneTriggerMap[key] || sceneTriggerMap['__all__'] || { breakScene: '', dropScene: '', hitScene: '' };
+}
+function snapshotFullVirtualEffects(z){
+  const snap = {};
+  for(const id of targets(z)){
+    const v = virtualsCache[id];
+    if(!v) continue;
+    snap[id] = {
+      type: v.effect?.type || null,
+      config: v.effect?.config ? JSON.parse(JSON.stringify(v.effect.config)) : null,
+      active: !!v.active,
+    };
+  }
+  return snap;
+}
+async function restoreFullVirtualEffects(snap){
+  if(!snap) return;
+  const jobs = Object.entries(snap).map(([id, s]) => {
+    if(s.type){
+      return api(`/virtuals/${id}/effects`, {
+        method: 'POST',
+        body: JSON.stringify({ type: s.type, config: s.config || {} }),
+      }).then(() => {
+        if(virtualsCache[id]) virtualsCache[id].effect = { type: s.type, config: s.config || {} };
+      }).catch(() => {});
+    }
+    return api(`/virtuals/${id}/effects`, { method: 'DELETE' }).then(() => {
+      if(virtualsCache[id]) virtualsCache[id].effect = {};
+    }).catch(() => {});
+  });
+  await Promise.all(jobs);
+}
+async function activateMomentaryScene(sceneId){
+  if(!sceneId || !scenesCache[sceneId]) return false;
+  await api('/scenes', { method: 'PUT', body: JSON.stringify({ id: sceneId, action: 'activate' }) });
+  return true;
+}
+
 let breakInFlight = null;
 let dropInFlight = null;
+let breakFullRestore = null;
+let dropFullRestore = null;
+let hitSceneRestore = null;
+let hitSceneActive = false;
+let autoBreakEngaged = false;
+let lastBreakdownActive = false;
+let lastBreakdownHandledAt = 0;
+
+async function startHitSceneHold(zoneId){
+  if(typeof guardLock === 'function' && guardLock()) return false;
+  const entry = getSceneTriggerEntry(zoneId);
+  if(!entry.hitScene || !scenesCache[entry.hitScene]){
+    if(typeof toast === 'function') toast('No Hit Scene assigned — configure in Live Settings', true);
+    return false;
+  }
+  if(hitSceneActive) return true;
+  hitSceneActive = true;
+  hitSceneRestore = snapshotFullVirtualEffects(zoneId);
+  try{
+    await activateMomentaryScene(entry.hitScene);
+    return true;
+  }catch(e){
+    hitSceneActive = false;
+    hitSceneRestore = null;
+    if(typeof toast === 'function') toast('Hit Scene failed: ' + e.message, true);
+    return false;
+  }
+}
+
+async function endHitSceneHold(){
+  if(!hitSceneActive) return;
+  hitSceneActive = false;
+  const snap = hitSceneRestore;
+  hitSceneRestore = null;
+  await restoreFullVirtualEffects(snap);
+}
 
 async function startBreak(){
   if(breakActive || (typeof guardLock === 'function' && guardLock())) return;
   breakActive = true;
   $('#energyBreakBtn')?.classList.add('on');
-  const { restore, updates } = snapshotVirtualRestore(getEnergyTargetZone(), buildBreakPatch);
+  const z = getEnergyTargetZone();
+  const entry = getSceneTriggerEntry(z);
+  if(entry.breakScene && scenesCache[entry.breakScene]){
+    breakFullRestore = snapshotFullVirtualEffects(z);
+    breakRestoreMap = null;
+    const p = activateMomentaryScene(entry.breakScene).catch(() => {});
+    breakInFlight = p;
+    await p;
+    if(breakInFlight === p) breakInFlight = null;
+    return;
+  }
+  breakFullRestore = null;
+  const { restore, updates } = snapshotVirtualRestore(z, buildBreakPatch);
   breakRestoreMap = restore;
   const p = sendVirtualUpdates(updates);
   breakInFlight = p;
@@ -431,20 +531,27 @@ async function startBreak(){
 async function endBreak(){
   if(!breakActive) return;
   breakActive = false;
+  autoBreakEngaged = false;
   $('#energyBreakBtn')?.classList.remove('on');
+  const fullSnap = breakFullRestore;
   const map = breakRestoreMap;
+  breakFullRestore = null;
   breakRestoreMap = null;
   if(breakInFlight) await breakInFlight;
-  await restoreVirtualSnapshot(map);
+  if(fullSnap) await restoreFullVirtualEffects(fullSnap);
+  else await restoreVirtualSnapshot(map);
 }
 
 async function startDrop(){
   if(typeof guardLock === 'function' && guardLock()) return;
   const inheritedRestore = breakActive ? breakRestoreMap : null;
+  const inheritedFull = breakActive ? breakFullRestore : null;
   if(breakActive){
     breakActive = false;
+    autoBreakEngaged = false;
     $('#energyBreakBtn')?.classList.remove('on');
     breakRestoreMap = null;
+    breakFullRestore = null;
   }
   $('#energyDropBtn')?.classList.add('on');
   if(queuedDropScene){
@@ -458,7 +565,22 @@ async function startDrop(){
   }
   if(dropBoostActive) return;
   dropBoostActive = true;
-  const { restore, updates } = snapshotVirtualRestore(getEnergyTargetZone(), buildDropBoostPatch);
+  const z = getEnergyTargetZone();
+  const entry = getSceneTriggerEntry(z);
+  if(entry.dropScene && scenesCache[entry.dropScene]){
+    dropFullRestore = inheritedFull || snapshotFullVirtualEffects(z);
+    dropBoostRestoreMap = null;
+    const p = activateMomentaryScene(entry.dropScene).catch(() => {});
+    dropInFlight = p;
+    if(hypeState.autoDropFlash && typeof triggerOneshotFlash === 'function'){
+      triggerOneshotFlash(z);
+    }
+    await p;
+    if(dropInFlight === p) dropInFlight = null;
+    return;
+  }
+  dropFullRestore = null;
+  const { restore, updates } = snapshotVirtualRestore(z, buildDropBoostPatch);
   if(inheritedRestore){
     for(const [id, saved] of Object.entries(inheritedRestore)){
       restore[id] = { ...(restore[id] || {}), ...saved };
@@ -468,7 +590,7 @@ async function startDrop(){
   const p = sendVirtualUpdates(updates);
   dropInFlight = p;
   if(hypeState.autoDropFlash && typeof triggerOneshotFlash === 'function'){
-    triggerOneshotFlash(getEnergyTargetZone());
+    triggerOneshotFlash(z);
   }
   await p;
   if(dropInFlight === p) dropInFlight = null;
@@ -478,10 +600,13 @@ async function endDrop(){
   $('#energyDropBtn')?.classList.remove('on');
   if(!dropBoostActive) return;
   dropBoostActive = false;
+  const fullSnap = dropFullRestore;
   const map = dropBoostRestoreMap;
+  dropFullRestore = null;
   dropBoostRestoreMap = null;
   if(dropInFlight) await dropInFlight;
-  await restoreVirtualSnapshot(map);
+  if(fullSnap) await restoreFullVirtualEffects(fullSnap);
+  else await restoreVirtualSnapshot(map);
 }
 
 const breakBtnEl = $('#energyBreakBtn');
@@ -562,6 +687,17 @@ function handleEnergyTelemetry(telemetry){
   }
 
   const now = Date.now();
+  if(hypeState.autoBreakdown && typeof S !== 'undefined' && !S.lock){
+    if(isBreakdown && !lastBreakdownActive && !breakActive && (now - lastBreakdownHandledAt > 3000)){
+      lastBreakdownHandledAt = now;
+      autoBreakEngaged = true;
+      startBreak();
+    }else if(!isBreakdown && autoBreakEngaged && breakActive){
+      endBreak();
+    }
+  }
+  lastBreakdownActive = isBreakdown;
+
   if(isDrop && !lastDropActive && (now - lastDropHandledAt > 1500)){
     lastDropHandledAt = now;
     if(queuedDropScene){
@@ -569,6 +705,13 @@ function handleEnergyTelemetry(telemetry){
       clearDropQueue();
       if(typeof activateScene === 'function') activateScene(id, deckId, { forceNow: true });
       if(typeof toast === 'function') toast('Drop! Activated ' + (scenesCache[id]?.name || id));
+    }else if(hypeState.autoDrop && typeof S !== 'undefined' && !S.lock){
+      const z = getEnergyTargetZone();
+      const entry = getSceneTriggerEntry(z);
+      if(entry.dropScene && scenesCache[entry.dropScene] && typeof activateScene === 'function'){
+        activateScene(entry.dropScene, z, { forceNow: true });
+        if(typeof toast === 'function') toast('Auto Drop → ' + (scenesCache[entry.dropScene]?.name || entry.dropScene));
+      }
     }
     if(hypeState.autoDropFlash && typeof S !== 'undefined' && !S.lock && typeof tool === 'function'){
       tool({ tool: 'oneshot', color: 'white', ramp: 5, hold: S.guard ? 90 : 160, fade: S.guard ? 220 : 380 }).catch(() => {});
@@ -576,6 +719,141 @@ function handleEnergyTelemetry(telemetry){
   }
   lastDropActive = isDrop;
 }
+
+// ---- Live Settings UI for Break/Drop/Hit Scenes & Auto Breakdown/Drop ----
+function syncAutoEnergyUI(){
+  const anyAuto = !!(hypeState.autoBreakdown || hypeState.autoDrop);
+  const topBtn = $('#autoEnergyTrigBtn');
+  if(topBtn){
+    topBtn.classList.toggle('on', anyAuto);
+    topBtn.textContent = anyAuto ? 'Auto Break/Drop ON' : 'Auto Break/Drop OFF';
+  }
+  const abBtn = $('#liveAutoBreakBtn');
+  if(abBtn){
+    abBtn.classList.toggle('on', !!hypeState.autoBreakdown);
+    abBtn.textContent = hypeState.autoBreakdown ? 'Auto Breakdown ON' : 'Auto Breakdown OFF';
+  }
+  const adBtn = $('#liveAutoDropBtn');
+  if(adBtn){
+    adBtn.classList.toggle('on', !!hypeState.autoDrop);
+    adBtn.textContent = hypeState.autoDrop ? 'Auto Drop ON' : 'Auto Drop OFF';
+  }
+}
+
+let liveTrigCheckedLayouts = new Set();
+
+function renderLiveSceneTriggerSelects(){
+  const layBox = $('#liveTrigLayoutsBox');
+  const bBox = $('#liveBreakSceneBoxes');
+  const dBox = $('#liveDropSceneBoxes');
+  const hBox = $('#liveHitSceneBoxes');
+  if(!layBox || !bBox || !dBox || !hBox) return;
+
+  const layEntries = Object.entries(layoutsCache || {})
+    .filter(([, p]) => p && p.enabled !== false)
+    .sort((a, b) => (a[1].name || a[0]).localeCompare(b[1].name || b[0]));
+  const allKeys = layEntries.length ? layEntries.map(([id]) => id) : ['__all__'];
+
+  // Initialize checked set to all active layouts if empty or stale
+  const validChecked = Array.from(liveTrigCheckedLayouts).filter(k => allKeys.includes(k));
+  if(!validChecked.length){
+    liveTrigCheckedLayouts = new Set(allKeys);
+  }else{
+    liveTrigCheckedLayouts = new Set(validChecked);
+  }
+
+  layBox.innerHTML = layEntries.length
+    ? layEntries.map(([id, p]) => {
+        const chk = liveTrigCheckedLayouts.has(id);
+        return `<label class="live-trig-lay-pill ${chk ? 'on' : ''}">
+          <input type="checkbox" data-trig-lay="${escHtml(id)}" ${chk ? 'checked' : ''}> ${escHtml(p.name || id)}
+        </label>`;
+      }).join('')
+    : '<span class="status">All Zones (Default)</span>';
+
+  layBox.querySelectorAll('input[data-trig-lay]').forEach(el => {
+    el.addEventListener('change', () => {
+      const id = el.dataset.trigLay;
+      if(el.checked) liveTrigCheckedLayouts.add(id);
+      else liveTrigCheckedLayouts.delete(id);
+      renderLiveSceneTriggerSelects();
+    });
+  });
+
+  const targetKeys = liveTrigCheckedLayouts.size ? Array.from(liveTrigCheckedLayouts) : ['__all__'];
+  const getCommonVal = field => {
+    const vals = new Set(targetKeys.map(k => (sceneTriggerMap[k]?.[field] || '')));
+    return vals.size === 1 ? Array.from(vals)[0] : '__mixed__';
+  };
+
+  const renderBoxGroup = (container, tag, field, defaultLabel) => {
+    const tagged = Object.entries(scenesCache || {})
+      .filter(([, s]) => {
+        const tags = typeof getSceneTags === 'function' ? getSceneTags(s) : [];
+        return tags.includes(tag);
+      })
+      .sort((a, b) => (a[1]?.name || a[0]).localeCompare(b[1]?.name || b[0]));
+
+    const activeVal = getCommonVal(field);
+    const defaultHtml = `<button type="button" class="live-trig-tile ${activeVal === '' ? 'on' : ''}" data-trig-field="${field}" data-trig-scene=""><span>${escHtml(defaultLabel)}</span></button>`;
+    const sceneHtml = tagged.map(([id, s]) => {
+      const isOn = activeVal === id;
+      const cols = typeof extractSceneColors === 'function' ? (extractSceneColors(s) || []) : [];
+      const bar = cols.length
+        ? `<span class="live-trig-bar">${cols.slice(0, 4).map(c => `<i style="flex:1;background:${c}"></i>`).join('')}</span>`
+        : '';
+      return `<button type="button" class="live-trig-tile ${isOn ? 'on' : ''}" data-trig-field="${field}" data-trig-scene="${escHtml(id)}">${bar}<span>${escHtml(s?.name || id)}</span></button>`;
+    }).join('');
+    const emptyHint = !tagged.length
+      ? `<div class="live-trig-empty">Tag a scene <b>${tag}</b> in Scene Designer</div>`
+      : '';
+    container.innerHTML = defaultHtml + sceneHtml + emptyHint;
+
+    container.querySelectorAll('button[data-trig-field]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const f = btn.dataset.trigField;
+        const sid = btn.dataset.trigScene || '';
+        for(const k of targetKeys){
+          if(!sceneTriggerMap[k]) sceneTriggerMap[k] = { breakScene: '', dropScene: '', hitScene: '' };
+          sceneTriggerMap[k][f] = sid;
+        }
+        saveSceneTriggerMap();
+        renderLiveSceneTriggerSelects();
+      });
+    });
+  };
+
+  renderBoxGroup(bBox, 'break', 'breakScene', 'Default (Strip-Back)');
+  renderBoxGroup(dBox, 'drop', 'dropScene', 'Default (Boost)');
+  renderBoxGroup(hBox, 'hit', 'hitScene', 'None');
+  syncAutoEnergyUI();
+}
+window.renderLiveSceneTriggerSelects = renderLiveSceneTriggerSelects;
+$('#liveAutoBreakBtn')?.addEventListener('click', () => {
+  hypeState.autoBreakdown = !hypeState.autoBreakdown;
+  if(!hypeState.autoBreakdown && autoBreakEngaged && breakActive) endBreak();
+  saveHypeState();
+  syncAutoEnergyUI();
+});
+$('#liveAutoDropBtn')?.addEventListener('click', () => {
+  hypeState.autoDrop = !hypeState.autoDrop;
+  saveHypeState();
+  syncAutoEnergyUI();
+});
+$('#autoEnergyTrigBtn')?.addEventListener('click', () => {
+  const next = !(hypeState.autoBreakdown || hypeState.autoDrop);
+  hypeState.autoBreakdown = next;
+  hypeState.autoDrop = next;
+  if(!next && autoBreakEngaged && breakActive) endBreak();
+  saveHypeState();
+  syncAutoEnergyUI();
+  toast(next ? 'Auto Breakdown & Drop ON' : 'Auto Breakdown & Drop OFF');
+});
+$('#tabs')?.addEventListener('click', e => {
+  const b = e.target.closest('button[data-t]');
+  if(b && b.dataset.t === 'live-settings') renderLiveSceneTriggerSelects();
+});
+syncAutoEnergyUI();
 
 async function resetEnergyBaseline(){
   try{

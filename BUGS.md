@@ -23,10 +23,10 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
 - **Problem:** `lows_power()` averages `beat_power` (`beat_min_freq..beat_max_freq`) + `bass_power` (`100..250 Hz`), so moving beat cutoff above `100 Hz` loses `<100 Hz` sub-bass; under `bark` (`24` bins), `beat_slice` and `low_slice` collapse to the same `[0:1]` bin (`113 Hz`); `.astype(int)` truncates `melbank_frequencies` with duplicate integer Hz labels at high sample counts.
 - **Fix:** Decouple `lows_power()` sub-bass from `beat_*_freq` and keep fractional/unique bin frequencies for display/slicing.
 
-### M30. Tube effects `mirror=True` 1D decimation, `NaN`/`Inf` audio envelopes, and `patch_effect` lock
+### M30. Tube effects `NaN`/`Inf` audio envelopes and `patch_effect` lock
 - **Where:** `ledfx/effects/tube_tide.py`, `tube_echo.py`, `tube_halo.py`, `tube_beat_flash.py`, `ledfx/virtuals.py:2119-2127`.
-- **Problem:** Declaring `mirror: bool` without overriding 1D `Effect.get_pixels()` decimation (`::2`) reverses and decimates 4×9 tube geometry; custom/mock non-finite audio values (`NaN`/`Inf`) can poison EMA averages until reactivation; `Virtuals.patch_effect()` in-place branch updates/persists config outside `virtual.lock`.
-- **Fix:** Mirror along the `(n_tubes, sides, segs, 3)` axis in `render()` and clear `self.mirror`, sanitize `low`/`mid`/`high` with `np.nan_to_num`, and hold `with virtual.lock:` in `patch_effect()`.
+- **Problem:** Custom/mock non-finite audio values (`NaN`/`Inf`) can poison EMA averages until reactivation; `Virtuals.patch_effect()` in-place branch updates/persists config outside `virtual.lock`. *(Note: `self.mirror = False` 1D decimation bypass is now fixed across `TubeEffectBase`, `tube_tide`, `tube_echo`, `tube_halo`, `tube_beat_flash`, and `tube_monolith_shadow`.)*
+- **Fix:** Sanitize `low`/`mid`/`high` with `np.nan_to_num`, and hold `with virtual.lock:` in `patch_effect()`.
 
 ### M31. `AudioAnalysisSource` stream restart order, stale `pre_emphasis`/`minimum_volume`, and `volume_beat_now()` bin scaling
 - **Where:** `ledfx/effects/audio.py:777-786, 1385-1397, 1520-1548`, `ledfx/effects/melbank.py:462`.

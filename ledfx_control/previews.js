@@ -211,7 +211,7 @@ function drawTubePreview(){
             return cb - ca;
           })[0];
         }
-        const allTags = [...new Set(zIds.flatMap(sid => getSceneTags(scenesCache[sid])))].sort();
+        const allTags = [...new Set(zIds.flatMap(sid => getSceneTags(scenesCache[sid])))].filter(t => !(typeof HIDDEN_MAIN_TAGS !== 'undefined' && HIDDEN_MAIN_TAGS.has(t))).sort();
         const activeTag = allTags.includes(deckTagFilter[id]) ? deckTagFilter[id] : '';
         const orient = (p.orientation || '').toLowerCase();
         const orientOn = !!(orient && deckOrientFilter[id]);

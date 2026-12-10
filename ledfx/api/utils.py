@@ -16,6 +16,7 @@ PERMITTED_KEYS = {
         "beat_bass_gate",
         "beat_gate_delay",
         "beat_gate_dampen",
+        "beat_gate_target",
         "eq_enabled",
         "eq_low",
         "eq_low_mid",

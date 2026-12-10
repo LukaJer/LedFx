@@ -1688,6 +1688,13 @@ class AudioAnalysisSource(AudioInputSource):
                 return False
             return self._bass_energy_raw >= min_bass_floor
 
+    def bass_gate_active(self) -> bool:
+        """Return True when the bass gate is enabled and actively damping."""
+        return bool(
+            getattr(self._config, "beat_bass_gate", True)
+            and not self.bass_present()
+        )
+
     def reset_energy_envelope(self) -> None:
         """Reset short/long bass energy envelopes and drop/breakdown state."""
         with self._get_energy_lock():
@@ -1730,9 +1737,13 @@ class AudioAnalysisSource(AudioInputSource):
         self.freq_power_raw[3] = (
             np.average(high_slice) if len(high_slice) else 0.0
         )
-        if getattr(self._config, "beat_bass_gate", True) and not self.bass_present():
+        if self.bass_gate_active():
             damp = float(getattr(self._config, "beat_gate_dampen", 0.2))
-            self.freq_power_raw[0] *= damp
+            if (
+                str(getattr(self._config, "beat_gate_target", "beat_and_bass"))
+                != "bass_only"
+            ):
+                self.freq_power_raw[0] *= damp
             self.freq_power_raw[1] *= damp
         np.minimum(self.freq_power_raw, 1, out=self.freq_power_raw)
         self.freq_power_filter.update(self.freq_power_raw)

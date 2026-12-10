@@ -13,7 +13,7 @@ const EQ_PRESETS = {
   scoop:    {eq_low:6,   eq_low_mid:2,   eq_mid:-6, eq_high_mid:3,  eq_high:6},
   crisp:    {eq_low:0,   eq_low_mid:-2,  eq_mid:0,  eq_high_mid:5,  eq_high:8}
 };
-let eqState = {eq_enabled:false, eq_low:0, eq_low_mid:0, eq_mid:0, eq_high_mid:0, eq_high:0, input_gain:1.0, autogain:false, autogain_target:0.5, autogain_speed:0.5, min_volume:0.2, pitch_method:'yinfft', onset_method:'hfc', pitch_tolerance:0.8, delay_ms:0, beat_min_freq:20, beat_max_freq:100, beat_threshold:0.5, beat_bass_gate:true, beat_gate_delay:5.0, beat_gate_dampen:0.2};
+let eqState = {eq_enabled:false, eq_low:0, eq_low_mid:0, eq_mid:0, eq_high_mid:0, eq_high:0, input_gain:1.0, autogain:false, autogain_target:0.5, autogain_speed:0.5, min_volume:0.2, pitch_method:'yinfft', onset_method:'hfc', pitch_tolerance:0.8, delay_ms:0, beat_min_freq:20, beat_max_freq:100, beat_threshold:0.5, beat_bass_gate:true, beat_gate_delay:5.0, beat_gate_dampen:0.2, beat_gate_target:'beat_and_bass'};
 let melbanksState = {max_frequencies:[350, 2000, 15000], min_frequency:20, peak_isolation:0.4, coeffs_type:'matt_mel', samples:24};
 let melbanksSaveTimer = null;
 let eqSaveTimer = null;
@@ -81,6 +81,10 @@ function syncEqUI(){
   const gdmSl = $('#audioBeatGateDampenSlider'), gdmVal = $('#audioBeatGateDampenVal');
   if(gdmSl) gdmSl.value = eqState.beat_gate_dampen ?? 0.2;
   if(gdmVal) gdmVal.textContent = `${Math.round((eqState.beat_gate_dampen ?? 0.2) * 100)}%`;
+  const gateOn = eqState.beat_bass_gate !== false;
+  $('#audioBeatGateBassPill')?.classList.toggle('on', gateOn);
+  $('#audioBeatGateBeatBtn')?.classList.toggle('on', gateOn && (eqState.beat_gate_target || 'beat_and_bass') !== 'bass_only');
+  if(!gateOn) updateBassGateBadge(false);
   if($('#onsetMethodSel')) $('#onsetMethodSel').value = eqState.onset_method || 'hfc';
   if($('#pitchMethodSel')) $('#pitchMethodSel').value = eqState.pitch_method || 'yinfft';
   if($('#pitchTolSlider')) $('#pitchTolSlider').value = eqState.pitch_tolerance ?? 0.8;
@@ -196,6 +200,7 @@ async function loadAudioConfig(){
     if(!dirtyEqKeys.has('beat_bass_gate') && typeof a.beat_bass_gate === 'boolean') eqState.beat_bass_gate = a.beat_bass_gate;
     if(!dirtyEqKeys.has('beat_gate_delay') && typeof a.beat_gate_delay === 'number') eqState.beat_gate_delay = a.beat_gate_delay;
     if(!dirtyEqKeys.has('beat_gate_dampen') && typeof a.beat_gate_dampen === 'number') eqState.beat_gate_dampen = a.beat_gate_dampen;
+    if(!dirtyEqKeys.has('beat_gate_target') && typeof a.beat_gate_target === 'string') eqState.beat_gate_target = a.beat_gate_target;
     const mb = cfg.melbanks || {};
     if(!dirtyMelbanksKeys.has('max_frequencies') && Array.isArray(mb.max_frequencies) && mb.max_frequencies.length >= 3){
       melbanksState.max_frequencies = mb.max_frequencies.slice(0, 3).map(Number);
@@ -309,6 +314,36 @@ $('#audioBeatGateDampenSlider')?.addEventListener('input', e => {
   syncEqUI();
   scheduleEqSave('beat_gate_dampen');
 });
+$('#audioBeatGateBeatBtn')?.addEventListener('click', () => {
+  eqState.beat_gate_target = (eqState.beat_gate_target === 'bass_only') ? 'beat_and_bass' : 'bass_only';
+  syncEqUI();
+  scheduleEqSave('beat_gate_target');
+});
+let lastBassGateState = null;
+function updateBassGateBadge(active){
+  const badge = $('#bassGateActiveBadge');
+  if(!badge) return;
+  const enabled = eqState.beat_bass_gate !== false;
+  const state = !enabled ? 'off' : (active ? 'active' : 'open');
+  if(state === lastBassGateState) return;
+  lastBassGateState = state;
+  if(state === 'off'){
+    badge.textContent = 'GATE OFF';
+    badge.style.background = 'rgba(255,255,255,0.06)';
+    badge.style.borderColor = 'var(--line)';
+    badge.style.color = 'var(--muted)';
+  }else if(state === 'active'){
+    badge.textContent = 'GATE ACTIVE';
+    badge.style.background = 'rgba(245,158,11,0.22)';
+    badge.style.borderColor = 'var(--amber)';
+    badge.style.color = '#fcd34d';
+  }else{
+    badge.textContent = 'GATE OPEN';
+    badge.style.background = 'rgba(34,197,94,0.14)';
+    badge.style.borderColor = 'rgba(34,197,94,0.45)';
+    badge.style.color = '#86efac';
+  }
+}
 function scheduleMelbanksSave(...keys){
   for(const k of keys) dirtyMelbanksKeys.add(k);
   clearTimeout(melbanksSaveTimer);
@@ -1133,15 +1168,20 @@ function refreshArranger(){
   const sel = $('#arrVirtSel');
   if(!sel) return;
   const prev = sel.value;
-  const entries = Object.entries(virtualsCache).filter(([,v]) => v && !v.is_device).sort((a,b) => (a[1]?.config?.name||a[0]).localeCompare(b[1]?.config?.name||b[0]));
-  const list = entries.length ? entries : Object.entries(virtualsCache);
+  const isDmx = vid => typeof isDmxVirtualId === 'function' && isDmxVirtualId(vid);
+  const entries = Object.entries(virtualsCache)
+    .filter(([id, v]) => v && !v.is_device && !isDmx(id))
+    .sort((a,b) => (a[1]?.config?.name||a[0]).localeCompare(b[1]?.config?.name||b[0]));
+  const list = entries.length
+    ? entries
+    : Object.entries(virtualsCache).filter(([id, v]) => v && !isDmx(id));
   if(!list.length){
-    sel.innerHTML = '<option value="">No virtuals loaded</option>';
+    sel.innerHTML = '<option value="">No tube virtuals loaded</option>';
     renderVirtOrderStrip('');
     return;
   }
   sel.innerHTML = list.map(([id, v]) => `<option value="${escHtml(id)}">${escHtml(v.config?.name || id)} (${escHtml(id)})</option>`).join('');
-  sel.value = (prev && virtualsCache[prev]) ? prev : list[0][0];
+  sel.value = (prev && list.some(([id]) => id === prev)) ? prev : list[0][0];
   loadArrangerFromVirtual(sel.value);
   if(typeof renderStageGrid === 'function') renderStageGrid();
 }
@@ -1529,15 +1569,14 @@ function saveStageGrid(){
 
 function getTubeDevices(){
   return Object.entries(devicesCache)
-    .filter(([, d]) => d && d.type !== 'dummy')
+    .filter(([, d]) => d && d.type !== 'dummy' && d.type !== 'dmx_usb')
     .sort((a, b) => (a[1]?.config?.name || a[0]).localeCompare(b[1]?.config?.name || b[0], undefined, {numeric:true, sensitivity:'base'}));
 }
 
 function renderStageGrid(){
   const pal = $('#gridPalette'), grid = $('#stageGrid');
   if(!pal || !grid) return;
-  const used = typeof getUsedActiveDevices === 'function' ? getUsedActiveDevices(layoutEditingId) : new Map();
-  const devs = getTubeDevices().filter(([id]) => !used.has(id) || layoutEditDevices.has(id));
+  const devs = getTubeDevices();
   if((!gridBrush || (gridBrush !== '__ERASE__' && !devs.some(([id]) => id === gridBrush))) && devs.length) gridBrush = devs[0][0];
   const placedDevs = new Set(Object.values(gridCells).map(c => c.deviceId));
   pal.innerHTML = `<button class="gchip ${gridBrush==='__ERASE__'?'sel':''}" data-dev="__ERASE__">Eraser</button>` +

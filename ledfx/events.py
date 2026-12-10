@@ -328,6 +328,7 @@ class GraphUpdateEvent(Event):
         energy_state: str | None = None,
         drop_now: bool = False,
         bass_ratio: float | None = None,
+        bass_gate_active: bool | None = None,
     ):
         super().__init__(Event.GRAPH_UPDATE)
         self.graph_id = graph_id
@@ -347,6 +348,8 @@ class GraphUpdateEvent(Event):
             self.drop_now = True
         if bass_ratio is not None:
             self.bass_ratio = bass_ratio
+        if bass_gate_active is not None:
+            self.bass_gate_active = bass_gate_active
 
 
 class VisualisationUpdateEvent(Event):

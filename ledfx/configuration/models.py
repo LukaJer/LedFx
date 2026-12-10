@@ -220,6 +220,10 @@ class AudioAnalysisConfig(LedFxModel):
         le=1.0,
         description="Remaining bass/beat power multiplier when the bass gate is active (0 = mute, 1 = no damping)",
     )
+    beat_gate_target: Literal["beat_and_bass", "bass_only"] = Field(
+        "beat_and_bass",
+        description="Whether the bass gate dampens both beat and bass power or only bass power",
+    )
 
 
 # Frozen: LedFxConfig and the live audio/melbank objects share these instances,

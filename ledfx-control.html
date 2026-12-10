@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LedFx Control</title>
-<link rel="stylesheet" href="ledfx_control/control.css?v=sd36">
+<link rel="stylesheet" href="ledfx_control/control.css?v=sd42">
 </head>
 <body>
 <div class="top-energy" title="Input Signal Amplitude (VU Meter — green: good, amber: hot, red: clipping)"><i id="eFill"></i></div>
@@ -18,7 +18,7 @@
       <span class="dot" id="dot" title="Connection status (click to open Settings)" style="cursor:pointer;flex-shrink:0" onclick="document.querySelector('#tabs button[data-t=diag]')?.click()"></span>
     </header>
     <div class="tabs-bar">
-      <nav class="tabs" id="tabs"><button data-t="main" data-deck="" class="on">Main</button><span id="deckTabs" style="display:contents"></span><button data-t="live-settings">Live Settings</button><button data-t="designer">Scene Designer</button><button data-t="lab">Palette Lab</button><button data-t="eq">EQ &amp; Spectrum</button><button data-t="layout">Layouts</button><button data-t="virtuals">Virtuals &amp; Tubes</button><button data-t="dmx">DMX</button><button data-t="diag">Settings</button></nav>
+      <nav class="tabs" id="tabs"><button data-t="main" data-deck="" class="on">Main</button><span id="deckTabs" style="display:contents"></span><button data-t="live-settings">Live Settings</button><button data-t="designer">Scene Designer</button><button data-t="lab">Palette Lab</button><button data-t="eq">EQ &amp; Spectrum</button><button data-t="layout">Layouts</button><button data-t="virtuals">Tubes</button><button data-t="dmx">DMX</button><button data-t="diag">Settings</button></nav>
     </div>
   </div>
   <div class="hdr-fx-box">
@@ -61,6 +61,7 @@
         <button type="button" class="tgl" id="hypeFilterBtn" title="Filter Scene Cycler pool by current Energy tier (Chill / Groove / Peak)">Filter Cycler OFF</button>
         <button type="button" class="tgl" id="cueDropBtn" title="Wait to switch clicked scene until next Drop (or Shift+click / right-click any scene anytime)">Cue on Drop OFF</button>
         <button type="button" class="tgl" id="autoDropFlashBtn" title="Automatically fire a white accent flash on Drop">Drop Flash OFF</button>
+        <button type="button" class="tgl" id="autoEnergyTrigBtn" title="Automatically trigger mapped Break / Drop actions from audio energy detector (configure in Live Settings)">Auto Break/Drop OFF</button>
       </div>
       <div class="drop-queue-bar" id="dropQueueBar" hidden>
         <span class="drop-queue-swatch" id="dropQueueSwatch"></span>
@@ -180,7 +181,7 @@
           <button class="tgl warn" id="blackoutBtn">Blackout OFF</button>
         </div>
         <div class="status" style="margin-top:8px;line-height:1.45;font-size:11px">
-          <b>TARGET</b> selects which virtual group receives Brightness, Speed, Sensitivity, Palettes, and Hits (<b>All</b> = entire active zone; <b>Accent / Left / Right</b> = virtuals assigned that group in the <b>Virtuals &amp; Tubes</b> tab).
+          <b>TARGET</b> selects which virtual group receives Brightness, Speed, Sensitivity, Palettes, and Hits (<b>All</b> = entire active zone; <b>Accent / Left / Right</b> = virtuals assigned that group in the <b>Tubes</b> or <b>DMX</b> tab).
         </div>
       </div>
       <div class="section">
@@ -215,12 +216,11 @@
   <div class="section" id="virtualsSec">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
       <div class="row2" style="margin:0">
-        <h2 style="margin:0">Virtuals &amp; Tubes <span class="fold-count" id="virtCount"></span></h2>
+        <h2 style="margin:0">Tubes <span class="fold-count" id="virtCount"></span></h2>
         <div class="seg" id="virtViewSeg">
-          <button type="button" data-vv="virtuals" class="on">Virtuals</button>
+          <button type="button" data-vv="virtuals" class="on">Tube Virtuals</button>
           <button type="button" data-vv="tubes">Physical Tubes</button>
         </div>
-        <button type="button" class="tgl on" id="virtDmxOnlyBtn" style="padding:5px 10px;font-size:12px" title="Show only DMX-compatible virtuals">DMX Only</button>
       </div>
     </div>
 
@@ -309,6 +309,9 @@
             <button type="button" class="tag-pill" data-qtag="house">+ house</button>
             <button type="button" class="tag-pill" data-qtag="dynamic">+ dynamic</button>
             <button type="button" class="tag-pill" data-qtag="trippy">+ trippy</button>
+            <button type="button" class="tag-pill" data-qtag="break" style="border-color:rgba(245,158,11,.5);color:#fcd34d">+ break</button>
+            <button type="button" class="tag-pill" data-qtag="drop" style="border-color:rgba(239,68,68,.5);color:#fca5a5">+ drop</button>
+            <button type="button" class="tag-pill" data-qtag="hit" style="border-color:rgba(99,102,241,.55);color:#a5b4fc">+ hit</button>
           </div>
         </div>
       </div>
@@ -499,12 +502,20 @@
   </div>
   <div class="section" id="beatGateSec">
     <div class="row2" style="margin:0 0 8px;justify-content:space-between">
-      <h2 style="margin:0">Beat Gate &amp; Timing</h2>
+      <div style="display:flex;align-items:center;gap:10px">
+        <h2 style="margin:0">Beat Gate &amp; Timing</h2>
+        <span class="layout-pill" id="bassGateActiveBadge" style="font-size:11px;padding:2px 9px;font-weight:600" title="Live status of the Bass Gate">GATE OPEN</span>
+      </div>
       <span class="status" style="font-size:11px">Beat threshold, breakdown damping &amp; future BPM-coupled averaging</span>
     </div>
     <div class="audio-strip audio-gain-strip" style="margin-bottom:0">
       <div class="audio-ctrl">
         <button type="button" class="tgl on" id="audioBeatBassGateBtn" style="padding:4px 9px;font-size:11px;white-space:nowrap" title="Gate beat triggers and dampen bass/lows power when no beat is present">Bass Gate ON</button>
+      </div>
+      <div class="audio-ctrl" style="gap:5px">
+        <span class="ac-lbl">Dampen</span>
+        <button type="button" class="tgl on" id="audioBeatGateBassPill" style="padding:4px 9px;font-size:11px;cursor:default;opacity:.85" title="Bass power is always dampened when Bass Gate is active">Bass</button>
+        <button type="button" class="tgl on" id="audioBeatGateBeatBtn" style="padding:4px 9px;font-size:11px" title="Also dampen Beat power when Bass Gate is active (turn OFF for Bass Only)">Beat</button>
       </div>
       <div class="audio-ctrl">
         <span class="ac-lbl">Beat Thresh</span>
@@ -665,6 +676,7 @@
           <span class="layout-pill" id="layoutModeBadge" style="font-size:11px;padding:3px 10px">Creating New Layout</span>
         </div>
         <div class="row2" style="margin:0">
+          <button type="button" class="btn" id="deleteLayoutBtn" style="color:var(--bad)" hidden>Delete Layout</button>
           <button type="button" class="btn" id="cancelLayoutBtn">Cancel</button>
           <button type="button" class="btn primary" id="saveLayoutBtn" title="Save layout config, tubes, virtuals &amp; stage grid">Create Layout</button>
         </div>
@@ -733,6 +745,7 @@
     <div class="dmx-topbar-left">
       <div class="seg" id="dmxSubTabs">
         <button type="button" class="on" data-dmx-sub="devices">Patched Devices</button>
+        <button type="button" data-dmx-sub="virtuals">DMX Virtuals</button>
         <button type="button" data-dmx-sub="types">Device Types</button>
       </div>
       <div class="dmx-status-pill">
@@ -821,7 +834,25 @@
     <div id="dmxFixturesList"></div>
   </div>
 
-  <!-- Subtab 2: Device Types (List + Collapsible New/Edit Drawer) -->
+  <!-- Subtab 2: DMX Virtuals -->
+  <div id="dmxSubVirtuals" hidden>
+    <div class="section" style="margin:0">
+      <div class="row2" style="margin:0 0 12px;justify-content:space-between;flex-wrap:wrap;gap:8px">
+        <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
+          <h2 style="margin:0">DMX Virtuals</h2>
+          <span class="status" style="font-size:11px">Grouped &amp; per-fixture LedFx virtuals for DMX scenes, chases &amp; layouts</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <button type="button" class="tgl" id="dmxVirtShowDevBtn" style="padding:4px 9px;font-size:11px" title="Also show auto-created single-fixture device virtuals">Single-Fixture Virtuals</button>
+          <button type="button" class="btn sm" id="dmxVirtGroupAllBtn" title="Combine all color DMX fixtures into one multi-pixel virtual">+ Group All Color</button>
+          <button type="button" class="btn sm primary" id="dmxVirtNewBtn" title="Create a new empty or custom DMX virtual">+ New DMX Virtual</button>
+        </div>
+      </div>
+      <div id="dmxVirtualsList" class="virtuals"><div class="empty">Connect to LedFx to load DMX virtuals.</div></div>
+    </div>
+  </div>
+
+  <!-- Subtab 3: Device Types (List + Collapsible New/Edit Drawer) -->
   <div id="dmxSubTypes" hidden>
     <div class="section" style="margin:0">
       <div class="row2" style="margin:0 0 10px;justify-content:space-between;flex-wrap:wrap;gap:8px">
@@ -879,7 +910,7 @@
     <div class="section live-set-card" style="border-left:4px solid #a855f7;margin:0">
       <div class="live-set-hdr">
         <div>
-          <h2 style="margin:0">Smoke Machine</h2>
+          <div class="live-set-title-row"><span class="live-set-dot" style="background:#a855f7;box-shadow:0 0 8px #a855f7"></span><h2 style="margin:0">Smoke Machine</h2></div>
           <span class="status" style="font-size:11px">Header SMOKE &amp; Auto-Puff behavior</span>
         </div>
       </div>
@@ -905,19 +936,18 @@
     <div class="section live-set-card" style="border-left:4px solid #eab308;margin:0">
       <div class="live-set-hdr">
         <div>
-          <h2 style="margin:0">DMX Strobe</h2>
+          <div class="live-set-title-row"><span class="live-set-dot" style="background:#eab308;box-shadow:0 0 8px #eab308"></span><h2 style="margin:0">DMX Strobe</h2></div>
           <span class="status" style="font-size:11px">Header DMX STROBE target &amp; intensity</span>
         </div>
       </div>
       <div class="live-set-rows">
-        <label class="live-set-row">
+        <div class="live-set-row">
           <span class="live-set-lbl">Strobe Target</span>
-          <select id="liveStrobeTarget" class="live-set-sel">
-            <option value="dmx">DMX Strobe Only</option>
-            <option value="both">DMX Strobe + Tubes</option>
-          </select>
-          <span class="live-set-val" style="opacity:0">—</span>
-        </label>
+          <div style="grid-column:2/-1;display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="tgl on" id="liveStrobeTgtDmx" style="padding:5px 12px;font-size:12px" title="Fire DMX Strobe fixtures when DMX STROBE is held">DMX Strobe</button>
+            <button type="button" class="tgl" id="liveStrobeTgtTubes" style="padding:5px 12px;font-size:12px" title="Also fire Tube Hold Strobe when DMX STROBE is held">Tubes</button>
+          </div>
+        </div>
         <label class="live-set-row">
           <span class="live-set-lbl">Strobe Rate</span>
           <input type="range" id="liveStrobeRate" min="1" max="255" step="1" value="220" style="accent-color:#eab308">
@@ -928,6 +958,36 @@
           <input type="range" id="liveStrobeDimmer" min="10" max="100" step="5" value="100" style="accent-color:#eab308">
           <span class="live-set-val" id="liveStrobeDimmerVal">100%</span>
         </label>
+      </div>
+    </div>
+    <div class="section live-set-card" style="border-left:4px solid #6366f1;margin:0;grid-column:1/-1">
+      <div class="live-set-hdr">
+        <div>
+          <div class="live-set-title-row"><span class="live-set-dot" style="background:#6366f1;box-shadow:0 0 8px #6366f1"></span><h2 style="margin:0">Break, Drop &amp; Hit Scenes</h2></div>
+          <span class="status" style="font-size:11px">Tag scenes with <b>break</b>, <b>drop</b>, or <b>hit</b> in Scene Designer to list them here</span>
+        </div>
+        <div class="row2" style="margin:0;gap:10px;flex-wrap:wrap">
+          <button type="button" class="tgl" id="liveAutoBreakBtn" style="padding:9px 18px;font-size:13px;font-weight:700" title="Automatically engage Break on detected audio breakdown and release when beat returns">Auto Breakdown OFF</button>
+          <button type="button" class="tgl" id="liveAutoDropBtn" style="padding:9px 18px;font-size:13px;font-weight:700" title="Automatically fire queued or mapped Drop Scene on detected audio drop">Auto Drop OFF</button>
+        </div>
+      </div>
+      <div class="live-trig-scope-bar">
+        <span class="live-trig-scope-lbl">Apply to Layouts</span>
+        <div id="liveTrigLayoutsBox" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+      </div>
+      <div class="live-trig-cols">
+        <div class="live-trig-col is-break">
+          <div class="live-trig-col-hdr" style="color:#fcd34d"><span>Break Scene</span></div>
+          <div id="liveBreakSceneBoxes" class="live-trig-tiles"></div>
+        </div>
+        <div class="live-trig-col is-drop">
+          <div class="live-trig-col-hdr" style="color:#fca5a5"><span>Drop Scene</span></div>
+          <div id="liveDropSceneBoxes" class="live-trig-tiles"></div>
+        </div>
+        <div class="live-trig-col is-hit">
+          <div class="live-trig-col-hdr" style="color:#a5b4fc"><span>Hit Scene Pad</span></div>
+          <div id="liveHitSceneBoxes" class="live-trig-tiles"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -955,13 +1015,13 @@
 
 <div class="toast" id="toast"></div>
 
-<script defer src="ledfx_control/core.js?v=sd36"></script>
-<script defer src="ledfx_control/scenes-virtuals.js?v=sd36"></script>
-<script defer src="ledfx_control/performance.js?v=sd36"></script>
-<script defer src="ledfx_control/audio-eq.js?v=sd36"></script>
-<script defer src="ledfx_control/previews.js?v=sd36"></script>
-<script defer src="ledfx_control/hype-drop.js?v=sd36"></script>
-<script defer src="ledfx_control/scene-designer.js?v=sd36"></script>
-<script defer src="ledfx_control/dmx.js?v=sd36"></script>
+<script defer src="ledfx_control/core.js?v=sd42"></script>
+<script defer src="ledfx_control/scenes-virtuals.js?v=sd42"></script>
+<script defer src="ledfx_control/performance.js?v=sd42"></script>
+<script defer src="ledfx_control/audio-eq.js?v=sd42"></script>
+<script defer src="ledfx_control/previews.js?v=sd42"></script>
+<script defer src="ledfx_control/hype-drop.js?v=sd42"></script>
+<script defer src="ledfx_control/scene-designer.js?v=sd42"></script>
+<script defer src="ledfx_control/dmx.js?v=sd42"></script>
 </body>
 </html>

@@ -603,6 +603,8 @@ class Melbanks:
                     bass_ratio = round(float(raw_ratio), 2)
                 except (TypeError, ValueError):
                     bass_ratio = None
+        bass_gate_fn = getattr(self._audio, "bass_gate_active", None)
+        bass_gate_active = bool(bass_gate_fn()) if callable(bass_gate_fn) else None
         self._ledfx.events.fire_event(
             GraphUpdateEvent(
                 f"melbank_{i}",
@@ -615,5 +617,6 @@ class Melbanks:
                 energy_state=energy_state,
                 drop_now=drop_now,
                 bass_ratio=bass_ratio,
+                bass_gate_active=bass_gate_active,
             )
         )

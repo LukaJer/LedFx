@@ -1,28 +1,24 @@
 # TODO
 
 ## Bugs & Quick Fixes
-- [ ] **Fix tube segment ordering & direction (`Pair` flipped direction + `Libelle` circular vs 2-column numbering)** *(Low–Medium)* — second tube in `Pair` fades at wrong end (`layouts.py` / `tube_beat_flash.py`), and `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
-- [ ] **Allow all tubes when creating/editing layouts** *(Low)* — show all tubes (not only inactive ones) in the Layout Editor & Stage Grid, with conflict warning/handling on activation
-- [ ] **Restrict layout deletion to Edit mode with confirmation + clarify `Apply`** *(Low)* — remove `Delete` from Overview cards, require `confirm()` inside Edit mode, and clarify what `Apply` does vs `Active` toggle
+- [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
 
 ## DJ Controller & Live Performance
-- [ ] **Live Mode toggle (hide setup/design tabs during a gig)** *(Low)* — one-click Live Mode toggle that hides setup tabs (`Scene Designer`, `Palette Lab`, `Layouts`, `Virtuals & Tubes`, `DMX`, `Settings`) and keeps only `Main`, active layout decks, `Live Settings`, and `EQ & Spectrum`
+- [ ] **Live Mode toggle (hide setup/design tabs during a gig) (tbd)** *(Low)* — one-click Live Mode toggle that hides setup tabs (`Scene Designer`, `Palette Lab`, `Layouts`, `Tubes`, `DMX`, `Settings`) and keeps only `Main`, active layout decks, `Live Settings`, and `EQ & Spectrum`
 - [ ] **Improve Vibe Macros** *(Low)*
+- [ ] **Mood presets for palettes (combined with Vibe Macros / presets / packs) (tbd)** *(Medium)* — curated mood-based palette presets integrated with Vibe Macros / genre packs
+- [ ] **Master Energy genre/mood ranges (tbd)** *(Medium)* — configurable energy curve/range profiles (e.g., House vs. Techno) so 50% on the Master Energy slider feels calmer/slower in House range than 50% in Techno range (potentially combined with mood presets / genre packs)
 - [ ] **Improve Palettes (dedicated Background + ~4 Element color slots)** *(Medium)* — structure palettes with an explicit background color plus ~4 distinct element/accent colors so effects map cleanly across layers
 - [ ] **Check Target & Hit controls** *(Low · needs hardware verification)* — Hold-to-FX pads & active-virtual filtering implemented; hardware verification still open
 - [ ] **Add Gradient Editor to Palette Lab tab** *(Medium)* — bring the interactive multi-stop gradient editor into `#pane-lab` to edit/save custom gradients
 - [ ] **Sync Hits toggle & Master Hits control** *(Medium)* — add a Master Hits strip and a per-layout option to tie layout hits to Master Hits
 - [ ] **Energy / Break / Drop / Queue settings tab** *(Medium)* — dedicated tab to configure Break strip-back targets, Drop boost intensity/extras, and Scene Queue behavior
-- [ ] **Breakdown / drop detection for auto scenes & hits** *(Medium)* — use the audio envelope breakdown/drop detector to automatically trigger mapped breakdown/drop scenes or hit pads
-- [ ] **Map scenes to Hits / Break & Drop (Continuous vs. Hit scenes)** *(Medium)* — distinguish continuous base scenes from momentary/latched Hit scenes, and allow assigning dedicated scenes (likely per-layout, tbd) to **Break** (instead of strip-back) and **Drop** (instead of boost) as well as custom Hit pads; releasing a Hit scene always snaps back to the exact previous continuous scene state (including live palette/speed tweaks)
 - [ ] **Effects of Macros vs Variants (tbd)** *(Medium)* — define how Vibe Macros layer modifications on top of Variants
 - [ ] **Support for APC40 controller (WebMIDI)** *(Medium–High)* — map Akai APC40 pads, faders, and knobs via browser WebMIDI (`navigator.requestMIDIAccess()`)
 - [ ] **Separate Palette / Speed / Brightness controls per layer (Main, Background, Flash)** *(High)* — independent controls for Main elements, Background (`background_color`, `background_brightness`, `bg_reactive_*`), and Flash/Beat (`beat_flash`, `flash_color`, `strobe_color`, `sparks_color`, `hit_color`)
 
 ## Scenes, Layouts & Setups
-- [ ] **Merge similar scenes (consolidate energy-only duplicates)** *(Low–Medium)* — audit `config/config.json` scenes that mainly differ in speed/intensity and merge them into cleaner base scenes now that Master Energy handles Chill/Groove/Peak scaling
-- [ ] **Finish Virtuals & Tubes redesign (WIP)** *(Medium)* — Virtuals/Tubes subtab split, Graphical Stage Grid physical layout view with per-virtual `Flip Y`/`Flip X` toggles, and tube/segment order indicators
-- [ ] **Split into dedicated Tubes tab & DMX tab (devices + virtuals each)** *(Medium)* — have a dedicated **Tubes** tab with physical WLED tubes + tube virtuals, and include both DMX devices/fixtures and DMX virtuals inside the **DMX** tab
+- [ ] **Finish Tubes tab redesign (WIP)** *(Medium)* — Graphical Stage Grid physical layout view polish and tube/segment order indicators
 - [ ] **Scene Images / Icons** *(Low–Medium)* — optional icons or thumbnails on scene tiles
 - [ ] **Improve Layouts tab** *(Medium)* — remaining polish beyond Edit-mode delete & all-tubes selection
 - [ ] **DMX Stage Positioning in Layout Editor** *(Medium–High)* — visual 2D stage placement for DMX PARs, washers, strobes, and smoke machines inside the Layout Editor (feeding into the live DMX preview)
@@ -31,7 +27,6 @@
 - [ ] **Setups (Multi-Zone Choreography)** *(Extreme)* — combine multiple Layouts with whole-rig effects spanning all tubes
 
 ## Audio, BPM & Effects
-- [ ] **Bass Gate target setting (Bass only vs. Beat + Bass)** *(Low)* — add a selector in `Beat Gate & Timing` (`beat_gate_target`) to choose whether the gate dampens only `bass` or both `beat` and `bass`
 - [ ] **Time-averaging filter for beat detection (tightly coupled to BPM)** *(Medium)* — smooth/gate beat triggers around the active BPM beat interval / phase window to reject off-beat double triggers and jitter
 - [ ] **Energy/bass strength effect on effect speed** *(Medium)*
 - [ ] **Energy effect on colors** *(Medium)*
@@ -39,8 +34,6 @@
 - [ ] **Check sound-to-light algorithm** *(Medium · needs live audio testing)*
 - [ ] **Fix effects that struggle with fast music** *(Medium)*
 - [ ] **Review effects/scene code & better mirroring settings** *(Medium)* — audit tube vs. 1D effect mirroring (`self.mirror` vs. `config.mirror`, `span` vs. `copy` virtuals) and expose clearer symmetry/mirroring controls per scene/effect
-- [ ] **Sparkle settings for `tube_piston`** *(Low)* — add configurable sparkle/glitter overlay controls (amount, color, high-band sensitivity) to `ledfx/effects/tube_piston.py`
-- [ ] **`tube_monolith_shadow` settings layout & accent punch** *(Low)* — organize settings cleanly in the Scene Editor and improve accent separation / higher spark intensity in `ledfx/effects/tube_monolith_shadow.py`
 - [ ] **Improve BPM detection** *(High)* — `aubio.tempo` still reads ~40 BPM too high on live tracks even with 160 Hz LPF + confidence/median smoothing (`AudioAnalysisSource.detected_bpm`); Tap is default in `/control` (`#autoBpmBtn`)
 - [ ] **RGBW support** *(High)*
 
@@ -76,3 +69,9 @@
 - [x] Master Energy upgrades + Scene Queue (`hype-drop.js` / `ledfx-control.html`: renamed to Master Energy, 5 parameter toggles `Speed`/`Sens`/`Decay`/`Bri`/`Elements`, momentary + latchable **Break** strip-back, momentary **Drop** that fires queued scene or boosts current scene while held, Shift+click/right-click scene queueing with color-swatch preview bar)
 - [x] Beat detection threshold & Bass/Break gate (`beat_threshold` + `beat_bass_gate` in `AudioAnalysisConfig` / `AudioAnalysisSource.bass_present()`, gating `volume_beat_now()`, `beat_power()`, `bass_power()`, and `lows_power()` during quiet parts & breakdowns, with `Beat Thresh` slider & `Bass Gate` toggle in EQ & Spectrum)
 - [x] USB-to-DMX512 subsystem & DMX tab (`dmx_universe.py`, `dmx_usb.py`, `api/dmx.py`, `dmx.js`: Sim/ENTTEC Pro/Open DMX universe, Parent Fixture Templates with visual channel-slot builder, cloned Fixture Instances, interactive DMX Address Map with live RGB/Smoke/Strobe bars + Push/Overlap mode + swap, Group into Virtual, live DMX spotlight preview in `previews.js`, `DMX Only` virtual filter, unified 2-row header FX box with Smoke/Auto-Puff/DMX Strobe, and `Live Settings` + combined `Settings` tabs)
+- [x] Split into dedicated **Tubes** tab (`Tube Virtuals | Physical Tubes`, excluding DMX devices/virtuals) and **DMX** tab (`Patched Devices | DMX Virtuals | Device Types`)
+- [x] `tube_monolith_shadow` settings layout (`Color` pickers, grouped fields) & crisp high-intensity accent spark separation + `tube_piston` sparkle controls (`sparkle_amount`, `sparkle_sensitivity`, `sparkle_decay`)
+- [x] Layout Editor all-tubes selection (with active-in-other-layout indicator) & Edit-mode-only layout deletion with `confirm()`
+- [x] Bass Gate target selector (`Beat + Bass` vs `Bass Only` via `beat_gate_target`) & live `GATE ACTIVE` / `GATE OPEN` / `GATE OFF` indicator pill in EQ & Spectrum
+- [x] Per-layout **Break / Drop / Hit Scene** mapping with exact live-virtual snapshot & restore on release, **Hit Scene** Hold-to-FX pad, and **Auto Breakdown / Auto Drop** triggers in Live Settings & Master Energy bar (`hype-drop.js`, `performance.js`)
+- [x] Consolidated 11 duplicate standalone scenes in `config/config.json` (Pair, Single Tube, DMX; Libelle untouched) and renamed surviving scenes
