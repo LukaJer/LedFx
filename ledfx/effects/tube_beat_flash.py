@@ -118,6 +118,10 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             ge=1,
             le=4,
         )
+        flash_blend_mode: Literal["overwrite", "additive"] = Field(
+            "overwrite",
+            description="How Flash 1 blends with the background (overwrite replaces, additive adds light)",
+        )
         # Flash 2 (Secondary Layer)
         flash_2_enabled: bool = Field(
             False,
@@ -161,6 +165,10 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             description="Minimum seconds between Flash 2 hits",
             ge=0.03,
             le=0.8,
+        )
+        flash_2_blend_mode: Literal["overwrite", "additive"] = Field(
+            "overwrite",
+            description="How Flash 2 blends with the background (overwrite replaces, additive adds light)",
         )
         # Output
         energy_count_scale: CoercedFloat = Field(
@@ -635,17 +643,27 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
                     self._flash_alt_rgb[None, None, None, :],
                     self._flash_rgb[None, None, None, :],
                 )
-                grid_rgb = grid_rgb * (1.0 - f1_w4) + target1 * f1_w4
+                if self.config.flash_blend_mode == "additive":
+                    grid_rgb = np.clip(grid_rgb + target1 * f1_w4, 0.0, 255.0)
+                else:
+                    grid_rgb = grid_rgb * (1.0 - f1_w4) + target1 * f1_w4
 
         f2_raw = np.clip(self._f2_env, 0.0, 1.0)
         if flash2_bri > 0.0 and np.any(f2_raw > 0.0):
             f2_w = (
                 np.where(f2_raw > 0.0, f2_raw**curve, 0.0)[..., None] * flash2_bri
             )
-            grid_rgb = (
-                grid_rgb * (1.0 - f2_w)
-                + self._flash2_rgb[None, None, None, :] * f2_w
-            )
+            if self.config.flash_2_blend_mode == "additive":
+                grid_rgb = np.clip(
+                    grid_rgb + self._flash2_rgb[None, None, None, :] * f2_w,
+                    0.0,
+                    255.0,
+                )
+            else:
+                grid_rgb = (
+                    grid_rgb * (1.0 - f2_w)
+                    + self._flash2_rgb[None, None, None, :] * f2_w
+                )
 
         grid_rgb = TubeEffectBase.mirror_tube_sides(
             grid_rgb,

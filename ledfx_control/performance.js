@@ -345,6 +345,36 @@ async function applyPalette(p, quiet, zoneOverride){
   if(targetZone) getDeckCycle(targetZone).pal = p;
   curPalette=p; if($('#stPal')) $('#stPal').textContent=p.name;
   syncPaletteDisplay();
+  if(!quiet && p?.name){
+    const pn = p.name.toLowerCase();
+    if(Math.random() < 0.2){
+      if(pn === 'police' && typeof window.triggerPoliceFlash === 'function') window.triggerPoliceFlash(2600);
+      else if(pn === 'acid 303') (window.eggToast || toast)('TB-303 resonance: 100% 🎛️', 2600);
+    }
+    if(typeof window.setPaletteWeather === 'function'){
+      const enabledDecks = Object.entries(layoutsCache || {})
+        .filter(([, lp]) => lp?.enabled !== false)
+        .map(([id]) => id);
+      if(!targetZone){
+        for(const id of enabledDecks) getDeckCycle(id).pal = p;
+      }
+      const names = enabledDecks.length
+        ? enabledDecks.map(id => (getDeckCycle(id)?.pal?.name || '').toLowerCase()).filter(Boolean)
+        : [pn];
+      const allKnown = !enabledDecks.length || names.length === enabledDecks.length;
+      const rules = [
+        ['ice', /\b(ice|cold|frost|arctic|winter|glacier|snow|mint)\b/],
+        ['lava', /\b(fire|lava|ember|inferno|coal|flame|campfire)\b/],
+        ['rainbow', /\b(rainbow|disco|pride|spectrum|cyberpunk|miami|vapor|synth|retrowave|sunset)\b/],
+        ['forest', /\b(forest|emerald|moss|jungle)\b/],
+        ['ocean', /\b(ocean|sea|aqua|tide|coral|teal|lagoon)\b/],
+        ['acid', /\b(acid|toxic|voltage|slime|radioactive)\b/],
+        ['vamp', /\b(vamp|noir|crimson|blood|goth)\b/],
+      ];
+      const matched = (allKnown && names.length) ? rules.find(([, rx]) => names.every(n => rx.test(n))) : null;
+      window.setPaletteWeather(matched ? matched[0] : '');
+    }
+  }
   if(!quiet){
     try{
       const vData = await api('/virtuals');
@@ -807,6 +837,7 @@ function renderFxSettingsHtml(){
         <input type="range" data-fx="strobeBri" min="20" max="100" step="5" value="100">
         <span class="fx-bri-val" data-fx-val="strobeBri">100%</span>
       </label>
+      <button type="button" class="tgl" data-fx="linkDmxStrobe" title="Also fire DMX Strobe in lockstep when holding Strobe or Blinder pads">Link DMX</button>
     </div>
     <div class="fx-set-group">
       <span class="fx-set-lbl">Punch</span>
@@ -833,6 +864,11 @@ function syncFxSettingsContainer(el, zoneId){
   if(rate) rate.value = s.strobeRate || '1/4b';
   const feel = el.querySelector('[data-fx="strobeFeel"]');
   if(feel) feel.value = s.strobeFeel || 'punch';
+  const ldmx = el.querySelector('[data-fx="linkDmxStrobe"]');
+  if(ldmx){
+    ldmx.classList.toggle('on', !!s.linkDmxStrobe);
+    ldmx.textContent = s.linkDmxStrobe ? 'Link DMX ON' : 'Link DMX';
+  }
   const bri = el.querySelector('[data-fx="strobeBri"]');
   if(bri) bri.value = s.strobeBri ?? 100;
   const briVal = el.querySelector('[data-fx-val="strobeBri"]');
@@ -894,6 +930,13 @@ function bindFxSettingsBox(el, zoneId){
   el.querySelector('[data-fx="strobeBri"]')?.addEventListener('input', e => {
     e.stopPropagation();
     getFxPadSettings(zoneId).strobeBri = Math.max(20, Math.min(100, Number(e.target.value) || 100));
+    saveFxPadSettings();
+    syncAllFxSettingsForZone(zoneId);
+  });
+  el.querySelector('[data-fx="linkDmxStrobe"]')?.addEventListener('click', e => {
+    e.stopPropagation();
+    const s = getFxPadSettings(zoneId);
+    s.linkDmxStrobe = !s.linkDmxStrobe;
     saveFxPadSettings();
     syncAllFxSettingsForZone(zoneId);
   });
@@ -1101,6 +1144,10 @@ async function hitDown(h, btn, zoneOverride){
       activeHoldMeta[key] = meta;
       const holdSet = zoneHoldSet(meta.holdKey);
       holdSet.add(key);
+      if(h.cls === 'hit-blinder' && getFxPadSettings(meta.effZone).linkDmxStrobe){
+        meta.linkedDmxStrobe = true;
+        api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 255 }) }).catch(()=>{});
+      }
       const p = tool({tool:'oneshot', color:h.color, ramp:1, hold:60000, fade:1, brightness:1.0}, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
       hitHoldPending[key] = p;
       await p;
@@ -1197,6 +1244,10 @@ async function hitDown(h, btn, zoneOverride){
     else if(h.kind==='strobe'){
       activeHoldMeta[key] = meta;
       if(hitIntervals[key]){ clearInterval(hitIntervals[key]); delete hitIntervals[key]; }
+      if(getFxPadSettings(meta.effZone).linkDmxStrobe){
+        meta.linkedDmxStrobe = true;
+        api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 255 }) }).catch(()=>{});
+      }
       let stepIdx = 0;
       const fireStrobe = () => {
         const fxs = getFxPadSettings(meta.effZone);
@@ -1227,6 +1278,9 @@ async function hitUp(h, btn, zoneOverride){
     };
   })();
   delete activeHoldMeta[key];
+  if(meta.linkedDmxStrobe){
+    api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 0 }) }).catch(()=>{});
+  }
   if(h.kind === 'hit-scene'){
     btn.classList.remove('active');
     if(typeof endHitSceneHold === 'function') await endHitSceneHold(meta.effZone);
@@ -1633,8 +1687,37 @@ $('#stBpmBox')?.addEventListener('keydown', e => {
   if(e.target !== e.currentTarget) return;
   if(e.key==='Enter'||e.key===' '){ e.preventDefault(); tapBpm(); }
 });
-$('#bpmDn').addEventListener('click',()=>{ autoBpm=false; syncBpmModeUI(); bpm = Math.max(30, (bpm || 120) - 1); updateStatus(); syncActiveBpmToBackend(); });
-$('#bpmUp').addEventListener('click',()=>{ autoBpm=false; syncBpmModeUI(); bpm = Math.min(240, (bpm || 120) + 1); updateStatus(); syncActiveBpmToBackend(); });
+let _lastBpmEgg = 0;
+function checkBpmMilestone(val){
+  const r = Math.round(val || 0);
+  if(r === _lastBpmEgg) return;
+  _lastBpmEgg = r;
+  const fn = window.eggToast || toast;
+  if(r === 174) fn('174 BPM — DnB license verified');
+  else if(r === 140) fn('140 BPM — Techno / Dubstep sweet spot');
+  else if(r === 69) fn('69 BPM — Nice.');
+}
+let _metronomeDone = false;
+const _metTaps = [];
+$('#tapBtn')?.addEventListener('click', () => {
+  if(_metronomeDone) return;
+  const now = performance.now();
+  if(_metTaps.length && now - _metTaps[_metTaps.length - 1] > 2000) _metTaps.length = 0;
+  _metTaps.push(now);
+  if(_metTaps.length >= 8){
+    const recent = _metTaps.slice(-8);
+    const diffs = [];
+    for(let i = 1; i < recent.length; i++) diffs.push(recent[i] - recent[i - 1]);
+    const avg = diffs.reduce((a, b) => a + b, 0) / diffs.length;
+    const maxDev = Math.max(...diffs.map(d => Math.abs(d - avg)));
+    if(maxDev < 12){
+      _metronomeDone = true;
+      (window.eggToast || toast)('Human metronome 🎯');
+    }
+  }
+});
+$('#bpmDn').addEventListener('click',()=>{ autoBpm=false; syncBpmModeUI(); bpm = Math.max(30, (bpm || 120) - 1); updateStatus(); syncActiveBpmToBackend(); checkBpmMilestone(bpm); });
+$('#bpmUp').addEventListener('click',()=>{ autoBpm=false; syncBpmModeUI(); bpm = Math.min(240, (bpm || 120) + 1); updateStatus(); syncActiveBpmToBackend(); checkBpmMilestone(bpm); });
 // brightness
 let briT; $('#briSlider').addEventListener('input',e=>{ $('#briVal').textContent=e.target.value+'%'; clearTimeout(briT); briT=setTimeout(async()=>{
   const patch = {brightness:e.target.value/100};
@@ -2660,7 +2743,7 @@ $('#tabs').addEventListener('click',e=>{ const b=e.target.closest('button'); if(
   if(b.dataset.t==='diag') $('#log').textContent=callLog.join('\n')||'no calls yet';
   if(b.dataset.t==='eq'){ if(typeof invalidateSpectrumSize === 'function') invalidateSpectrumSize(); requestAnimationFrame(drawSpectrum); }
   if(b.dataset.t==='main'){ renderDeckTabs(); renderScenes(); renderPalettes(); syncPalCycleUI(); syncSceneCycleUI(); syncFullColorUI(); syncMainCtlSliders(); if(typeof renderDeckFxSettings === 'function') renderDeckFxSettings(); if(typeof scheduleTubePreview === 'function') scheduleTubePreview(); }
-  if(b.dataset.t==='designer'){ if(typeof renderSceneDesigner === 'function') renderSceneDesigner(); if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview(); }
+  if(b.dataset.t==='designer'){ if(typeof renderSceneDesigner === 'function') renderSceneDesigner({ syncActive: true }); if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview(); }
   if(b.dataset.t==='virtuals'){ if(typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview(); }
   if(b.dataset.t==='layout'){ if(typeof renderLayoutEditorBoxes === 'function') renderLayoutEditorBoxes(); if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview(); } });
 $('#resync').addEventListener('click',()=>connect());

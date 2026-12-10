@@ -903,7 +903,14 @@ function renderDesignerSceneList(){
   });
 
   if(!shown.length){
-    box.innerHTML = '<div class="empty">No scenes match this layout or filter.</div>';
+    if(q.includes('barrel roll') && !document.body.classList.contains('barrel-roll')){
+      document.body.classList.add('barrel-roll');
+      (window.eggToast || toast)('Do a barrel roll! 🌀');
+      setTimeout(() => document.body.classList.remove('barrel-roll'), 1050);
+    }
+    box.innerHTML = q.includes('darude')
+      ? '<div class="empty">dududududu 🌪️</div>'
+      : '<div class="empty">No scenes match this layout or filter.</div>';
     return;
   }
 
@@ -1384,7 +1391,7 @@ async function saveDesignerScene(){
   );
   if(existingEntry){
     const [existingId, existingSc] = existingEntry;
-    if(!confirm(`Overwrite existing scene "${existingSc.name || existingId}"?`)) return;
+    if(!(await uiConfirm(`Overwrite existing scene "${existingSc.name || existingId}"?`, { title: 'Overwrite Scene', okText: 'Overwrite' }))) return;
     payload.id = existingId;
   }
 
@@ -1402,7 +1409,8 @@ async function saveDesignerScene(){
   }
 }
 
-function renderSceneDesigner(){
+function renderSceneDesigner({ syncActive = false } = {}){
+  if(syncActive) sdSuppressAutoOpen = false;
   const allLayoutEntries = typeof getOrderedLayoutEntries === 'function'
     ? getOrderedLayoutEntries(false)
     : Object.entries(layoutsCache || {});
@@ -1439,9 +1447,9 @@ function renderSceneDesigner(){
     }
   }
 
-  if(!sdSceneId && !sdSuppressAutoOpen && sdLayoutId){
+  if(!sdSuppressAutoOpen && sdLayoutId && (!sdSceneId || syncActive)){
     const autoSid = getActiveSceneForDesignerLayout(sdLayoutId);
-    if(autoSid){
+    if(autoSid && autoSid !== sdSceneId){
       loadDesignerScene(autoSid);
       return;
     }
@@ -1528,7 +1536,7 @@ $('#sdDelBtn')?.addEventListener('click', async () => {
     return;
   }
   const sName = scenesCache[sdSceneId].name || sdSceneId;
-  if(!confirm(`Delete scene "${sName}"?`)) return;
+  if(!(await uiConfirm(`Delete scene "${sName}"?`, { title: 'Delete Scene', okText: 'Delete', danger: true }))) return;
   try{
     await api('/scenes', { method: 'DELETE', body: JSON.stringify({ id: sdSceneId }) });
     toast(`Deleted "${sName}"`);

@@ -1,6 +1,10 @@
 import logging
 import os
+import re
+import shutil
+import time
 from json import JSONDecodeError
+from pathlib import Path
 
 from aiohttp import web
 from pydantic import ValidationError
@@ -102,6 +106,70 @@ class ConfigEndpoint(RestEndpoint):
             "success", "Config reset to default values, LedFx restarting."
         )
 
+    def _backups_dir(self) -> Path:
+        return Path(self._ledfx.config_store.config_dir) / "backups"
+
+    def _resolve_backup(self, filename: str) -> Path | None:
+        if (
+            not filename
+            or os.path.basename(filename) != filename
+            or not filename.endswith(".json")
+            or "/" in filename
+            or "\\" in filename
+        ):
+            return None
+        return self._backups_dir() / filename
+
+    def _list_backups(self) -> list[dict[str, object]]:
+        bdir = self._backups_dir()
+        if not bdir.is_dir():
+            return []
+        entries: list[dict[str, object]] = []
+        for p in sorted(
+            bdir.glob("*.json"),
+            key=lambda x: x.stat().st_mtime,
+            reverse=True,
+        ):
+            st = p.stat()
+            entries.append(
+                {
+                    "filename": p.name,
+                    "size": st.st_size,
+                    "mtime": int(st.st_mtime),
+                }
+            )
+        return entries
+
+    def _hot_reload_from_disk(self) -> tuple[str | None, str]:
+        store = self._ledfx.config_store
+        reloaded = type(store).load(store.config_dir)
+        if reloaded.unreadable:
+            return ("Failed to reload config.json from disk.", "")
+        store.data.scenes = reloaded.data.scenes
+        store.data.layout_profiles = reloaded.data.layout_profiles
+        store.data.active_layout_id = reloaded.data.active_layout_id
+        store.data.dmx = reloaded.data.dmx
+        store.data.genre_packs = reloaded.data.genre_packs
+        store.data.active_genre_pack_id = reloaded.data.active_genre_pack_id
+        reloaded_virts = {v.id: v for v in reloaded.data.virtuals}
+        for v_entry in store.data.virtuals:
+            rv = reloaded_virts.get(v_entry.id)
+            if rv is not None and rv.segments != v_entry.segments:
+                v_entry.segments = rv.segments
+                live_v = self._ledfx.virtuals.get(v_entry.id)
+                if live_v is not None:
+                    try:
+                        live_v.update_segments(rv.segments)
+                    except ValueError:
+                        _LOGGER.warning(
+                            "Skipped invalid reloaded segments for virtual %s",
+                            v_entry.id,
+                        )
+        return (
+            None,
+            f"Reloaded {len(store.data.scenes)} scenes, {len(store.data.layout_profiles)} layouts, and virtual segments from disk.",
+        )
+
     async def post(self, request: web.Request) -> web.Response:
         """Import a complete config (leniently) and restart LedFx, or hot-reload from disk."""
         try:
@@ -110,38 +178,61 @@ class ConfigEndpoint(RestEndpoint):
             return await self.json_decode_error()
         if not isinstance(raw, dict):
             return await self.invalid_request("Imported config is not a LedFx config.")
-        if raw.get("action") == "reload":
-            store = self._ledfx.config_store
-            reloaded = type(store).load(store.config_dir)
-            if reloaded.unreadable:
-                return await self.internal_error(
-                    "Failed to reload config.json from disk."
-                )
-            store.data.scenes = reloaded.data.scenes
-            store.data.layout_profiles = reloaded.data.layout_profiles
-            store.data.active_layout_id = reloaded.data.active_layout_id
-            store.data.dmx = reloaded.data.dmx
-            store.data.genre_packs = reloaded.data.genre_packs
-            store.data.active_genre_pack_id = (
-                reloaded.data.active_genre_pack_id
+        action = raw.get("action")
+        if action == "reload":
+            err, msg = self._hot_reload_from_disk()
+            if err:
+                return await self.internal_error(err)
+            return await self.request_success("success", msg)
+        if action == "backup_list":
+            return await self.bare_request_success(
+                {"status": "success", "backups": self._list_backups()}
             )
-            reloaded_virts = {v.id: v for v in reloaded.data.virtuals}
-            for v_entry in store.data.virtuals:
-                rv = reloaded_virts.get(v_entry.id)
-                if rv is not None and rv.segments != v_entry.segments:
-                    v_entry.segments = rv.segments
-                    live_v = self._ledfx.virtuals.get(v_entry.id)
-                    if live_v is not None:
-                        try:
-                            live_v.update_segments(rv.segments)
-                        except ValueError:
-                            _LOGGER.warning(
-                                "Skipped invalid reloaded segments for virtual %s",
-                                v_entry.id,
-                            )
+        if action == "backup_create":
+            label = str(raw.get("label") or "").strip()
+            safe_lbl = re.sub(r"[^a-zA-Z0-9_-]+", "_", label).strip("_")[:32]
+            store = self._ledfx.config_store
+            store.save_now()
+            src = Path(store.config_dir) / "config.json"
+            if not src.is_file():
+                return await self.internal_error("config.json not found on disk.")
+            bdir = self._backups_dir()
+            bdir.mkdir(parents=True, exist_ok=True)
+            ts = time.strftime("%Y%m%d-%H%M%S")
+            fname = f"config_{ts}_{safe_lbl}.json" if safe_lbl else f"config_{ts}.json"
+            dst = bdir / fname
+            shutil.copy2(src, dst)
+            return await self.bare_request_success(
+                {
+                    "status": "success",
+                    "filename": fname,
+                    "backups": self._list_backups(),
+                }
+            )
+        if action == "backup_restore":
+            fname = str(raw.get("filename") or "")
+            target = self._resolve_backup(fname)
+            if target is None or not target.is_file():
+                return await self.invalid_request("Backup file not found.")
+            store = self._ledfx.config_store
+            dst = Path(store.config_dir) / "config.json"
+            tmp = dst.with_suffix(".json.restore_tmp")
+            shutil.copy2(target, tmp)
+            os.replace(tmp, dst)
+            err, msg = self._hot_reload_from_disk()
+            if err:
+                return await self.internal_error(err)
             return await self.request_success(
-                "success",
-                f"Reloaded {len(store.data.scenes)} scenes, {len(store.data.layout_profiles)} layouts, and virtual segments from disk.",
+                "success", f"Restored {fname}. {msg}"
+            )
+        if action == "backup_delete":
+            fname = str(raw.get("filename") or "")
+            target = self._resolve_backup(fname)
+            if target is None or not target.is_file():
+                return await self.invalid_request("Backup file not found.")
+            target.unlink()
+            return await self.bare_request_success(
+                {"status": "success", "backups": self._list_backups()}
             )
         # Lenient validation would drop a newer release's fields yet report success.
         if schema_version_of(raw) > CURRENT_SCHEMA_VERSION:

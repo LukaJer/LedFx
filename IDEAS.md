@@ -71,6 +71,12 @@ Ideas tailored to the current **10× WLED 36-segment RGBW tube rig** (`wledbb00`
   - Syncs `front` and `back` decks to the same scene/palette with one click, or offsets `back` (half-speed, inverted palette, or 180° phase shift).
 - [ ] **Scene Energy Tags & Filters (`chill` / `groove` / `peak` / `strobe`)** *(Medium impact · Low effort)*
   - Tag scenes by energy/intensity to filter the Scene Picker and restrict Scene Cycler pools during specific parts of a set.
+- [ ] **BPM Phase Nudge (`-` / `+` / `Re-Sync`)** *(High impact · Low effort)*
+  - Small pitch-bend style nudge buttons next to BPM so when a tapped BPM is right (e.g. `128.0`) but drifts slightly off the kick, one tap snaps the beat clock back in phase without re-tapping.
+- [ ] **Beat-Quantized Scene / Drop Switching** *(High impact · Low-Medium effort)*
+  - Optional toggle to fire queued scenes or Drops on the next downbeat / bar boundary (using the active BPM clock) instead of mid-beat.
+- [ ] **Scene Designer "Hold to Compare" (A/B) & Undo** *(Medium impact · Low-Medium effort)*
+  - Hold a button in Scene Designer to temporarily preview the saved version vs. your current draft, plus a 1-step Undo for effect tweaks.
 
 ---
 

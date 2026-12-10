@@ -9,6 +9,18 @@ function toast(msg, err){
   const t = $('#toast'); t.textContent = msg; t.className = 'toast show' + (err ? ' err' : '');
   clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove('show'), 2600);
 }
+let palettePartyOn = localStorage.getItem('ledfx_palette_party') !== '0';
+window.palettePartyEnabled = () => palettePartyOn;
+
+function eggToast(msg, ms = 5500){
+  const t = $('#eggToast') || $('#toast');
+  if(!t) return;
+  t.textContent = msg;
+  t.className = t.id === 'eggToast' ? 'egg-toast show' : 'toast show';
+  clearTimeout(t._h);
+  t._h = setTimeout(()=>t.classList.remove('show'), ms);
+}
+window.eggToast = eggToast;
 function setConnected(on){
   $('#dot').classList.toggle('on', on);
   $('#statusText').textContent = on ? 'connected · ' + HOST : 'disconnected';
@@ -39,20 +51,462 @@ async function api(path, opts){
 
 $('#connectBtn').addEventListener('click', connect);
 $('#host').addEventListener('keydown', e => { if(e.key === 'Enter') connect(); });
-$('#reloadConfigBtn')?.addEventListener('click', async () => {
+function showUiModal({ title = 'Confirm', message = '', promptMode = false, defaultValue = '', okText = 'OK', danger = false } = {}){
+  return new Promise(resolve => {
+    const backdrop = $('#uiModal');
+    const titleEl = $('#uiModalTitle');
+    const msgEl = $('#uiModalMsg');
+    const inEl = $('#uiModalIn');
+    const okBtn = $('#uiModalOk');
+    const cancelBtn = $('#uiModalCancel');
+    if(!backdrop || !okBtn || !cancelBtn){
+      resolve(promptMode ? prompt(message, defaultValue) : confirm(message));
+      return;
+    }
+    titleEl.textContent = title;
+    msgEl.textContent = message;
+    inEl.hidden = !promptMode;
+    inEl.value = promptMode ? String(defaultValue ?? '') : '';
+    okBtn.textContent = okText;
+    okBtn.style.background = danger ? 'var(--bad)' : '';
+    okBtn.style.borderColor = danger ? 'var(--bad)' : '';
+    okBtn.style.color = danger ? '#fff' : '';
+    backdrop.hidden = false;
+    const cleanup = val => {
+      backdrop.hidden = true;
+      okBtn.removeEventListener('click', onOk);
+      cancelBtn.removeEventListener('click', onCancel);
+      backdrop.removeEventListener('click', onBackdrop);
+      document.removeEventListener('keydown', onKey);
+      resolve(val);
+    };
+    const onOk = () => cleanup(promptMode ? inEl.value : true);
+    const onCancel = () => cleanup(promptMode ? null : false);
+    const onBackdrop = e => { if(e.target === backdrop) onCancel(); };
+    const onKey = e => {
+      if(e.key === 'Escape'){ e.preventDefault(); onCancel(); }
+      else if(e.key === 'Enter'){ e.preventDefault(); onOk(); }
+    };
+    okBtn.addEventListener('click', onOk);
+    cancelBtn.addEventListener('click', onCancel);
+    backdrop.addEventListener('click', onBackdrop);
+    document.addEventListener('keydown', onKey);
+    if(promptMode){ inEl.focus(); inEl.select(); } else okBtn.focus();
+  });
+}
+function uiConfirm(message, opts = {}){
+  return showUiModal({ title: opts.title || 'Confirm', message, promptMode: false, okText: opts.okText || 'Confirm', danger: !!opts.danger });
+}
+function uiPrompt(message, defaultValue = '', opts = {}){
+  return showUiModal({ title: opts.title || 'Input', message, promptMode: true, defaultValue, okText: opts.okText || 'OK' });
+}
+window.uiConfirm = uiConfirm;
+window.uiPrompt = uiPrompt;
+
+async function refreshAfterConfigReload(){
+  await Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null]);
+  if(typeof loadDmxState === 'function') await loadDmxState();
+  if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
+  renderDeckTabs();
+  renderScenes();
+  if(typeof refreshSceneDesignerIfVisible === 'function') refreshSceneDesignerIfVisible();
+}
+
+$('#reloadConfigBtn')?.addEventListener('click', async e => {
   try{
     const res = await api('/config', { method: 'POST', body: JSON.stringify({ action: 'reload' }) });
-    toast(res.payload?.reason || 'Reloaded config.json from disk');
-    await Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null]);
-    if(typeof loadDmxState === 'function') await loadDmxState();
-    if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
-    renderDeckTabs();
-    renderScenes();
-    if(typeof refreshSceneDesignerIfVisible === 'function') refreshSceneDesignerIfVisible();
-  }catch(e){
-    toast('Reload config failed: ' + e.message, true);
+    if(e.shiftKey) eggToast('Config reloaded with extra bass 🔊');
+    else toast(res.payload?.reason || 'Reloaded config.json from disk');
+    await refreshAfterConfigReload();
+  }catch(err){
+    toast('Reload config failed: ' + err.message, true);
   }
 });
+
+function renderConfigBackups(list){
+  const box = $('#cfgBackupList');
+  if(!box) return;
+  if(!Array.isArray(list) || !list.length){
+    box.innerHTML = '<span class="status">No snapshots saved yet.</span>';
+    return;
+  }
+  box.innerHTML = list.map(b => {
+    const dt = b.mtime ? new Date(b.mtime * 1000).toLocaleString() : '';
+    const kb = b.size ? `${Math.round(b.size / 1024)} KB` : '';
+    return `<div class="row2" style="justify-content:space-between;padding:5px 8px;border:1px solid var(--line);border-radius:8px;margin-bottom:5px;background:var(--panel2)">
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+        <strong style="font-size:12px">${escHtml(b.filename)}</strong>
+        <span class="status">${escHtml(dt)}${kb ? ' · ' + kb : ''}</span>
+      </div>
+      <div style="display:flex;gap:6px">
+        <button type="button" class="btn" data-bk-restore="${escHtml(b.filename)}">Restore</button>
+        <button type="button" class="btn" style="color:var(--bad)" data-bk-del="${escHtml(b.filename)}">Delete</button>
+      </div>
+    </div>`;
+  }).join('');
+  box.querySelectorAll('[data-bk-restore]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const fn = btn.dataset.bkRestore;
+      if(!fn || !(await uiConfirm(`Restore config.json from "${fn}"? Current unsaved changes will be overwritten.`, { title: 'Restore Backup', okText: 'Restore' }))) return;
+      try{
+        const res = await api('/config', { method: 'POST', body: JSON.stringify({ action: 'backup_restore', filename: fn }) });
+        toast(res.payload?.reason || `Restored ${fn}`);
+        await refreshAfterConfigReload();
+      }catch(e){
+        toast('Restore failed: ' + e.message, true);
+      }
+    });
+  });
+  box.querySelectorAll('[data-bk-del]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const fn = btn.dataset.bkDel;
+      if(!fn || !(await uiConfirm(`Delete backup "${fn}"?`, { title: 'Delete Backup', okText: 'Delete', danger: true }))) return;
+      try{
+        const res = await api('/config', { method: 'POST', body: JSON.stringify({ action: 'backup_delete', filename: fn }) });
+        renderConfigBackups(res.backups || []);
+        toast(`Deleted ${fn}`);
+      }catch(e){
+        toast('Delete backup failed: ' + e.message, true);
+      }
+    });
+  });
+}
+
+async function loadConfigBackups(){
+  try{
+    const res = await api('/config', { method: 'POST', body: JSON.stringify({ action: 'backup_list' }) });
+    renderConfigBackups(res.backups || []);
+  }catch(e){
+    const box = $('#cfgBackupList');
+    if(box) box.innerHTML = `<span class="status">Failed to load backups: ${escHtml(e.message)}</span>`;
+  }
+}
+window.loadConfigBackups = loadConfigBackups;
+
+$('#cfgBackupRefreshBtn')?.addEventListener('click', loadConfigBackups);
+$('#cfgBackupCreateBtn')?.addEventListener('click', async () => {
+  const lbl = ($('#cfgBackupLabel')?.value || '').trim();
+  try{
+    const res = await api('/config', { method: 'POST', body: JSON.stringify({ action: 'backup_create', label: lbl }) });
+    if($('#cfgBackupLabel')) $('#cfgBackupLabel').value = '';
+    renderConfigBackups(res.backups || []);
+    if(lbl.toLowerCase().includes('final')) eggToast(`Saved ${res.filename || ''}! (Definitely the final one 😉)`);
+    else toast(`Saved snapshot ${res.filename || ''}`);
+  }catch(e){
+    toast('Save snapshot failed: ' + e.message, true);
+  }
+});
+
+// Harmless UI-only easter eggs
+window._raveStats = { drops: 0, smoke: 0, strobes: 0, startedAt: Date.now() };
+(function initEasterEggs(){
+  // 1. Secret theme mode: Ctrl+Alt+B or triple-click Audio badge (randomized N++-style pool)
+  const secretThemes = [
+    { cls: 'berghain-mode', msg: 'Berghain Mode — Heute leider nicht.' },
+    { cls: 'afterhour-neon', msg: 'Afterhour Neon unlocked ✨' },
+    { cls: 'vaporwave-mode', msg: 'Vaporwave Mode 🌴' },
+    { cls: 'terminal-mode', msg: 'CRT Terminal Mode 📟' },
+    { cls: 'darkroom-mode', msg: 'Darkroom Red Mode 🔴' },
+    { cls: 'npp-gold', msg: 'Gold Rush ✨' },
+    { cls: 'npp-gameboy', msg: 'Gameboy DMG 🕹️' },
+    { cls: 'npp-blueprint', msg: 'Blueprint 📐' },
+    { cls: 'npp-inverted', msg: 'Inverted Daylight ☀️' },
+    { cls: 'npp-toxic', msg: 'Toxic Acid ☣️' },
+    { cls: 'npp-sunset', msg: 'Outrun Sunset 🌅' },
+    { cls: 'npp-arctic', msg: 'Arctic Ice ❄️' },
+  ];
+  let themeQueue = [];
+  let activeThemeCls = '';
+  const clearSecretThemes = () => {
+    for(const t of secretThemes) document.body.classList.remove(t.cls);
+    activeThemeCls = '';
+  };
+  const cycleTheme = (reset = false) => {
+    if(reset){
+      clearSecretThemes();
+      toast('Back to normal UI');
+      return;
+    }
+    if(!themeQueue.length){
+      themeQueue = [...secretThemes];
+      for(let i = themeQueue.length - 1; i > 0; i--){
+        const j = Math.floor(Math.random() * (i + 1));
+        [themeQueue[i], themeQueue[j]] = [themeQueue[j], themeQueue[i]];
+      }
+      themeQueue.push({ cls: '', msg: 'Back to normal UI' });
+    }
+    const next = themeQueue.shift();
+    clearSecretThemes();
+    if(next.cls){
+      document.body.classList.add(next.cls);
+      activeThemeCls = next.cls;
+      eggToast(next.msg);
+    }else{
+      toast(next.msg);
+    }
+  };
+  document.addEventListener('keydown', e => {
+    if(e.ctrlKey && e.altKey && (e.key === 'b' || e.key === 'B')){
+      e.preventDefault();
+      cycleTheme(e.shiftKey);
+    }
+  });
+  let audioClicks = [];
+  $('#stAudio')?.addEventListener('click', () => {
+    const now = Date.now();
+    audioClicks = audioClicks.filter(t => now - t < 1200);
+    audioClicks.push(now);
+    if(audioClicks.length >= 3){ audioClicks = []; cycleTheme(); }
+  });
+
+  // 2. Triple-click VU bar -> 10s rainbow VU
+  let vuClicks = [];
+  let vuTimer = null;
+  $('#eFill')?.parentElement?.addEventListener('click', () => {
+    const now = Date.now();
+    vuClicks = vuClicks.filter(t => now - t < 1200);
+    vuClicks.push(now);
+    if(vuClicks.length >= 3){
+      vuClicks = [];
+      const bar = $('#eFill')?.parentElement;
+      if(bar){
+        bar.classList.add('vu-rainbow');
+        eggToast('🌈 Rainbow VU (10s)');
+        clearTimeout(vuTimer);
+        vuTimer = setTimeout(() => bar.classList.remove('vu-rainbow'), 10000);
+      }
+    }
+  });
+
+  // 3. Double-click Diagnostics heading -> Matrix log styling
+  document.querySelectorAll('#pane-diag h2').forEach(h => {
+    if(h.textContent.trim().toLowerCase() === 'diagnostics'){
+      h.style.cursor = 'pointer';
+      h.addEventListener('dblclick', () => {
+        const log = $('#log');
+        if(log){
+          const on = log.classList.toggle('matrix-log');
+          if(on) eggToast('Wake up, Neo…');
+          else toast('Matrix mode OFF');
+        }
+      });
+    }
+  });
+
+  // 4. Blackout panic counter (6 clicks in 10s)
+  let boClicks = [];
+  $('#blackoutBtn')?.addEventListener('click', () => {
+    const now = Date.now();
+    boClicks = boClicks.filter(t => now - t < 10000);
+    boClicks.push(now);
+    if(boClicks.length >= 6){
+      boClicks = [];
+      eggToast('Congrats, you invented manual strobe');
+    }
+  });
+
+  // 5. Triple-click Main tab -> Session Rave Stats
+  $('#dropBtn')?.addEventListener('pointerdown', () => { if(window._raveStats) window._raveStats.drops++; });
+  let mainClicks = [];
+  document.querySelector('#tabs button[data-t="main"]')?.addEventListener('click', () => {
+    const now = Date.now();
+    mainClicks = mainClicks.filter(t => now - t < 1200);
+    mainClicks.push(now);
+    if(mainClicks.length >= 3){
+      mainClicks = [];
+      const mins = Math.max(1, Math.round((Date.now() - window._raveStats.startedAt) / 60000));
+      uiConfirm(
+        `Session time: ${mins} min\nDrops fired: ${window._raveStats.drops}\nSmoke puffs: ${window._raveStats.smoke}\nStrobe hits: ${window._raveStats.strobes}`,
+        { title: '🎛️ Session Rave Stats', okText: 'Nice' }
+      );
+    }
+  });
+
+  // 6. Recurring hydration reminder (every 2h, or every 1h between 03:00 and 06:00)
+  const scheduleHydration = () => {
+    const hr = new Date().getHours();
+    const afterhours = hr >= 3 && hr < 6;
+    setTimeout(() => {
+      eggToast(afterhours ? 'Hydration check 💧 (afterhours edition)' : 'Hydration check 💧', 5500);
+      scheduleHydration();
+    }, (afterhours ? 1 : 2) * 60 * 60 * 1000);
+  };
+  scheduleHydration();
+
+  // 6b. Palette weather easter egg (ice / lava / rainbow / forest / acid / vamp / ocean)
+  const weatherClasses = ['weather-ice','weather-lava','weather-rainbow','weather-forest','weather-acid','weather-vamp','weather-ocean'];
+  const weatherMsgs = {
+    ice: '❄️ Sub-Zero Mode — Stay frosty!',
+    lava: '🌋 Floor is Lava!',
+    rainbow: '🌈 Disco / Miami Spectrum!',
+    forest: '🌿 Into the Dark Forest',
+    acid: '☣️ Acid Bath Activated!',
+    vamp: '🧛 Midnight Noir Mode',
+    ocean: '🌊 Deep Sea Dive',
+  };
+  let curWeather = '';
+  let weatherEl = null;
+  let weatherTimer = null;
+  let nyanEl = null;
+  window.setPaletteWeather = mode => {
+    if(!palettePartyOn) mode = '';
+    if(mode === curWeather) return;
+    curWeather = mode || '';
+    document.body.classList.remove(...weatherClasses);
+    clearTimeout(weatherTimer);
+    if(weatherEl){ weatherEl.remove(); weatherEl = null; }
+    if(nyanEl){ nyanEl.remove(); nyanEl = null; }
+    if(!curWeather) return;
+    document.body.classList.add('weather-' + curWeather);
+    const host = document.querySelector('.hdr-brand');
+    if(host && (curWeather === 'rainbow' || curWeather === 'vamp' || curWeather === 'ocean')){
+      nyanEl = document.createElement('div');
+      nyanEl.className = 'nyan-wrap';
+      if(curWeather === 'rainbow'){
+        nyanEl.innerHTML = `<div class="nyan-trail"></div><svg class="nyan-cat" viewBox="0 0 34 24" shape-rendering="crispEdges"><rect x="4" y="4" width="20" height="16" fill="#f9a8d4" stroke="#f5d0a9" stroke-width="2"/><rect x="8" y="7" width="2" height="2" fill="#ec4899"/><rect x="14" y="9" width="2" height="2" fill="#ef4444"/><rect x="10" y="13" width="2" height="2" fill="#ec4899"/><rect x="18" y="12" width="2" height="2" fill="#f43f5e"/><rect x="20" y="7" width="11" height="11" rx="2" fill="#9ca3af"/><polygon points="21,7 23,2 25,7" fill="#9ca3af"/><polygon points="27,7 29,2 31,7" fill="#9ca3af"/><rect x="23" y="10" width="2" height="2" fill="#111"/><rect x="28" y="10" width="2" height="2" fill="#111"/><rect x="22" y="13" width="2" height="2" fill="#f472b6"/><rect x="29" y="13" width="2" height="2" fill="#f472b6"/><rect x="25" y="13" width="3" height="1" fill="#111"/><rect x="6" y="20" width="3" height="3" fill="#9ca3af"/><rect x="19" y="20" width="3" height="3" fill="#9ca3af"/><rect x="1" y="11" width="4" height="3" fill="#9ca3af"/></svg>`;
+      }else if(curWeather === 'vamp'){
+        nyanEl.innerHTML = `<svg class="nyan-cat" viewBox="0 0 34 20" shape-rendering="crispEdges"><polygon points="2,10 10,3 13,9 17,6 21,9 24,3 32,10 25,14 21,11 17,15 13,11 9,14" fill="#e11d48"/><rect x="14" y="9" width="2" height="2" fill="#fff"/><rect x="18" y="9" width="2" height="2" fill="#fff"/></svg>`;
+      }else if(curWeather === 'ocean'){
+        nyanEl.innerHTML = `<svg class="nyan-cat" style="width:28px;height:24px" viewBox="0 0 28 24" shape-rendering="crispEdges"><rect x="4" y="2" width="18" height="14" rx="2" fill="#facc15" stroke="#ca8a04" stroke-width="1"/><rect x="7" y="4" width="2" height="2" fill="#ca8a04"/><rect x="17" y="5" width="2" height="2" fill="#ca8a04"/><rect x="8" y="6" width="4" height="4" fill="#fff"/><rect x="14" y="6" width="4" height="4" fill="#fff"/><rect x="10" y="7" width="2" height="2" fill="#0284c7"/><rect x="16" y="7" width="2" height="2" fill="#0284c7"/><rect x="12" y="10" width="2" height="1" fill="#facc15"/><rect x="9" y="12" width="8" height="2" fill="#7f1d1d"/><rect x="11" y="12" width="2" height="2" fill="#fff"/><rect x="14" y="12" width="2" height="2" fill="#fff"/><rect x="4" y="16" width="18" height="2" fill="#fff"/><rect x="12" y="16" width="2" height="3" fill="#dc2626"/><rect x="4" y="18" width="18" height="3" fill="#78350f"/><rect x="7" y="21" width="2" height="3" fill="#facc15"/><rect x="17" y="21" width="2" height="3" fill="#facc15"/></svg><svg class="nyan-cat" style="width:20px;height:20px;margin-left:14px" viewBox="0 0 20 20" shape-rendering="crispEdges"><path d="M3,10 C3,4 17,4 17,10 Z" fill="#f472b6"/><rect x="6" y="6" width="2" height="2" fill="#be185d"/><rect x="12" y="7" width="2" height="2" fill="#be185d"/><rect x="5" y="10" width="2" height="7" fill="#f9a8d4"/><rect x="9" y="10" width="2" height="8" fill="#f9a8d4"/><rect x="13" y="10" width="2" height="6" fill="#f9a8d4"/></svg>`;
+        if(Math.random() < 0.35){
+          const quotes = ["I'm ready! 🍍", 'Is mayonnaise an instrument? 🎺', 'Bikini Bottom Rave 🪼', 'Imagination ✨🍍'];
+          eggToast(quotes[Math.floor(Math.random() * quotes.length)], 3000);
+        }
+      }
+      host.appendChild(nyanEl);
+    }
+    if(curWeather !== 'vamp'){
+      weatherEl = document.createElement('div');
+      weatherEl.className = 'weather-fx';
+      const prismCols = ['#ef4444','#f59e0b','#eab308','#22c55e','#06b6d4','#6366f1','#ec4899'];
+      const count = 14;
+      for(let i = 0; i < count; i++){
+        const p = document.createElement('span');
+        if(curWeather === 'ice'){
+          p.className = 'w-flake';
+          p.textContent = i % 3 === 0 ? '❄' : (i % 3 === 1 ? '❅' : '✦');
+          p.style.fontSize = (12 + (i % 4) * 4) + 'px';
+        }else if(curWeather === 'lava'){
+          p.className = 'w-ember';
+          const sz = 5 + (i % 4) * 2;
+          p.style.width = sz + 'px'; p.style.height = sz + 'px';
+        }else if(curWeather === 'rainbow'){
+          p.className = 'w-prism';
+          const c = prismCols[i % prismCols.length];
+          p.style.width = (7 + (i % 3) * 3) + 'px'; p.style.height = (7 + (i % 3) * 3) + 'px';
+          p.style.background = c; p.style.color = c;
+        }else if(curWeather === 'forest'){
+          if(i % 3 === 0){
+            p.className = 'w-flake';
+            p.textContent = i % 6 === 0 ? '🍃' : '🌿';
+            p.style.fontSize = (13 + (i % 3) * 4) + 'px';
+          }else{
+            p.className = 'w-firefly';
+            p.style.top = (12 + (i * 6.7) % 78) + 'vh';
+          }
+        }else if(curWeather === 'acid' || curWeather === 'ocean'){
+          if(curWeather === 'ocean' && i % 4 === 0){
+            p.className = 'w-flower';
+            p.textContent = i % 8 === 0 ? '🍍' : '✿';
+            p.style.color = i % 3 === 0 ? '#f472b6' : (i % 3 === 1 ? '#facc15' : '#a855f7');
+          }else{
+            p.className = curWeather === 'acid' ? 'w-acid' : 'w-bubble';
+            const sz = 7 + (i % 4) * 4;
+            p.style.width = sz + 'px'; p.style.height = sz + 'px';
+          }
+        }
+        p.style.left = ((i * 7.1 + (i % 3) * 1.9) % 96) + 'vw';
+        p.style.animationDuration = (4.8 + (i % 5) * 1.3) + 's';
+        p.style.animationDelay = (-i * 0.65) + 's';
+        weatherEl.appendChild(p);
+      }
+      document.body.appendChild(weatherEl);
+      weatherTimer = setTimeout(() => {
+        if(!weatherEl) return;
+        weatherEl.style.transition = 'opacity 1.2s ease-out';
+        weatherEl.style.opacity = '0';
+        const el = weatherEl;
+        weatherTimer = setTimeout(() => { el.remove(); if(weatherEl === el) weatherEl = null; }, 1250);
+      }, 15000);
+    }
+  };
+  let policeEl = null, policeTimer = null;
+  window.triggerPoliceFlash = (ms = 2600) => {
+    if(!policeEl){
+      policeEl = document.createElement('div');
+      policeEl.className = 'police-overlay';
+      document.body.appendChild(policeEl);
+    }
+    clearTimeout(policeTimer);
+    policeTimer = setTimeout(() => {
+      if(policeEl){ policeEl.remove(); policeEl = null; }
+    }, ms);
+  };
+
+  // 7. Secret DVD Bounce screensaver (Ctrl+Alt+D or 10 min idle)
+  let dvdEl = null, dvdRaf = 0, idleTimer = null;
+  const dvdColors = ['#f59e0b','#ec4899','#06b6d4','#22c55e','#a855f7','#ef4444'];
+  const stopDvd = () => {
+    if(dvdRaf){ cancelAnimationFrame(dvdRaf); dvdRaf = 0; }
+    if(dvdEl){ dvdEl.remove(); dvdEl = null; }
+  };
+  const startDvd = () => {
+    if(dvdEl) return;
+    dvdEl = document.createElement('div');
+    dvdEl.className = 'dvd-bounce';
+    dvdEl.textContent = 'LedFx';
+    document.body.appendChild(dvdEl);
+    let x = 80, y = 80, vx = 2.4, vy = 1.9, ci = 0;
+    const step = () => {
+      if(!dvdEl) return;
+      const w = dvdEl.offsetWidth || 90, h = dvdEl.offsetHeight || 38;
+      x += vx; y += vy;
+      let hitX = false, hitY = false;
+      if(x <= 0 || x + w >= window.innerWidth){ vx = -vx; x = Math.max(0, Math.min(window.innerWidth - w, x)); hitX = true; }
+      if(y <= 0 || y + h >= window.innerHeight){ vy = -vy; y = Math.max(0, Math.min(window.innerHeight - h, y)); hitY = true; }
+      if(hitX || hitY){
+        ci = (ci + 1) % dvdColors.length;
+        dvdEl.style.borderColor = dvdColors[ci];
+        dvdEl.style.color = dvdColors[ci];
+        dvdEl.style.boxShadow = `0 0 24px ${dvdColors[ci]}88`;
+        if(hitX && hitY) eggToast('CORNER HIT! 🎯');
+      }
+      dvdEl.style.left = x + 'px';
+      dvdEl.style.top = y + 'px';
+      dvdRaf = requestAnimationFrame(step);
+    };
+    dvdRaf = requestAnimationFrame(step);
+  };
+  const resetIdle = () => {
+    stopDvd();
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(startDvd, 10 * 60 * 1000);
+  };
+  ['pointerdown','keydown'].forEach(ev => document.addEventListener(ev, e => {
+    if(ev === 'keydown' && e.ctrlKey && e.altKey && (e.key === 'd' || e.key === 'D')){
+      e.preventDefault();
+      if(dvdEl) stopDvd(); else startDvd();
+      return;
+    }
+    resetIdle();
+  }, { passive: false }));
+  resetIdle();
+
+  const syncPalettePartyBtn = () => {
+    const b = $('#easterEggsBtn');
+    if(!b) return;
+    b.classList.toggle('on', palettePartyOn);
+    b.textContent = palettePartyOn ? 'Palette Party: ON' : 'Palette Party: OFF';
+  };
+  syncPalettePartyBtn();
+  $('#easterEggsBtn')?.addEventListener('click', () => {
+    palettePartyOn = !palettePartyOn;
+    localStorage.setItem('ledfx_palette_party', palettePartyOn ? '1' : '0');
+    syncPalettePartyBtn();
+    if(!palettePartyOn) window.setPaletteWeather('');
+    toast(`Palette Party ${palettePartyOn ? 'ON' : 'OFF'}`);
+  });
+})();
 
 async function connect(){
   HOST = $('#host').value.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
@@ -62,8 +516,9 @@ async function connect(){
   try{
     const info = await api('/info');
     setConnected(true); wsSeen=0; connectWS();
-    toast(`Connected to ${info.name} ${info.version}`);
-    await Promise.all([loadSchema(), loadGradients(), loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null]);
+    const hr = new Date().getHours();
+    toast((hr >= 3 && hr < 6) ? `Connected to ${info.name} ${info.version} — Still going strong 🌙` : `Connected to ${info.name} ${info.version}`);
+    await Promise.all([loadSchema(), loadGradients(), loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null, loadConfigBackups()]);
     if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
     renderDeckTabs();
     renderScenes();
@@ -640,7 +1095,7 @@ $('#deleteLayoutBtn')?.addEventListener('click', async () => {
   const id = layoutEditingId;
   if(!id || !layoutsCache[id]) return;
   const name = layoutsCache[id].name || id;
-  if(!confirm(`Delete layout "${name}"? This cannot be undone.`)) return;
+  if(!(await uiConfirm(`Delete layout "${name}"? This cannot be undone.`, { title: 'Delete Layout', okText: 'Delete', danger: true }))) return;
   try{
     await api('/layouts', {method:'DELETE', body:JSON.stringify({id})});
     if(activeLayoutId === id) activeLayoutId = '';

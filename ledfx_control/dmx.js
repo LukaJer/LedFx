@@ -679,7 +679,7 @@
     if(delTpl){
       const tid = delTpl.dataset.dmxDelTpl;
       const t = (dmxState.dmx?.templates || {})[tid];
-      if(!confirm(`Delete Device Type "${t ? t.name : tid}"?`)) return;
+      if(!(await uiConfirm(`Delete Device Type "${t ? t.name : tid}"?`, { title: 'Delete Device Type', okText: 'Delete', danger: true }))) return;
       try{
         await api('/dmx', { method:'POST', body:JSON.stringify({ action:'delete_template', id:tid }) });
         await loadDmxState(true);
@@ -809,7 +809,7 @@
     if(delFix){
       const fid = delFix.dataset.dmxDelFix;
       const f = (dmxState.dmx?.fixtures || {})[fid];
-      if(!confirm(`Delete DMX device "${f ? f.name : fid}"?`)) return;
+      if(!(await uiConfirm(`Delete DMX device "${f ? f.name : fid}"?`, { title: 'Delete DMX Device', okText: 'Delete', danger: true }))) return;
       try{
         await api('/dmx', { method:'POST', body:JSON.stringify({ action:'delete_fixture', id:fid, delete_device:true }) });
         expandedFixtures.delete(fid);
@@ -936,12 +936,22 @@
   }
   window.dmxFireStrobe = (active) => triggerDmxKind('strobe', active ? liveSettings.strobeRate : 0, '#dmxTopStrobeBtn');
 
+  let _smokeHits = [];
   $('#dmxTopSmokeBtn')?.addEventListener('pointerdown', e => {
     if(e.target?.closest('#dmxAutoPuffBtn')) return;
+    const now = Date.now();
+    _smokeHits = _smokeHits.filter(t => now - t < 15000);
+    _smokeHits.push(now);
+    if(_smokeHits.length === 5){
+      _smokeHits = [];
+      (window.eggToast || toast)('Careful, the smoke detector is watching 👀');
+    }
     const val = Math.round((liveSettings.smokePower / 100) * 255);
+    if(window._raveStats) window._raveStats.smoke++;
     triggerDmxKind('smoke', val, '#dmxTopSmokeBtn');
   });
   $('#dmxTopStrobeBtn')?.addEventListener('pointerdown', () => {
+    if(window._raveStats) window._raveStats.strobes++;
     triggerDmxKind('strobe', liveSettings.strobeRate, '#dmxTopStrobeBtn');
   });
 
@@ -996,7 +1006,7 @@
 
   // Group all color DMX fixtures into a single multi-pixel LedFx Virtual
   $('#dmxGroupVirtBtn')?.addEventListener('click', async () => {
-    const vName = prompt('Name for the grouped DMX Virtual:', 'DMX Group');
+    const vName = await uiPrompt('Name for the grouped DMX Virtual:', 'DMX Group', { title: 'Group DMX Virtual', okText: 'Create' });
     if(!vName || !vName.trim()) return;
     try{
       const res = await api('/dmx', {
@@ -1125,7 +1135,7 @@
         }catch(err){ toast('Save failed: ' + err.message, true); }
       });
       card.querySelector('[data-dmxv-act="delete"]')?.addEventListener('click', async () => {
-        if(!confirm(`Delete DMX virtual "${virtualsCache[vid]?.config?.name || vid}"?`)) return;
+        if(!(await uiConfirm(`Delete DMX virtual "${virtualsCache[vid]?.config?.name || vid}"?`, { title: 'Delete DMX Virtual', okText: 'Delete', danger: true }))) return;
         try{
           await api(`/virtuals/${vid}`, { method: 'DELETE' });
           toast(`Deleted "${vid}"`);
@@ -1143,7 +1153,7 @@
   });
   $('#dmxVirtGroupAllBtn')?.addEventListener('click', () => $('#dmxGroupVirtBtn')?.click());
   $('#dmxVirtNewBtn')?.addEventListener('click', async () => {
-    const vName = prompt('Name for new DMX virtual:', 'DMX Group');
+    const vName = await uiPrompt('Name for new DMX virtual:', 'DMX Group', { title: 'New DMX Virtual', okText: 'Create' });
     if(!vName || !vName.trim()) return;
     try{
       const res = await api('/virtuals', {

@@ -1056,7 +1056,17 @@
       <input id="host" placeholder="192.168.1.50:8888" style="min-width:170px" />
       <button class="btn primary" id="connectBtn">Connect</button>
       <button class="btn" id="reloadConfigBtn" title="Hot-reload scenes, layouts &amp; DMX from config.json on disk">Reload Config</button>
+      <button class="tgl on" id="easterEggsBtn" title="Toggle Palette Party UI themes &amp; weather effects when all active layouts match a palette vibe">Palette Party: ON</button>
     </div>
+  </div>
+  <div class="section">
+    <h2>Config Backups</h2>
+    <div class="row2" style="flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px">
+      <input id="cfgBackupLabel" placeholder="Optional label (e.g. pre-gig)" style="min-width:190px;max-width:260px" />
+      <button class="btn primary" id="cfgBackupCreateBtn">+ Save Snapshot</button>
+      <button class="btn" id="cfgBackupRefreshBtn">Refresh</button>
+    </div>
+    <div id="cfgBackupList" class="status">Connect to LedFx to manage backups.</div>
   </div>
   <div class="section"><h2>Diagnostics</h2>
     <div class="row2"><span class="status" id="diagInfo">—</span><button class="btn" id="resync">Re-sync from LedFx</button></div>
@@ -1066,14 +1076,26 @@
 </main>
 
 <div class="toast" id="toast"></div>
+<div class="egg-toast" id="eggToast"></div>
+<div class="ui-modal-backdrop" id="uiModal" hidden>
+  <div class="ui-modal-box" role="dialog" aria-modal="true">
+    <div class="ui-modal-title" id="uiModalTitle">Confirm</div>
+    <div class="ui-modal-msg" id="uiModalMsg"></div>
+    <input type="text" class="ui-modal-in" id="uiModalIn" hidden />
+    <div class="ui-modal-actions">
+      <button type="button" class="btn" id="uiModalCancel">Cancel</button>
+      <button type="button" class="btn primary" id="uiModalOk">OK</button>
+    </div>
+  </div>
+</div>
 
-<script defer src="ledfx_control/core.js?v=sd44"></script>
+<script defer src="ledfx_control/core.js?v=sd67"></script>
 <script defer src="ledfx_control/scenes-virtuals.js?v=sd46"></script>
-<script defer src="ledfx_control/performance.js?v=sd48"></script>
+<script defer src="ledfx_control/performance.js?v=sd63"></script>
 <script defer src="ledfx_control/audio-eq.js?v=sd52"></script>
 <script defer src="ledfx_control/previews.js?v=sd46"></script>
-<script defer src="ledfx_control/hype-drop.js?v=sd50"></script>
-<script defer src="ledfx_control/scene-designer.js?v=sd52"></script>
-<script defer src="ledfx_control/dmx.js?v=sd46"></script>
+<script defer src="ledfx_control/hype-drop.js?v=sd54"></script>
+<script defer src="ledfx_control/scene-designer.js?v=sd58"></script>
+<script defer src="ledfx_control/dmx.js?v=sd50"></script>
 </body>
 </html>

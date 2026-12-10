@@ -89,8 +89,10 @@ function saveHypeState(){
 }
 
 function getHypeTier(hype){
+  if(hype <= 0) return { key: 'chill', label: '🧊 CHILLIN', cls: 'tier-chill', intMode: 'Soft', snap: 20 };
   if(hype < 35) return { key: 'chill', label: 'CHILL', cls: 'tier-chill', intMode: 'Soft', snap: 20 };
   if(hype < 75) return { key: 'groove', label: 'GROOVE', cls: 'tier-groove', intMode: 'Normal', snap: 55 };
+  if(hype >= 100) return { key: 'peak', label: '🔥 FULL SEND', cls: 'tier-peak', intMode: 'Peak', snap: 95 };
   return { key: 'peak', label: 'PEAK', cls: 'tier-peak', intMode: 'Peak', snap: 95 };
 }
 
@@ -1382,7 +1384,7 @@ $('#livePackSaveBtn')?.addEventListener('click', async () => {
 $('#livePackDelBtn')?.addEventListener('click', async () => {
   if(!editingPackId || editingPackId === '__new__') return;
   const nm = genrePacksCache[editingPackId]?.name || editingPackId;
-  if(!confirm(`Delete Genre Pack "${nm}"?`)) return;
+  if(!(await uiConfirm(`Delete Genre Pack "${nm}"?`, { title: 'Delete Genre Pack', okText: 'Delete', danger: true }))) return;
   try{
     const res = await api('/genre_packs', { method: 'DELETE', body: JSON.stringify({ id: editingPackId }) });
     genrePacksCache = res?.packs || {};
@@ -1398,7 +1400,7 @@ $('#livePackDelBtn')?.addEventListener('click', async () => {
   }
 });
 $('#livePackResetBtn')?.addEventListener('click', async () => {
-  if(!confirm('Restore the 4 built-in packs (House, DnB, Techno, Warehouse) to their defaults? Custom packs will be kept.')) return;
+  if(!(await uiConfirm('Restore the 4 built-in packs (House, DnB, Techno, Warehouse) to their defaults? Custom packs will be kept.', { title: 'Reset Default Packs', okText: 'Reset' }))) return;
   try{
     const res = await api('/genre_packs', { method: 'PUT', body: JSON.stringify({ action: 'reset_defaults' }) });
     genrePacksCache = res?.packs || genrePacksCache;
