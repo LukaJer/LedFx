@@ -1,0 +1,4 @@
+{"time": "2026-12-10T19:25:04.416477+01:00", "path": "scenes.beat-pulse.scene_group", "value": "Helix", "errors": ["scenes.beat-pulse.scene_group: Extra inputs are not permitted"]}
+{"time": "2026-12-10T19:25:04.416666+01:00", "path": "scenes.beat-pulse.scene_variant", "value": "I", "errors": ["scenes.beat-pulse.scene_variant: Extra inputs are not permitted"]}
+{"time": "2026-12-10T19:25:04.416770+01:00", "path": "scenes.beat-pulse-mirror.scene_group", "value": "Helix", "errors": ["scenes.beat-pulse-mirror.scene_group: Extra inputs are not permitted"]}
+{"time": "2026-12-10T19:25:04.416861+01:00", "path": "scenes.beat-pulse-mirror.scene_variant", "value": "II", "errors": ["scenes.beat-pulse-mirror.scene_variant: Extra inputs are not permitted"]}

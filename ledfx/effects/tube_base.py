@@ -124,9 +124,13 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
         out[half:] = out[half:, ::-1, ...]
         return out
 
+    def _should_mirror_sides(self) -> bool:
+        """Whether ``_render_grid`` should reverse the 4 sides on the second half of tubes."""
+        return bool(self.config.mirror)
+
     def _render_grid(self, intensity: np.ndarray) -> None:
         mirror_sides = (
-            self.config.mirror
+            self._should_mirror_sides()
             and self._n_tubes > 1
             and self._sides > 1
             and intensity.ndim == 3

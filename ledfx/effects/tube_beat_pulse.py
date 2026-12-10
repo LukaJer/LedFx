@@ -69,6 +69,26 @@ class TubeBeatPulseEffect(TubeEffectBase):
             False,
             description="Reverse travel direction on beat/onset transients",
         )
+        mirror_sides: bool = Field(
+            True,
+            description="Reverse tube sides on the second half when mirrored (on for vertical pillars, off for horizontal wings)",
+        )
+        audio_punch: CoercedFloat = Field(
+            0.65,
+            description="How strongly bass/beats widen and launch ring bursts",
+            ge=0.0,
+            le=1.0,
+        )
+        bg_layer: Literal["off", "counter_wave", "glow"] = Field(
+            "counter_wave",
+            description="Simple background layer blended with the main ring wave",
+        )
+        bg_intensity: CoercedFloat = Field(
+            0.35,
+            description="Brightness of the background layer",
+            ge=0.0,
+            le=1.0,
+        )
 
     config = TypedConfig(Config)
 
@@ -76,6 +96,12 @@ class TubeBeatPulseEffect(TubeEffectBase):
     def on_activate(self, pixel_count: int) -> None:
         super().on_activate(pixel_count)
         self._dir: float = 1.0
+        self._burst_pos: float = 2.0
+        self._burst_amp: float = 0.0
+        self._burst_cooldown: float = 0.0
+        self._bg_phase: float = 0.0
+        self._smooth_energy: float = 0.0
+        self._smooth_bg: float = 0.0
 
     @override
     def _tube_phase_offsets(self) -> np.ndarray:
@@ -94,17 +120,38 @@ class TubeBeatPulseEffect(TubeEffectBase):
         return super()._tube_phase_offsets()
 
     @override
+    def _should_mirror_sides(self) -> bool:
+        return bool(self.config.mirror) and bool(self.config.mirror_sides)
+
+    @override
     def render(self) -> None:
         dt = self._dt()
+        punch = float(self.config.audio_punch)
+        self._burst_cooldown = max(0.0, self._burst_cooldown - dt)
+
+        # Smooth audio envelopes (fast attack, gentle release) to prevent jitter
+        raw_energy = max(float(self._low), float(self._mid) * 0.7)
+        e_rate = 10.0 if raw_energy > self._smooth_energy else 3.8
+        self._smooth_energy += (raw_energy - self._smooth_energy) * min(
+            1.0, dt * e_rate
+        )
+        raw_bg = max(float(self._mid), float(self._high) * 0.75)
+        bg_rate = 6.0 if raw_bg > self._smooth_bg else 2.5
+        self._smooth_bg += (raw_bg - self._smooth_bg) * min(1.0, dt * bg_rate)
+
         if self._onset:
             self._onset = False
             if self.config.flip_on_beat:
                 self._dir *= -1.0
+            if punch > 0.01 and self._burst_cooldown <= 0.0:
+                self._burst_pos = 0.0
+                self._burst_amp = min(1.0, 0.5 + 0.5 * self._smooth_energy)
+                self._burst_cooldown = 0.22
 
         dir_sign = self._dir * (
             1.0 if self.config.direction == "outward" else -1.0
         )
-        boost = 1.0 + float(self.config.reactivity) * self._low * float(
+        boost = 1.0 + float(self.config.reactivity) * self._smooth_energy * float(
             self.config.beat_speed_boost
         )
         self._phase += dir_sign * dt * float(self.config.speed) * boost
@@ -126,15 +173,64 @@ class TubeBeatPulseEffect(TubeEffectBase):
             self.config.tube_phase_spread
         )
 
+        # Smooth sound-reactive ring width
+        base_pw = float(self.config.pulse_width)
+        dyn_pw = max(
+            0.35, base_pw * (1.0 + 0.35 * punch * (0.4 - self._smooth_energy))
+        )
+
         wave = 0.5 + 0.5 * np.cos(
             (coord * float(self.config.wave_count) - self._phase + tubes)
             * 2.0
             * np.pi
         )
-        shaped = wave ** float(self.config.pulse_width)
+        shaped = wave**dyn_pw
+
         floor = float(self.config.base_floor)
-        amp = floor + (1.0 - floor) * min(
-            1.0, max(self._low, self._mid) + 0.15
+        reactive_lvl = min(
+            1.0,
+            self._smooth_energy * (0.85 + 0.85 * float(self.config.reactivity))
+            + 0.12 * (1.0 - punch),
         )
+        amp = floor + (1.0 - floor) * reactive_lvl
         grid = np.broadcast_to(shaped * amp, self._grid.shape).copy()
+
+        # Beat-launched shockwave ring
+        if self._burst_amp > 0.01 and punch > 0.01:
+            self._burst_pos += dt * max(1.2, float(self.config.speed) * 1.5)
+            self._burst_amp *= max(0.0, 1.0 - dt * 2.6)
+            ring = np.exp(-((coord - self._burst_pos) / 0.2) ** 2)
+            grid = np.clip(
+                grid + ring * (self._burst_amp * punch * 0.75), 0.0, 1.0
+            )
+
+        # Simple smooth background layer
+        bg_mode = self.config.bg_layer
+        bg_int = float(self.config.bg_intensity)
+        if bg_mode != "off" and bg_int > 0.005:
+            bg_amp = bg_int * (0.25 + 0.75 * min(1.0, self._smooth_bg * 1.25))
+            self._bg_phase += (
+                -dir_sign * dt * max(0.2, float(self.config.speed) * 0.45)
+            )
+            if bg_mode == "counter_wave":
+                cwave = 0.5 + 0.5 * np.cos(
+                    (
+                        coord * max(0.5, float(self.config.wave_count))
+                        - self._bg_phase
+                        - tubes * 0.5
+                    )
+                    * 2.0
+                    * np.pi
+                )
+                bg_grid = (cwave ** max(0.8, base_pw * 1.15)) * bg_amp
+                grid = np.clip(
+                    np.maximum(grid, bg_grid) + bg_grid * 0.2, 0.0, 1.0
+                )
+            elif bg_mode == "glow":
+                breath = 0.6 + 0.4 * np.sin(
+                    self._bg_phase * 2.0 * np.pi + tubes
+                )
+                bed = (1.0 - 0.5 * coord) * breath * bg_amp
+                grid = np.clip(grid + bed * (1.0 - grid * 0.5), 0.0, 1.0)
+
         self._render_grid(grid)
