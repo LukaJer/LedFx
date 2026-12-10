@@ -353,6 +353,17 @@ class LayoutsEndpoint(RestEndpoint):
             return await self.validation_error(err)
 
         self._ledfx.config.layout_profiles[layout_id] = profile
+        if enabled is False:
+            other_enabled_virts: set[str] = set()
+            for other_id, other_prof in self._ledfx.config.layout_profiles.items():
+                if other_id != layout_id and other_prof.enabled:
+                    other_enabled_virts.update(other_prof.virtuals.keys())
+            for vid in profile.virtuals:
+                if vid in other_enabled_virts:
+                    continue
+                virt = self._ledfx.virtuals.get(vid)
+                if virt is not None and virt.active:
+                    virt.active = False
         if existing is None or bool(data.get("activate")):
             self._ledfx.config.active_layout_id = layout_id
         self._ledfx.config_store.request_save()

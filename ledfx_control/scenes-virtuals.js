@@ -70,6 +70,43 @@ function groupScenesByRoman(ids){
   }).sort((a, b) => a.displayName.localeCompare(b.displayName, undefined, { sensitivity: 'base', numeric: true }));
 }
 
+function sceneEffectGlyphSvg(effTypes){
+  const t = (effTypes || []).map(x => String(x || '').toLowerCase()).join(' ');
+  let inner = '';
+  if(/pulse|helix|ring|ripple/.test(t)){
+    inner = '<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="9 4"/>';
+  }else if(/flash|beat_flash|bar|piston/.test(t)){
+    inner = '<rect x="3" y="4" width="11" height="3.2" rx="1.5" fill="currentColor"/><rect x="9" y="10.4" width="12" height="3.2" rx="1.5" fill="currentColor"/><rect x="4" y="16.8" width="10" height="3.2" rx="1.5" fill="currentColor" opacity=".7"/>';
+  }else if(/monolith|shadow|solid|single|gradient|fade|wash/.test(t)){
+    inner = '<rect x="7" y="3" width="10" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 10h14M5 14.5h14" stroke="currentColor" stroke-width="2"/>';
+  }else if(/rain|matrix|melt|sparkle|twinkle|star/.test(t)){
+    inner = '<path d="M6 4v8M12 7v11M18 4v9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="6" cy="17" r="1.4" fill="currentColor"/><circle cx="18" cy="18" r="1.4" fill="currentColor"/>';
+  }else if(/strobe|hit|bolt/.test(t)){
+    inner = '<path d="M14 2L6 13h5l-1 9 8-11h-5l1-9z" fill="currentColor"/>';
+  }else{
+    inner = '<path d="M2 12c3-7 5-7 8 0s5 7 8 0 3-5 4-1" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>';
+  }
+  return `<svg class="scene-ico" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
+}
+
+function buildSceneCardVisuals(repScene, variants, chosenActive){
+  const activeEffs = Object.entries(repScene?.virtuals || {}).filter(([,eff]) => eff && eff.type);
+  const types = [...new Set(activeEffs.map(([,eff]) => eff.type))];
+  const cols = (typeof extractSceneColors === 'function' ? extractSceneColors(repScene) : null) || [];
+  const c1 = cols[0] || '';
+  const c2 = cols[1] || c1;
+  const styleAttr = c1 ? `style="--sc-c1:${escHtml(c1)};--sc-c2:${escHtml(c2)}"` : '';
+  const glyphHtml = sceneEffectGlyphSvg(types);
+  const pipsHtml = (variants && variants.length >= 2)
+    ? `<div class="scene-pips" aria-label="Variants">${variants.map(v => {
+        const on = v.id === chosenActive;
+        return `<span class="scene-pip ${on ? 'on' : ''}" data-var-id="${escHtml(v.id)}" title="${escHtml(v.label + ': ' + v.name)}"></span>`;
+      }).join('')}</div>`
+    : '';
+  return { styleAttr, glyphHtml, pipsHtml, types, activeEffs };
+}
+window.buildSceneCardVisuals = buildSceneCardVisuals;
+
 function getVariantCycle(scopeKey){
   if(!variantCycleState[scopeKey]){
     variantCycleState[scopeKey] = { on: false, div: '16b', rand: false, nextAt: 0, busy: false };
@@ -265,8 +302,9 @@ function renderScenes(){
   el.innerHTML = groups.map(g => {
     const repId = g.primaryId;
     const repScene = scenesCache[repId];
-    const activeEffs = Object.entries(repScene?.virtuals || {}).filter(([,eff]) => eff && eff.type);
-    const types = [...new Set(activeEffs.map(([,eff]) => eff.type))];
+    const vis = buildSceneCardVisuals(repScene, g.variants, chosenActive);
+    const activeEffs = vis.activeEffs;
+    const types = vis.types;
     const summary = types.length
       ? (types.length <= 2 ? types.join(' + ') : `${types[0]} +${types.length - 1}`) + ` · ${activeEffs.length}v`
       : 'no active effects';
@@ -283,11 +321,11 @@ function renderScenes(){
     const activePool = activeDeckId ? getDeckSceneCycle(activeDeckId).pool : sceneCycleSelected;
     const inPool = !activePool || g.variants.some(v => activePool.has(v.id));
     const groupIdsStr = g.variants.map(v => v.id).join(',');
-    const badgeHtml = g.variants.length >= 2 ? `<span class="var-badge" title="${g.variants.length} variants">${g.variants.length}&times;</span>` : '';
-    return `<button class="scene ${isCur?'cur':''}" data-id="${escHtml(repId)}" data-group-key="${escHtml(g.baseKey)}" data-group-ids="${escHtml(groupIdsStr)}" data-tags="${escHtml(g.allTags.join(','))}" data-fullname="${escHtml(g.displayName)}" title="${escHtml(tip)}">
-      <div class="scene-head"><span class="scene-name">${escHtml(g.displayName)}</span>${badgeHtml}<span class="cyc-pick ${inPool?'on':''}" data-scyc="${escHtml(repId)}" data-group-ids="${escHtml(groupIdsStr)}" title="Include in scene cycle">${inPool?'&#10003;':''}</span></div>
-      <div class="scene-meta">${escHtml(summary)}</div>
+    const tagTip = g.allTags.length ? `\nTags: ${g.allTags.join(', ')}` : '';
+    return `<button class="scene ${isCur?'cur':''}" ${vis.styleAttr} data-id="${escHtml(repId)}" data-group-key="${escHtml(g.baseKey)}" data-group-ids="${escHtml(groupIdsStr)}" data-tags="${escHtml(g.allTags.join(','))}" data-fullname="${escHtml(g.displayName)}" title="${escHtml(tip + tagTip)}">
+      <div class="scene-head"><span class="scene-name">${escHtml(g.displayName)}</span><span class="cyc-pick ${inPool?'on':''}" data-scyc="${escHtml(repId)}" data-group-ids="${escHtml(groupIdsStr)}" title="Include in scene cycle">${inPool?'&#10003;':''}</span></div>
       ${renderTagBadges(g.allTags)}
+      ${vis.pipsHtml}
       <div class="scene-strip">${strip}</div>
     </button>`;
   }).join('');
@@ -304,7 +342,8 @@ function renderScenes(){
     };
     b.addEventListener('click', e => {
       if(e.target.closest('.cyc-pick')) return;
-      const targetId = resolveTargetId();
+      const pip = e.target.closest('.scene-pip[data-var-id]');
+      const targetId = pip ? pip.dataset.varId : resolveTargetId();
       if(e.shiftKey && typeof queueDropScene === 'function'){
         queueDropScene(targetId, activeDeckId || '');
         return;
@@ -401,13 +440,17 @@ async function activateScene(id, deckId, opts){
   lastGroupVariant[`${targetDeck || '__main__'}::${actParsed.key}`] = id;
   if(!deckId || deckId === activeDeckId) syncSceneDisplay(id);
   const btnMatchesSid = b => b.dataset.id === id || (b.dataset.groupIds || '').split(',').includes(id);
-  document.querySelectorAll('#scenes .scene').forEach(b=>b.classList.toggle('cur', btnMatchesSid(b)));
+  const syncBtnActive = b => {
+    b.classList.toggle('cur', btnMatchesSid(b));
+    b.querySelectorAll('.scene-pip[data-var-id]').forEach(p => p.classList.toggle('on', p.dataset.varId === id));
+  };
+  document.querySelectorAll('#scenes .scene').forEach(syncBtnActive);
   document.querySelectorAll('.lprev-card').forEach(card=>{
     const cid = card.dataset.deck;
     const cardBtns = [...card.querySelectorAll('.lprev-scenes .scene')];
     const hasScene = cardBtns.some(btnMatchesSid);
     if(targetDeck ? cid === targetDeck : hasScene){
-      cardBtns.forEach(b=>b.classList.toggle('cur', btnMatchesSid(b)));
+      cardBtns.forEach(syncBtnActive);
       if(!targetDeck && cid){
         lastDeckScene[cid] = id;
         lastGroupVariant[`${cid}::${actParsed.key}`] = id;
@@ -507,7 +550,7 @@ $('#updateSceneBtn').addEventListener('click', async ()=>{
     return;
   }
   const sceneName = scenesCache[lastScene].name || lastScene;
-  if(!confirm(`Overwrite scene "${sceneName}" with current live effects?`)) return;
+  if(!(await uiConfirm(`Overwrite scene "${sceneName}" with current live effects?`, { title: 'Overwrite Scene', okText: 'Overwrite' }))) return;
   try{
     const existing = scenesCache[lastScene].virtuals || {};
     const hasTracked = Object.values(existing).some(e => e && (e.type || e.action === 'activate'));
@@ -1563,7 +1606,7 @@ function wireVirtualMappingBar(container, draftMap, onCloned){
     const orig = virtualsCache[vid];
     if(!orig){ toast('Virtual not loaded', true); return; }
     const origName = orig.config?.name || vid;
-    const newName = prompt(`New virtual name (cloned from "${origName}"):`, `${origName} Copy`);
+    const newName = await uiPrompt(`New virtual name (cloned from "${origName}"):`, `${origName} Copy`, { title: 'Clone Virtual', okText: 'Clone' });
     if(!newName || !newName.trim()) return;
     const cfgPatch = readVirtualMappingBar(container, vid);
     const newCfg = { ...(orig.config || {}), ...cfgPatch, name: newName.trim() };
@@ -1710,11 +1753,11 @@ async function saveEditedScene(asNew){
   try{
     if(asNew){
       const suggested = `${orig.name || editingSceneId} Custom`;
-      const newName = prompt('Save modified scene as:', suggested);
+      const newName = await uiPrompt('Save modified scene as:', suggested, { title: 'Save New Scene', okText: 'Save' });
       if(!newName || !newName.trim()) return;
       const cleanName = newName.trim();
       const dup = Object.values(scenesCache).find(sc => (sc?.name || '').toLowerCase() === cleanName.toLowerCase());
-      if(dup && !confirm(`A scene named "${dup.name}" already exists. Save anyway?`)) return;
+      if(dup && !(await uiConfirm(`A scene named "${dup.name}" already exists. Save anyway?`, { title: 'Duplicate Scene Name', okText: 'Save Anyway' }))) return;
       const res = await api('/scenes', {
         method: 'POST',
         body: JSON.stringify({
@@ -1728,7 +1771,7 @@ async function saveEditedScene(asNew){
       await loadScenes();
       if(newId) await activateScene(newId, activeDeckId);
     }else{
-      if(!confirm(`Overwrite scene "${orig.name || editingSceneId}"?`)) return;
+      if(!(await uiConfirm(`Overwrite scene "${orig.name || editingSceneId}"?`, { title: 'Overwrite Scene', okText: 'Overwrite' }))) return;
       await api('/scenes', {
         method: 'POST',
         body: JSON.stringify({ id: editingSceneId, virtuals: JSON.parse(JSON.stringify(mergedVirtuals)) }),

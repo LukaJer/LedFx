@@ -1,5 +1,9 @@
 # TODO
 
+## Next Up
+- [ ] **Palettes with Background (dedicated Background + ~4 Element color slots)** *(Medium)* — structure palettes with an explicit background color plus ~4 distinct element/accent colors so effects map cleanly across layers
+- [ ] **Better Scene Cards & Hover Preview** *(Low for cached snapshot thumbnails · Low–Medium for simulated JS mini-canvas · Medium–High for true backend-rendered preview)* — make scene cards visually distinct while staying minimalist, plus a floating mini-preview popover on hover without disturbing live LEDs
+
 ## Bugs & Quick Fixes
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
 
@@ -7,7 +11,6 @@
 - [ ] **Improve Master Energy bar layout (`#hypeSec`)** *(Low)* — tighten and rebalance the Master Energy bar layout (header, slider, parameter/action toggles, Break/Drop controls)
 - [ ] **Live Mode toggle (hide setup/design tabs during a gig) (tbd)** *(Low)* — one-click Live Mode toggle that hides setup tabs (`Scene Designer`, `Palette Lab`, `Layouts`, `Tubes`, `DMX`, `Settings`) and keeps only `Main`, active layout decks, `Live Settings`, and `EQ & Spectrum`
 - [ ] **Improve Vibe Macros** *(Low)*
-- [ ] **Improve Palettes (dedicated Background + ~4 Element color slots)** *(Medium)* — structure palettes with an explicit background color plus ~4 distinct element/accent colors so effects map cleanly across layers
 - [ ] **Check Target & Hit controls** *(Low · needs hardware verification)* — Hold-to-FX pads & active-virtual filtering implemented; hardware verification still open
 - [ ] **Add Gradient Editor to Palette Lab tab** *(Medium)* — bring the interactive multi-stop gradient editor into `#pane-lab` to edit/save custom gradients
 - [ ] **Sync Hits toggle & Master Hits control** *(Medium)* — add a Master Hits strip and a per-layout option to tie layout hits to Master Hits

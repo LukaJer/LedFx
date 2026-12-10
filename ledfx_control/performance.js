@@ -1779,11 +1779,11 @@ function renderMacros(){
     renderMacros();
   }));
 }
-$('#macroSaveBtn')?.addEventListener('click', () => {
+$('#macroSaveBtn')?.addEventListener('click', async () => {
   const palName = curPalette?.name || PALETTES[0]?.name || 'Warm Amber';
   const sp = Number($('#speedSlider').value) / 100;
   const se = Number($('#sensSlider').value) / 100;
-  const name = prompt('Name for this Vibe Macro:', `${palName} ${Math.round(sp*100)}%`);
+  const name = await uiPrompt('Name for this Vibe Macro:', `${palName} ${Math.round(sp*100)}%`, { title: 'Save Vibe Macro', okText: 'Save' });
   if(!name || !name.trim()) return;
   MACROS.push({ n: name.trim(), pal: palName, sp, se });
   saveMacros();
@@ -1800,6 +1800,9 @@ $('#macroResetBtn')?.addEventListener('click', () => {
 });
 // palette lab + color cycler
 const DEFAULT_PALETTES = PALETTES.map(p => ({ ...p, colors: [...p.colors] }));
+function sortPalettes(){
+  PALETTES.sort((a, b) => String(a?.name || '').localeCompare(String(b?.name || ''), undefined, { sensitivity: 'base', numeric: true }));
+}
 (function initPalettes(){
   let deleted = new Set();
   try{ deleted = new Set(JSON.parse(localStorage.getItem('ledfx_deleted_palettes') || '[]')); }catch(e){}
@@ -1809,6 +1812,7 @@ const DEFAULT_PALETTES = PALETTES.map(p => ({ ...p, colors: [...p.colors] }));
   try{
     JSON.parse(localStorage.getItem('ledfx_custom_palettes') || '[]').forEach(p => PALETTES.push({ ...p, _custom: true }));
   }catch(e){}
+  sortPalettes();
 })();
 
 let labBaseColors = ['#3a0f02','#c2410c','#f0a336','#ffe08a'];
@@ -2324,10 +2328,10 @@ function renderLabSavedPalettes(){
   }));
 }
 
-function deletePaletteAt(idx){
+async function deletePaletteAt(idx){
   const p = PALETTES[idx];
   if(!p) return;
-  if(!confirm(`Delete palette "${p.name}"?`)) return;
+  if(!(await uiConfirm(`Delete palette "${p.name}"?`, { title: 'Delete Palette', okText: 'Delete', danger: true }))) return;
   PALETTES.splice(idx, 1);
   palCycleSelected?.delete(p.name);
   for(const dc of Object.values(deckCycleState)) dc?.pool?.delete(p.name);
@@ -2365,6 +2369,7 @@ $('#labRestoreDefaultsBtn')?.addEventListener('click', () => {
       palCycleSelected?.add(dp.name);
     }
   }
+  sortPalettes();
   savePalCyclePool();
   multiPreviewKey = '';
   renderPalettes(); renderMacros(); renderLabSavedPalettes(); syncPalCycleUI();
@@ -2375,7 +2380,8 @@ $('#labRestoreDefaultsBtn')?.addEventListener('click', () => {
 $('#labSave').addEventListener('click', () => {
   const p = { ...buildLabPaletteObj(), _custom: true };
   PALETTES.push(p); palCycleSelected.add(p.name); savePalCyclePool();
-  labSelectedIdx = PALETTES.length - 1;
+  sortPalettes();
+  labSelectedIdx = PALETTES.indexOf(p);
   multiPreviewKey = '';
   renderPalettes(); renderMacros(); renderLabSavedPalettes(); syncPalCycleUI();
   if(typeof scheduleTubePreview === 'function') scheduleTubePreview();

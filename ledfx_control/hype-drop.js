@@ -472,6 +472,8 @@ async function restoreVirtualSnapshot(restoreMap){
     .filter(([, saved]) => saved && Object.keys(saved).length)
     .map(([id, saved]) => ({ id, patch: saved }));
   await sendVirtualUpdates(updates);
+  if(typeof loadVirtuals === 'function') await loadVirtuals().catch(() => {});
+  if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
 }
 
 // ---- Full Virtual Effect Snapshot & Per-Layout Break/Drop/Hit Scene Mapping ----
@@ -510,15 +512,25 @@ async function restoreFullVirtualEffects(snap){
   if(!snap) return;
   const jobs = Object.entries(snap).map(([id, s]) => {
     if(s.active && s.type){
+      const rawCfg = s.config || {};
+      const props = effectsSchema[s.type]?.schema?.properties;
+      const cleanCfg = {};
+      for(const [k, v] of Object.entries(rawCfg)){
+        if(v === undefined || v === null) continue;
+        if(props && !Object.prototype.hasOwnProperty.call(props, k)) continue;
+        cleanCfg[k] = v;
+      }
       return api(`/virtuals/${id}/effects`, {
         method: 'POST',
-        body: JSON.stringify({ type: s.type, config: s.config || {} }),
+        body: JSON.stringify({ type: s.type, config: cleanCfg }),
       }).then(() => {
         if(virtualsCache[id]){
           virtualsCache[id].active = true;
-          virtualsCache[id].effect = { type: s.type, config: s.config || {} };
+          virtualsCache[id].effect = { type: s.type, config: cleanCfg };
         }
-      }).catch(() => {});
+      }).catch(err => {
+        console.warn('restoreFullVirtualEffects failed for', id, err);
+      });
     }
     // Stop any virtual that wasn't active before the momentary scene fired
     return api(`/virtuals/${id}/effects`, { method: 'DELETE' }).then(() => {
@@ -758,6 +770,8 @@ if(breakBtnEl){
   breakBtnEl.addEventListener('pointerup', releaseBreak);
   breakBtnEl.addEventListener('pointercancel', releaseBreak);
   breakBtnEl.addEventListener('pointerleave', releaseBreak);
+  window.addEventListener('pointerup', releaseBreak);
+  window.addEventListener('blur', releaseBreak);
 }
 
 const dropBtnEl = $('#energyDropBtn');

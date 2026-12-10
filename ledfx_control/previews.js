@@ -235,7 +235,10 @@ function drawTubePreview(){
           ? zGroups.map(g => {
               const sid = g.primaryId;
               const s = scenesCache[sid];
-              const activeEffs = Object.entries(s?.virtuals || {}).filter(([,eff]) => eff && eff.type);
+              const vis = typeof buildSceneCardVisuals === 'function'
+                ? buildSceneCardVisuals(s, g.variants, chosenActive)
+                : { styleAttr: '', glyphHtml: '', pipsHtml: '', activeEffs: Object.entries(s?.virtuals || {}).filter(([,eff]) => eff && eff.type) };
+              const activeEffs = vis.activeEffs;
               const segStyles = [...new Set(activeEffs.map(([,eff]) => sceneSegmentStyle(eff)))];
               const strip = segStyles.length ? segStyles.map(st => `<span style="${st}"></span>`).join('') : '<span style="background:var(--panel2);opacity:.4"></span>';
               const isCur = g.variants.some(v => v.id === chosenActive);
@@ -243,11 +246,11 @@ function drawTubePreview(){
               const hide = !!(activeTag && !g.allTags.includes(activeTag)) || !!(orientOn && !orientOk);
               const inPool = !scyc.pool || g.variants.some(v => scyc.pool.has(v.id));
               const groupIdsStr = g.variants.map(v => v.id).join(',');
-              const badgeHtml = g.variants.length >= 2 ? `<span class="var-badge" title="${g.variants.length} variants">${g.variants.length}&times;</span>` : '';
-              const tip = g.variants.length > 1
+              const tagTip = g.allTags.length ? `\nTags: ${g.allTags.join(', ')}` : '';
+              const tip = (g.variants.length > 1
                 ? g.variants.map(v => `${v.label}: ${v.name}`).join('\n')
-                : g.displayName;
-              return `<button class="scene ${isCur?'cur':''}" data-id="${escHtml(sid)}" data-group-key="${escHtml(g.baseKey)}" data-group-ids="${escHtml(groupIdsStr)}" data-tags="${escHtml(g.allTags.join(','))}" data-orient-ok="${orientOk?'1':'0'}" data-fullname="${escHtml(g.displayName)}" title="${escHtml(tip)}" ${hide?'hidden':''}><div class="scene-head"><span class="scene-name">${escHtml(g.displayName)}</span>${badgeHtml}<span class="cyc-pick ${inPool?'on':''}" data-scyc="${escHtml(sid)}" data-group-ids="${escHtml(groupIdsStr)}" title="Include in scene cycle">${inPool?'&#10003;':''}</span></div>${renderTagBadges(g.allTags)}<div class="scene-strip">${strip}</div></button>`;
+                : g.displayName) + tagTip;
+              return `<button class="scene ${isCur?'cur':''}" ${vis.styleAttr} data-id="${escHtml(sid)}" data-group-key="${escHtml(g.baseKey)}" data-group-ids="${escHtml(groupIdsStr)}" data-tags="${escHtml(g.allTags.join(','))}" data-orient-ok="${orientOk?'1':'0'}" data-fullname="${escHtml(g.displayName)}" title="${escHtml(tip)}" ${hide?'hidden':''}><div class="scene-head"><span class="scene-name">${escHtml(g.displayName)}</span><span class="cyc-pick ${inPool?'on':''}" data-scyc="${escHtml(sid)}" data-group-ids="${escHtml(groupIdsStr)}" title="Include in scene cycle">${inPool?'&#10003;':''}</span></div>${renderTagBadges(g.allTags)}${vis.pipsHtml}<div class="scene-strip">${strip}</div></button>`;
             }).join('')
           : '<span class="status">No scenes for this layout</span>';
         const dc = getDeckCycle(id);
@@ -428,7 +431,8 @@ function drawTubePreview(){
           btn.addEventListener('click', e => {
             e.stopPropagation();
             if(e.target.closest('.cyc-pick')) return;
-            const targetId = resolveTargetId();
+            const pip = e.target.closest('.scene-pip[data-var-id]');
+            const targetId = pip ? pip.dataset.varId : resolveTargetId();
             if(e.shiftKey && typeof queueDropScene === 'function'){
               queueDropScene(targetId, deckId);
               return;

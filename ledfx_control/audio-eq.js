@@ -1530,7 +1530,7 @@ $('#virtGroupSel')?.addEventListener('change', e => {
 });
 
 $('#newVirtBtn')?.addEventListener('click', async () => {
-  const name = (prompt('New virtual name:', '') || '').trim();
+  const name = ((await uiPrompt('New virtual name:', '', { title: 'New Virtual', okText: 'Create' })) || '').trim();
   if(!name) return;
   try{
     const res = await api('/virtuals', {method:'POST', body: JSON.stringify({config:{name}})});
@@ -1548,7 +1548,7 @@ $('#delVirtBtn')?.addEventListener('click', async () => {
   const vid = $('#arrVirtSel')?.value;
   if(!vid || !virtualsCache[vid]) return;
   const vName = virtualsCache[vid]?.config?.name || vid;
-  if(!confirm(`Delete virtual "${vName}" (${vid})?`)) return;
+  if(!(await uiConfirm(`Delete virtual "${vName}" (${vid})?`, { title: 'Delete Virtual', okText: 'Delete', danger: true }))) return;
   try{
     await api(`/virtuals/${vid}`, {method:'DELETE'});
     toast(`Deleted virtual "${vName}"`);

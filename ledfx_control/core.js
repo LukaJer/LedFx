@@ -642,7 +642,7 @@ async function editSceneTags(sid){
   const s = scenesCache[sid];
   if(!s) return;
   const cur = getSceneTags(s).join(', ');
-  const input = prompt(`Edit tags for "${s.name || sid}" (comma-separated, e.g. chill, house, dynamic, trippy):`, cur);
+  const input = await uiPrompt(`Edit tags for "${s.name || sid}" (comma-separated, e.g. chill, house, dynamic, trippy):`, cur, { title: 'Edit Scene Tags', okText: 'Save' });
   if(input === null) return;
   const cleaned = [...new Set(input.split(',').map(t => t.trim().toLowerCase()).filter(Boolean))].join(',');
   try{
