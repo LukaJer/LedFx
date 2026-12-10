@@ -9,7 +9,8 @@
 - [ ] **improve Vibe/Genre settings (Ambient, any maybe mood presets for selected palettes)**
 - [ ] **lower energy should bring min more ambient light (e.g. higher background brightness, lower beat pulse)**
 - [ ] **rework scene energies vs tags (e.g. seperate boxes for different energies/moods) or have a similar selection as mood palettes**
-- [ ] effect idea: base canon: fires three rings from the tube sides which fly torward the middle on each beat or so**
+- [ ] **effect idea: base canon: fires three rings from the tube sides which fly torward the middle on each beat or so**
+- [ ] **add notes/thoughts.md** so that the todo doesn't get spammed
 
 ## Bugs & Quick Fixes
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
