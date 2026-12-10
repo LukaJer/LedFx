@@ -1280,9 +1280,10 @@ class AudioAnalysisSource(AudioInputSource):
         # pitch, tempo, onset
         self._tempo = aubio.tempo(self._config.tempo_method, *fft_params)
         self._tempo_lpf = self._make_lowpass_biquad(160.0, MIC_RATE)
-        self._bpm_history: deque[float] = deque(maxlen=12)
+        self._bpm_history: deque[float] = deque(maxlen=24)
         self._stable_bpm: float | None = None
         self._bpm_last_sample_ts: float = 0.0
+        self._bpm_outlier_count: int = 0
         self._onset = aubio.onset(self._config.onset_method, *fft_params)
         self._pitch = aubio.pitch(self._config.pitch_method, *fft_params)
         self._pitch.set_unit("midi")
@@ -1471,13 +1472,25 @@ class AudioAnalysisSource(AudioInputSource):
             _LOGGER.warning("%s", e)
             return False
 
+    def _effective_bpm(self) -> float:
+        """Return active controller BPM if set, else smoothed auto-detected BPM (or 0.0)."""
+        cfg_bpm = float(getattr(self._config, "active_bpm", 0.0) or 0.0)
+        if 30.0 <= cfg_bpm <= 300.0:
+            return cfg_bpm
+        if self._stable_bpm is not None and 30.0 <= self._stable_bpm <= 300.0:
+            return float(self._stable_bpm)
+        return 0.0
+
     def detected_bpm(self) -> float | None:
-        """Return a confidence-gated, octave-normalized, smoothed BPM."""
+        """Return a confidence-gated, octave-normalized, time-averaged BPM."""
         tempo = getattr(self, "_tempo", None)
         if tempo is None:
             return None
         vol = self.volume(filtered=True)
         if vol is None or vol <= self._config.min_volume:
+            return self._stable_bpm
+        # Freeze Auto BPM updates during breakdowns or when bass is absent
+        if getattr(self, "_breakdown_hold", False) or not self.bass_present():
             return self._stable_bpm
         now = time.monotonic()
         if now - self._bpm_last_sample_ts < 0.25:
@@ -1509,6 +1522,15 @@ class AudioAnalysisSource(AudioInputSource):
                 and abs(val * 2.0 - self._stable_bpm) < 0.06 * self._stable_bpm
             ):
                 val *= 2.0
+            # Reject sudden >10% jumps unless sustained for 4+ consecutive readings
+            if abs(val - self._stable_bpm) > 0.10 * self._stable_bpm:
+                self._bpm_outlier_count += 1
+                if self._bpm_outlier_count < 4:
+                    return self._stable_bpm
+                self._bpm_outlier_count = 0
+                self._bpm_history.clear()
+            else:
+                self._bpm_outlier_count = 0
 
         self._bpm_history.append(val)
         if len(self._bpm_history) < 3 and self._stable_bpm is None:
@@ -1518,17 +1540,15 @@ class AudioAnalysisSource(AudioInputSource):
             self._stable_bpm = round(med, 1)
         elif abs(med - self._stable_bpm) >= 0.4:
             self._stable_bpm = round(
-                self._stable_bpm + 0.5 * (med - self._stable_bpm), 1
+                self._stable_bpm + 0.25 * (med - self._stable_bpm), 1
             )
         return self._stable_bpm
 
     @cache  # noqa: B019
     def volume_beat_now(self):
         """
-        Returns True if a beat is expected now based on volume of the beat freq region
-        This algorithm is a bit weird, but works quite nicely.
-        I've tried my best to optimise it from the original
-        implementation in systematic_leds
+        Returns True if a beat is expected now based on volume of the beat freq region.
+        Couples rolling baseline window & refractory lockout to active BPM when available.
         """
 
         time_now = time.time()
@@ -1541,10 +1561,26 @@ class AudioAnalysisSource(AudioInputSource):
         beat_power = np.sum(melbank)
         melbank_max = np.max(melbank)
 
+        # Scale rolling baseline window to ~1 beat when BPM is known (clamped 0.2s..1.0s)
+        eff_bpm = self._effective_bpm()
+        if eff_bpm > 0.0:
+            beat_sec = 60.0 / eff_bpm
+            target_len = max(
+                int(self._config.sample_rate * 0.2),
+                min(int(self._config.sample_rate * 1.0), int(round(self._config.sample_rate * beat_sec))),
+            )
+        else:
+            beat_sec = 0.0
+            target_len = int(self._config.sample_rate * 0.2)
+        if target_len != self.beat_power_history_len:
+            self.beat_power_history_len = target_len
+            self.beat_power_history = deque(self.beat_power_history, maxlen=target_len)
+
         # calculates the % difference of the first value of the channel to the average for the channel
-        if sum(self.beat_power_history) > 0:
+        hist_sum = sum(self.beat_power_history)
+        if hist_sum > 0:
             difference = (
-                beat_power * self.beat_power_history_len / sum(self.beat_power_history)
+                beat_power * len(self.beat_power_history) / hist_sum
                 - 1
             )
         else:
@@ -1561,10 +1597,15 @@ class AudioAnalysisSource(AudioInputSource):
             if vol is None or vol <= self._config.min_volume or not has_real_bass:
                 return False
 
+        lockout_pct = float(getattr(self._config, "beat_lockout_pct", 65.0))
+        min_gap = self.beat_min_time_since
+        if eff_bpm > 0.0 and lockout_pct > 0.0:
+            min_gap = max(min_gap, beat_sec * (lockout_pct / 100.0))
+
         if (
             difference >= self.beat_min_percent_diff
             and melbank_max >= beat_thresh
-            and time_now - self.beat_prev_time > self.beat_min_time_since
+            and time_now - self.beat_prev_time > min_gap
         ):
             self.beat_prev_time = time_now
             with self._get_energy_lock():

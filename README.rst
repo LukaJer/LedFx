@@ -57,12 +57,13 @@ What's Inside
 1. Live DJ Controller (``ledfx-control.html`` + ``ledfx_control/``)
 ------------------------------------------------------------------
 
-- **Master Hype & Drop HUD:** Global intensity dial with **Chill / Groove / Peak** snaps, opt-in **Scale Bri**, **Filter Cycler**, **Cue on Drop**, **Drop Flash**, and a live **Energy** state badge (``BREAKDOWN`` / ``NORMAL`` / ``BUILD`` / ``DROP``).
-- **Multi-Layout Decks:** Active layouts render side-by-side on **Main** with live **Sim View / Real View** tube previews (including active oneshot flash overlays), per-layout brightness, scene tag & orientation pills (``Vert Fit`` / ``Horiz Fit``), **Scene Variants** cycling, **Scene & Palette Cyclers**, **Vibe Macros**, and **Hold-to-FX Pads**.
-- **Scene Designer:** Layout-scoped multi-virtual composer with live preview, tube coverage bar, effect & palette pickers, scene-specific virtual mapping overrides, collapsible **Scene Notes**, **Hide from Live**, and automatic reverse-mapping back to parent templates.
-- **Palette Lab:** Interactive palette & 3-band role editor with HSL shift, reverse/rotate, and built-in palette restore.
-- **EQ & Spectrum:** High-DPI log-frequency analyzer with draggable **Min Freq / Bass / Mid / High** zone dividers, live **AGC / Mel / Vol** readouts, and 5-band audio EQ.
-- **Layouts & Virtuals:** Saved Layouts Overview with ``+ New Layout``, inheritance from parent templates (auto-naming ``Pair I``, ``Pair II``, ...), **Graphical Stage Grid** with **Flip X / Flip Y** & LED-0 start markers, plus **Virtuals & Tubes** with **Tube Arranger**.
+- **Unified Header FX Bar:** Full-width live spectrum, **BPM** (Tap default / Auto toggle), Master **Blackout / Whiteout**, live **Energy** state badge (``BREAKDOWN`` / ``NORMAL`` / ``BUILD`` / ``DROP``), momentary **SMOKE** + **Auto-Puff**, and **DMX STROBE**.
+- **Master Energy & Drop HUD:** Global intensity dial with **Chill / Groove / Peak** snaps, 5 parameter toggles (**Speed**, **Sens**, **Decay**, **Bri**, **Elements**), momentary/latchable **Break** strip-back, momentary **Drop** + **Scene Queue** (Shift+click / right-click), **Filter Cycler**, **Cue on Drop**, **Drop Flash**, and **Auto Break/Drop**.
+- **Multi-Layout Decks:** Active layouts render side-by-side on **Main** with live **Sim View / Real View** tube & DMX spotlight previews (including active oneshot flash overlays), per-layout brightness, scene tag & orientation pills (``Vert Fit`` / ``Horiz Fit``), **Scene Variants** re-click cycling (``I → II → III → I``), **Keep Palette** live-color preservation, **Palette Moods** (mood palettes on top + collapsible Other Palettes + ``↻ Shift``), **Scene & Palette Cyclers**, **Vibe Macros**, and **Hold-to-FX Pads** (including per-layout **Hit Scene**).
+- **Live Settings:** Unified **Genre / Vibe Packs** (``House``, ``DnB``, ``Techno``, ``Warehouse`` + custom packs with 3-point ``min``/``mid``/``max`` Energy Range sliders and Mood Palette pools), **Smoke Machine** Auto-Puff, **DMX Strobe** target/rate/dimmer, and per-layout **Break / Drop / Hit Scene** mapping with **Auto Breakdown / Auto Drop** triggers.
+- **Scene Designer & Palette Lab:** Layout-scoped multi-virtual composer with live preview, tube coverage bar, effect & palette pickers, scene-specific virtual mapping overrides, collapsible **Scene Notes**, **Hide from Live**, automatic reverse-mapping back to parent templates, plus **Palette Lab** for HSL shift, reverse/rotate, and built-in palette restore.
+- **EQ & Spectrum:** High-DPI log-frequency analyzer with draggable **Min Freq / Bass / Mid / High** zone dividers, stationary **THR** beat threshold line, **Beat Gate & Timing** (``Beat + Bass`` vs ``Bass Only`` with live ``GATE ACTIVE`` / ``GATE OPEN`` / ``GATE OFF`` indicator), live **AGC / Mel / Vol** readouts, and 5-band audio EQ.
+- **Dedicated Tubes, DMX, Layouts & Settings Tabs:** Separate **Tubes** tab (``Tube Virtuals | Physical Tubes`` with **Tube Arranger**), **DMX** tab (``Patched Devices | DMX Virtuals | Device Types`` with interactive **DMX Address Map**), **Layouts** tab (inheritance from parent templates, **Graphical Stage Grid** with **Flip X / Flip Y**), and combined **Settings** tab (Connection, Sim View, **Reload Config**, Diagnostics).
 
 Keyboard Shortcuts
 ^^^^^^^^^^^^^^^^^^
@@ -83,7 +84,7 @@ Keyboard Shortcuts
 2. Tube-Native Effects (``ledfx/effects/tube_*.py``)
 ----------------------------------------------------
 
-18 custom effects tailored to ``4 × 9`` RGBW tubes, with breakdown damping, drop accents, and symmetric multi-tube mirroring via ``TubeEffectBase``:
+23 custom effects tailored to ``4 × 9`` RGBW tubes, with breakdown damping, drop accents, and symmetric multi-tube mirroring via ``TubeEffectBase``:
 
 .. list-table::
    :widths: 24 76
@@ -94,22 +95,29 @@ Keyboard Shortcuts
    * - **Beat & Flash**
      - ``tube_beat_flash``, ``tube_kick_strobe``, ``tube_beat_pulse``, ``tube_ring_beat``, ``tube_solid_beat``, ``tube_gate``
    * - **Spatial & 2D**
-     - ``tube_band_play``, ``tube_split_vu``, ``tube_piston``, ``tube_helix``, ``tube_strobe_helix``, ``tube_vortex``, ``tube_lighthouse``
-   * - **Flow & Motion**
-     - ``tube_tiktok``, ``tube_tide``, ``tube_echo``, ``tube_halo``, ``tube_wave``
+     - ``tube_band_play``, ``tube_split_vu``, ``tube_piston``, ``tube_helix``, ``tube_strobe_helix``, ``tube_vortex``, ``tube_lighthouse``, ``tube_monolith_shadow``
+   * - **Flow & Atmospheric**
+     - ``tube_tiktok``, ``tube_tide``, ``tube_echo``, ``tube_halo``, ``tube_wave``, ``tube_amp_glow``, ``tube_break_relay``, ``tube_fluorescent``, ``tube_reese_swell``
 
-3. Zero-Latency Audio Engine, 5-Band EQ & Drop Detector
--------------------------------------------------------
+3. Zero-Latency Audio Engine, 5-Band EQ, Beat Gate & Drop Detector
+------------------------------------------------------------------
 
 - **5-Band FFT EQ (``ledfx/effects/audio.py``):** Zero-latency frequency-domain EQ (``60 Hz``, ``250 Hz``, ``1 kHz``, ``4 kHz``, ``12 kHz``, ``-24`` to ``+24 dB``) applied in ``pre_process_audio()`` before melbank & beat detection, alongside ``input_gain``, ``autogain``, ``autogain_target``, and ``autogain_speed``.
-- **Custom Beat Band & BPM:** ``beat_min_freq`` / ``beat_max_freq`` drive ``volume_beat_now()`` and ``beat_power()``, paired with 160 Hz biquad LPF BPM detection (with **Tap** default in ``/control``).
-- **Drop & Breakdown Detector:** Envelope tracker freezes autogain during sustained breakdowns (``_breakdown_hold``) and streams live telemetry (``agc_gain``, ``mel_gain``, ``volume``, ``energy_state``, ``drop_now``, ``bass_ratio``) over ``GraphUpdateEvent``.
+- **Custom Beat Band, Bass Gate & BPM:** ``beat_min_freq`` / ``beat_max_freq`` and ``beat_threshold`` drive ``volume_beat_now()`` and ``beat_power()``, with ``beat_bass_gate`` / ``beat_gate_target`` (``Beat + Bass`` vs ``Bass Only``) damping quiet breakdowns, paired with 160 Hz biquad LPF BPM detection (with **Tap** default in ``/control``).
+- **Drop & Breakdown Detector:** Envelope tracker freezes autogain during sustained breakdowns (``_breakdown_hold``) and streams live telemetry (``agc_gain``, ``mel_gain``, ``volume``, ``energy_state``, ``drop_now``, ``bass_ratio``, ``bass_gate_active``) over ``GraphUpdateEvent``.
 
-4. Physical Layout Profiles & Template Inheritance (``/api/layouts``)
----------------------------------------------------------------------
+4. USB-to-DMX512 Universe & Fixture Patcher (``/api/dmx``)
+----------------------------------------------------------
+
+- **Shared 512-Channel Universe (``ledfx/dmx_universe.py``, ``ledfx/devices/dmx_usb.py``):** Supports ``sim`` (no hardware), ``enttec_pro``, and ``open_dmx`` (FTDI RS-485) over ``pyserial``.
+- **Fixture Templates & Instances (``ledfx/api/dmx.py``):** Reusable **Parent Fixture Templates** (``r``/``g``/``b``/``w``/``dimmer``/``strobe``/``smoke``/``const:<N>``, multi-zone ``pixel_count``) cloned into patched **Fixture Instances** with auto-created ``dmx_usb`` devices/virtuals, multi-fixture ``group_virtual`` stitching, and kind-wide ``smoke``/``strobe`` triggers.
+
+5. Physical Layout Profiles & Genre Packs (``/api/layouts``, ``/api/genre_packs``)
+----------------------------------------------------------------------------------
 
 - **Layout Profiles (``ledfx/api/layouts.py``):** Stored in ``config/config.json`` with ``devices``, ``virtuals``, ``grid_cells``, ``scene_tag``, and ``orientation`` (``vertical`` / ``horizontal``).
 - **Template Inheritance:** Child layouts (e.g. ``Pair I``, ``Pair II``) inherit scenes from a parent template (``Pair``) via ``role_map`` and optional ``provision_from_parent`` virtual auto-creation—activating/editing scenes on the template updates every derived pair automatically.
+- **Unified Genre / Vibe Packs (``ledfx/api/genre_packs.py``):** Persisted ``GenrePack`` profiles (``House``, ``DnB``, ``Techno``, ``Warehouse`` + user packs) driving 3-point Master Energy curves and Mood Palette grouping/cycling.
 - **Device Auto-Reconnect Toggle:** ``auto_reconnect_devices`` in ``LedFxConfig`` paired with manual ``POST /api/devices/{id}`` reconnects and thread-safe device/audio locking.
 
 ----

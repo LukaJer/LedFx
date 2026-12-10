@@ -224,6 +224,18 @@ class AudioAnalysisConfig(LedFxModel):
         "beat_and_bass",
         description="Whether the bass gate dampens both beat and bass power or only bass power",
     )
+    active_bpm: CoercedFloat = Field(
+        0.0,
+        ge=0.0,
+        le=300.0,
+        description="Active BPM synced from controller (0 = fall back to auto-detected BPM)",
+    )
+    beat_lockout_pct: CoercedFloat = Field(
+        65.0,
+        ge=0.0,
+        le=85.0,
+        description="Minimum refractory cooldown after a beat trigger as a percentage of one beat (0 = off)",
+    )
 
 
 # Frozen: LedFxConfig and the live audio/melbank objects share these instances,

@@ -1550,6 +1550,17 @@ $('#lockBtn').addEventListener('click',e=>{ S.lock=!S.lock; e.target.classList.t
 $('#apBtn').addEventListener('click',()=>{ toggleSceneCycle(); });
 // tap & auto tempo
 let autoBpm = false;
+let _bpmSyncT = null, _lastSyncedBpm = -1;
+function syncActiveBpmToBackend(){
+  const val = (typeof bpm === 'number' && bpm >= 30 && bpm <= 300) ? bpm : 0;
+  if(val === _lastSyncedBpm) return;
+  clearTimeout(_bpmSyncT);
+  _bpmSyncT = setTimeout(() => {
+    _lastSyncedBpm = val;
+    api('/config', {method:'PUT', body:JSON.stringify({audio:{active_bpm: val}})}).catch(()=>{});
+    if(typeof syncEqUI === 'function') syncEqUI();
+  }, 250);
+}
 function syncBpmModeUI(){
   const b = $('#autoBpmBtn');
   if(b){
@@ -1564,12 +1575,19 @@ function tapBpm(){
     const raw = Math.round(60000/((taps[taps.length-1]-taps[0])/(taps.length-1)));
     bpm = Math.max(30, Math.min(240, raw));
     updateStatus();
+    syncActiveBpmToBackend();
   }
 }
 $('#autoBpmBtn')?.addEventListener('click', e => {
   e.stopPropagation();
   autoBpm = !autoBpm;
   syncBpmModeUI();
+  if(autoBpm){
+    _lastSyncedBpm = -1;
+    api('/config', {method:'PUT', body:JSON.stringify({audio:{active_bpm: 0}})}).catch(()=>{});
+  } else {
+    syncActiveBpmToBackend();
+  }
   toast(autoBpm ? 'Auto BPM ON' : 'Manual Tap BPM');
 });
 $('#autoBpmBtn')?.addEventListener('keydown', e => { e.stopPropagation(); });
@@ -1594,6 +1612,7 @@ function commitManualBpm(){
     bpm = v;
     syncBpmModeUI();
     updateStatus();
+    syncActiveBpmToBackend();
   }
 }
 $('#stBpmInput')?.addEventListener('click', e => e.stopPropagation());
@@ -1614,8 +1633,8 @@ $('#stBpmBox')?.addEventListener('keydown', e => {
   if(e.target !== e.currentTarget) return;
   if(e.key==='Enter'||e.key===' '){ e.preventDefault(); tapBpm(); }
 });
-$('#bpmDn').addEventListener('click',()=>{ autoBpm=false; syncBpmModeUI(); bpm = Math.max(30, (bpm || 120) - 1); updateStatus(); });
-$('#bpmUp').addEventListener('click',()=>{ autoBpm=false; syncBpmModeUI(); bpm = Math.min(240, (bpm || 120) + 1); updateStatus(); });
+$('#bpmDn').addEventListener('click',()=>{ autoBpm=false; syncBpmModeUI(); bpm = Math.max(30, (bpm || 120) - 1); updateStatus(); syncActiveBpmToBackend(); });
+$('#bpmUp').addEventListener('click',()=>{ autoBpm=false; syncBpmModeUI(); bpm = Math.min(240, (bpm || 120) + 1); updateStatus(); syncActiveBpmToBackend(); });
 // brightness
 let briT; $('#briSlider').addEventListener('input',e=>{ $('#briVal').textContent=e.target.value+'%'; clearTimeout(briT); briT=setTimeout(async()=>{
   const patch = {brightness:e.target.value/100};

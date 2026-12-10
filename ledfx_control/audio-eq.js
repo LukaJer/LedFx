@@ -13,7 +13,7 @@ const EQ_PRESETS = {
   scoop:    {eq_low:6,   eq_low_mid:2,   eq_mid:-6, eq_high_mid:3,  eq_high:6},
   crisp:    {eq_low:0,   eq_low_mid:-2,  eq_mid:0,  eq_high_mid:5,  eq_high:8}
 };
-let eqState = {eq_enabled:false, eq_low:0, eq_low_mid:0, eq_mid:0, eq_high_mid:0, eq_high:0, input_gain:1.0, autogain:false, autogain_target:0.5, autogain_speed:0.5, min_volume:0.2, pitch_method:'yinfft', onset_method:'hfc', pitch_tolerance:0.8, delay_ms:0, beat_min_freq:20, beat_max_freq:100, beat_threshold:0.5, beat_bass_gate:true, beat_gate_delay:5.0, beat_gate_dampen:0.2, beat_gate_target:'beat_and_bass'};
+let eqState = {eq_enabled:false, eq_low:0, eq_low_mid:0, eq_mid:0, eq_high_mid:0, eq_high:0, input_gain:1.0, autogain:false, autogain_target:0.5, autogain_speed:0.5, min_volume:0.2, pitch_method:'yinfft', onset_method:'hfc', pitch_tolerance:0.8, delay_ms:0, beat_min_freq:20, beat_max_freq:100, beat_threshold:0.5, beat_bass_gate:true, beat_gate_delay:5.0, beat_gate_dampen:0.2, beat_gate_target:'beat_and_bass', beat_lockout_pct:65};
 let melbanksState = {max_frequencies:[350, 2000, 15000], min_frequency:20, peak_isolation:0.4, coeffs_type:'matt_mel', samples:24};
 let melbanksSaveTimer = null;
 let eqSaveTimer = null;
@@ -85,6 +85,15 @@ function syncEqUI(){
   $('#audioBeatGateBassPill')?.classList.toggle('on', gateOn);
   $('#audioBeatGateBeatBtn')?.classList.toggle('on', gateOn && (eqState.beat_gate_target || 'beat_and_bass') !== 'bass_only');
   if(!gateOn) updateBassGateBadge(false);
+  const blSl = $('#audioBeatLockoutSlider'), blVal = $('#audioBeatLockoutVal');
+  const blPct = Math.round(eqState.beat_lockout_pct ?? 65);
+  if(blSl) blSl.value = blPct;
+  if(blVal){
+    const curBpm = (typeof bpm === 'number' && bpm >= 30) ? bpm : 0;
+    const msStr = (curBpm > 0 && blPct > 0) ? ` (${Math.round((60000 / curBpm) * (blPct / 100))} ms)` : '';
+    blVal.textContent = blPct === 0 ? 'Off' : `${blPct}%${msStr}`;
+  }
+  document.querySelectorAll('.beat-lock-pre').forEach(b => b.classList.toggle('on', Number(b.dataset.pct) === blPct));
   if($('#onsetMethodSel')) $('#onsetMethodSel').value = eqState.onset_method || 'hfc';
   if($('#pitchMethodSel')) $('#pitchMethodSel').value = eqState.pitch_method || 'yinfft';
   if($('#pitchTolSlider')) $('#pitchTolSlider').value = eqState.pitch_tolerance ?? 0.8;
@@ -201,6 +210,7 @@ async function loadAudioConfig(){
     if(!dirtyEqKeys.has('beat_gate_delay') && typeof a.beat_gate_delay === 'number') eqState.beat_gate_delay = a.beat_gate_delay;
     if(!dirtyEqKeys.has('beat_gate_dampen') && typeof a.beat_gate_dampen === 'number') eqState.beat_gate_dampen = a.beat_gate_dampen;
     if(!dirtyEqKeys.has('beat_gate_target') && typeof a.beat_gate_target === 'string') eqState.beat_gate_target = a.beat_gate_target;
+    if(!dirtyEqKeys.has('beat_lockout_pct') && typeof a.beat_lockout_pct === 'number') eqState.beat_lockout_pct = a.beat_lockout_pct;
     const mb = cfg.melbanks || {};
     if(!dirtyMelbanksKeys.has('max_frequencies') && Array.isArray(mb.max_frequencies) && mb.max_frequencies.length >= 3){
       melbanksState.max_frequencies = mb.max_frequencies.slice(0, 3).map(Number);
@@ -319,6 +329,16 @@ $('#audioBeatGateBeatBtn')?.addEventListener('click', () => {
   syncEqUI();
   scheduleEqSave('beat_gate_target');
 });
+$('#audioBeatLockoutSlider')?.addEventListener('input', e => {
+  eqState.beat_lockout_pct = Number(e.target.value);
+  syncEqUI();
+  scheduleEqSave('beat_lockout_pct');
+});
+document.querySelectorAll('.beat-lock-pre').forEach(btn => btn.addEventListener('click', () => {
+  eqState.beat_lockout_pct = Number(btn.dataset.pct);
+  syncEqUI();
+  scheduleEqSave('beat_lockout_pct');
+}));
 let lastBassGateState = null;
 function updateBassGateBadge(active){
   const badge = $('#bassGateActiveBadge');
@@ -654,15 +674,17 @@ let hoverZoneIdx = -1;
   };
   const pickHandle = (r, lx, ly, maxDist) => {
     const handles = getHandles();
-    const preferBottom = ly > r.rect.height * 0.52;
-    let best = -1, bestScore = Infinity;
+    const plotBottom = r.rect.height - 42;
+    const inBobStrip = ly >= plotBottom - 4;
+    const inGraph = ly >= 18 && ly < plotBottom - 4;
+    if(!inBobStrip && !inGraph) return -1;
+    let best = -1, bestDist = Infinity;
     handles.forEach((hz, idx) => {
+      const isBeat = idx <= 1;
+      if(inBobStrip && isBeat) return;
+      if(inGraph && !isBeat) return;
       const dx = Math.abs(lx - r.xForHz(hz));
-      if(dx >= maxDist) return;
-      const isBottom = idx <= 1;
-      const trackPenalty = (isBottom === preferBottom) ? 0 : 8;
-      const score = dx + trackPenalty;
-      if(score < bestScore){ bestScore = score; best = idx; }
+      if(dx < maxDist && dx < bestDist){ bestDist = dx; best = idx; }
     });
     return best;
   };
@@ -758,7 +780,7 @@ function drawSpectrum(){
   const ctx = canvas.getContext('2d');
   ctx.save();
   ctx.scale(dpr, dpr);
-  const padL = 8, padR = 8, padT = 22, padB = 42;
+  const padL = 8, padR = 8, padT = 24, padB = 42;
   const plotW = W - padL - padR, plotH = H - padT - padB;
 
   ctx.clearRect(0, 0, W, H);
@@ -797,19 +819,25 @@ function drawSpectrum(){
     const active = dragZoneIdx === hIdx || hoverZoneIdx === hIdx;
     const isBelow = track === 'below';
     const isBottom = track === 'bottom';
-    const dotY = isBelow ? (padT + plotH + 4) : (isBottom ? (padT + plotH - 2) : (padT + 2));
-    const lblY = isBelow ? (padT + plotH + 17) : (isBottom ? (padT + plotH - 11) : (padT + 14));
+    const dotY = isBelow ? (padT + plotH + 7) : (isBottom ? (padT + plotH - 4) : (padT + 4));
+    const lblY = isBelow ? (padT + plotH + 23) : (isBottom ? (padT + plotH - 16) : (padT + 16));
     ctx.save();
     ctx.setLineDash([4, 3]);
     ctx.strokeStyle = active ? '#ffffff' : stroke;
-    ctx.lineWidth = active ? 2 : 1.3;
+    ctx.lineWidth = active ? 2.2 : 1.5;
     ctx.beginPath(); ctx.moveTo(hx, padT - 2); ctx.lineTo(hx, padT + plotH + 2); ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = active ? '#ffffff' : text;
-    ctx.beginPath(); ctx.arc(hx, dotY, active ? 5 : 4, 0, Math.PI * 2); ctx.fill();
-    ctx.font = '9px ui-monospace,monospace';
+    ctx.strokeStyle = 'rgba(10,12,18,0.9)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(hx, dotY, active ? 7.5 : 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.font = 'bold 11px ui-monospace,monospace';
     ctx.textAlign = 'center';
-    ctx.fillText(`${Math.round(hz)}Hz`, Math.min(W - 24, Math.max(24, hx)), lblY);
+    const lblX = Math.min(W - 28, Math.max(28, hx));
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(10,12,18,0.88)';
+    ctx.strokeText(`${Math.round(hz)}Hz`, lblX, lblY);
+    ctx.fillText(`${Math.round(hz)}Hz`, lblX, lblY);
     ctx.restore();
   };
   bandZones.forEach(bz => {
@@ -833,10 +861,13 @@ function drawSpectrum(){
         ctx.stroke();
         ctx.setLineDash([]);
         if(zw > 28){
-          ctx.font = 'bold 9px ui-monospace,monospace';
+          ctx.font = 'bold 11px ui-monospace,monospace';
           ctx.fillStyle = '#fda4af';
           ctx.textAlign = 'left';
-          ctx.fillText(`THR ${thr.toFixed(2)}`, x0 + 4, Math.max(padT + 10, thrY - 4));
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = 'rgba(10,12,18,0.88)';
+          ctx.strokeText(`THR ${thr.toFixed(2)}`, x0 + 5, Math.max(padT + 12, thrY - 5));
+          ctx.fillText(`THR ${thr.toFixed(2)}`, x0 + 5, Math.max(padT + 12, thrY - 5));
         }
         ctx.restore();
       }
@@ -852,10 +883,19 @@ function drawSpectrum(){
       const pct = bandLvl(bz.lo, bz.hi);
       const pulseDot = (bz.isBeat && beatPulse > 0.25) ? ' ●' : '';
       ctx.fillStyle = bz.text;
-      ctx.font = 'bold 10px system-ui,sans-serif';
+      ctx.font = 'bold 12px system-ui,sans-serif';
       ctx.textAlign = 'center';
-      const labelY = bz.isBeat ? 14 : (padT + plotH + 31);
-      ctx.fillText(lzw > 58 ? `${bz.label}${pulseDot} ${pct}%` : `${bz.label}${pulseDot}`, lx0 + (x1 - lx0) * 0.5, labelY);
+      const labelY = bz.isBeat ? (padT + 15) : 16;
+      const lblTxt = lzw > 58 ? `${bz.label}${pulseDot} ${pct}%` : `${bz.label}${pulseDot}`;
+      const lblCx = lx0 + (x1 - lx0) * 0.5;
+      if(bz.isBeat){
+        ctx.save();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(10,12,18,0.88)';
+        ctx.strokeText(lblTxt, lblCx, labelY);
+        ctx.restore();
+      }
+      ctx.fillText(lblTxt, lblCx, labelY);
     }
     if(bz.leftHandleIdx !== undefined) drawHandle(bz.lo, bz.leftHandleIdx, bz.stroke, bz.text, bz.track);
     if(bz.rightHandleIdx !== undefined) drawHandle(bz.hi, bz.rightHandleIdx, bz.stroke, bz.text, bz.track);
@@ -869,19 +909,19 @@ function drawSpectrum(){
     const txt = `${hNames[activeIdx]} · ${hz} Hz`;
     const hx = xForHz(hz);
     ctx.save();
-    ctx.font = 'bold 10px ui-monospace,monospace';
-    const tw = ctx.measureText(txt).width + 14;
+    ctx.font = 'bold 11px ui-monospace,monospace';
+    const tw = ctx.measureText(txt).width + 16;
     const tx = Math.min(W - tw - 6, Math.max(6, hx - tw * 0.5));
-    const ty = activeIdx <= 1 ? (padT + plotH - 36) : (padT + plotH - 22);
-    ctx.fillStyle = 'rgba(15,23,42,0.92)';
+    const ty = activeIdx <= 1 ? (padT + plotH - 42) : (padT + plotH - 26);
+    ctx.fillStyle = 'rgba(15,23,42,0.94)';
     ctx.strokeStyle = hColors[activeIdx];
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.roundRect ? ctx.roundRect(tx, ty, tw, 18, 5) : ctx.rect(tx, ty, tw, 18);
+    ctx.roundRect ? ctx.roundRect(tx, ty, tw, 20, 5) : ctx.rect(tx, ty, tw, 20);
     ctx.fill(); ctx.stroke();
     ctx.fillStyle = hColors[activeIdx];
     ctx.textAlign = 'center';
-    ctx.fillText(txt, tx + tw * 0.5, ty + 12.5);
+    ctx.fillText(txt, tx + tw * 0.5, ty + 14);
     ctx.restore();
   }
 
@@ -894,7 +934,7 @@ function drawSpectrum(){
   }
 
   // Vertical log-frequency grid at EQ band centers
-  ctx.font = '10px system-ui,sans-serif';
+  ctx.font = '11px system-ui,sans-serif';
   ctx.textAlign = 'center';
   EQ_BANDS.forEach(b=>{
     if(b.freq < minHz || b.freq > maxHz) return;

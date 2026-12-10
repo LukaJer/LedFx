@@ -11,7 +11,7 @@
 - [ ] **Check Target & Hit controls** *(Low · needs hardware verification)* — Hold-to-FX pads & active-virtual filtering implemented; hardware verification still open
 - [ ] **Add Gradient Editor to Palette Lab tab** *(Medium)* — bring the interactive multi-stop gradient editor into `#pane-lab` to edit/save custom gradients
 - [ ] **Sync Hits toggle & Master Hits control** *(Medium)* — add a Master Hits strip and a per-layout option to tie layout hits to Master Hits
-- [ ] **Energy / Break / Drop / Queue settings tab** *(Medium)* — dedicated tab to configure Break strip-back targets, Drop boost intensity/extras, and Scene Queue behavior
+- [ ] **Energy / Break / Drop / Queue settings** *(Medium)* — configure Break strip-back targets, Drop boost intensity/extras, and Scene Queue behavior (Break/Drop/Hit scene mapping & Auto Breakdown/Drop triggers are now in **Live Settings**)
 - [ ] **Effects of Macros vs Variants (tbd)** *(Medium)* — define how Vibe Macros layer modifications on top of Variants
 - [ ] **Support for APC40 controller (WebMIDI)** *(Medium–High)* — map Akai APC40 pads, faders, and knobs via browser WebMIDI (`navigator.requestMIDIAccess()`)
 - [ ] **Separate Palette / Speed / Brightness controls per layer (Main, Background, Flash)** *(High)* — independent controls for Main elements, Background (`background_color`, `background_brightness`, `bg_reactive_*`), and Flash/Beat (`beat_flash`, `flash_color`, `strobe_color`, `sparks_color`, `hit_color`)
@@ -26,7 +26,6 @@
 - [ ] **Setups (Multi-Zone Choreography)** *(Extreme)* — combine multiple Layouts with whole-rig effects spanning all tubes
 
 ## Audio, BPM & Effects
-- [ ] **Time-averaging filter for beat detection (tightly coupled to BPM)** *(Medium)* — smooth/gate beat triggers around the active BPM beat interval / phase window to reject off-beat double triggers and jitter
 - [ ] **Energy/bass strength effect on effect speed** *(Medium)*
 - [ ] **Energy effect on colors** *(Medium)*
 - [ ] **Audio Auto-Gain (AGC) tuning** *(Medium · needs live audio testing)* — live AGC scale / `mel_gain` / `volume` readouts (`#agcReadout`) and `_breakdown_hold` freeze implemented; tuning during live transitions remains open
@@ -75,3 +74,4 @@
 - [x] Per-layout **Break / Drop / Hit Scene** mapping with exact live-virtual snapshot & restore on release, **Hit Scene** Hold-to-FX pad, and **Auto Breakdown / Auto Drop** triggers in Live Settings & Master Energy bar (`hype-drop.js`, `performance.js`)
 - [x] Consolidated 11 duplicate standalone scenes in `config/config.json` (Pair, Single Tube, DMX; Libelle untouched) and renamed surviving scenes
 - [x] Unified **Genre / Vibe Packs** (`ledfx/api/genre_packs.py`, `LedFxConfig.genre_packs` / `active_genre_pack_id`), **Master Energy genre ranges** (`House`, `DnB`, `Techno`, `Warehouse` + custom create/edit/save/delete in Live Settings), **Palette Moods** (mood palettes on top + collapsible Other Palettes + auto-checked cycle pool), per-layout **Keep Palette** live-color preservation + Variant Bar `Keep Pal` toggle, and **re-click variant cycling** (`I → II → III → I`) on Main & Deck scene tiles
+- [x] **BPM-coupled beat filter & Auto BPM smoothing** (`active_bpm` & `beat_lockout_pct` in `AudioAnalysisConfig`, BPM-scaled rolling baseline + refractory lockout in `volume_beat_now()`, longer median + outlier rejection + breakdown freeze in `detected_bpm()`, active BPM sync from `/control`, and **BPM Lockout** slider + `Off` / `DnB 38%` / `4/4 68%` pills in EQ & Spectrum)

@@ -936,7 +936,8 @@
   }
   window.dmxFireStrobe = (active) => triggerDmxKind('strobe', active ? liveSettings.strobeRate : 0, '#dmxTopStrobeBtn');
 
-  $('#dmxTopSmokeBtn')?.addEventListener('pointerdown', () => {
+  $('#dmxTopSmokeBtn')?.addEventListener('pointerdown', e => {
+    if(e.target?.closest('#dmxAutoPuffBtn')) return;
     const val = Math.round((liveSettings.smokePower / 100) * 255);
     triggerDmxKind('smoke', val, '#dmxTopSmokeBtn');
   });
@@ -953,12 +954,13 @@
     const b = $('#dmxAutoPuffBtn');
     if(!b) return;
     b.classList.toggle('on', autoPuffOn);
+    b.textContent = 'Auto';
     if(!autoPuffOn){
-      b.textContent = 'Auto OFF';
+      b.title = 'Toggle Auto-Puff smoke (configure in Live Settings)';
     }else{
       const m = Math.floor(autoPuffCountdown / 60);
       const s = String(autoPuffCountdown % 60).padStart(2, '0');
-      b.textContent = `Auto ${m}:${s}`;
+      b.title = `Auto-Puff ON · next puff in ${m}:${s}`;
     }
   }
   function fireAutoPuff(){
@@ -968,7 +970,9 @@
       if(autoPuffOn) triggerDmxKind('smoke', 0, '#dmxTopSmokeBtn');
     }, Math.max(500, liveSettings.smokeDuration * 1000));
   }
-  $('#dmxAutoPuffBtn')?.addEventListener('click', () => {
+  $('#dmxAutoPuffBtn')?.addEventListener('pointerdown', e => { e.stopPropagation(); });
+  $('#dmxAutoPuffBtn')?.addEventListener('click', e => {
+    e.stopPropagation();
     autoPuffOn = !autoPuffOn;
     clearInterval(autoPuffTimer);
     autoPuffTimer = null;

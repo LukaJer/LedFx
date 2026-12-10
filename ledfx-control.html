@@ -29,9 +29,8 @@
       <div class="stc energy-pill" id="stEnergyPill" title="Live bass energy detector (short vs long term)" hidden><small>Energy</small><span id="stEnergyVal">NORMAL</span><button type="button" class="energy-rst-btn" id="resetEnergyBtn" title="Reset Energy baseline (e.g. after changing EQ or gain)">&#x21BA;</button></div>
     </div>
     <div class="hdr-fx-row">
-      <button type="button" class="btn sm dmx-smoke-btn" id="dmxTopSmokeBtn" title="Hold to fire DMX Smoke Machine">SMOKE</button>
-      <button type="button" class="tgl" id="dmxAutoPuffBtn" style="padding:4px 8px;font-size:11px" title="Auto-puff smoke (configure in Live Settings)">Auto OFF</button>
-      <button type="button" class="btn sm dmx-strobe-btn" id="dmxTopStrobeBtn" title="Hold to fire DMX Strobe (configure in Live Settings)">DMX STROBE</button>
+      <div role="button" tabindex="0" class="btn sm dmx-smoke-btn" id="dmxTopSmokeBtn" style="display:inline-flex;align-items:center;gap:7px;user-select:none" title="Hold to fire DMX Smoke Machine"><span>SMOKE</span><button type="button" class="tgl" id="dmxAutoPuffBtn" style="padding:2px 7px;font-size:10px;line-height:1.2" title="Toggle Auto-Puff smoke (configure in Live Settings)">Auto</button></div>
+      <button type="button" class="btn sm dmx-strobe-btn" id="dmxTopStrobeBtn" title="Hold to fire Strobe (configure in Live Settings)">STROBE</button>
     </div>
   </div>
 </div>
@@ -506,9 +505,9 @@
         <h2 style="margin:0">Beat Gate &amp; Timing</h2>
         <span class="layout-pill" id="bassGateActiveBadge" style="font-size:11px;padding:2px 9px;font-weight:600" title="Live status of the Bass Gate">GATE OPEN</span>
       </div>
-      <span class="status" style="font-size:11px">Beat threshold, breakdown damping &amp; future BPM-coupled averaging</span>
+      <span class="status" style="font-size:11px">Beat threshold, breakdown damping &amp; BPM-coupled lockout</span>
     </div>
-    <div class="audio-strip audio-gain-strip" style="margin-bottom:0">
+    <div class="audio-strip audio-gain-strip" style="margin-bottom:8px">
       <div class="audio-ctrl">
         <button type="button" class="tgl on" id="audioBeatBassGateBtn" style="padding:4px 9px;font-size:11px;white-space:nowrap" title="Gate beat triggers and dampen bass/lows power when no beat is present">Bass Gate ON</button>
       </div>
@@ -531,6 +530,18 @@
         <span class="ac-lbl">Gate Level</span>
         <input type="range" id="audioBeatGateDampenSlider" min="0" max="1" step="0.05" value="0.2" title="Remaining bass/beat level when gated (0% = mute, 100% = no damping)">
         <span class="ac-val" id="audioBeatGateDampenVal">20%</span>
+      </div>
+    </div>
+    <div class="audio-strip audio-gain-strip" style="margin-bottom:0">
+      <div class="audio-ctrl" style="flex:1;min-width:260px;gap:8px">
+        <span class="ac-lbl" style="white-space:nowrap">BPM Lockout</span>
+        <input type="range" id="audioBeatLockoutSlider" min="0" max="85" step="1" value="65" style="flex:1" title="Minimum refractory cooldown after each beat as % of 1 beat (0 = off, 38% = DnB/loose, 68% = 4/4 tight)">
+        <span class="ac-val" id="audioBeatLockoutVal" style="min-width:88px;text-align:right;white-space:nowrap">65%</span>
+      </div>
+      <div class="audio-ctrl" style="gap:6px;flex:0 0 auto">
+        <button type="button" class="btn beat-lock-pre" data-pct="0" style="padding:4px 10px;font-size:11px;white-space:nowrap">Off</button>
+        <button type="button" class="btn beat-lock-pre" data-pct="38" style="padding:4px 10px;font-size:11px;white-space:nowrap">DnB 38%</button>
+        <button type="button" class="btn beat-lock-pre" data-pct="68" style="padding:4px 10px;font-size:11px;white-space:nowrap">4/4 68%</button>
       </div>
     </div>
   </div>
@@ -936,16 +947,16 @@
     <div class="section live-set-card" style="border-left:4px solid #eab308;margin:0">
       <div class="live-set-hdr">
         <div>
-          <div class="live-set-title-row"><span class="live-set-dot" style="background:#eab308;box-shadow:0 0 8px #eab308"></span><h2 style="margin:0">DMX Strobe</h2></div>
-          <span class="status" style="font-size:11px">Header DMX STROBE target &amp; intensity</span>
+          <div class="live-set-title-row"><span class="live-set-dot" style="background:#eab308;box-shadow:0 0 8px #eab308"></span><h2 style="margin:0">Strobe</h2></div>
+          <span class="status" style="font-size:11px">Header STROBE target &amp; intensity</span>
         </div>
       </div>
       <div class="live-set-rows">
         <div class="live-set-row">
           <span class="live-set-lbl">Strobe Target</span>
           <div style="grid-column:2/-1;display:flex;gap:8px;flex-wrap:wrap">
-            <button type="button" class="tgl on" id="liveStrobeTgtDmx" style="padding:5px 12px;font-size:12px" title="Fire DMX Strobe fixtures when DMX STROBE is held">DMX Strobe</button>
-            <button type="button" class="tgl" id="liveStrobeTgtTubes" style="padding:5px 12px;font-size:12px" title="Also fire Tube Hold Strobe when DMX STROBE is held">Tubes</button>
+            <button type="button" class="tgl on" id="liveStrobeTgtDmx" style="padding:5px 12px;font-size:12px" title="Fire DMX Strobe fixtures when STROBE is held">DMX</button>
+            <button type="button" class="tgl" id="liveStrobeTgtTubes" style="padding:5px 12px;font-size:12px" title="Also fire Tube Hold Strobe when STROBE is held">Tubes</button>
           </div>
         </div>
         <label class="live-set-row">
@@ -1059,11 +1070,11 @@
 
 <script defer src="ledfx_control/core.js?v=sd44"></script>
 <script defer src="ledfx_control/scenes-virtuals.js?v=sd44"></script>
-<script defer src="ledfx_control/performance.js?v=sd44"></script>
-<script defer src="ledfx_control/audio-eq.js?v=sd44"></script>
+<script defer src="ledfx_control/performance.js?v=sd46"></script>
+<script defer src="ledfx_control/audio-eq.js?v=sd51"></script>
 <script defer src="ledfx_control/previews.js?v=sd44"></script>
 <script defer src="ledfx_control/hype-drop.js?v=sd45"></script>
 <script defer src="ledfx_control/scene-designer.js?v=sd44"></script>
-<script defer src="ledfx_control/dmx.js?v=sd44"></script>
+<script defer src="ledfx_control/dmx.js?v=sd46"></script>
 </body>
 </html>
