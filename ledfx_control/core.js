@@ -43,7 +43,7 @@ $('#reloadConfigBtn')?.addEventListener('click', async () => {
   try{
     const res = await api('/config', { method: 'POST', body: JSON.stringify({ action: 'reload' }) });
     toast(res.payload?.reason || 'Reloaded config.json from disk');
-    await Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadDevices()]);
+    await Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null]);
     if(typeof loadDmxState === 'function') await loadDmxState();
     if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
     renderDeckTabs();
@@ -63,7 +63,7 @@ async function connect(){
     const info = await api('/info');
     setConnected(true); wsSeen=0; connectWS();
     toast(`Connected to ${info.name} ${info.version}`);
-    await Promise.all([loadSchema(), loadGradients(), loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(), loadDevices()]);
+    await Promise.all([loadSchema(), loadGradients(), loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null]);
     if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
     renderDeckTabs();
     renderScenes();

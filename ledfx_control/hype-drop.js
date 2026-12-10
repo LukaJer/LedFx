@@ -13,6 +13,8 @@ let hypeState = (() => {
     filterCycler: false,
     cueOnDrop: false,
     autoDropFlash: false,
+    packDriveEnergy: true,
+    packDrivePalettes: true,
   };
   try{
     const raw = JSON.parse(localStorage.getItem(HYPE_STORAGE_KEY) || 'null');
@@ -29,11 +31,57 @@ let hypeState = (() => {
         filterCycler: !!raw.filterCycler,
         cueOnDrop: !!raw.cueOnDrop,
         autoDropFlash: !!raw.autoDropFlash,
+        packDriveEnergy: raw.packDriveEnergy !== undefined ? !!raw.packDriveEnergy : true,
+        packDrivePalettes: raw.packDrivePalettes !== undefined ? !!raw.packDrivePalettes : true,
       };
     }
   }catch(e){}
   return def;
 })();
+
+const NEUTRAL_ENERGY_RANGE = {
+  speed_min: 0.18, speed_mid: 0.55, speed_max: 0.92,
+  sens_min: 0.28, sens_mid: 0.58, sens_max: 0.88,
+  decay_min: 0.0, decay_mid: 0.50, decay_max: 1.0,
+  elements_min: 0.0, elements_mid: 0.50, elements_max: 1.0,
+  bri_min: 0.38, bri_mid: 0.69, bri_max: 1.0,
+};
+function resolveRangeTriplet(r, minK, midK, maxK){
+  const lo = Number.isFinite(Number(r?.[minK])) ? Number(r[minK]) : 0;
+  const hi = Number.isFinite(Number(r?.[maxK])) ? Number(r[maxK]) : 1;
+  const rawMid = r?.[midK];
+  const mid = (rawMid !== null && rawMid !== undefined && Number.isFinite(Number(rawMid)))
+    ? Math.max(lo, Math.min(hi, Number(rawMid)))
+    : (lo + hi) / 2;
+  return [lo, mid, hi];
+}
+function evalTriCurve(lo, mid, hi, t){
+  const u = Math.max(0, Math.min(1, t));
+  if(u <= 0.5) return Math.max(0, Math.min(1, lo + (mid - lo) * (u * 2)));
+  return Math.max(0, Math.min(1, mid + (hi - mid) * ((u - 0.5) * 2)));
+}
+let genrePacksCache = {};
+let activeGenrePackId = '';
+let prePackPalPool = null;
+let editingPackId = '';
+let packDraft = null;
+
+function getActiveGenrePack(){
+  if(!activeGenrePackId) return null;
+  return genrePacksCache[activeGenrePackId] || null;
+}
+function getActiveEnergyRange(){
+  const p = hypeState.packDriveEnergy ? getActiveGenrePack() : null;
+  return (p && p.energy_range) ? { ...NEUTRAL_ENERGY_RANGE, ...p.energy_range } : NEUTRAL_ENERGY_RANGE;
+}
+function getActiveMoodPaletteSet(){
+  if(!hypeState.packDrivePalettes) return null;
+  const p = getActiveGenrePack();
+  if(!p || !Array.isArray(p.palettes) || !p.palettes.length) return null;
+  return new Set(p.palettes);
+}
+window.getActiveGenrePack = getActiveGenrePack;
+window.getActiveMoodPaletteSet = getActiveMoodPaletteSet;
 
 function saveHypeState(){
   try{ localStorage.setItem(HYPE_STORAGE_KEY, JSON.stringify(hypeState)); }catch(e){}
@@ -46,11 +94,19 @@ function getHypeTier(hype){
 }
 
 function getHypeMappedPcts(hype){
-  const h = Math.max(0, Math.min(100, Number(hype) || 0));
+  const t = Math.max(0, Math.min(100, Number(hype) || 0)) / 100;
+  const r = getActiveEnergyRange();
+  const [bLo, bMid, bHi] = resolveRangeTriplet(r, 'bri_min', 'bri_mid', 'bri_max');
+  const [spLo, spMid, spHi] = resolveRangeTriplet(r, 'speed_min', 'speed_mid', 'speed_max');
+  const [snLo, snMid, snHi] = resolveRangeTriplet(r, 'sens_min', 'sens_mid', 'sens_max');
+  const [dLo, dMid, dHi] = resolveRangeTriplet(r, 'decay_min', 'decay_mid', 'decay_max');
+  const [eLo, eMid, eHi] = resolveRangeTriplet(r, 'elements_min', 'elements_mid', 'elements_max');
   return {
-    briPct: Math.round(38 + 0.62 * h),
-    spdPct: Math.round(18 + 0.74 * h),
-    snsPct: Math.round(28 + 0.60 * h),
+    briPct: Math.round(evalTriCurve(bLo, bMid, bHi, t) * 100),
+    spdPct: Math.round(evalTriCurve(spLo, spMid, spHi, t) * 100),
+    snsPct: Math.round(evalTriCurve(snLo, snMid, snHi, t) * 100),
+    decVal: evalTriCurve(dLo, dMid, dHi, t),
+    elemVal: evalTriCurve(eLo, eMid, eHi, t),
   };
 }
 
@@ -61,6 +117,8 @@ function syncHypeTogglesUI(){
   $('#hypeBriBtn')?.classList.toggle('on', hypeState.scaleBri);
   $('#hypeElemBtn')?.classList.toggle('on', hypeState.scaleElements);
   $('#energyBreakLatchBtn')?.classList.toggle('on', hypeState.breakLatch);
+  $('#packDriveEnergyBtn')?.classList.toggle('on', hypeState.packDriveEnergy);
+  $('#packDrivePalBtn')?.classList.toggle('on', hypeState.packDrivePalettes);
   const filterBtn = $('#hypeFilterBtn');
   if(filterBtn){
     filterBtn.classList.toggle('on', hypeState.filterCycler);
@@ -163,7 +221,7 @@ function syncHypeUI(syncSliders){
 let hypeApplyTimer = null;
 async function applyHypeToDevices(zoneOverride){
   if(typeof guardLock === 'function' && guardLock()) return;
-  const { briPct, spdPct, snsPct } = getHypeMappedPcts(hypeState.hype);
+  const { briPct, spdPct, snsPct, decVal, elemVal } = getHypeMappedPcts(hypeState.hype);
   const z = zoneOverride !== undefined
     ? (zoneOverride || undefined)
     : ((typeof activeDeckId !== 'undefined' && activeDeckId)
@@ -179,8 +237,8 @@ async function applyHypeToDevices(zoneOverride){
   }
   if(hypeState.scaleSpeed && typeof setSpeed === 'function') tasks.push(setSpeed(spdPct / 100, z, true));
   if(hypeState.scaleSens && typeof setSensitivity === 'function') tasks.push(setSensitivity(snsPct / 100, z, true));
-  if(hypeState.scaleDecay && typeof setDecay === 'function') tasks.push(setDecay(hypeState.hype / 100, z));
-  if(hypeState.scaleElements && typeof setElements === 'function') tasks.push(setElements(hypeState.hype / 100, z));
+  if(hypeState.scaleDecay && typeof setDecay === 'function') tasks.push(setDecay(decVal, z));
+  if(hypeState.scaleElements && typeof setElements === 'function') tasks.push(setElements(elemVal, z));
   if(tasks.length) await Promise.all(tasks);
 }
 
@@ -851,9 +909,456 @@ $('#autoEnergyTrigBtn')?.addEventListener('click', () => {
 });
 $('#tabs')?.addEventListener('click', e => {
   const b = e.target.closest('button[data-t]');
-  if(b && b.dataset.t === 'live-settings') renderLiveSceneTriggerSelects();
+  if(b && b.dataset.t === 'live-settings'){
+    renderLiveSceneTriggerSelects();
+    renderLivePackManager();
+  }
 });
 syncAutoEnergyUI();
+
+// ---- Unified Genre / Vibe Packs ----
+const PACK_RANGE_FIELDS = [
+  { key: 'speed',    label: 'Speed',    minK: 'speed_min',    midK: 'speed_mid',    maxK: 'speed_max' },
+  { key: 'sens',     label: 'Sens',     minK: 'sens_min',     midK: 'sens_mid',     maxK: 'sens_max' },
+  { key: 'decay',    label: 'Decay',    minK: 'decay_min',    midK: 'decay_mid',    maxK: 'decay_max' },
+  { key: 'elements', label: 'Elements', minK: 'elements_min', midK: 'elements_mid', maxK: 'elements_max' },
+  { key: 'bri',      label: 'Bri',      minK: 'bri_min',      midK: 'bri_mid',      maxK: 'bri_max' },
+];
+
+function applyPackPalettePool(packId){
+  if(!hypeState.packDrivePalettes) return;
+  const pack = packId ? genrePacksCache[packId] : null;
+  if(pack && Array.isArray(pack.palettes) && pack.palettes.length){
+    if(!prePackPalPool && typeof palCycleSelected !== 'undefined' && palCycleSelected){
+      prePackPalPool = new Set(palCycleSelected);
+    }
+    const moodSet = new Set(pack.palettes);
+    if(typeof palCycleSelected !== 'undefined'){
+      palCycleSelected = new Set(moodSet);
+      if(typeof savePalCyclePool === 'function') savePalCyclePool();
+    }
+    if(typeof deckCycleState !== 'undefined' && deckCycleState){
+      for(const dc of Object.values(deckCycleState)){
+        if(dc && dc.pool) dc.pool = new Set(moodSet);
+      }
+    }
+  }else if(prePackPalPool){
+    if(typeof palCycleSelected !== 'undefined'){
+      palCycleSelected = new Set(prePackPalPool);
+      if(typeof savePalCyclePool === 'function') savePalCyclePool();
+    }
+    if(typeof deckCycleState !== 'undefined' && deckCycleState){
+      for(const dc of Object.values(deckCycleState)){
+        if(dc && dc.pool) dc.pool = new Set(prePackPalPool);
+      }
+    }
+    prePackPalPool = null;
+  }
+  if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
+  if(typeof renderPalettes === 'function') renderPalettes();
+  if(typeof syncPalCycleUI === 'function') syncPalCycleUI();
+  if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+}
+
+function renderHypePackBar(){
+  const box = $('#hypePackPills');
+  if(!box) return;
+  const entries = Object.entries(genrePacksCache || {});
+  const offHtml = `<button type="button" class="pack-pill ${!activeGenrePackId ? 'on' : ''}" data-pack-id="" style="--pack-col:#94a3b8">Off</button>`;
+  const pillsHtml = entries.map(([id, p]) => {
+    const col = p?.color || '#7c3aed';
+    const isOn = activeGenrePackId === id;
+    return `<button type="button" class="pack-pill ${isOn ? 'on' : ''}" data-pack-id="${escHtml(id)}" style="--pack-col:${escHtml(col)}" title="${escHtml(p?.name || id)} (${(p?.palettes || []).length} mood palettes)"><span class="pack-dot" style="background:${escHtml(col)}"></span>${escHtml(p?.name || id)}</button>`;
+  }).join('');
+  box.innerHTML = offHtml + pillsHtml;
+  box.querySelectorAll('[data-pack-id]').forEach(btn => {
+    btn.addEventListener('click', () => selectGenrePack(btn.dataset.packId || ''));
+  });
+}
+
+async function selectGenrePack(packId, opts){
+  const nextId = (packId && genrePacksCache[packId]) ? packId : '';
+  activeGenrePackId = nextId;
+  if(nextId) editingPackId = nextId;
+  else editingPackId = '';
+  packDraft = null;
+  renderHypePackBar();
+  renderLivePackManager();
+  syncHypeUI(true);
+  applyPackPalettePool(nextId);
+  if(hypeState.packDriveEnergy && !opts?.skipApply){
+    applyHypeToDevices();
+  }
+  if(!opts?.skipPersist){
+    try{
+      await api('/genre_packs', { method: 'PUT', body: JSON.stringify({ id: nextId }) });
+    }catch(e){
+      if(typeof toast === 'function') toast('Pack save failed: ' + e.message, true);
+    }
+  }
+  if(!opts?.quiet && typeof toast === 'function'){
+    const nm = nextId ? (genrePacksCache[nextId]?.name || nextId) : 'Off (Neutral)';
+    toast(`Genre Pack: ${nm}`);
+  }
+}
+window.selectGenrePack = selectGenrePack;
+
+function makeDraftFromPack(id){
+  const p = id ? genrePacksCache[id] : null;
+  if(!p) return null;
+  return {
+    id,
+    name: p.name || id,
+    color: p.color || '#7c3aed',
+    builtin: !!p.builtin,
+    energy_range: { ...NEUTRAL_ENERGY_RANGE, ...(p.energy_range || {}) },
+    palettes: new Set(Array.isArray(p.palettes) ? p.palettes : []),
+    effect_feel: p.effect_feel && typeof p.effect_feel === 'object' ? JSON.parse(JSON.stringify(p.effect_feel)) : {},
+  };
+}
+
+function renderLivePackEditor(){
+  const ed = $('#livePackEditor');
+  if(!ed) return;
+  if(!editingPackId || (!genrePacksCache[editingPackId] && editingPackId !== '__new__')){
+    ed.hidden = true;
+    return;
+  }
+  if(!packDraft || packDraft.id !== editingPackId){
+    packDraft = editingPackId === '__new__'
+      ? { id: '__new__', name: '', color: '#10b981', builtin: false, energy_range: { ...NEUTRAL_ENERGY_RANGE }, palettes: new Set(), effect_feel: {} }
+      : makeDraftFromPack(editingPackId);
+  }
+  if(!packDraft){ ed.hidden = true; return; }
+  ed.hidden = false;
+
+  const nameIn = $('#livePackName');
+  const colIn = $('#livePackColor');
+  const delBtn = $('#livePackDelBtn');
+  if(nameIn) nameIn.value = packDraft.name;
+  if(colIn) colIn.value = packDraft.color;
+  if(delBtn) delBtn.hidden = editingPackId === '__new__';
+
+  const rangesBox = $('#livePackRanges');
+  if(rangesBox){
+    const er = packDraft.energy_range;
+    const col = packDraft.color || '#10b981';
+    rangesBox.innerHTML = PACK_RANGE_FIELDS.map(f => {
+      const [loF, midF, hiF] = resolveRangeTriplet(er, f.minK, f.midK, f.maxK);
+      er[f.minK] = Number(loF.toFixed(2));
+      er[f.midK] = Number(midF.toFixed(2));
+      er[f.maxK] = Number(hiF.toFixed(2));
+      const lo = Math.round(loF * 100);
+      const mid = Math.round(midF * 100);
+      const hi = Math.round(hiF * 100);
+      return `<div class="pack-range-row" data-rf="${f.key}">
+        <span class="live-set-lbl">${f.label}</span>
+        <div class="tri-slider" data-tri="${f.key}" style="--tri-col:${escHtml(col)}">
+          <div class="tri-track">
+            <div class="tri-fill" style="left:${lo}%;width:${Math.max(0, hi - lo)}%"></div>
+            <div class="tri-thumb is-min" data-handle="min" style="left:${lo}%" title="Min (0% Energy): ${lo}%"></div>
+            <div class="tri-thumb is-mid" data-handle="mid" style="left:${mid}%" title="Mid (50% Energy): ${mid}%"></div>
+            <div class="tri-thumb is-max" data-handle="max" style="left:${hi}%" title="Max (100% Energy): ${hi}%"></div>
+          </div>
+        </div>
+        <span class="pack-range-val" data-rv="${f.key}">${lo} / <b>${mid}</b> / ${hi}%</span>
+      </div>`;
+    }).join('');
+
+    rangesBox.querySelectorAll('.tri-slider[data-tri]').forEach(slider => {
+      const rf = PACK_RANGE_FIELDS.find(x => x.key === slider.dataset.tri);
+      if(!rf) return;
+      const track = slider.querySelector('.tri-track');
+      const fill = slider.querySelector('.tri-fill');
+      const thMin = slider.querySelector('[data-handle="min"]');
+      const thMid = slider.querySelector('[data-handle="mid"]');
+      const thMax = slider.querySelector('[data-handle="max"]');
+      const rv = slider.closest('.pack-range-row')?.querySelector(`[data-rv="${rf.key}"]`);
+
+      const pctFromX = clientX => {
+        const rect = track.getBoundingClientRect();
+        if(!rect.width) return 0;
+        return Math.max(0, Math.min(100, Math.round(((clientX - rect.left) / rect.width) * 100)));
+      };
+      const syncTriVisuals = () => {
+        const lo = Math.round((packDraft.energy_range[rf.minK] ?? 0) * 100);
+        const mid = Math.round((packDraft.energy_range[rf.midK] ?? ((lo + 100) / 200)) * 100);
+        const hi = Math.round((packDraft.energy_range[rf.maxK] ?? 1) * 100);
+        if(fill){ fill.style.left = lo + '%'; fill.style.width = Math.max(0, hi - lo) + '%'; }
+        if(thMin){ thMin.style.left = lo + '%'; thMin.title = `Min (0% Energy): ${lo}%`; }
+        if(thMid){ thMid.style.left = mid + '%'; thMid.title = `Mid (50% Energy): ${mid}%`; }
+        if(thMax){ thMax.style.left = hi + '%'; thMax.title = `Max (100% Energy): ${hi}%`; }
+        if(rv) rv.innerHTML = `${lo} / <b>${mid}</b> / ${hi}%`;
+      };
+      const applyDrag = (handle, pct) => {
+        const v = Number((pct / 100).toFixed(2));
+        const curLo = packDraft.energy_range[rf.minK] ?? 0;
+        const curMid = packDraft.energy_range[rf.midK] ?? 0.5;
+        const curHi = packDraft.energy_range[rf.maxK] ?? 1;
+        if(handle === 'min'){
+          packDraft.energy_range[rf.minK] = Math.min(v, curMid);
+        }else if(handle === 'mid'){
+          packDraft.energy_range[rf.midK] = Math.max(curLo, Math.min(v, curHi));
+        }else if(handle === 'max'){
+          packDraft.energy_range[rf.maxK] = Math.max(v, curMid);
+        }
+        syncTriVisuals();
+      };
+
+      let activeHandle = null;
+      let activeEl = null;
+      slider.addEventListener('pointerdown', e => {
+        e.preventDefault();
+        const hit = e.target.closest('[data-handle]');
+        if(hit){
+          activeHandle = hit.dataset.handle;
+          activeEl = hit;
+        }else{
+          const p = pctFromX(e.clientX);
+          const lo = Math.round((packDraft.energy_range[rf.minK] ?? 0) * 100);
+          const mid = Math.round((packDraft.energy_range[rf.midK] ?? 0.5) * 100);
+          const hi = Math.round((packDraft.energy_range[rf.maxK] ?? 1) * 100);
+          const dists = [
+            { h: 'min', el: thMin, d: Math.abs(p - lo) },
+            { h: 'mid', el: thMid, d: Math.abs(p - mid) },
+            { h: 'max', el: thMax, d: Math.abs(p - hi) },
+          ].sort((a, b) => a.d - b.d);
+          activeHandle = dists[0].h;
+          activeEl = dists[0].el;
+          applyDrag(activeHandle, p);
+        }
+        activeEl?.classList.add('dragging');
+        try{ slider.setPointerCapture(e.pointerId); }catch(_){}
+      });
+      slider.addEventListener('pointermove', e => {
+        if(!activeHandle) return;
+        applyDrag(activeHandle, pctFromX(e.clientX));
+      });
+      const endDrag = e => {
+        if(!activeHandle) return;
+        activeEl?.classList.remove('dragging');
+        activeHandle = null;
+        activeEl = null;
+        try{ if(slider.hasPointerCapture?.(e.pointerId)) slider.releasePointerCapture(e.pointerId); }catch(_){}
+      };
+      slider.addEventListener('pointerup', endDrag);
+      slider.addEventListener('pointercancel', endDrag);
+    });
+  }
+
+  const palGrid = $('#livePackPalGrid');
+  const palList = typeof PALETTES !== 'undefined' ? PALETTES : [];
+  const palCountEl = $('#livePackPalCount');
+  if(palCountEl) palCountEl.textContent = `(${packDraft.palettes.size} / ${palList.length})`;
+  if(palGrid){
+    palGrid.innerHTML = palList.map(p => {
+      const on = packDraft.palettes.has(p.name);
+      return `<button type="button" class="pack-pal-chip ${on ? 'on' : ''}" data-pack-pal="${escHtml(p.name)}">
+        <span class="pack-pal-strip">${(p.colors || []).map(c => `<span style="background:${c}"></span>`).join('')}</span>
+        <span>${escHtml(p.name)}</span>
+      </button>`;
+    }).join('');
+    palGrid.querySelectorAll('[data-pack-pal]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const pn = btn.dataset.packPal;
+        if(!pn || !packDraft) return;
+        if(packDraft.palettes.has(pn)) packDraft.palettes.delete(pn);
+        else packDraft.palettes.add(pn);
+        btn.classList.toggle('on', packDraft.palettes.has(pn));
+        if(palCountEl) palCountEl.textContent = `(${packDraft.palettes.size} / ${palList.length})`;
+      });
+    });
+  }
+}
+
+function renderLivePackManager(){
+  const tiles = $('#livePackTiles');
+  if(!tiles) return;
+  const entries = Object.entries(genrePacksCache || {});
+  const offTile = `<button type="button" class="pack-tile ${!activeGenrePackId ? 'on' : ''}" data-live-pack="" style="--pack-col:#94a3b8">
+    <div class="pack-tile-head"><span>Off / Neutral</span></div>
+    <div class="pack-tile-meta">Default 1:1 range · All palettes</div>
+  </button>`;
+  const packTilesHtml = entries.map(([id, p]) => {
+    const col = p?.color || '#7c3aed';
+    const isOn = activeGenrePackId === id;
+    const er = { ...NEUTRAL_ENERGY_RANGE, ...(p?.energy_range || {}) };
+    const [, spMidF] = resolveRangeTriplet(er, 'speed_min', 'speed_mid', 'speed_max');
+    const [, decMidF] = resolveRangeTriplet(er, 'decay_min', 'decay_mid', 'decay_max');
+    const spMid = Math.round(spMidF * 100);
+    const decMid = Math.round(decMidF * 100);
+    const pCnt = (p?.palettes || []).length;
+    return `<button type="button" class="pack-tile ${isOn ? 'on' : ''}" data-live-pack="${escHtml(id)}" style="--pack-col:${escHtml(col)}">
+      <div class="pack-tile-head"><span>${escHtml(p?.name || id)}</span><span class="pack-dot" style="background:${escHtml(col)}"></span></div>
+      <div class="pack-tile-meta">50% Spd ${spMid}% · Dec ${decMid}% · ${pCnt} pals</div>
+    </button>`;
+  }).join('');
+  tiles.innerHTML = offTile + packTilesHtml;
+  tiles.querySelectorAll('[data-live-pack]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectGenrePack(btn.dataset.livePack || '');
+    });
+  });
+  renderLivePackEditor();
+}
+window.renderLivePackManager = renderLivePackManager;
+
+async function loadGenrePacks(){
+  try{
+    const data = await api('/genre_packs');
+    genrePacksCache = data?.packs || {};
+    activeGenrePackId = data?.active_genre_pack_id || '';
+    if(activeGenrePackId && !genrePacksCache[activeGenrePackId]) activeGenrePackId = '';
+    if(!editingPackId || (editingPackId !== '__new__' && !genrePacksCache[editingPackId])){
+      editingPackId = activeGenrePackId;
+    }
+    packDraft = null;
+    renderHypePackBar();
+    renderLivePackManager();
+    syncHypeUI(false);
+    if(activeGenrePackId) applyPackPalettePool(activeGenrePackId);
+    else if(typeof renderPalettes === 'function') renderPalettes();
+  }catch(e){
+    if(typeof logCall === 'function') logCall('loadGenrePacks: ' + e.message, 'GET', 'err', 0);
+  }
+}
+window.loadGenrePacks = loadGenrePacks;
+
+$('#packDriveEnergyBtn')?.addEventListener('click', () => {
+  hypeState.packDriveEnergy = !hypeState.packDriveEnergy;
+  saveHypeState();
+  syncHypeUI(true);
+  applyHypeToDevices();
+  toast(`Pack Energy Range ${hypeState.packDriveEnergy ? 'ON' : 'OFF'}`);
+});
+$('#packDrivePalBtn')?.addEventListener('click', () => {
+  hypeState.packDrivePalettes = !hypeState.packDrivePalettes;
+  saveHypeState();
+  syncHypeTogglesUI();
+  if(hypeState.packDrivePalettes && activeGenrePackId) applyPackPalettePool(activeGenrePackId);
+  else{
+    if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
+    if(typeof renderPalettes === 'function') renderPalettes();
+    if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+  }
+  toast(`Pack Mood Palettes ${hypeState.packDrivePalettes ? 'ON' : 'OFF'}`);
+});
+$('#packEditJumpBtn')?.addEventListener('click', () => {
+  document.querySelector('#tabs button[data-t="live-settings"]')?.click();
+  setTimeout(() => $('#liveGenrePacksCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 40);
+});
+
+$('#livePackName')?.addEventListener('input', e => {
+  if(packDraft) packDraft.name = e.target.value;
+});
+$('#livePackColor')?.addEventListener('input', e => {
+  if(packDraft){
+    packDraft.color = e.target.value;
+    renderLivePackEditor();
+  }
+});
+$('#livePackPalAllBtn')?.addEventListener('click', () => {
+  if(!packDraft || typeof PALETTES === 'undefined') return;
+  packDraft.palettes = new Set(PALETTES.map(p => p.name));
+  renderLivePackEditor();
+});
+$('#livePackPalNoneBtn')?.addEventListener('click', () => {
+  if(!packDraft) return;
+  packDraft.palettes.clear();
+  renderLivePackEditor();
+});
+$('#livePackNewBtn')?.addEventListener('click', () => {
+  editingPackId = '__new__';
+  packDraft = {
+    id: '__new__',
+    name: 'My Pack',
+    color: '#10b981',
+    builtin: false,
+    energy_range: { ...NEUTRAL_ENERGY_RANGE },
+    palettes: new Set(),
+    effect_feel: {},
+  };
+  renderLivePackEditor();
+  $('#livePackName')?.focus();
+});
+$('#livePackDupBtn')?.addEventListener('click', () => {
+  const src = activeGenrePackId ? genrePacksCache[activeGenrePackId] : null;
+  editingPackId = '__new__';
+  packDraft = {
+    id: '__new__',
+    name: src ? `${src.name} Copy` : 'Custom Pack',
+    color: src?.color || '#10b981',
+    builtin: false,
+    energy_range: { ...NEUTRAL_ENERGY_RANGE, ...(src?.energy_range || {}) },
+    palettes: new Set(Array.isArray(src?.palettes) ? src.palettes : []),
+    effect_feel: src?.effect_feel ? JSON.parse(JSON.stringify(src.effect_feel)) : {},
+  };
+  renderLivePackEditor();
+  $('#livePackName')?.focus();
+});
+$('#livePackSaveBtn')?.addEventListener('click', async () => {
+  if(!packDraft) return;
+  const name = (packDraft.name || '').trim();
+  if(!name){ toast('Enter a pack name first', true); return; }
+  const body = {
+    name,
+    color: packDraft.color || '#7c3aed',
+    energy_range: packDraft.energy_range,
+    palettes: [...packDraft.palettes],
+    effect_feel: packDraft.effect_feel || {},
+    activate: true,
+  };
+  if(packDraft.id && packDraft.id !== '__new__') body.id = packDraft.id;
+  try{
+    const res = await api('/genre_packs', { method: 'POST', body: JSON.stringify(body) });
+    genrePacksCache = res?.packs || genrePacksCache;
+    activeGenrePackId = res?.id || res?.active_genre_pack_id || activeGenrePackId;
+    editingPackId = activeGenrePackId;
+    packDraft = null;
+    renderHypePackBar();
+    renderLivePackManager();
+    syncHypeUI(true);
+    applyPackPalettePool(activeGenrePackId);
+    if(hypeState.packDriveEnergy) applyHypeToDevices();
+    toast(`Saved Genre Pack "${name}"`);
+  }catch(e){
+    toast('Save pack failed: ' + e.message, true);
+  }
+});
+$('#livePackDelBtn')?.addEventListener('click', async () => {
+  if(!editingPackId || editingPackId === '__new__') return;
+  const nm = genrePacksCache[editingPackId]?.name || editingPackId;
+  if(!confirm(`Delete Genre Pack "${nm}"?`)) return;
+  try{
+    const res = await api('/genre_packs', { method: 'DELETE', body: JSON.stringify({ id: editingPackId }) });
+    genrePacksCache = res?.packs || {};
+    activeGenrePackId = res?.active_genre_pack_id || '';
+    editingPackId = activeGenrePackId;
+    packDraft = null;
+    renderHypePackBar();
+    renderLivePackManager();
+    syncHypeUI(true);
+    applyPackPalettePool(activeGenrePackId);
+    toast(`Deleted Genre Pack "${nm}"`);
+  }catch(e){
+    toast('Delete pack failed: ' + e.message, true);
+  }
+});
+$('#livePackResetBtn')?.addEventListener('click', async () => {
+  if(!confirm('Restore the 4 built-in packs (House, DnB, Techno, Warehouse) to their defaults? Custom packs will be kept.')) return;
+  try{
+    const res = await api('/genre_packs', { method: 'PUT', body: JSON.stringify({ action: 'reset_defaults' }) });
+    genrePacksCache = res?.packs || genrePacksCache;
+    packDraft = null;
+    renderHypePackBar();
+    renderLivePackManager();
+    syncHypeUI(true);
+    if(activeGenrePackId) applyPackPalettePool(activeGenrePackId);
+    toast('Restored built-in Genre Packs');
+  }catch(e){
+    toast('Reset packs failed: ' + e.message, true);
+  }
+});
 
 async function resetEnergyBaseline(){
   try{

@@ -1,0 +1,320 @@
+import logging
+from json import JSONDecodeError
+
+from aiohttp import web
+from pydantic import ValidationError
+
+from ledfx.api import RestEndpoint
+from ledfx.configuration.models import EnergyRange, GenrePack
+from ledfx.errors import ensure_writable
+from ledfx.utils import generate_id
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def default_genre_packs() -> dict[str, GenrePack]:
+    """Return the 4 curated built-in Genre / Vibe Packs."""
+    return {
+        "house": GenrePack(
+            name="House",
+            color="#f59e0b",
+            builtin=True,
+            energy_range=EnergyRange(
+                speed_min=0.12,
+                speed_max=0.68,
+                sens_min=0.22,
+                sens_max=0.72,
+                decay_min=0.10,
+                decay_max=0.65,
+                elements_min=0.10,
+                elements_max=0.75,
+                bri_min=0.42,
+                bri_max=0.96,
+            ),
+            palettes=[
+                "Warm Amber",
+                "Sunset",
+                "Gold Rush",
+                "Disco",
+                "Miami",
+                "Emerald",
+                "Amber Glow",
+                "Campfire",
+                "Molten Gold",
+                "Sunset Ember",
+                "Forest",
+            ],
+        ),
+        "dnb": GenrePack(
+            name="DnB",
+            color="#06b6d4",
+            builtin=True,
+            energy_range=EnergyRange(
+                speed_min=0.42,
+                speed_max=1.00,
+                sens_min=0.45,
+                sens_max=0.96,
+                decay_min=0.40,
+                decay_max=0.96,
+                elements_min=0.30,
+                elements_max=1.00,
+                bri_min=0.48,
+                bri_max=1.00,
+            ),
+            palettes=[
+                "Aqua Acid",
+                "Cyberpunk",
+                "Ultraviolet",
+                "Fire & Ice",
+                "Laser Mint",
+                "Solar Storm",
+                "Toxic Voltage",
+                "Acid 303",
+                "Cold Laser",
+                "Police",
+            ],
+        ),
+        "techno": GenrePack(
+            name="Techno",
+            color="#ef4444",
+            builtin=True,
+            energy_range=EnergyRange(
+                speed_min=0.35,
+                speed_max=0.95,
+                sens_min=0.40,
+                sens_max=0.95,
+                decay_min=0.45,
+                decay_max=1.00,
+                elements_min=0.25,
+                elements_max=1.00,
+                bri_min=0.40,
+                bri_max=1.00,
+            ),
+            palettes=[
+                "Crimson Club",
+                "Techno White",
+                "Berghain Strobe",
+                "Industrial Steel",
+                "Dark Warehouse",
+                "Sodium Concrete",
+                "Hardgroove",
+                "Subzero Pulse",
+                "Cold Steel",
+            ],
+        ),
+        "warehouse": GenrePack(
+            name="Warehouse",
+            color="#8b5cf6",
+            builtin=True,
+            energy_range=EnergyRange(
+                speed_min=0.18,
+                speed_max=0.76,
+                sens_min=0.28,
+                sens_max=0.82,
+                decay_min=0.20,
+                decay_max=0.78,
+                elements_min=0.15,
+                elements_max=0.85,
+                bri_min=0.32,
+                bri_max=0.92,
+            ),
+            palettes=[
+                "Dark Warehouse",
+                "Nocturne Streetlamp",
+                "Miss You Mist",
+                "Vamp Noir",
+                "Abyssal Echo",
+                "Submerged Moss",
+                "Midnight Surface",
+                "Violet Haze",
+                "Deep Ember",
+                "Smoldering Coal",
+            ],
+        ),
+    }
+
+
+def _ensure_seeded(packs: dict[str, GenrePack]) -> bool:
+    """Seed built-in packs if the config has none yet. Returns True if mutated."""
+    if packs:
+        return False
+    packs.update(default_genre_packs())
+    return True
+
+
+def _serialize_packs(packs: dict[str, GenrePack]) -> dict[str, dict[str, object]]:
+    return {
+        pack_id: pack.model_dump(mode="json") for pack_id, pack in packs.items()
+    }
+
+
+class GenrePacksEndpoint(RestEndpoint):
+    """REST endpoint for managing unified Genre / Vibe Packs."""
+
+    ENDPOINT_PATH = "/api/genre_packs"
+
+    async def get(self) -> web.Response:
+        """Return all saved genre packs and the active pack ID."""
+        seeded = _ensure_seeded(self._ledfx.config.genre_packs)
+        active_id = self._ledfx.config.active_genre_pack_id
+        if active_id and active_id not in self._ledfx.config.genre_packs:
+            self._ledfx.config.active_genre_pack_id = ""
+            active_id = ""
+            seeded = True
+        if seeded and not self._ledfx.config_store.read_only:
+            self._ledfx.config_store.request_save()
+        return await self.bare_request_success(
+            {
+                "status": "success",
+                "active_genre_pack_id": active_id,
+                "packs": _serialize_packs(self._ledfx.config.genre_packs),
+            }
+        )
+
+    async def post(self, request: web.Request) -> web.Response:
+        """Create or update a genre pack and persist to config.json."""
+        ensure_writable(self._ledfx)
+        try:
+            data = await request.json()
+        except JSONDecodeError:
+            return await self.json_decode_error()
+        if not isinstance(data, dict):
+            return await self.invalid_request("Request body must be a JSON object")
+
+        _ensure_seeded(self._ledfx.config.genre_packs)
+
+        raw_name = data.get("name")
+        if not isinstance(raw_name, str) or not raw_name.strip():
+            return await self.invalid_request(
+                'Required attribute "name" was not provided'
+            )
+        name = raw_name.strip()
+
+        raw_id = data.get("id")
+        if isinstance(raw_id, str) and raw_id.strip():
+            pack_id = generate_id(raw_id.strip())
+        else:
+            base_id = generate_id(name) or "pack"
+            pack_id = base_id
+            suffix = 2
+            while pack_id in self._ledfx.config.genre_packs:
+                pack_id = f"{base_id}-{suffix}"
+                suffix += 1
+
+        existing = self._ledfx.config.genre_packs.get(pack_id)
+        payload: dict[str, object] = (
+            existing.model_dump(mode="json") if existing is not None else {}
+        )
+        payload["name"] = name
+        if "color" in data and isinstance(data["color"], str) and data["color"].strip():
+            payload["color"] = data["color"].strip()
+        if "builtin" in data and isinstance(data["builtin"], bool):
+            payload["builtin"] = data["builtin"]
+        elif existing is None:
+            payload["builtin"] = False
+        if "energy_range" in data and isinstance(data["energy_range"], dict):
+            payload["energy_range"] = data["energy_range"]
+        if "palettes" in data and isinstance(data["palettes"], list):
+            payload["palettes"] = [
+                str(p) for p in data["palettes"] if isinstance(p, str) and p.strip()
+            ]
+        if "effect_feel" in data and isinstance(data["effect_feel"], dict):
+            payload["effect_feel"] = data["effect_feel"]
+
+        try:
+            pack = GenrePack.model_validate(payload)
+        except ValidationError as exc:
+            return await self.invalid_request(f"Invalid genre pack: {exc}")
+
+        self._ledfx.config.genre_packs[pack_id] = pack
+        if data.get("activate") is True:
+            self._ledfx.config.active_genre_pack_id = pack_id
+        self._ledfx.config_store.request_save()
+        _LOGGER.info("Saved genre pack %s (%s)", pack_id, pack.name)
+        return await self.bare_request_success(
+            {
+                "status": "success",
+                "id": pack_id,
+                "active_genre_pack_id": self._ledfx.config.active_genre_pack_id,
+                "pack": pack.model_dump(mode="json"),
+                "packs": _serialize_packs(self._ledfx.config.genre_packs),
+            }
+        )
+
+    async def put(self, request: web.Request) -> web.Response:
+        """Select the active genre pack (or empty string for Off/Neutral), or reset defaults."""
+        ensure_writable(self._ledfx)
+        try:
+            data = await request.json()
+        except JSONDecodeError:
+            return await self.json_decode_error()
+        if not isinstance(data, dict):
+            return await self.invalid_request("Request body must be a JSON object")
+
+        _ensure_seeded(self._ledfx.config.genre_packs)
+
+        if data.get("action") == "reset_defaults":
+            for pid, pdef in default_genre_packs().items():
+                self._ledfx.config.genre_packs[pid] = pdef
+            self._ledfx.config_store.request_save()
+            _LOGGER.info("Reset built-in genre packs to defaults")
+            return await self.bare_request_success(
+                {
+                    "status": "success",
+                    "active_genre_pack_id": self._ledfx.config.active_genre_pack_id,
+                    "packs": _serialize_packs(self._ledfx.config.genre_packs),
+                }
+            )
+
+        raw_id = data.get("id", "")
+        if not isinstance(raw_id, str):
+            return await self.invalid_request('"id" must be a string')
+        pack_id = raw_id.strip()
+        if pack_id:
+            norm_id = generate_id(pack_id)
+            if norm_id not in self._ledfx.config.genre_packs:
+                return await self.invalid_request(f"Genre pack '{pack_id}' not found")
+            pack_id = norm_id
+
+        self._ledfx.config.active_genre_pack_id = pack_id
+        self._ledfx.config_store.request_save()
+        _LOGGER.info("Active genre pack set to %s", pack_id or "neutral")
+        return await self.bare_request_success(
+            {
+                "status": "success",
+                "active_genre_pack_id": pack_id,
+            }
+        )
+
+    async def delete(self, request: web.Request) -> web.Response:
+        """Delete a genre pack by ID."""
+        ensure_writable(self._ledfx)
+        try:
+            data = await request.json()
+        except JSONDecodeError:
+            return await self.json_decode_error()
+        if not isinstance(data, dict):
+            return await self.invalid_request("Request body must be a JSON object")
+
+        raw_id = data.get("id")
+        if not isinstance(raw_id, str) or not raw_id.strip():
+            return await self.invalid_request(
+                'Required attribute "id" was not provided'
+            )
+
+        pack_id = generate_id(raw_id.strip())
+        if pack_id not in self._ledfx.config.genre_packs:
+            return await self.invalid_request(f"Genre pack '{raw_id}' not found")
+
+        del self._ledfx.config.genre_packs[pack_id]
+        if self._ledfx.config.active_genre_pack_id == pack_id:
+            self._ledfx.config.active_genre_pack_id = ""
+        self._ledfx.config_store.request_save()
+        _LOGGER.info("Deleted genre pack %s", pack_id)
+        return await self.bare_request_success(
+            {
+                "status": "success",
+                "active_genre_pack_id": self._ledfx.config.active_genre_pack_id,
+                "packs": _serialize_packs(self._ledfx.config.genre_packs),
+            }
+        )

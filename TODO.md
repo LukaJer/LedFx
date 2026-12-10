@@ -4,10 +4,9 @@
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
 
 ## DJ Controller & Live Performance
+- [ ] **Improve Master Energy bar layout (`#hypeSec`)** *(Low)* — tighten and rebalance the Master Energy bar layout (header, slider, parameter/action toggles, Break/Drop controls)
 - [ ] **Live Mode toggle (hide setup/design tabs during a gig) (tbd)** *(Low)* — one-click Live Mode toggle that hides setup tabs (`Scene Designer`, `Palette Lab`, `Layouts`, `Tubes`, `DMX`, `Settings`) and keeps only `Main`, active layout decks, `Live Settings`, and `EQ & Spectrum`
 - [ ] **Improve Vibe Macros** *(Low)*
-- [ ] **Mood presets for palettes (combined with Vibe Macros / presets / packs) (tbd)** *(Medium)* — curated mood-based palette presets integrated with Vibe Macros / genre packs
-- [ ] **Master Energy genre/mood ranges (tbd)** *(Medium)* — configurable energy curve/range profiles (e.g., House vs. Techno) so 50% on the Master Energy slider feels calmer/slower in House range than 50% in Techno range (potentially combined with mood presets / genre packs)
 - [ ] **Improve Palettes (dedicated Background + ~4 Element color slots)** *(Medium)* — structure palettes with an explicit background color plus ~4 distinct element/accent colors so effects map cleanly across layers
 - [ ] **Check Target & Hit controls** *(Low · needs hardware verification)* — Hold-to-FX pads & active-virtual filtering implemented; hardware verification still open
 - [ ] **Add Gradient Editor to Palette Lab tab** *(Medium)* — bring the interactive multi-stop gradient editor into `#pane-lab` to edit/save custom gradients
@@ -22,7 +21,7 @@
 - [ ] **Scene Images / Icons** *(Low–Medium)* — optional icons or thumbnails on scene tiles
 - [ ] **Improve Layouts tab** *(Medium)* — remaining polish beyond Edit-mode delete & all-tubes selection
 - [ ] **DMX Stage Positioning in Layout Editor** *(Medium–High)* — visual 2D stage placement for DMX PARs, washers, strobes, and smoke machines inside the Layout Editor (feeding into the live DMX preview)
-- [ ] **Change variants workflow (music-type packs on `tube_beat_flash`) + Keep Palette & re-click cycling** *(High)* — keep the variant's active elements/triggers while applying genre packs (warm/slow decay for house/warehouse, snappy for techno), add a **Keep Palette** option when switching variants, and ensure re-clicking a scene cycles variants
+- [ ] **Genre Pack Phase 2: `tube_beat_flash` feel overrides** *(Medium)* — populate `GenrePack.effect_feel` for `tube_beat_flash` (`decay_curve`, `attack_hold`, `base_decay`, `base_pulse`, `min_beat_gap`) while preserving active elements, `pick_mode`, `flash_style`, and triggers
 - [ ] **Mirror from Pair / Cross-Layout Sync** *(High · alongside Setups)* — mirror frames or effects pixel-identically from another pair/zone, sync palettes across layouts, and combine with whole-rig effects
 - [ ] **Setups (Multi-Zone Choreography)** *(Extreme)* — combine multiple Layouts with whole-rig effects spanning all tubes
 
@@ -75,3 +74,4 @@
 - [x] Bass Gate target selector (`Beat + Bass` vs `Bass Only` via `beat_gate_target`) & live `GATE ACTIVE` / `GATE OPEN` / `GATE OFF` indicator pill in EQ & Spectrum
 - [x] Per-layout **Break / Drop / Hit Scene** mapping with exact live-virtual snapshot & restore on release, **Hit Scene** Hold-to-FX pad, and **Auto Breakdown / Auto Drop** triggers in Live Settings & Master Energy bar (`hype-drop.js`, `performance.js`)
 - [x] Consolidated 11 duplicate standalone scenes in `config/config.json` (Pair, Single Tube, DMX; Libelle untouched) and renamed surviving scenes
+- [x] Unified **Genre / Vibe Packs** (`ledfx/api/genre_packs.py`, `LedFxConfig.genre_packs` / `active_genre_pack_id`), **Master Energy genre ranges** (`House`, `DnB`, `Techno`, `Warehouse` + custom create/edit/save/delete in Live Settings), **Palette Moods** (mood palettes on top + collapsible Other Palettes + auto-checked cycle pool), per-layout **Keep Palette** live-color preservation + Variant Bar `Keep Pal` toggle, and **re-click variant cycling** (`I → II → III → I`) on Main & Deck scene tiles

@@ -68,20 +68,84 @@ function syncPaletteDisplay(){
     });
   });
 }
-function renderPalettes(){
-  const dc = activeDeckId ? getDeckCycle(activeDeckId) : null;
-  const activeName = dc ? (dc.pal?.name || '') : (curPalette?.name || '');
-  const pool = dc ? dc.pool : palCycleSelected;
-  $('#palette').innerHTML = PALETTES.map((p,i)=>{
+function renderPaletteGridHtml(pool, activeName, idxAttr){
+  const moodSet = typeof getActiveMoodPaletteSet === 'function' ? getActiveMoodPaletteSet() : null;
+  const pack = typeof getActiveGenrePack === 'function' ? getActiveGenrePack() : null;
+  const swatchHtml = (p, i) => {
     const inPool = pool.has(p.name);
     const isCur = p.name === activeName;
     return `
-    <div class="swatch ${isCur?'cur':''}" data-i="${i}" role="button" tabindex="0">
+    <div class="swatch ${isCur?'cur':''}" data-${idxAttr}="${i}" role="button" tabindex="0" title="${escHtml(p.name)}">
       <span class="cyc-pick ${inPool?'on':''}" data-cyc="${i}" title="Include in palette cycle">${inPool?'✓':''}</span>
       <div class="strip2">${p.colors.map(c=>`<span style="background:${c}"></span>`).join('')}</div>
       <div class="name">${escHtml(p.name)}</div>
     </div>`;
-  }).join('');
+  };
+  if(!moodSet){
+    return PALETTES.map((p, i) => swatchHtml(p, i)).join('');
+  }
+  const moodItems = [];
+  const otherItems = [];
+  PALETTES.forEach((p, i) => {
+    if(moodSet.has(p.name)) moodItems.push(swatchHtml(p, i));
+    else otherItems.push(swatchHtml(p, i));
+  });
+  if(!moodItems.length){
+    return PALETTES.map((p, i) => swatchHtml(p, i)).join('');
+  }
+  const packName = pack?.name || 'Pack';
+  const hdrHtml = `<div class="pal-mood-hdr"><span>${escHtml(packName)} Mood Palettes (${moodItems.length})</span></div>`;
+  const otherHtml = otherItems.length
+    ? `<details class="pal-other-details"><summary>Other Palettes (${otherItems.length})</summary><div class="pal-other-grid">${otherItems.join('')}</div></details>`
+    : '';
+  return hdrHtml + moodItems.join('') + otherHtml;
+}
+window.renderPaletteGridHtml = renderPaletteGridHtml;
+
+function extractLivePaletteForZone(zoneId){
+  const ids = typeof targets === 'function' ? targets(zoneId || undefined) : Object.keys(virtualsCache || {});
+  const activeIds = ids.filter(id => virtualsCache[id]?.active && virtualsCache[id]?.effect?.type);
+  const runIds = activeIds.length ? activeIds : ids.filter(id => virtualsCache[id]?.effect?.type);
+  const hexRe = /^#[0-9a-f]{6}$/i;
+  const cols = [];
+  const pushHex = c => {
+    if(typeof c !== 'string') return;
+    const norm = c.trim().toLowerCase();
+    if(hexRe.test(norm) && !cols.includes(norm)) cols.push(norm);
+  };
+  const keyOrder = [
+    'base_color','ember_color','color_lows','lows_color','color_low','low_band','edge_color',
+    'tide_color','ripple_color','halo_color','filament_color','sub_color','tube_color','color_mids','mids_color','color_mid','mid_band','flash_alt_color',
+    'flash_2_color','halo_mid_color','ripple_alt_color','snare_color','hat_color','spark_color',
+    'flash_color','accent_color','bloom_color','shimmer_color','color_high','high_color','high_band','color_peak','peak_color','color_max','center_color','kick_color','color'
+  ];
+  for(const id of runIds){
+    const cfg = virtualsCache[id]?.effect?.config || {};
+    for(const k of keyOrder){
+      if(k in cfg) pushHex(cfg[k]);
+      if(cols.length >= 4) break;
+    }
+    if(cols.length < 2 && typeof cfg.gradient === 'string' && typeof parseGradientStops === 'function'){
+      const stops = parseGradientStops(cfg.gradient);
+      if(stops.length >= 2){
+        const idxs = stops.length <= 4
+          ? stops.map((_, i) => i)
+          : [0, Math.floor((stops.length - 1) / 3), Math.floor((stops.length - 1) * 2 / 3), stops.length - 1];
+        for(const idx of idxs) pushHex(stops[idx]?.color);
+      }
+    }
+    if(cols.length >= 2) break;
+  }
+  if(!cols.length) return null;
+  return { name: 'Live Colors', colors: cols.slice(0, 4) };
+}
+window.extractLivePaletteForZone = extractLivePaletteForZone;
+
+function renderPalettes(){
+  const dc = activeDeckId ? getDeckCycle(activeDeckId) : null;
+  const activeName = dc ? (dc.pal?.name || '') : (curPalette?.name || '');
+  const pool = dc ? dc.pool : palCycleSelected;
+  $('#palette').innerHTML = renderPaletteGridHtml(pool, activeName, 'i');
   document.querySelectorAll('#palette .swatch').forEach(el=>el.addEventListener('click', e => {
     if(e.target.closest('.cyc-pick')) return;
     const pal = PALETTES[el.dataset.i];
@@ -1384,7 +1448,7 @@ function connectWS(){
     if(wsWasDropped){
       wsWasDropped=false;
       loadSchema()
-        .then(() => Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(), loadDevices()]))
+        .then(() => Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null]))
         .then(()=>{ if(typeof refreshSceneDesignerIfVisible === 'function') refreshSceneDesignerIfVisible(); })
         .catch(()=>{});
     }

@@ -112,6 +112,7 @@ function renderVariantBarInto(barEl, scopeKey, deckId, visibleIds, activeSid){
     return;
   }
   const vc = getVariantCycle(scopeKey);
+  const keepOn = typeof isKeepPalette === 'function' && isKeepPalette(deckId || '');
   const pillsHtml = grp.variants.map(v =>
     `<button type="button" class="variant-pill ${v.id === activeSid ? 'cur' : ''}" data-var-sid="${escHtml(v.id)}" title="${escHtml(v.name)}">${escHtml(v.label)}</button>`
   ).join('');
@@ -119,6 +120,7 @@ function renderVariantBarInto(barEl, scopeKey, deckId, visibleIds, activeSid){
     <span class="variant-bar-lbl">${escHtml(grp.displayName)}</span>
     <div class="variant-pills">${pillsHtml}</div>
     <div class="variant-cyc">
+      <button type="button" class="tgl ${keepOn ? 'on' : ''}" data-keep-pal="${escHtml(deckId || '')}" aria-pressed="${keepOn ? 'true' : 'false'}" title="Keep the active palette when switching scenes &amp; variants on this layout">Keep Pal</button>
       <button type="button" class="tgl ${vc.on ? 'on' : ''}" data-vcyc-btn title="Cycle through ${escHtml(grp.displayName)} variants">${vc.on ? 'Var Cycle ON' : 'Var Cycle OFF'}</button>
       <select data-vcyc-div title="Variant switch interval">
         <option value="4b" ${vc.div==='4b'?'selected':''}>1 Bar</option>
@@ -131,6 +133,11 @@ function renderVariantBarInto(barEl, scopeKey, deckId, visibleIds, activeSid){
       <button type="button" class="tgl ${vc.rand ? 'on' : ''}" data-vcyc-rand title="Toggle sequential vs random variant order">${vc.rand ? 'Rnd' : 'Seq'}</button>
     </div>`;
   barEl.hidden = false;
+
+  barEl.querySelector('[data-keep-pal]')?.addEventListener('click', e => {
+    e.stopPropagation();
+    if(typeof toggleKeepPalette === 'function') toggleKeepPalette(deckId || '');
+  });
 
   barEl.querySelectorAll('[data-var-sid]').forEach(btn => {
     btn.addEventListener('click', e => {
@@ -287,6 +294,11 @@ function renderScenes(){
   el.querySelectorAll('.scene').forEach(b => {
     const resolveTargetId = () => {
       const groupIds = (b.dataset.groupIds || b.dataset.id || '').split(',').filter(Boolean);
+      const activeSid = getActiveSceneForScope(activeDeckId || '');
+      if(groupIds.length >= 2 && activeSid && groupIds.includes(activeSid)){
+        const idx = groupIds.indexOf(activeSid);
+        return groupIds[(idx + 1) % groupIds.length];
+      }
       const remembered = b.dataset.groupKey ? lastGroupVariant[`${scopeKey}::${b.dataset.groupKey}`] : '';
       return (remembered && groupIds.includes(remembered)) ? remembered : b.dataset.id;
     };
@@ -370,7 +382,9 @@ async function activateScene(id, deckId, opts){
   const sc = scenesCache[id];
   const keepOn = typeof isKeepPalette === 'function' ? isKeepPalette(targetDeck) : false;
   const keptPal = keepOn
-    ? ((targetDeck && typeof getDeckCycle === 'function' ? getDeckCycle(targetDeck).pal : null) || (typeof curPalette !== 'undefined' ? curPalette : null))
+    ? ((targetDeck && typeof getDeckCycle === 'function' ? getDeckCycle(targetDeck).pal : null)
+      || (typeof curPalette !== 'undefined' ? curPalette : null)
+      || (typeof extractLivePaletteForZone === 'function' ? extractLivePaletteForZone(targetDeck) : null))
     : null;
   const rm = typeof getLayoutRoleMap === 'function' ? getLayoutRoleMap(targetDeck) : null;
   const resolvedEntries = typeof resolveSceneVirtualsForLayout === 'function'
@@ -464,7 +478,8 @@ async function activateScene(id, deckId, opts){
     if(sceneActivateTokens[scopeKey] !== tok) return;
     if(typeof restoreSceneCtl === 'function') await restoreSceneCtl(id, targetDeck);
     if(sceneActivateTokens[scopeKey] !== tok) return;
-    if(typeof hypeState !== 'undefined' && hypeState.hype !== 55 && typeof applyHypeToDevices === 'function'){
+    const packActive = typeof activeGenrePackId !== 'undefined' && !!activeGenrePackId && hypeState?.packDriveEnergy;
+    if(typeof hypeState !== 'undefined' && (hypeState.hype !== 55 || packActive) && typeof applyHypeToDevices === 'function'){
       if(typeof syncHypeUI === 'function') syncHypeUI(true);
       await applyHypeToDevices(targetDeck);
       if(sceneActivateTokens[scopeKey] !== tok) return;

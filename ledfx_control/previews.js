@@ -251,16 +251,18 @@ function drawTubePreview(){
             }).join('')
           : '<span class="status">No scenes for this layout</span>';
         const dc = getDeckCycle(id);
-        const palHtml = PALETTES.map((pal, pi) => {
-          const inPool = dc.pool.has(pal.name);
-          const isCur = dc.pal?.name === pal.name;
-          return `
-          <div class="swatch ${isCur?'cur':''}" data-pi="${pi}" title="${escHtml(pal.name)}">
-            <span class="cyc-pick ${inPool?'on':''}" data-cyc="${pi}" title="Include in palette cycle">${inPool?'✓':''}</span>
-            <div class="strip2">${pal.colors.map(c => `<span style="background:${c}"></span>`).join('')}</div>
-            <div class="name">${escHtml(pal.name)}</div>
-          </div>`;
-        }).join('');
+        const palHtml = typeof renderPaletteGridHtml === 'function'
+          ? renderPaletteGridHtml(dc.pool, dc.pal?.name || '', 'pi')
+          : PALETTES.map((pal, pi) => {
+              const inPool = dc.pool.has(pal.name);
+              const isCur = dc.pal?.name === pal.name;
+              return `
+              <div class="swatch ${isCur?'cur':''}" data-pi="${pi}" title="${escHtml(pal.name)}">
+                <span class="cyc-pick ${inPool?'on':''}" data-cyc="${pi}" title="Include in palette cycle">${inPool?'✓':''}</span>
+                <div class="strip2">${pal.colors.map(c => `<span style="background:${c}"></span>`).join('')}</div>
+                <div class="name">${escHtml(pal.name)}</div>
+              </div>`;
+            }).join('');
         const hitsHtml = HITS.map((h, hi) => `<button type="button" class="hit-btn ${h.cls||''}" data-hi="${hi}">${h.badge?`<span class="hit-badge">${escHtml(h.badge)}</span>`:''}<span class="hit-lbl">${escHtml(h.name)}</span><span class="hit-prog"></span></button>`).join('');
         const macrosHtml = (typeof MACROS !== 'undefined' ? MACROS : []).map((m, mi) => {
           const pal = macroPalette(m);
@@ -414,6 +416,11 @@ function drawTubePreview(){
         card.querySelectorAll('.lprev-scenes .scene').forEach(btn => {
           const resolveTargetId = () => {
             const groupIds = (btn.dataset.groupIds || btn.dataset.id || '').split(',').filter(Boolean);
+            const activeSid = typeof getActiveSceneForScope === 'function' ? getActiveSceneForScope(deckId) : '';
+            if(groupIds.length >= 2 && activeSid && groupIds.includes(activeSid)){
+              const idx = groupIds.indexOf(activeSid);
+              return groupIds[(idx + 1) % groupIds.length];
+            }
             const gKey = btn.dataset.groupKey || '';
             const remembered = (typeof lastGroupVariant !== 'undefined' && gKey) ? lastGroupVariant[`${deckId}::${gKey}`] : '';
             return (remembered && groupIds.includes(remembered)) ? remembered : btn.dataset.id;

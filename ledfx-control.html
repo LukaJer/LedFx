@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LedFx Control</title>
-<link rel="stylesheet" href="ledfx_control/control.css?v=sd42">
+<link rel="stylesheet" href="ledfx_control/control.css?v=sd44">
 </head>
 <body>
 <div class="top-energy" title="Input Signal Amplitude (VU Meter — green: good, amber: hot, red: clipping)"><i id="eFill"></i></div>
@@ -990,6 +990,48 @@
         </div>
       </div>
     </div>
+    <div class="section live-set-card" style="border-left:4px solid #10b981;margin:0;grid-column:1/-1" id="liveGenrePacksCard">
+      <div class="live-set-hdr">
+        <div>
+          <div class="live-set-title-row"><span class="live-set-dot" style="background:#10b981;box-shadow:0 0 8px #10b981"></span><h2 style="margin:0">Genre / Vibe Packs</h2></div>
+          <span class="status" style="font-size:11px">Select the active genre pack, tune its Master Energy range, and pick its mood palettes (saved in config.json)</span>
+        </div>
+        <div class="row2" style="margin:0;gap:8px;flex-wrap:wrap">
+          <button type="button" class="tgl on" id="packDriveEnergyBtn" title="Apply active Genre Pack's Master Energy curve">Energy Range</button>
+          <button type="button" class="tgl on" id="packDrivePalBtn" title="Show active Genre Pack's mood palettes on top and auto-select them for Palette Cycling">Mood Palettes</button>
+          <button type="button" class="btn primary" id="livePackNewBtn">+ New Pack</button>
+          <button type="button" class="btn" id="livePackDupBtn">Duplicate</button>
+          <button type="button" class="btn" id="livePackResetBtn" title="Restore the 4 built-in packs (House, DnB, Techno, Warehouse) to their defaults">Reset Built-ins</button>
+        </div>
+      </div>
+      <div class="pack-tiles" id="livePackTiles"></div>
+      <div class="pack-editor" id="livePackEditor" hidden>
+        <div class="pack-editor-top">
+          <label class="pack-field"><span>Name</span><input type="text" id="livePackName" placeholder="Pack name"></label>
+          <label class="pack-field pack-field-col"><span>Accent</span><input type="color" id="livePackColor" value="#7c3aed"></label>
+          <div class="row2" style="margin:0 0 0 auto;gap:8px">
+            <button type="button" class="btn primary" id="livePackSaveBtn">Save Pack</button>
+            <button type="button" class="btn" id="livePackDelBtn" style="color:var(--bad)">Delete Pack</button>
+          </div>
+        </div>
+        <div class="pack-editor-grid">
+          <div class="pack-ranges-box">
+            <div class="pack-sub-hdr">Master Energy Curve (0% / 50% / 100%) <span class="status" style="font-weight:400">— drag min, mid, max handles</span></div>
+            <div id="livePackRanges" class="pack-ranges"></div>
+          </div>
+          <div class="pack-pals-box">
+            <div class="pack-sub-hdr">
+              <span>Mood Palettes <span class="fold-count" id="livePackPalCount"></span></span>
+              <span style="display:inline-flex;gap:6px">
+                <button type="button" class="btn sm" id="livePackPalAllBtn">All</button>
+                <button type="button" class="btn sm" id="livePackPalNoneBtn">None</button>
+              </span>
+            </div>
+            <div id="livePackPalGrid" class="pack-pal-grid"></div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -1015,13 +1057,13 @@
 
 <div class="toast" id="toast"></div>
 
-<script defer src="ledfx_control/core.js?v=sd42"></script>
-<script defer src="ledfx_control/scenes-virtuals.js?v=sd42"></script>
-<script defer src="ledfx_control/performance.js?v=sd42"></script>
-<script defer src="ledfx_control/audio-eq.js?v=sd42"></script>
-<script defer src="ledfx_control/previews.js?v=sd42"></script>
-<script defer src="ledfx_control/hype-drop.js?v=sd42"></script>
-<script defer src="ledfx_control/scene-designer.js?v=sd42"></script>
-<script defer src="ledfx_control/dmx.js?v=sd42"></script>
+<script defer src="ledfx_control/core.js?v=sd44"></script>
+<script defer src="ledfx_control/scenes-virtuals.js?v=sd44"></script>
+<script defer src="ledfx_control/performance.js?v=sd44"></script>
+<script defer src="ledfx_control/audio-eq.js?v=sd44"></script>
+<script defer src="ledfx_control/previews.js?v=sd44"></script>
+<script defer src="ledfx_control/hype-drop.js?v=sd45"></script>
+<script defer src="ledfx_control/scene-designer.js?v=sd44"></script>
+<script defer src="ledfx_control/dmx.js?v=sd44"></script>
 </body>
 </html>

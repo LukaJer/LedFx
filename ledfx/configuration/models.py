@@ -511,6 +511,37 @@ class LayoutProfile(LedFxModel):
     orientation: Literal["", "vertical", "horizontal"] = ""
 
 
+class EnergyRange(LedFxModel):
+    """Min/mid/max curve points (0.0-1.0) mapped by the Master Energy slider (0%, 50%, 100%)."""
+
+    speed_min: float = Field(0.18, ge=0.0, le=1.0)
+    speed_mid: float | None = Field(None, ge=0.0, le=1.0)
+    speed_max: float = Field(0.92, ge=0.0, le=1.0)
+    sens_min: float = Field(0.28, ge=0.0, le=1.0)
+    sens_mid: float | None = Field(None, ge=0.0, le=1.0)
+    sens_max: float = Field(0.88, ge=0.0, le=1.0)
+    decay_min: float = Field(0.0, ge=0.0, le=1.0)
+    decay_mid: float | None = Field(None, ge=0.0, le=1.0)
+    decay_max: float = Field(1.0, ge=0.0, le=1.0)
+    elements_min: float = Field(0.0, ge=0.0, le=1.0)
+    elements_mid: float | None = Field(None, ge=0.0, le=1.0)
+    elements_max: float = Field(1.0, ge=0.0, le=1.0)
+    bri_min: float = Field(0.38, ge=0.0, le=1.0)
+    bri_mid: float | None = Field(None, ge=0.0, le=1.0)
+    bri_max: float = Field(1.0, ge=0.0, le=1.0)
+
+
+class GenrePack(LedFxModel):
+    """Unified genre/mood pack defining energy curve range, mood palettes, and optional effect feel."""
+
+    name: str
+    color: str = "#7c3aed"
+    builtin: bool = False
+    energy_range: EnergyRange = Field(default_factory=EnergyRange)
+    palettes: list[str] = Field(default_factory=list)
+    effect_feel: dict[str, dict[str, object]] = Field(default_factory=dict)
+
+
 @dataclass(frozen=True)
 class Highlight:
     """A device's pixel range (inclusive) to light on a calibrating virtual."""
@@ -796,6 +827,14 @@ class LedFxConfig(LedFxModel):
         json_schema_extra=_legacy_type("dict", {}),
     )
     active_layout_id: str = ""
+    genre_packs: dict[str, GenrePack] = Field(
+        default_factory=dict,
+        json_schema_extra={X_LEGACY: {"omit": True}},
+    )
+    active_genre_pack_id: str = Field(
+        "",
+        json_schema_extra={X_LEGACY: {"omit": True}},
+    )
     dmx: DmxConfig = Field(
         default_factory=DmxConfig,
         json_schema_extra={X_LEGACY: {"omit": True}},
