@@ -1105,6 +1105,67 @@ const EFFECT_FIELD_LAYOUTS = {
       { title: 'Output', sub: 'virtual post-processing', keys: ['mirror', 'flip', 'blur', 'brightness'] },
     ],
   },
+  tube_monolith_shadow: {
+    hide: ['background_color', 'background_brightness'],
+    labels: {
+      base_color: 'Monolith Color',
+      base_brightness: 'Monolith Bri',
+      hum_depth: 'Hum Depth',
+      hum_speed: 'Hum Speed',
+      base_pulse: 'Base Pulse',
+      base_pulse_source: 'Pulse Frequency',
+      carve_mode: 'Carve Mode',
+      carve_trigger: 'Carve Trigger',
+      shadow_color: 'Shadow Color',
+      speed: 'Carve Speed',
+      shadow_depth: 'Shadow Depth',
+      shadow_width: 'Shadow Width',
+      shadow_decay: 'Shadow Decay',
+      tube_spread: 'Tube Spread',
+      bass_sensitivity: 'Sensitivity',
+      spark_enabled: 'Enable Sparks',
+      accent_color: 'Spark Color',
+      accent_amount: 'Spark Amount',
+      spark_trigger: 'Spark Trigger',
+      spark_style: 'Spark Style',
+      spark_placement: 'Placement',
+      spark_decay: 'Spark Decay',
+      high_sensitivity: 'Sensitivity',
+    },
+    groups: [
+      {
+        title: 'Monolith Base',
+        sub: 'steady glow, industrial hum & optional audio swell',
+        keys: [
+          'base_color', 'base_brightness', 'hum_depth', 'hum_speed',
+          'base_pulse', { key: 'base_pulse_source', cond: 'base_pulse' },
+        ],
+      },
+      {
+        title: 'Shadow Carve',
+        sub: 'negative-space slices, sweeps & dips',
+        keys: [
+          'carve_mode', 'carve_trigger', 'shadow_color', 'speed',
+          'shadow_depth', 'shadow_width', 'shadow_decay', 'tube_spread', 'bass_sensitivity',
+        ],
+      },
+      {
+        title: 'Static Sparks',
+        sub: 'metallic sparks over lit monolith, shadow voids, or rims',
+        keys: [
+          'spark_enabled',
+          { key: 'accent_color', cond: 'spark_enabled' },
+          { key: 'accent_amount', cond: 'spark_enabled' },
+          { key: 'spark_trigger', cond: 'spark_enabled' },
+          { key: 'spark_style', cond: 'spark_enabled' },
+          { key: 'spark_placement', cond: 'spark_enabled' },
+          { key: 'spark_decay', cond: 'spark_enabled' },
+          { key: 'high_sensitivity', cond: 'spark_enabled' },
+        ],
+      },
+      { title: 'Output', sub: 'virtual post-processing', keys: ['mirror', 'flip', 'blur', 'brightness'] },
+    ],
+  },
 };
 
 function findMatchingGradientName(raw){
@@ -1159,6 +1220,20 @@ const SE_ENUM_LABELS = {
   band_sparkle: 'Band Sparkle',
   ring_wave: 'Ring Wave',
   side_spin: 'Side Spin',
+  slice_up: 'Slice Up',
+  slice_down: 'Slice Down',
+  center_split: 'Center Split',
+  center_in: 'Center In',
+  bar_sweep: 'Bar Sweep (4 Sides)',
+  random_tube: 'Random Tube',
+  alternate_tubes: 'Alternate Tubes',
+  blackout_dip: 'Blackout Dip',
+  pixel: 'Single Pixel',
+  ring: 'Full Ring',
+  bar: 'Vertical Bar',
+  anywhere: 'Anywhere',
+  in_shadow: 'Inside Shadow',
+  rim: 'Shadow Rim',
 };
 function formatSeEnumLabel(ev, isLegacyMids){
   const s = String(ev);
@@ -1171,19 +1246,14 @@ function filterSeEnumOptions(rawEnum, curVal){
   const list = rawEnum.map(String);
   const hasLowerSplit = list.includes('low_mids') && list.includes('high_mids');
   const hasTitleSplit = list.includes('Low Mids') && list.includes('High Mids');
-  const curStr = String(curVal);
   return rawEnum
     .filter(ev => {
       const s = String(ev);
-      if(hasLowerSplit && s === 'mids' && curStr !== 'mids') return false;
-      if(hasTitleSplit && s === 'Mids' && curStr !== 'Mids') return false;
+      if(hasLowerSplit && s === 'mids') return false;
+      if(hasTitleSplit && s === 'Mids') return false;
       return true;
     })
-    .map(ev => {
-      const s = String(ev);
-      const isLegacy = (hasLowerSplit && s === 'mids') || (hasTitleSplit && s === 'Mids');
-      return { value: ev, label: formatSeEnumLabel(ev, isLegacy) };
-    });
+    .map(ev => ({ value: ev, label: formatSeEnumLabel(ev, false) }));
 }
 function closeAllSeDropdowns(exceptEl){
   document.querySelectorAll('.se-dd.open').forEach(dd => {

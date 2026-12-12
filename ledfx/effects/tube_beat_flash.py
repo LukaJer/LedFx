@@ -382,7 +382,7 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
                 mult = 1.0 - 0.5 * scale
             elif self._energy_state == "drop":
                 mult = 1.0 + 1.0 * scale
-        return max(1, min(int(round(base_count * mult)), max_count))
+        return max(1, min(round(base_count * mult), max_count))
 
     def _pick_tubes(self) -> list[int]:
         n = max(1, self._n_tubes)

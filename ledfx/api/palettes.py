@@ -31,7 +31,8 @@ def _norm_hex(val: object, fallback: str) -> str:
 
 def _normalize_palette(raw: dict[str, object]) -> ColorPalette:
     """Validate and normalize a raw palette dict into a ColorPalette."""
-    name = str(raw.get("name", "")).strip()
+    raw_name = raw.get("name")
+    name = raw_name.strip() if isinstance(raw_name, str) else ""
     if not name:
         raise ValueError("Palette name is required")
 

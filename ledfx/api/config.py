@@ -151,6 +151,7 @@ class ConfigEndpoint(RestEndpoint):
         store.data.dmx = reloaded.data.dmx
         store.data.genre_packs = reloaded.data.genre_packs
         store.data.active_genre_pack_id = reloaded.data.active_genre_pack_id
+        store.data.palettes = reloaded.data.palettes
         reloaded_virts = {v.id: v for v in reloaded.data.virtuals}
         for v_entry in store.data.virtuals:
             rv = reloaded_virts.get(v_entry.id)

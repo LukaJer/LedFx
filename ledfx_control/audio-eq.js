@@ -1079,9 +1079,9 @@ function drawSpectrum(){
     ctx.restore();
   }
   if(activeIdx >= 0){
-    const hNames = ['BEAT Min', 'BEAT Max', 'BASS Min', 'BASS Max', 'MID Max', 'HIGH Max'];
-    const hVals = [beatMin, beatMax, minFreq, bassMax, midMax, highMax];
-    const hColors = ['#fda4af', '#fda4af', '#fcd34d', '#fcd34d', '#6ee7b7', '#7dd3fc'];
+    const hNames = ['BEAT Min', 'BEAT Max', 'BASS Min', 'BASS Max', 'LO-MID Max', 'HI-MID Max', 'HIGH Max'];
+    const hVals = [beatMin, beatMax, minFreq, bassMax, lowMidMax, highMidMax, highMax];
+    const hColors = ['#fda4af', '#fda4af', '#fcd34d', '#fcd34d', '#34d399', '#a78bfa', '#7dd3fc'];
     const hz = Math.round(hVals[activeIdx] || 0);
     const txt = `${hNames[activeIdx]} · ${hz} Hz`;
     const hx = xForHz(hz);

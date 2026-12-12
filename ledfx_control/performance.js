@@ -546,7 +546,10 @@ function buildColorPatch(effType, effConfig, colors, opts){
     patch.color = pickBandColor(pal, band, roleMap);
   }else if(effType === 'tube_monolith_shadow'){
     patch.base_color = cLowMid;
-    patch.accent_color = cHigh;
+    patch.accent_color = pickBandColor(pal, effConfig?.spark_trigger || 'highs', roleMap);
+    if(applyBg && effConfig?.shadow_color && String(effConfig.shadow_color).toLowerCase() !== '#000000'){
+      patch.shadow_color = cBg;
+    }
   }
   return patch;
 }
@@ -769,7 +772,7 @@ function buildDecayPatch(effType, val, baseCfg){
   const has = k => Object.prototype.hasOwnProperty.call(props, k);
   const pick = (k, inv) => scaleFromBase(props[k], baseCfg?.[k], val, inv);
   const patch = {};
-  for(const k of ['decay','flash_2_decay','base_decay','strobe_decay','strobe_decay_rate','kick_decay','snare_decay','bass_decay_rate','sparks_decay_rate']){
+  for(const k of ['decay','flash_2_decay','base_decay','shadow_decay','spark_decay','strobe_decay','strobe_decay_rate','kick_decay','snare_decay','bass_decay_rate','sparks_decay_rate']){
     if(has(k)){ const v = pick(k, true); if(v !== null) patch[k] = v; }
   }
   return patch;
@@ -2171,9 +2174,21 @@ function replacePalettesList(rawList){
     if(norm) PALETTES.push(norm);
   }
   sortPalettes();
-  // Ensure newly added groups are in the cycle pool by default
-  for(const g of getPaletteGroups()){
-    if(!prevGroupKeys.has(g.key)) palCycleSelected?.add(g.key);
+  // Ensure newly added groups are in the cycle pool by default (unless a Genre Pack owns the pool)
+  const packDriven = typeof activeGenrePackId !== 'undefined' && typeof hypeState !== 'undefined'
+    && hypeState?.packDrivePalettes && activeGenrePackId
+    && genrePacksCache?.[activeGenrePackId]?.palettes?.length;
+  if(!packDriven){
+    for(const g of getPaletteGroups()){
+      if(!prevGroupKeys.has(g.key)){
+        palCycleSelected?.add(g.key);
+        if(typeof deckCycleState !== 'undefined' && deckCycleState){
+          for(const dc of Object.values(deckCycleState)){
+            if(dc && dc.pool) dc.pool.add(g.key);
+          }
+        }
+      }
+    }
   }
   multiPreviewKey = '';
   renderPalettes();

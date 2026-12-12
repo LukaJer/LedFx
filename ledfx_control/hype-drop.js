@@ -840,6 +840,8 @@ async function endBreak(){
 
 async function startDrop(){
   if(typeof guardLock === 'function' && guardLock()) return;
+  if(dropBoostActive) return;
+  dropBoostActive = true;
   const wasBreaking = breakActive;
   const inheritedRestore = wasBreaking ? breakRestoreMap : null;
   const inheritedFull = wasBreaking ? breakFullRestore : null;
@@ -854,7 +856,9 @@ async function startDrop(){
   $('#energyDropBtn')?.classList.add('on');
   if(pendingBreak) await pendingBreak.catch(() => {});
   if(breakDropRestoreInFlight) await breakDropRestoreInFlight.catch(() => {});
+  if(!dropBoostActive) return;
   if(queuedDropScene){
+    dropBoostActive = false;
     const q = queuedDropScene;
     clearDropQueue();
     if(typeof activateScene === 'function') activateScene(q.id, q.deckId, { forceNow: true });
@@ -863,8 +867,6 @@ async function startDrop(){
     }
     return;
   }
-  if(dropBoostActive) return;
-  dropBoostActive = true;
   const z = getEnergyTargetZone();
   const dropJobs = collectMomentarySceneJobs(z, 'dropScene');
   if(dropJobs.length){
@@ -1197,14 +1199,20 @@ const PACK_RANGE_FIELDS = [
 
 function applyPackPalettePool(packId, forceRestore){
   const pack = (hypeState.packDrivePalettes && packId) ? genrePacksCache[packId] : null;
+  if(!prePackPalPool){
+    try{
+      const saved = JSON.parse(localStorage.getItem('ledfx_pre_pack_pool') || 'null');
+      if(Array.isArray(saved) && saved.length) prePackPalPool = new Set(saved);
+    }catch{}
+  }
   if(pack && Array.isArray(pack.palettes) && pack.palettes.length){
     if(!prePackPalPool && typeof palCycleSelected !== 'undefined' && palCycleSelected){
       prePackPalPool = new Set(palCycleSelected);
+      try{ localStorage.setItem('ledfx_pre_pack_pool', JSON.stringify([...prePackPalPool])); }catch{}
     }
     const moodSet = new Set(pack.palettes);
     if(typeof palCycleSelected !== 'undefined'){
       palCycleSelected = new Set(moodSet);
-      if(typeof savePalCyclePool === 'function') savePalCyclePool();
     }
     if(typeof deckCycleState !== 'undefined' && deckCycleState){
       for(const dc of Object.values(deckCycleState)){
@@ -1222,6 +1230,7 @@ function applyPackPalettePool(packId, forceRestore){
       }
     }
     prePackPalPool = null;
+    try{ localStorage.removeItem('ledfx_pre_pack_pool'); }catch{}
   }
   if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
   if(typeof renderPalettes === 'function') renderPalettes();

@@ -15,6 +15,7 @@ from ledfx.devices.ddp import DDPDevice
 from ledfx.devices.e131 import E131Device
 from ledfx.devices.native_packet import NativePacketDevice
 from ledfx.devices.udp import UDPRealtimeDevice
+from ledfx.events import DevicesUpdatedEvent
 from ledfx.utils import WLED, wled_support_DDP
 
 _LOGGER = logging.getLogger(__name__)
@@ -235,14 +236,23 @@ class WLEDDevice(NetworkedDevice):
                 requests.get, destination, "json/info", timeout=timeout
             )
         except ValueError as error:
+            should_notify = False
             with self.device_lock:
                 if generation == self._generation and address == self.config.ip_address:
                     self._destination = None
                     self._online = False
+                    self._requested = False
                     if self.subdevice is not None:
                         with self.subdevice.device_lock:
                             self.subdevice._online = False
+                            if self.subdevice.is_active():
+                                self.subdevice.deactivate()
+                    if self.is_active():
+                        super().deactivate()
+                    should_notify = True
                     _LOGGER.warning("Device %s probe failed: %s", self.name, error)
+            if should_notify:
+                self._ledfx.events.fire_event(DevicesUpdatedEvent(self.id))
             return False
 
         with self.device_lock:

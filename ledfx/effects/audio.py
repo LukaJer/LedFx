@@ -1338,13 +1338,13 @@ class AudioAnalysisSource(AudioInputSource):
         """Return unified (bass_max, low_mid_max, high_mid_max, high_max) Hz from melbanks."""
         mb_cfg = getattr(self.melbanks, "melbanks_config", None)
         raw_freqs = getattr(mb_cfg, "max_frequencies", None)
-        freqs = [int(f) for f in raw_freqs] if raw_freqs else []
+        freqs: list[int] = [int(f) for f in raw_freqs] if raw_freqs else []
         if len(freqs) >= 4:
             return freqs[0], freqs[1], freqs[2], freqs[3]
         if len(freqs) == 3:
             bass, mid, high = freqs[0], freqs[1], freqs[2]
             if bass > 0 and mid > bass:
-                low_mid = int(round((bass * mid) ** 0.5))
+                low_mid = round((bass * mid) ** 0.5)
             else:
                 low_mid = (bass + mid) // 2
             low_mid = max(bass + 1, min(mid - 1, low_mid)) if mid > bass + 1 else mid
@@ -1353,9 +1353,9 @@ class AudioAnalysisSource(AudioInputSource):
             top = max(1, freqs[-1])
             scale = min(1.0, top / 15000.0)
             return (
-                min(top, max(1, int(round(250 * scale)))),
-                min(top, max(1, int(round(1000 * scale)))),
-                min(top, max(1, int(round(3500 * scale)))),
+                min(top, max(1, round(250 * scale))),
+                min(top, max(1, round(1000 * scale))),
+                min(top, max(1, round(3500 * scale))),
                 top,
             )
         return (
@@ -1606,7 +1606,7 @@ class AudioAnalysisSource(AudioInputSource):
             beat_sec = 60.0 / eff_bpm
             target_len = max(
                 int(self._config.sample_rate * 0.2),
-                min(int(self._config.sample_rate * 1.0), int(round(self._config.sample_rate * beat_sec))),
+                min(int(self._config.sample_rate * 1.0), round(self._config.sample_rate * beat_sec)),
             )
         else:
             beat_sec = 0.0
@@ -1642,10 +1642,27 @@ class AudioAnalysisSource(AudioInputSource):
             and melbank_max >= beat_thresh
             and time_now - self.beat_prev_time > min_gap
         ):
-            self.beat_prev_time = time_now
             with self._get_energy_lock():
+                energy_state = str(getattr(self, "_energy_state", "normal"))
+                energy_long = float(getattr(self, "_energy_long", 0.0))
+                bass_raw = float(getattr(self, "_bass_energy_raw", 0.0))
+                # Reject AGC-amplified low-end bleed during breakdowns so it
+                # cannot spuriously refresh _last_beat_ts and re-open the gate.
+                if (
+                    energy_state == "breakdown"
+                    and energy_long >= 0.005
+                    and bass_raw < energy_long * 0.45
+                ):
+                    return False
                 self._last_beat_ts = time.monotonic()
-            return True
+            self.beat_prev_time = time_now
+            return not (
+                self.bass_gate_active()
+                and str(
+                    getattr(self._config, "beat_gate_target", "beat_and_bass")
+                )
+                in ("beat_only", "beat_and_bass")
+            )
         else:
             return False
 

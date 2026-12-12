@@ -166,6 +166,11 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
 - **Problem:** `_MAX_RIPPLES = 4` in `tube_echo` can clip slow overlapping ripples; `tube_tide` accent lacks attack hold; `tube_halo` zeros shimmer abruptly when disabled; `tube_beat_flash` `alternate_sides` sub-slot count lights `(n // 2) * flash_count` elements; initial `_last_*_time = 0.0` instead of `self._last_time - 10.0`; `control_no_cache_middleware` skips `HTTPException` responses and `dj_control` calls synchronous `read_text()` on the event loop.
 - **Fix:** Bump `_MAX_RIPPLES`, hold accent target during attack, decay shimmer smoothly, wrap `HTTPException` in no-cache middleware if needed.
 
+### L19. Remaining minor review polish (`84f8973..HEAD`)
+- **Where:** `ledfx_control/scenes-virtuals.js:1170-1182`, `ledfx_control/audio-eq.js:795-803`, `ledfx_control/performance.js:271-278, 2783-2794`, `ledfx_control/hype-drop.js:1350-1380`, `ledfx/effects/tube_monolith_shadow.py:390-396`, `ledfx/effects/tube_base.py:79-103`, `ledfx/devices/dmx_usb.py:6, 70-86`, `ledfx/configuration/models.py:590`.
+- **Problem:** `filterSeEnumOptions()` strips `'mids'` even if an unmigrated preset holds `val === 'mids'`; bottom half of BEAT handle dots in `#specCanvas` falls into `inBobStrip`; `#labFromActiveBtn` leaves `labSelectedIdx` and group/variant metadata stale; `clickPaletteGroupTile()` mutates active variant before `guardLock()` and collapses `Other Palettes` `<details>`; overlapping tri-slider handles can jam rightward drag; `tube_monolith_shadow` `bar_sweep` allows `t_prog` down to `-0.1` before modulo wrap; `TubeEffectBase._read_band_power()` lacks `np.nan_to_num`; `DmxUsbDevice.deactivate()` leaves `"dimmer"` at `255` and imports `override` from `typing` (3.12+) instead of `typing_extensions`; `ColorPalette.roll` omits `allow_inf_nan=False`.
+- **Fix:** Address as small cleanups in a future polish pass.
+
 ## Open (Upstream / Core Codebase)
 
 Remaining open findings from the full-codebase review (`28ad9d51`, excluding items already fixed in `da1af616`):
@@ -207,6 +212,13 @@ Remaining open findings from the full-codebase review (`28ad9d51`, excluding ite
 - **`MQTT` / `MQTT_HASS` call `username_pw_set("", "")` when `username` defaults to `""`** — `ledfx/integrations/mqtt.py:117-118`, `mqtt_hass.py:764-765`.
 
 ## Fixed
+- **Code Review Fixes (`84f8973..HEAD`, `#1`–`#9`):**
+  - **`ledfx_control/audio-eq.js`:** Fixed `ReferenceError: midMax is not defined` and restored all 7 handle tooltip entries (`BEAT Min/Max`, `BASS Min/Max`, `LO-MID Max`, `HI-MID Max`, `HIGH Max`) on `#specCanvas` hover/drag (`#1`).
+  - **`ledfx/effects/audio.py`:** Guarded `volume_beat_now()` against AGC-amplified low-end bleed during breakdowns (`_energy_state == "breakdown"` with low raw bass) and honored active Beat Gate (`beat_only` / `beat_and_bass`) in `volume_beat_now()` (`#2`).
+  - **`ledfx/api/device.py`, `ledfx/devices/wled.py`:** Scoped `device.activate()` skip in `POST /api/devices/{id}` strictly to failed WLED `probe_and_connect()` so non-WLED/Hue devices still reconnect cleanly (`#3`), and deactivated active WLED subdevices + emitted `DevicesUpdatedEvent` on probe failure (`#4`).
+  - **`ledfx/api/palettes.py`, `ledfx/api/config.py`:** Rejected non-string/null palette `name` values instead of coercing `None` to `"None"`, and copied `reloaded.data.palettes` in `_hot_reload_from_disk()` (`#5`).
+  - **`ledfx_control/hype-drop.js`, `ledfx_control/performance.js`, `ledfx_control/control.css`:** Fixed `startDrop()`/`endDrop()` async release race across Break transition (`#6`), prevented `loadPalettes()` vs `loadGenrePacks()`/`drawTubePreview()` from corrupting cycler pools and persisted `ledfx_pre_pack_pool` across reloads (`#7`), and lifted `.se-field:has(.se-dd.open)` / `.se-field-dim:has(.se-dd.open)` to `opacity: 1; z-index: 70` so opened conditional dropdowns never clip behind neighboring cards (`#8`).
+  - **`ledfx/effects/audio.py`, `ledfx/effects/tube_beat_flash.py`:** Fixed Pyrefly `implicit-any-empty-container` on `freqs: list[int]` and all 6 Ruff `RUF046` unnecessary `int(round(...))` casts (`#9`).
 - **Bass / Beat Gate Fix, Energy-Gate Modes & Spectrum Indicator (`M37`, `M23`):**
   - **`ledfx/effects/audio.py`, `ledfx/configuration/models.py`, `ledfx/api/utils.py`:** Removed the broken hardcoded `0.015` floor in `volume_beat_now()`, guarded `mel_gain`/`bass` with `math.isfinite()` (`M23`), added `beat_gate_mode` (`hybrid` | `energy` | `beat_timer`) with `_low_bass_since` envelope tracking so steady/rolling bass keeps the gate open, and expanded `beat_gate_target` to `off | bass_only | beat_only | beat_and_bass` (`M37`).
   - **`ledfx-control.html`, `ledfx_control/audio-eq.js`:** Removed the separate `Bass Gate ON/OFF` switch so the `Bass` and `Beat` Dampen buttons directly control gate state, added `Hybrid / Energy / Beat Timer` mode pills, and added a live amber hatched zone overlay + `GATE ACTIVE / GATE OPEN` pill directly on the spectrum canvas.
