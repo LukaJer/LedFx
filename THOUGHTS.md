@@ -7,3 +7,6 @@ Open design questions, brainstorming notes, and rough explorations so [TODO.md](
 
 ## Effects & Visual Feel
 - **Many effects still feel too "turbo"**: Even with lower speeds, several effects feel overly frantic or jittery on live tracks. Open question: should we retune per-effect defaults/ranges, add a global damping/smoothing layer, or introduce an automatic energy/BPM-aware speed ceiling?
+
+## Tube Florescent Color Palette Mapping 
+- ** has a lot op color options, minimize that and have a proper mapping from and to palettes**
