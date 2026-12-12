@@ -4,6 +4,9 @@
 - [ ] **Better Scene Cards & Hover Preview** *(Low for cached snapshot thumbnails · Low–Medium for simulated JS mini-canvas · Medium–High for true backend-rendered preview)* — make scene cards visually distinct while staying minimalist, plus a floating mini-preview popover on hover without disturbing live LEDs
 
 ## Bugs & Quick Fixes
+- [ ] **Breakdown Gate is still buggy for DnB** *(Low–Medium)* — investigate & tune Breakdown Gate (`bass_share`, `Gate TRH`, kick/beat support, and lockout interaction) specifically for Drum & Bass (~170–175 BPM breakbeats + heavy sub/Reese bass + dense high-frequency breaks)
+- [ ] **DMX Address Map bars still updating when no DMX layout is active** *(Low)* — in the DMX tab's Address Map, fixture channel values/bars keep updating even when no DMX layout is active (ensure inactive DMX virtuals/devices stop driving or zero their universe channels)
+- [ ] **Remove yellow hover border on layouts in Main tab** *(Low)* — remove the amber/yellow border highlight when hovering the mouse over layout cards on the Main tab
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
 
 ## DJ Controller & Live Performance
@@ -35,6 +38,7 @@
 - [ ] **Setups (Multi-Zone Choreography)** *(Extreme)* — combine multiple Layouts with whole-rig effects spanning all tubes
 
 ## Audio, BPM & Effects
+- [ ] **Reduce sound-to-LED latency — deeper code upgrades (see [LATENCY.md](LATENCY.md))** *(Medium)* — quick wins (`fft_size: 2048`, `sample_rate: 120`, Linux `PIPEWIRE_LATENCY=256/44100`) are done; remaining upgrades: zero-window-delay IIR bandpass kick detector (~30–40 ms savings) and audio-synced virtual render wakeup (~8–16 ms savings)
 - [ ] **Energy/bass strength effect on effect speed** *(Medium)*
 - [ ] **Energy effect on colors** *(Medium)*
 - [ ] **Audio Auto-Gain (AGC) tuning** *(Medium · needs live audio testing)* — live AGC scale / `mel_gain` / `volume` readouts (`#agcReadout`) and `_breakdown_hold` freeze implemented; tuning during live transitions remains open
@@ -53,6 +57,7 @@
 - [ ] **RGBW support** *(High)*
 
 ## Packaging, Performance & Long Term
+- [ ] **Split config file** *(Medium–High)* — split monolithic `config.json` into separate domain files (e.g. `scenes.json`, `palettes.json`, `layouts.json`, `dmx.json`, `genre_packs.json`, `live_settings.json`, plus machine-local `devices.json` / `audio.json`) for cleaner git diffs and effortless cross-laptop syncing
 - [ ] **Config merger tool** *(Medium)* — CLI or UI tool to diff and selectively merge two `config.json` files (e.g. syncing scenes, palettes, layouts, genre packs, live settings, and DMX fixtures between Linux & Mac rigs without clobbering machine-specific audio/device settings)
 - [ ] **Further refactoring? (TBD)** *(Medium–High)* — audit growing frontend (`ledfx_control/*.js`) and backend (`audio.py`, `tube_*.py`, custom APIs) modules for cleanup, deduplication, and maintainability
 - [ ] **Performance improvements** *(Low for UI/API batching · High for deep render/network profiling)*

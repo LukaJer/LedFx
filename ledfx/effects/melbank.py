@@ -81,6 +81,9 @@ class Melbank:
         """Initialize all the melbank related variables"""
         self._audio = audio
         self._config = MelbankProcessorConfig.model_validate(config)
+        fft_size = int(
+            getattr(getattr(audio, "_config", None), "fft_size", FFT_SIZE)
+        )
         # adjustable power (peak isolation) based on parameter a (0-1)
         # a=0    -> linear response (filter bank value maps to itself)
         # a=0.4  -> roughly equivalent to filter_banks ** 2.0
@@ -100,7 +103,7 @@ class Melbank:
                 [aubio.meltohz(mel) for mel in melbank_mel]
             ).astype(np.float32)
 
-            self.filterbank = aubio.filterbank(self._config.samples, FFT_SIZE)
+            self.filterbank = aubio.filterbank(self._config.samples, fft_size)
             self.filterbank.set_triangle_bands(self.melbank_frequencies, MIC_RATE)
             self.melbank_frequencies = self.melbank_frequencies[1:-1]
 
@@ -114,14 +117,14 @@ class Melbank:
                 np.float32
             )
 
-            self.filterbank = aubio.filterbank(self._config.samples, FFT_SIZE)
+            self.filterbank = aubio.filterbank(self._config.samples, fft_size)
             self.filterbank.set_triangle_bands(self.melbank_frequencies, MIC_RATE)
             self.melbank_frequencies = self.melbank_frequencies[1:-1]
 
         # Slaney coefficients will always produce 40 samples spanning 133Hz to
         # 6000Hz
         if self._config.coeffs_type == "slaney":
-            self.filterbank = aubio.filterbank(40, FFT_SIZE)
+            self.filterbank = aubio.filterbank(40, fft_size)
             self.filterbank.set_mel_coeffs_slaney(MIC_RATE)
 
             # Sanley frequencies are linear-log spaced where 133Hz to 1000Hz is linear
@@ -146,7 +149,7 @@ class Melbank:
 
         # Standard mel coefficients
         if self._config.coeffs_type == "mel":
-            self.filterbank = aubio.filterbank(self._config.samples, FFT_SIZE)
+            self.filterbank = aubio.filterbank(self._config.samples, fft_size)
             self.filterbank.set_mel_coeffs(
                 MIC_RATE,
                 self._config.min_frequency,
@@ -165,7 +168,7 @@ class Melbank:
 
         # HTK mel coefficients
         if self._config.coeffs_type == "htk":
-            self.filterbank = aubio.filterbank(self._config.samples, FFT_SIZE)
+            self.filterbank = aubio.filterbank(self._config.samples, fft_size)
             self.filterbank.set_mel_coeffs_htk(
                 MIC_RATE,
                 self._config.min_frequency,
@@ -192,10 +195,10 @@ class Melbank:
                 num_mel_bands=self._config.samples,
                 freq_min=self._config.min_frequency,
                 freq_max=self._config.max_frequency,
-                num_fft_bands=int(FFT_SIZE // 2) + 1,
+                num_fft_bands=int(fft_size // 2) + 1,
                 sample_rate=MIC_RATE,
             )
-            self.filterbank = aubio.filterbank(self._config.samples, FFT_SIZE)
+            self.filterbank = aubio.filterbank(self._config.samples, fft_size)
             self.filterbank.set_coeffs(melmat.astype(np.float32))
             self.melbank_frequencies = center_frequencies_hz
 
@@ -219,7 +222,7 @@ class Melbank:
                 [scott_to_hertz(scott) for scott in melbank_scott]
             ).astype(np.float32)
 
-            self.filterbank = aubio.filterbank(self._config.samples, FFT_SIZE)
+            self.filterbank = aubio.filterbank(self._config.samples, fft_size)
             self.filterbank.set_triangle_bands(self.melbank_frequencies, MIC_RATE)
             self.melbank_frequencies = self.melbank_frequencies[1:-1]
 
@@ -242,7 +245,7 @@ class Melbank:
                 [matt_to_hertz(matt) for matt in melbank_matt]
             ).astype(np.float32)
 
-            self.filterbank = aubio.filterbank(self._config.samples, FFT_SIZE)
+            self.filterbank = aubio.filterbank(self._config.samples, fft_size)
             self.filterbank.set_triangle_bands(self.melbank_frequencies, MIC_RATE)
             self.melbank_frequencies = self.melbank_frequencies[1:-1]
 
@@ -263,7 +266,7 @@ class Melbank:
                 [log_bass_to_hertz(float(v)) for v in melbank_log]
             ).astype(np.float32)
 
-            self.filterbank = aubio.filterbank(self._config.samples, FFT_SIZE)
+            self.filterbank = aubio.filterbank(self._config.samples, fft_size)
             self.filterbank.set_triangle_bands(self.melbank_frequencies, MIC_RATE)
             self.melbank_frequencies = self.melbank_frequencies[1:-1]
 
@@ -282,14 +285,14 @@ class Melbank:
             ) = mel.compute_melmat_from_range(
                 lower_edges_hz=lower_edges_hz,
                 upper_edges_hz=upper_edges_hz,
-                num_fft_bands=int(FFT_SIZE // 2) + 1,
+                num_fft_bands=int(fft_size // 2) + 1,
                 sample_rate=MIC_RATE,
             )
 
             self._config = replace_model(
                 self._config, samples=len(center_frequencies_hz)
             )
-            self.filterbank = aubio.filterbank(self._config.samples, FFT_SIZE)
+            self.filterbank = aubio.filterbank(self._config.samples, fft_size)
             self.filterbank.set_coeffs(melmat.astype(np.float32))
             self.melbank_frequencies = center_frequencies_hz
 
@@ -308,14 +311,14 @@ class Melbank:
             ) = mel.compute_melmat_from_range(
                 lower_edges_hz=lower_edges_hz,
                 upper_edges_hz=upper_edges_hz,
-                num_fft_bands=int(FFT_SIZE // 2) + 1,
+                num_fft_bands=int(fft_size // 2) + 1,
                 sample_rate=MIC_RATE,
             )
 
             self._config = replace_model(
                 self._config, samples=len(center_frequencies_hz)
             )
-            self.filterbank = aubio.filterbank(self._config.samples, FFT_SIZE)
+            self.filterbank = aubio.filterbank(self._config.samples, fft_size)
             self.filterbank.set_coeffs(melmat.astype(np.float32))
             self.melbank_frequencies = center_frequencies_hz
 
