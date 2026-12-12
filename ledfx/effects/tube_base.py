@@ -49,6 +49,8 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
         self._high = 0.0
         self._onset = False
         self._flash = 0.0
+        self._gate_flash_scale = 1.0
+        self._breakdown_glow = 0.0
         self._energy_state: str = "normal"
         self._last_time = time.monotonic()
         self._phase = 0.0
@@ -110,14 +112,24 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
         mid = self._read_band_power(data, "mids", filtered=False)
         high = self._read_band_power(data, "highs", filtered=False)
         decay = float(self.config.decay)
+        glow_fn = getattr(data, "breakdown_glow", None)
+        glow = (
+            max(0.0, min(1.0, float(glow_fn()))) if callable(glow_fn) else 0.0
+        )
+        self._breakdown_glow = glow
+        # During breakdowns, give mids/highs a slower, glowier decay
+        mh_decay = decay ** (1.0 - 0.55 * glow) if glow > 0.01 else decay
         self._low = max(low, self._low * decay)
-        self._low_mid = max(low_mid, getattr(self, "_low_mid", 0.0) * decay)
-        self._high_mid = max(high_mid, getattr(self, "_high_mid", 0.0) * decay)
-        self._mid = max(mid, self._mid * decay)
-        self._high = max(high, self._high * decay)
+        self._low_mid = max(low_mid, getattr(self, "_low_mid", 0.0) * mh_decay)
+        self._high_mid = max(high_mid, getattr(self, "_high_mid", 0.0) * mh_decay)
+        self._mid = max(mid, self._mid * mh_decay)
+        self._high = max(high, self._high * mh_decay)
+        scale_fn = getattr(data, "gate_flash_scale", None)
+        gate_scale = float(scale_fn()) if callable(scale_fn) else 1.0
+        self._gate_flash_scale = max(0.0, min(1.0, gate_scale))
         if data.onset():  # type: ignore[attr-defined]
             self._onset = True
-            self._flash = 1.0
+            self._flash = self._gate_flash_scale
         es_fn = getattr(data, "energy_state", None)
         prev = getattr(self, "_energy_state", "normal")
         cur = str(es_fn()) if callable(es_fn) else "normal"

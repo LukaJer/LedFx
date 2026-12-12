@@ -162,3 +162,87 @@ def test_four_band_unified_cutoffs_and_mids_split():
         assert cfg_bp.band == band
     assert SimpleNamespace is not None
 
+
+def test_groove_breakdown_gate_bass_share_and_flash_scale():
+    import threading
+    import time
+
+    from ledfx.effects.audio import AudioAnalysisSource
+    from ledfx.effects.math import ExpFilter
+    from ledfx.effects.melbank import Melbanks
+    from tests.test_utilities.fake_ledfx import fake_ledfx
+
+    ledfx = fake_ledfx({})
+    src = object.__new__(AudioAnalysisSource)
+    src._ledfx = ledfx
+    src._config = AudioConfig(
+        min_volume=0.4,
+        beat_bass_gate=True,
+        beat_gate_threshold=0.35,
+        beat_gate_delay=2.0,
+        beat_gate_dampen=0.2,
+        beat_gate_target="beat_and_bass",
+        beat_gate_mode="hybrid",
+    )
+    src.melbanks = Melbanks(ledfx, src, ledfx.config.melbanks.model_dump())
+    src.freq_power_raw = np.zeros(len(src.freq_max_mels))
+    src.freq_power_filter = ExpFilter(
+        np.zeros(len(src.freq_max_mels)), alpha_decay=0.2, alpha_rise=0.97
+    )
+    src._update_melbank_freq_indexes()
+    src._energy_lock = threading.Lock()
+    src.reset_energy_envelope()
+
+    vol_state = {"v": 0.8}
+    src.volume = lambda filtered=True: vol_state["v"]  # type: ignore[method-assign]
+
+    idx = src.freq_mel_indexes
+    full_mel = src.melbanks.melbanks[-1]
+    t = time.monotonic()
+
+    # 1) Groove: strong bass vs mids/highs -> Bass Share high, gate OPEN
+    full_mel[:] = 0.0
+    full_mel[0 : idx[0]] = 0.80
+    full_mel[idx[0] : idx[3]] = 0.25
+    for _ in range(15):
+        t += 0.1
+        src._update_energy_envelope(now=t)
+    assert src.bass_share() > 0.60
+    assert src.bass_gate_active() is False
+
+    # 2) Brief single-frame volume dip below min_volume -> must NOT false-trigger gate
+    vol_state["v"] = 0.2
+    t += 0.05
+    src._update_energy_envelope(now=t)
+    assert src.bass_gate_active() is False
+
+    # 3) Breakdown: vocals/synths only (low bass share) for > gate_delay -> gate ACTIVE
+    vol_state["v"] = 0.8
+    full_mel[:] = 0.0
+    full_mel[0 : idx[0]] = 0.05
+    full_mel[idx[0] : idx[3]] = 0.70
+    src._energy_last_ts = t
+    for _ in range(35):
+        t += 0.1
+        src._update_energy_envelope(now=t)
+    assert src.bass_share() < 0.20
+    # Simulate elapsed time past beat_gate_delay on real monotonic clock
+    src._low_bass_since = time.monotonic() - 3.0
+    assert src.bass_gate_active() is True
+
+    # Smooth flash scale ramps down when gated
+    src._gate_scale_last_ts = time.monotonic() - 0.2
+    src.freq_power()
+    assert src.gate_flash_scale() < 0.95
+
+    # 4) Drop hits: strong bass returns -> gate snaps OPEN
+    full_mel[:] = 0.0
+    full_mel[0 : idx[0]] = 0.85
+    full_mel[idx[0] : idx[3]] = 0.20
+    for _ in range(12):
+        t += 0.1
+        src._update_energy_envelope(now=t)
+    assert src.bass_share() >= 0.40
+    assert src.bass_gate_active() is False
+
+

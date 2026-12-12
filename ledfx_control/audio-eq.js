@@ -13,7 +13,7 @@ const EQ_PRESETS = {
   scoop:    {eq_low:6,   eq_low_mid:2,   eq_mid:-6, eq_high_mid:3,  eq_high:6},
   crisp:    {eq_low:0,   eq_low_mid:-2,  eq_mid:0,  eq_high_mid:5,  eq_high:8}
 };
-let eqState = {eq_enabled:false, eq_low:0, eq_low_mid:0, eq_mid:0, eq_high_mid:0, eq_high:0, input_gain:1.0, autogain:false, autogain_target:0.5, autogain_speed:0.5, min_volume:0.2, pitch_method:'yinfft', onset_method:'hfc', pitch_tolerance:0.8, delay_ms:0, beat_min_freq:20, beat_max_freq:100, beat_threshold:0.5, beat_bass_gate:true, beat_gate_delay:5.0, beat_gate_dampen:0.2, beat_gate_target:'beat_and_bass', beat_gate_mode:'hybrid', beat_lockout_pct:65};
+let eqState = {eq_enabled:false, eq_low:0, eq_low_mid:0, eq_mid:0, eq_high_mid:0, eq_high:0, input_gain:1.0, autogain:false, autogain_target:0.5, autogain_speed:0.5, min_volume:0.2, pitch_method:'yinfft', onset_method:'hfc', pitch_tolerance:0.8, delay_ms:0, beat_min_freq:20, beat_max_freq:100, beat_threshold:0.5, beat_bass_gate:true, beat_gate_threshold:0.35, beat_gate_delay:5.0, beat_gate_dampen:0.2, beat_gate_target:'beat_and_bass', beat_gate_mode:'hybrid', beat_lockout_pct:65};
 const DEFAULT_BAND_MAX_FREQS = [250, 1000, 3500, 15000];
 function normalizeBandMaxFreqs(raw){
   if(!Array.isArray(raw) || !raw.length) return [...DEFAULT_BAND_MAX_FREQS];
@@ -82,6 +82,9 @@ function syncEqUI(){
   const btSl = $('#audioBeatThreshSlider'), btVal = $('#audioBeatThreshVal');
   if(btSl) btSl.value = eqState.beat_threshold ?? 0.5;
   if(btVal) btVal.textContent = Number(eqState.beat_threshold ?? 0.5).toFixed(2);
+  const gtSl = $('#audioBeatGateThreshSlider'), gtVal = $('#audioBeatGateThreshVal');
+  if(gtSl) gtSl.value = eqState.beat_gate_threshold ?? 0.35;
+  if(gtVal) gtVal.textContent = Number(eqState.beat_gate_threshold ?? 0.35).toFixed(2);
   const gdSl = $('#audioBeatGateDelaySlider'), gdVal = $('#audioBeatGateDelayVal');
   if(gdSl) gdSl.value = eqState.beat_gate_delay ?? 5.0;
   if(gdVal) gdVal.textContent = `${Number(eqState.beat_gate_delay ?? 5.0).toFixed(1)}s`;
@@ -241,6 +244,7 @@ async function loadAudioConfig(){
     if(!dirtyEqKeys.has('beat_max_freq') && typeof a.beat_max_freq === 'number') eqState.beat_max_freq = a.beat_max_freq;
     if(!dirtyEqKeys.has('beat_threshold') && typeof a.beat_threshold === 'number') eqState.beat_threshold = a.beat_threshold;
     if(!dirtyEqKeys.has('beat_bass_gate') && typeof a.beat_bass_gate === 'boolean') eqState.beat_bass_gate = a.beat_bass_gate;
+    if(!dirtyEqKeys.has('beat_gate_threshold') && typeof a.beat_gate_threshold === 'number') eqState.beat_gate_threshold = a.beat_gate_threshold;
     if(!dirtyEqKeys.has('beat_gate_delay') && typeof a.beat_gate_delay === 'number') eqState.beat_gate_delay = a.beat_gate_delay;
     if(!dirtyEqKeys.has('beat_gate_dampen') && typeof a.beat_gate_dampen === 'number') eqState.beat_gate_dampen = a.beat_gate_dampen;
     if(!dirtyEqKeys.has('beat_gate_target') && typeof a.beat_gate_target === 'string') eqState.beat_gate_target = a.beat_gate_target;
@@ -367,6 +371,12 @@ document.querySelectorAll('.beat-gate-mode').forEach(btn => btn.addEventListener
   syncEqUI();
   scheduleEqSave('beat_gate_mode');
 }));
+$('#audioBeatGateThreshSlider')?.addEventListener('input', e => {
+  eqState.beat_gate_threshold = Number(e.target.value);
+  syncEqUI();
+  scheduleEqSave('beat_gate_threshold');
+  scheduleSpectrumDraw();
+});
 $('#audioBeatGateDelaySlider')?.addEventListener('input', e => {
   eqState.beat_gate_delay = Number(e.target.value);
   syncEqUI();
@@ -390,6 +400,119 @@ document.querySelectorAll('.beat-lock-pre').forEach(btn => btn.addEventListener(
 }));
 let lastBassGateState = null;
 let bassGateLiveActive = false;
+let bassShareLive = null;
+let gateFlashScaleLive = 1.0;
+let beatPeakLive = 0;
+let estBpmLive = null;
+function updateGateAndBeatMeters(){
+  const eqPane = $('#pane-eq');
+  if(eqPane && eqPane.hidden) return;
+  const tgt = (eqState.beat_bass_gate === false) ? 'off' : (eqState.beat_gate_target || 'beat_and_bass');
+  const enabled = tgt !== 'off';
+  const active = enabled && bassGateLiveActive;
+  const gateThr = Math.max(0.05, Math.min(0.95, Number(eqState.beat_gate_threshold ?? 0.35)));
+  const bs = bassShareLive !== null ? bassShareLive : 0;
+  const bsPct = Math.round(bs * 100);
+  const gThrPct = Math.round(gateThr * 100);
+  const gFill = $('#gateBassFill');
+  if(gFill){
+    gFill.style.width = `${bsPct}%`;
+    gFill.classList.toggle('is-open', !active && bs >= gateThr);
+    gFill.classList.toggle('is-gated', active || bs < gateThr);
+  }
+  const gTick = $('#gateThrTick');
+  if(gTick) gTick.style.left = `${gThrPct}%`;
+  const gLbl = $('#gateBassShareLbl');
+  if(gLbl) gLbl.textContent = bassShareLive !== null ? `${bsPct}% · TRH ${gThrPct}%` : `— · TRH ${gThrPct}%`;
+  const gSt = $('#gateVuState');
+  if(gSt){
+    gSt.textContent = !enabled ? 'OFF' : (active ? 'ACTIVE' : 'OPEN');
+    gSt.className = 'vu-pill-txt ' + (!enabled ? '' : (active ? 'is-gated' : 'is-open'));
+  }
+  const outPct = enabled ? Math.round(Math.max(0, Math.min(1, gateFlashScaleLive)) * 100) : 100;
+  const oFill = $('#gateOutFill');
+  if(oFill){
+    oFill.style.width = `${outPct}%`;
+    oFill.classList.toggle('is-gated', active || outPct < 95);
+  }
+  const oLbl = $('#gateOutLbl');
+  if(oLbl){
+    oLbl.textContent = !enabled ? '100% · Bypassed' : (active ? `${outPct}% · Breakdown Glow` : `${outPct}% · Full`);
+  }
+
+  // Beat Level VU + Live BPM Lockout playhead
+  const beatThr = Math.max(0.05, Math.min(1, Number(eqState.beat_threshold ?? 0.5)));
+  const bPct = Math.round(Math.max(0, Math.min(1, beatPeakLive)) * 100);
+  const bThrPct = Math.round(beatThr * 100);
+  const isHit = beatPulse > 0.35;
+  const bFill = $('#beatPeakFill');
+  if(bFill){
+    bFill.style.width = `${bPct}%`;
+    bFill.classList.toggle('is-hit', isHit);
+  }
+  const bTick = $('#beatThrTick');
+  if(bTick) bTick.style.left = `${bThrPct}%`;
+  const bLbl = $('#beatLevelLbl');
+  if(bLbl) bLbl.textContent = `${bPct}% · THR ${bThrPct}%`;
+
+  const blPct = Math.max(0, Math.min(85, Math.round(eqState.beat_lockout_pct ?? 65)));
+  const curBpm = (typeof bpm === 'number' && bpm >= 30) ? bpm : 120;
+  const beatMs = 60000 / curBpm;
+  const elapsed = lastBeatPulseAt > 0 ? (performance.now() - lastBeatPulseAt) : beatMs * 2;
+  const phasePct = Math.max(0, Math.min(100, (elapsed / beatMs) * 100));
+  const inLockout = elapsed < beatMs * (blPct / 100);
+  const ph = $('#lockoutPlayhead');
+  if(ph){
+    const visible = lastBeatPulseAt > 0 && elapsed <= beatMs * 1.15;
+    ph.style.opacity = visible ? '1' : '0';
+    ph.style.left = `${phasePct.toFixed(1)}%`;
+    ph.classList.toggle('in-lock', inLockout);
+    ph.classList.toggle('in-ready', !inLockout);
+  }
+  const bSt = $('#beatVuState');
+  if(bSt){
+    if(isHit){ bSt.textContent = '● HIT'; bSt.className = 'vu-pill-txt is-hit'; }
+    else if(inLockout && blPct > 0){ bSt.textContent = 'LOCKED'; bSt.className = 'vu-pill-txt is-gated'; }
+    else { bSt.textContent = 'READY'; bSt.className = 'vu-pill-txt is-open'; }
+  }
+  const bpmEl = $('#estBpmBadge');
+  if(bpmEl){
+    bpmEl.textContent = estBpmLive !== null ? `Est. BPM: ${estBpmLive.toFixed(1)}` : 'Est. BPM: —';
+  }
+}
+(function initVuThresholdDrags(){
+  const bindTrack = (trackId, minV, maxV, onVal) => {
+    const el = $(trackId);
+    if(!el) return;
+    let dragging = false;
+    const apply = e => {
+      const rect = el.getBoundingClientRect();
+      if(!rect.width) return;
+      const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const snapped = Math.round(Math.max(minV, Math.min(maxV, frac)) * 20) / 20;
+      onVal(snapped);
+    };
+    el.addEventListener('pointerdown', e => {
+      dragging = true;
+      el.setPointerCapture?.(e.pointerId);
+      apply(e);
+    });
+    el.addEventListener('pointermove', e => { if(dragging) apply(e); });
+    const stop = () => { dragging = false; };
+    el.addEventListener('pointerup', stop);
+    el.addEventListener('pointercancel', stop);
+  };
+  bindTrack('#gateBassTrack', 0.05, 0.95, v => {
+    eqState.beat_gate_threshold = v;
+    syncEqUI();
+    scheduleEqSave('beat_gate_threshold');
+  });
+  bindTrack('#beatLevelTrack', 0.05, 1.0, v => {
+    eqState.beat_threshold = v;
+    syncEqUI();
+    scheduleEqSave('beat_threshold');
+  });
+})();
 function syncGateVisuals(){
   const tgt = (eqState.beat_bass_gate === false) ? 'off' : (eqState.beat_gate_target || 'beat_and_bass');
   const dampBass = tgt === 'bass_only' || tgt === 'beat_and_bass';
@@ -397,18 +520,19 @@ function syncGateVisuals(){
   const enabled = dampBass || dampBeat;
   const active = enabled && bassGateLiveActive;
   const mode = eqState.beat_gate_mode || 'hybrid';
+  const gateThr = Number(eqState.beat_gate_threshold ?? 0.35);
   const delay = Number(eqState.beat_gate_delay ?? 5.0);
   const dampPct = Math.round((eqState.beat_gate_dampen ?? 0.2) * 100);
 
-  const modeLabels = { hybrid: 'Hybrid', energy: 'Energy', beat_timer: 'Beat Timer' };
+  const modeLabels = { hybrid: 'Groove', energy: 'Bass Share', beat_timer: 'Beat Timer' };
   const modeDescs = {
-    hybrid: 'Stays open on beats or steady bass; closes only when both drop out.',
-    energy: 'Tracks the bass energy envelope — steady/rolling basslines stay open.',
+    hybrid: `Stays open while Bass Share ≥ ${gateThr.toFixed(2)} or kicks are landing; closes during breakdowns and snaps open on drops.`,
+    energy: `Purely compares AGC-invariant Bass Share against Gate TRH (${gateThr.toFixed(2)}) — steady basslines stay open.`,
     beat_timer: 'Closes strictly after Gate Delay seconds without a detected beat.'
   };
   const modeShort = {
-    hybrid: 'Open on beat OR bass energy',
-    energy: 'Tracks bass envelope',
+    hybrid: `Bass Share ≥ ${gateThr.toFixed(2)} or kicks`,
+    energy: `Bass Share ≥ ${gateThr.toFixed(2)}`,
     beat_timer: 'Requires beats within delay'
   };
   if($('#gateModeDesc')) $('#gateModeDesc').textContent = modeDescs[mode] || modeDescs.hybrid;
@@ -453,31 +577,43 @@ function syncGateVisuals(){
       ? 'Lockout OFF (no cooldown)'
       : `Locked out ${blPct}% of 1 beat${ms ? ` (${ms} ms @ ${Math.round(curBpm)} BPM)` : ''}`;
   }
+  updateGateAndBeatMeters();
 }
 function updateBassGateBadge(active){
   bassGateLiveActive = !!active;
   const badge = $('#bassGateActiveBadge');
-  if(!badge) return;
+  const hdrPill = $('#hdrGatePill');
+  const hdrTxt = $('#hdrGateTxt');
   const tgt = (eqState.beat_bass_gate === false) ? 'off' : (eqState.beat_gate_target || 'beat_and_bass');
   const enabled = tgt !== 'off';
   const state = !enabled ? 'off' : (active ? 'active' : 'open');
   if(state === lastBassGateState) return;
   lastBassGateState = state;
-  if(state === 'off'){
-    badge.textContent = 'GATE OFF';
-    badge.style.background = 'rgba(255,255,255,0.06)';
-    badge.style.borderColor = 'var(--line)';
-    badge.style.color = 'var(--muted)';
-  }else if(state === 'active'){
-    badge.textContent = 'GATE ACTIVE';
-    badge.style.background = 'rgba(245,158,11,0.22)';
-    badge.style.borderColor = 'var(--amber)';
-    badge.style.color = '#fcd34d';
-  }else{
-    badge.textContent = 'GATE OPEN';
-    badge.style.background = 'rgba(34,197,94,0.14)';
-    badge.style.borderColor = 'rgba(34,197,94,0.45)';
-    badge.style.color = '#86efac';
+  if(hdrPill){
+    hdrPill.classList.toggle('is-open', state === 'open');
+    hdrPill.classList.toggle('is-active', state === 'active');
+    hdrPill.classList.toggle('is-off', state === 'off');
+  }
+  if(hdrTxt){
+    hdrTxt.textContent = state === 'off' ? 'GATE OFF' : (state === 'active' ? 'GATE ACTIVE' : 'GATE OPEN');
+  }
+  if(badge){
+    if(state === 'off'){
+      badge.textContent = 'GATE OFF';
+      badge.style.background = 'rgba(255,255,255,0.06)';
+      badge.style.borderColor = 'var(--line)';
+      badge.style.color = 'var(--muted)';
+    }else if(state === 'active'){
+      badge.textContent = 'GATE ACTIVE';
+      badge.style.background = 'rgba(245,158,11,0.22)';
+      badge.style.borderColor = 'var(--amber)';
+      badge.style.color = '#fcd34d';
+    }else{
+      badge.textContent = 'GATE OPEN';
+      badge.style.background = 'rgba(34,197,94,0.14)';
+      badge.style.borderColor = 'rgba(34,197,94,0.45)';
+      badge.style.color = '#86efac';
+    }
   }
   syncGateVisuals();
   scheduleSpectrumDraw();
@@ -599,6 +735,15 @@ function updateAgcReadout(telemetry){
 }
 function updateSpectrumData(mel, freqs, telemetry){
   updateAgcReadout(telemetry);
+  if(telemetry && typeof telemetry.bassShare === 'number' && Number.isFinite(telemetry.bassShare)){
+    bassShareLive = Math.max(0, Math.min(1, telemetry.bassShare));
+  }
+  if(telemetry && typeof telemetry.gateFlashScale === 'number' && Number.isFinite(telemetry.gateFlashScale)){
+    gateFlashScaleLive = Math.max(0, Math.min(1, telemetry.gateFlashScale));
+  }
+  if(telemetry && typeof telemetry.detBpm === 'number' && Number.isFinite(telemetry.detBpm) && telemetry.detBpm >= 30 && telemetry.detBpm <= 300){
+    estBpmLive = telemetry.detBpm;
+  }
   specMel = mel;
   specFreqs = (freqs && freqs.length === mel.length) ? freqs : null;
   const hasValidFreqs = Boolean(specFreqs && specFreqs.length === mel.length);
@@ -619,9 +764,13 @@ function updateSpectrumData(mel, freqs, telemetry){
     }
   }
   const bEnergy = bCnt ? (bSum / bCnt) : 0;
+  beatPeakLive = Math.max(bRawPeak, beatPeakLive * 0.82);
   const beatThr = Math.max(0.05, Math.min(1, eqState.beat_threshold ?? 0.5));
   const now = performance.now();
-  if(bRawPeak >= beatThr && bEnergy > beatZoneAvg * 1.45 && (now - lastBeatPulseAt > 120)){
+  const curBpm = (typeof bpm === 'number' && bpm >= 30) ? bpm : 120;
+  const blPct = Math.max(0, Math.min(85, Number(eqState.beat_lockout_pct ?? 65)));
+  const minLockMs = Math.max(100, (60000 / curBpm) * (blPct / 100));
+  if(bRawPeak >= beatThr && bEnergy > beatZoneAvg * 1.45 && (now - lastBeatPulseAt > minLockMs)){
     beatPulse = 1.0;
     lastBeatPulseAt = now;
   }else{
@@ -631,6 +780,7 @@ function updateSpectrumData(mel, freqs, telemetry){
   scheduleHeaderSpectrumDraw();
   const eqPane = $('#pane-eq');
   if(eqPane && !eqPane.hidden){
+    updateGateAndBeatMeters();
     if(now - lastSpecMetaAt >= 100){
       lastSpecMetaAt = now;
       const meta = $('#specMeta');
@@ -768,7 +918,7 @@ function scheduleSpectrumDraw(){
   specRaf = requestAnimationFrame(()=>{ specRaf = 0; drawSpectrum(); });
 }
 
-let dragZoneIdx = -1; // -1=none, 0=beatMin, 1=beatMax, 2=bassMin, 3=bassMax, 4=midMax, 5=highMax
+let dragZoneIdx = -1; // -1=none, 0=beatMin, 1=beatMax, 2=bassMin, 3=bassMax, 4=lowMidMax, 5=highMidMax, 6=highMax
 let hoverZoneIdx = -1;
 (function initSpectrumDrag(){
   const canvas = $('#specCanvas');
@@ -972,29 +1122,6 @@ function drawSpectrum(){
     if(zw > 4){
       ctx.fillStyle = bz.fill;
       ctx.fillRect(x0, padT, zw, plotH);
-      if(bz.isBeat){
-        const thr = Math.max(0.05, Math.min(1, eqState.beat_threshold ?? 0.5));
-        const thrY = padT + plotH * (1 - thr);
-        ctx.save();
-        ctx.setLineDash([5, 3]);
-        ctx.strokeStyle = beatPulse > 0.25 ? '#ffffff' : 'rgba(253,164,175,0.92)';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(x0, thrY);
-        ctx.lineTo(x1, thrY);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        if(zw > 28){
-          ctx.font = 'bold 11px ui-monospace,monospace';
-          ctx.fillStyle = '#fda4af';
-          ctx.textAlign = 'left';
-          ctx.lineWidth = 3;
-          ctx.strokeStyle = 'rgba(10,12,18,0.88)';
-          ctx.strokeText(`THR ${thr.toFixed(2)}`, x0 + 5, Math.max(padT + 12, thrY - 5));
-          ctx.fillText(`THR ${thr.toFixed(2)}`, x0 + 5, Math.max(padT + 12, thrY - 5));
-        }
-        ctx.restore();
-      }
       if(bz.isBeat && beatPulse > 0.15){
         ctx.save();
         ctx.strokeStyle = `rgba(244,63,94,${(beatPulse * 0.9).toFixed(2)})`;
@@ -1009,7 +1136,7 @@ function drawSpectrum(){
       ctx.fillStyle = bz.text;
       ctx.font = 'bold 12px system-ui,sans-serif';
       ctx.textAlign = 'center';
-      const labelY = bz.isBeat ? (padT + 34) : 16;
+      const labelY = bz.isBeat ? (padT + 18) : 16;
       const lblTxt = lzw > 58 ? `${bz.label}${pulseDot} ${pct}%` : `${bz.label}${pulseDot}`;
       const lblCx = lx0 + (x1 - lx0) * 0.5;
       if(bz.isBeat){
@@ -1025,59 +1152,6 @@ function drawSpectrum(){
     if(bz.rightHandleIdx !== undefined) drawHandle(bz.hi, bz.rightHandleIdx, bz.stroke, bz.text, bz.track);
   });
   const activeIdx = dragZoneIdx >= 0 ? dragZoneIdx : hoverZoneIdx;
-  // Live Bass/Beat Gate visual overlay & status pill on spectrum
-  const gateTgt = (eqState.beat_bass_gate === false) ? 'off' : (eqState.beat_gate_target || 'beat_and_bass');
-  if(gateTgt !== 'off'){
-    const dampPct = Math.round((eqState.beat_gate_dampen ?? 0.2) * 100);
-    if(bassGateLiveActive){
-      const gatedZones = [];
-      if(gateTgt === 'bass_only' || gateTgt === 'beat_and_bass'){
-        gatedZones.push([xForHz(Math.max(minHz, minFreq)), xForHz(Math.min(maxHz, bassMax))]);
-      }
-      if(gateTgt === 'beat_only' || gateTgt === 'beat_and_bass'){
-        gatedZones.push([xForHz(Math.max(minHz, beatMin)), xForHz(Math.min(maxHz, beatMax))]);
-      }
-      ctx.save();
-      for(const [gx0, gx1] of gatedZones){
-        const gw = gx1 - gx0;
-        if(gw <= 2) continue;
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(gx0, padT, gw, plotH);
-        ctx.clip();
-        ctx.fillStyle = 'rgba(245,158,11,0.13)';
-        ctx.fillRect(gx0, padT, gw, plotH);
-        ctx.strokeStyle = 'rgba(245,158,11,0.22)';
-        ctx.lineWidth = 1;
-        for(let sx = gx0 - plotH; sx < gx1 + plotH; sx += 12){
-          ctx.beginPath();
-          ctx.moveTo(sx, padT + plotH);
-          ctx.lineTo(sx + plotH, padT);
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-      ctx.restore();
-    }
-    ctx.save();
-    const pillTxt = bassGateLiveActive ? `GATE ACTIVE · ${dampPct}%` : 'GATE OPEN';
-    ctx.font = 'bold 10px ui-monospace,monospace';
-    const tw = ctx.measureText(pillTxt).width;
-    const pw = tw + 16, ph = 18;
-    const px = padL + 4, py = padT + 4;
-    ctx.fillStyle = bassGateLiveActive ? 'rgba(245,158,11,0.25)' : 'rgba(34,197,94,0.16)';
-    ctx.strokeStyle = bassGateLiveActive ? 'rgba(245,158,11,0.85)' : 'rgba(34,197,94,0.55)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.roundRect(px, py, pw, ph, 5);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = bassGateLiveActive ? '#fcd34d' : '#86efac';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(pillTxt, px + pw / 2, py + ph / 2 + 0.5);
-    ctx.restore();
-  }
   if(activeIdx >= 0){
     const hNames = ['BEAT Min', 'BEAT Max', 'BASS Min', 'BASS Max', 'LO-MID Max', 'HI-MID Max', 'HIGH Max'];
     const hVals = [beatMin, beatMax, minFreq, bassMax, lowMidMax, highMidMax, highMax];

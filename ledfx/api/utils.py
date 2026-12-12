@@ -14,6 +14,7 @@ PERMITTED_KEYS = {
         "beat_max_freq",
         "beat_threshold",
         "beat_bass_gate",
+        "beat_gate_threshold",
         "beat_gate_delay",
         "beat_gate_dampen",
         "beat_gate_target",

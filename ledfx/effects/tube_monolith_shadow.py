@@ -127,6 +127,12 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
             "#ff3b1f",
             description="Static spark / accent color",
         )
+        spark_brightness: CoercedFloat = Field(
+            1.0,
+            description="Brightness of static sparks",
+            ge=0.0,
+            le=1.0,
+        )
         accent_amount: CoercedFloat = Field(
             0.85,
             description="Intensity of static sparks (0 = off, >1 = overdrive)",
@@ -157,6 +163,51 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
             ge=0.1,
             le=2.0,
         )
+        # Second independent static spark / accent layer
+        spark_2_enabled: bool = Field(
+            False,
+            description="Enable a second independent static spark layer",
+        )
+        spark_2_color: Color = Field(
+            "#ffffff",
+            description="Second static spark / accent color",
+        )
+        spark_2_brightness: CoercedFloat = Field(
+            1.0,
+            description="Brightness of second static sparks",
+            ge=0.0,
+            le=1.0,
+        )
+        spark_2_amount: CoercedFloat = Field(
+            0.85,
+            description="Intensity of second static sparks (0 = off, >1 = overdrive)",
+            ge=0.0,
+            le=2.0,
+        )
+        spark_2_trigger: TriggerSource = Field(
+            "high_mids",
+            description="Audio band or beat trigger for second static sparks",
+        )
+        spark_2_style: Literal["pixel", "ring", "bar"] = Field(
+            "ring",
+            description="Shape of each second spark hit (single pixel, full ring, or vertical bar)",
+        )
+        spark_2_placement: Literal["anywhere", "in_shadow", "rim"] = Field(
+            "rim",
+            description="Where second sparks appear relative to carved shadows",
+        )
+        spark_2_decay: CoercedFloat = Field(
+            0.75,
+            description="How quickly second static sparks fade out",
+            ge=0.3,
+            le=0.96,
+        )
+        spark_2_sensitivity: CoercedFloat = Field(
+            0.85,
+            description="Sensitivity of second static sparks to trigger transients",
+            ge=0.1,
+            le=2.0,
+        )
         mirror: bool = Field(
             True,
             description="Mirror shadow motion and sparks symmetrically across paired tubes",
@@ -173,6 +224,7 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
         self._hum_phase = 0.0
         self._prev_carve = 0.0
         self._prev_spark = 0.0
+        self._prev_spark2 = 0.0
         self._base_env = 0.0
         self._rng = random.Random()
         # (progress 0..1+, strength 0..1, target_id int)
@@ -180,6 +232,9 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
         self._dip_env = 0.0
         self._alt_parity = 0
         self._spark_grid = np.zeros(
+            (n, max(1, self._sides), max(1, self._segs)), dtype=np.float64
+        )
+        self._spark2_grid = np.zeros(
             (n, max(1, self._sides), max(1, self._segs)), dtype=np.float64
         )
         self._last_slice_time = 0.0
@@ -194,6 +249,9 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
         )
         self._accent_rgb = np.array(
             parse_color(self.config.accent_color), dtype=np.float64
+        )
+        self._spark2_rgb = np.array(
+            parse_color(self.config.spark_2_color), dtype=np.float64
         )
 
     @override
@@ -290,29 +348,58 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
                 self._slices = self._slices[-6:]
             self._dip_env = max(self._dip_env, strength)
 
-        # Static spark trigger
-        if not self.config.spark_enabled or float(self.config.accent_amount) <= 0.01:
-            return
+        # Static spark layer 1
+        self._prev_spark = self._trigger_spark_layer(
+            data,
+            enabled=bool(self.config.spark_enabled),
+            amount=float(self.config.accent_amount),
+            source=str(self.config.spark_trigger),
+            sensitivity=float(self.config.high_sensitivity),
+            style=str(self.config.spark_style),
+            prev_val=self._prev_spark,
+            grid=self._spark_grid,
+        )
+        # Static spark layer 2
+        self._prev_spark2 = self._trigger_spark_layer(
+            data,
+            enabled=bool(self.config.spark_2_enabled),
+            amount=float(self.config.spark_2_amount),
+            source=str(self.config.spark_2_trigger),
+            sensitivity=float(self.config.spark_2_sensitivity),
+            style=str(self.config.spark_2_style),
+            prev_val=self._prev_spark2,
+            grid=self._spark2_grid,
+        )
 
-        spark_src = str(self.config.spark_trigger)
-        spark_lvl, spark_discrete = self._read_trigger_level(data, spark_src)
-        spark_delta = spark_lvl - self._prev_spark
-        self._prev_spark = self._prev_spark * 0.68 + spark_lvl * 0.32
-
-        h_sens = float(self.config.high_sensitivity)
-        if spark_src in ("beat", "any_onset"):
+    def _trigger_spark_layer(
+        self,
+        data: object,
+        *,
+        enabled: bool,
+        amount: float,
+        source: str,
+        sensitivity: float,
+        style: str,
+        prev_val: float,
+        grid: np.ndarray,
+    ) -> float:
+        if not enabled or amount <= 0.01:
+            return prev_val * 0.68
+        spark_lvl, spark_discrete = self._read_trigger_level(data, source)
+        spark_delta = spark_lvl - prev_val
+        next_prev = prev_val * 0.68 + spark_lvl * 0.32
+        if source in ("beat", "any_onset"):
             spark_hit = spark_discrete
         else:
             spark_hit = (
-                spark_delta > (0.15 / max(0.25, h_sens)) and spark_lvl > 0.16
+                spark_delta > (0.15 / max(0.25, sensitivity))
+                and spark_lvl > 0.16
             )
-
         if spark_hit:
             n = max(1, self._n_tubes)
             sides = max(1, self._sides)
             segs = max(1, self._segs)
-            lvl = min(1.0, max(0.55, spark_lvl * h_sens * 1.35))
-            style = str(self.config.spark_style)
+            lvl = min(1.0, max(0.55, spark_lvl * sensitivity * 1.35))
             hits = 2 if (style == "pixel" and lvl > 0.78) else 1
             for _ in range(hits):
                 t = self._rng.randrange(n)
@@ -320,17 +407,42 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
                 k = self._rng.randrange(segs)
                 for pt in self._tube_pair(t, n):
                     if style == "ring":
-                        self._spark_grid[pt, :, k] = np.maximum(
-                            self._spark_grid[pt, :, k], lvl
-                        )
+                        grid[pt, :, k] = np.maximum(grid[pt, :, k], lvl)
                     elif style == "bar":
-                        self._spark_grid[pt, s, :] = np.maximum(
-                            self._spark_grid[pt, s, :], lvl
-                        )
+                        grid[pt, s, :] = np.maximum(grid[pt, s, :], lvl)
                     else:
-                        self._spark_grid[pt, s, k] = max(
-                            self._spark_grid[pt, s, k], lvl
-                        )
+                        grid[pt, s, k] = max(grid[pt, s, k], lvl)
+        return next_prev
+
+    @staticmethod
+    def _composite_spark_layer(
+        grid: np.ndarray,
+        spark_grid: np.ndarray,
+        rgb: np.ndarray,
+        carve: np.ndarray,
+        *,
+        enabled: bool,
+        amount: float,
+        brightness: float,
+        placement: str,
+    ) -> np.ndarray:
+        if (
+            not enabled
+            or amount <= 0.005
+            or brightness <= 0.005
+            or not np.any(spark_grid > 0.01)
+        ):
+            return grid
+        if placement == "in_shadow":
+            pmask: np.ndarray | float = np.clip(carve * 2.5, 0.0, 1.0)
+        elif placement == "rim":
+            pmask = np.clip(4.0 * carve * (1.0 - carve), 0.0, 1.0)
+        else:
+            pmask = 1.0
+        raw = spark_grid * amount * pmask
+        cut = np.clip(raw * 1.6, 0.0, 1.0)[..., None] * min(1.0, brightness)
+        punch = np.clip(raw, 0.0, 2.0)[..., None] * brightness
+        return grid * (1.0 - cut) + rgb[None, None, None, :] * punch
 
     @override
     def render(self) -> None:
@@ -446,29 +558,29 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
             + self._shadow_rgb[None, None, None, :] * shad_lvl[..., None]
         )
 
-        # Static/rim sparks with crisp base-layer separation
-        s_decay = float(self.config.spark_decay)
-        self._spark_grid *= s_decay ** (dt * 30.0)
-        acc_amt = float(self.config.accent_amount)
-        if (
-            self.config.spark_enabled
-            and acc_amt > 0.005
-            and np.any(self._spark_grid > 0.01)
-        ):
-            placement = str(self.config.spark_placement)
-            if placement == "in_shadow":
-                pmask = np.clip(carve * 2.5, 0.0, 1.0)
-            elif placement == "rim":
-                pmask = np.clip(4.0 * carve * (1.0 - carve), 0.0, 1.0)
-            else:
-                pmask = 1.0
-            raw = self._spark_grid * acc_amt * pmask
-            cut = np.clip(raw * 1.6, 0.0, 1.0)[..., None]
-            punch = np.clip(raw, 0.0, 2.0)[..., None]
-            grid = (
-                grid * (1.0 - cut)
-                + self._accent_rgb[None, None, None, :] * punch
-            )
+        # Static/rim sparks (layer 1 & layer 2) with crisp base-layer separation
+        self._spark_grid *= float(self.config.spark_decay) ** (dt * 30.0)
+        grid = self._composite_spark_layer(
+            grid,
+            self._spark_grid,
+            self._accent_rgb,
+            carve,
+            enabled=bool(self.config.spark_enabled),
+            amount=float(self.config.accent_amount),
+            brightness=float(self.config.spark_brightness),
+            placement=str(self.config.spark_placement),
+        )
+        self._spark2_grid *= float(self.config.spark_2_decay) ** (dt * 30.0)
+        grid = self._composite_spark_layer(
+            grid,
+            self._spark2_grid,
+            self._spark2_rgb,
+            carve,
+            enabled=bool(self.config.spark_2_enabled),
+            amount=float(self.config.spark_2_amount),
+            brightness=float(self.config.spark_2_brightness),
+            placement=str(self.config.spark_2_placement),
+        )
 
         grid = TubeEffectBase.mirror_tube_sides(
             grid,

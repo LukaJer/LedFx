@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LedFx Control</title>
-<link rel="stylesheet" href="ledfx_control/control.css?v=sd46">
+<link rel="stylesheet" href="ledfx_control/control.css?v=sd47">
 </head>
 <body>
 <div class="top-energy" title="Input Signal Amplitude (VU Meter — green: good, amber: hot, red: clipping)"><i id="eFill"></i></div>
@@ -15,6 +15,7 @@
         <h1>Led<span>Fx</span> Control</h1>
         <canvas id="hdrSpecCanvas" title="Live audio spectrum (click to open EQ &amp; Spectrum)"></canvas>
       </div>
+      <button type="button" class="hdr-gate-pill is-open" id="hdrGatePill" title="Breakdown Gate status (click to open EQ &amp; Spectrum)" onclick="document.querySelector('#tabs button[data-t=eq]')?.click()"><span class="hg-dot"></span><span id="hdrGateTxt">GATE</span></button>
       <span class="dot" id="dot" title="Connection status (click to open Settings)" style="cursor:pointer;flex-shrink:0" onclick="document.querySelector('#tabs button[data-t=diag]')?.click()"></span>
     </header>
     <div class="tabs-bar">
@@ -598,111 +599,7 @@
     <div class="spec-wrap">
       <canvas id="specCanvas"></canvas>
     </div>
-    <div class="status" id="specZonesHint" style="margin-top:6px;font-size:11px">Drag any vertical dashed line on the spectrum to adjust Min Freq and unified Bass / Low-Mid / High-Mid / High zone cutoffs.</div>
-  </div>
-  <div class="section" id="beatGateSec">
-    <div class="row2" style="margin:0 0 10px;justify-content:space-between;align-items:center">
-      <div style="display:flex;align-items:center;gap:10px">
-        <h2 style="margin:0">Beat Gate &amp; Timing</h2>
-        <span class="layout-pill" id="bassGateActiveBadge" style="font-size:11px;padding:2px 9px;font-weight:600" title="Live status of the Bass Gate">GATE OPEN</span>
-      </div>
-      <span class="status" style="font-size:11px">Controls when bass/beat power is dampened during breakdowns &amp; how often beats can trigger</span>
-    </div>
-
-    <!-- Live Visual Signal-Flow Diagram -->
-    <div class="gate-flow" id="gateFlowViz">
-      <div class="gate-node" id="gfTrigger">
-        <span class="gn-k">1. DETECT</span>
-        <strong class="gn-v" id="gfTriggerVal">Hybrid · 5.0s</strong>
-        <span class="gn-sub" id="gfTriggerSub">Open if beat OR bass energy</span>
-      </div>
-      <span class="gate-arrow" id="gfArr1">&#10140;</span>
-      <div class="gate-node" id="gfSwitch">
-        <span class="gn-k">2. GATE</span>
-        <strong class="gn-v" id="gfSwitchVal">OPEN (100%)</strong>
-        <span class="gn-sub" id="gfSwitchSub">Dampens to 20% when closed</span>
-      </div>
-      <span class="gate-arrow" id="gfArr2">&#10140;</span>
-      <div class="gate-node" id="gfTargets">
-        <span class="gn-k">3. AFFECTS</span>
-        <div class="gn-pills">
-          <span class="gn-pill on" id="gfPillBass">Bass / Lows</span>
-          <span class="gn-pill on" id="gfPillBeat">Beat Power</span>
-          <span class="gn-pill" id="gfPillMids" title="Mids & Highs are never muted by the Bass Gate">Mids/Highs ✓</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- Two-Column Control Cards -->
-    <div class="gate-grid">
-      <div class="gate-card">
-        <div class="gate-card-hdr">
-          <span class="gate-card-title">Breakdown Gate</span>
-          <div style="display:flex;align-items:center;gap:5px">
-            <span class="status" style="font-size:11px">Dampen:</span>
-            <button type="button" class="tgl on" id="audioBeatGateBassBtn" style="padding:3px 10px;font-size:11px" title="Toggle Bass power damping when gated (turn both Bass and Beat OFF to disable the gate)">Bass</button>
-            <button type="button" class="tgl on" id="audioBeatGateBeatBtn" style="padding:3px 10px;font-size:11px" title="Toggle Beat power damping when gated (turn both Bass and Beat OFF to disable the gate)">Beat</button>
-          </div>
-        </div>
-        <div class="gate-mode-desc">Automatically turns down bass/beat power during breakdowns or silence so bass-reactive effects calm down instead of pulsing on background noise (mids &amp; highs stay untouched).</div>
-        <div class="gate-seg-row">
-          <span class="ac-lbl" style="font-size:11px;font-weight:600;color:var(--muted)">Mode</span>
-          <div class="gate-seg">
-            <button type="button" class="btn beat-gate-mode on" data-mode="hybrid" title="Keep gate open if either a beat fired recently OR bass energy is present">Hybrid</button>
-            <button type="button" class="btn beat-gate-mode" data-mode="energy" title="Gate based on bass energy envelope (great for steady/rolling basslines)">Energy</button>
-            <button type="button" class="btn beat-gate-mode" data-mode="beat_timer" title="Gate strictly after Gate Delay seconds without a detected beat">Beat Timer</button>
-          </div>
-        </div>
-        <div class="gate-mode-desc" id="gateModeDesc">Stays open on beats or steady bass; closes when both drop out.</div>
-        <div class="gate-sliders">
-          <div class="audio-ctrl">
-            <span class="ac-lbl">Gate Delay</span>
-            <input type="range" id="audioBeatGateDelaySlider" min="0" max="15" step="0.5" value="5" title="Seconds without bass/beat before the gate kicks in">
-            <span class="ac-val" id="audioBeatGateDelayVal">5.0s</span>
-          </div>
-          <div class="audio-ctrl">
-            <span class="ac-lbl">Gate Level</span>
-            <input type="range" id="audioBeatGateDampenSlider" min="0" max="1" step="0.05" value="0.2" title="Remaining bass/beat level when gated (0% = mute, 100% = no damping)">
-            <span class="ac-val" id="audioBeatGateDampenVal">20%</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="gate-card">
-        <div class="gate-card-hdr">
-          <span class="gate-card-title">Beat Detection &amp; BPM Lockout</span>
-          <div style="display:flex;align-items:center;gap:5px">
-            <button type="button" class="btn beat-lock-pre" data-pct="0" style="padding:3px 9px;font-size:11px">Off</button>
-            <button type="button" class="btn beat-lock-pre" data-pct="38" style="padding:3px 9px;font-size:11px">DnB 38%</button>
-            <button type="button" class="btn beat-lock-pre" data-pct="68" style="padding:3px 9px;font-size:11px">4/4 68%</button>
-          </div>
-        </div>
-        <div class="gate-mode-desc">Watches the red BEAT zone for spikes above the <strong style="color:#fda4af">THR</strong> line to trigger flashes &amp; pulses, then locks out briefly after each hit so kicks don't double-trigger.</div>
-        <div class="gate-sliders">
-          <div class="audio-ctrl">
-            <span class="ac-lbl">Beat Thresh</span>
-            <input type="range" id="audioBeatThreshSlider" min="0.05" max="1.0" step="0.05" value="0.5" title="Minimum beat amplitude/contrast threshold (higher = stricter; shown as THR line on spectrum)">
-            <span class="ac-val" id="audioBeatThreshVal">0.50</span>
-          </div>
-          <div class="audio-ctrl">
-            <span class="ac-lbl">BPM Lockout</span>
-            <input type="range" id="audioBeatLockoutSlider" min="0" max="85" step="1" value="65" title="Minimum refractory cooldown after each beat as % of 1 beat (0 = off, 38% = DnB/loose, 68% = 4/4 tight)">
-            <span class="ac-val" id="audioBeatLockoutVal" style="min-width:78px">65%</span>
-          </div>
-        </div>
-        <div class="lockout-viz" title="Visualizes how much of 1 beat is ignored after a kick fires to prevent double-triggering">
-          <div class="lockout-viz-hdr">
-            <span>Beat 1</span>
-            <span id="lockoutVizLbl">Locked out for 65% of 1 beat</span>
-            <span>Beat 2</span>
-          </div>
-          <div class="lockout-track">
-            <div class="lockout-fill" id="lockoutBarFill" style="width:65%"></div>
-            <div class="lockout-ready">Ready</div>
-          </div>
-        </div>
-      </div>
-    </div>
+    <div class="status" id="specZonesHint" style="margin-top:6px;font-size:11px">Drag any vertical dashed line on the spectrum to adjust Min Freq and unified Bass / Low-Mid / High-Mid / High &amp; Beat zone cutoffs.</div>
   </div>
   <div class="section">
     <div class="eq-bar">
@@ -748,6 +645,154 @@
         <span class="eq-freq">12 kHz</span>
         <div class="eq-slider-wrap"><input class="eq-slider" type="range" min="-24" max="24" step="0.5" value="0" data-band="eq_high" title="Double-click to reset"></div>
         <span class="eq-db zero" id="db_eq_high">0.0 dB</span>
+      </div>
+    </div>
+  </div>
+  <div class="section" id="beatGateSec">
+    <div class="row2" style="margin:0 0 10px;justify-content:space-between;align-items:center">
+      <div style="display:flex;align-items:center;gap:10px">
+        <h2 style="margin:0">Beat Gate &amp; Timing</h2>
+        <span class="layout-pill" id="bassGateActiveBadge" style="font-size:11px;padding:2px 9px;font-weight:600" title="Live status of the Bass Gate">GATE OPEN</span>
+      </div>
+      <span class="status" style="font-size:11px">Controls when bass/beat power is dampened during breakdowns &amp; how often beats can trigger</span>
+    </div>
+
+    <!-- Live Visual Signal-Flow Diagram -->
+    <div class="gate-flow" id="gateFlowViz">
+      <div class="gate-node" id="gfTrigger">
+        <span class="gn-k">1. DETECT</span>
+        <strong class="gn-v" id="gfTriggerVal">Hybrid · 5.0s</strong>
+        <span class="gn-sub" id="gfTriggerSub">Open if beat OR bass energy</span>
+      </div>
+      <span class="gate-arrow" id="gfArr1">&#10140;</span>
+      <div class="gate-node" id="gfSwitch">
+        <span class="gn-k">2. GATE</span>
+        <strong class="gn-v" id="gfSwitchVal">OPEN (100%)</strong>
+        <span class="gn-sub" id="gfSwitchSub">Dampens to 20% when closed</span>
+      </div>
+      <span class="gate-arrow" id="gfArr2">&#10140;</span>
+      <div class="gate-node" id="gfTargets">
+        <span class="gn-k">3. AFFECTS</span>
+        <div class="gn-pills">
+          <span class="gn-pill on" id="gfPillBass">Bass / Lows</span>
+          <span class="gn-pill on" id="gfPillBeat">Beat Power</span>
+          <span class="gn-pill" id="gfPillMids" title="Mids & Highs are never muted by the Bass Gate">Mids/Highs ✓</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Two-Column Control Cards -->
+    <div class="gate-grid">
+      <div class="gate-card">
+        <div class="gate-card-hdr">
+          <span class="gate-card-title">Breakdown Gate</span>
+          <div class="gate-damp-wrap">
+            <span class="gate-damp-lbl">Dampen:</span>
+            <button type="button" class="tgl gate-damp-btn on" id="audioBeatGateBassBtn" title="Toggle Bass power damping when gated (turn both Bass and Beat OFF to disable the gate)">Bass</button>
+            <button type="button" class="tgl gate-damp-btn on" id="audioBeatGateBeatBtn" title="Toggle Beat power damping when gated (turn both Bass and Beat OFF to disable the gate)">Beat</button>
+          </div>
+        </div>
+        <div class="gate-mode-desc">Detects breakdowns &amp; quiet non-dance parts using <strong>Bass Share</strong> (low-end share of the spectrum, immune to AGC) and smoothly calms down beat flashes &amp; bass power while keeping ambient base light &amp; mids/highs alive.</div>
+        <div class="gate-seg-row">
+          <span class="ac-lbl" style="font-size:11px;font-weight:600;color:var(--muted)">Mode</span>
+          <div class="gate-seg">
+            <button type="button" class="btn beat-gate-mode on" data-mode="hybrid" title="Groove mode: stays open while Bass Share is above Gate TRH or kicks are landing with low-end support">Groove</button>
+            <button type="button" class="btn beat-gate-mode" data-mode="energy" title="Purely compares Bass Share against Gate TRH (great for rolling basslines)">Bass Share</button>
+            <button type="button" class="btn beat-gate-mode" data-mode="beat_timer" title="Closes strictly after Gate Delay seconds without a detected beat">Beat Timer</button>
+          </div>
+        </div>
+        <div class="gate-mode-desc" id="gateModeDesc">Stays open while Bass Share ≥ Gate TRH or kicks are landing; closes during breakdowns and snaps open on drops.</div>
+        <div class="gate-sliders">
+          <div class="audio-ctrl">
+            <span class="ac-lbl">Gate TRH</span>
+            <input type="range" id="audioBeatGateThreshSlider" min="0.05" max="0.95" step="0.05" value="0.35" title="Minimum Bass Share (0.05–0.95) to keep the Groove/Breakdown Gate open (shown as Gate TRH in spectrum)">
+            <span class="ac-val" id="audioBeatGateThreshVal">0.35</span>
+          </div>
+          <div class="audio-ctrl">
+            <span class="ac-lbl">Gate Delay</span>
+            <input type="range" id="audioBeatGateDelaySlider" min="0" max="15" step="0.5" value="5" title="Seconds below Gate TRH before the gate closes">
+            <span class="ac-val" id="audioBeatGateDelayVal">5.0s</span>
+          </div>
+          <div class="audio-ctrl">
+            <span class="ac-lbl">Gate Level</span>
+            <input type="range" id="audioBeatGateDampenSlider" min="0" max="1" step="0.05" value="0.2" title="Remaining bass/beat & flash level when gated (0% = full inhibit, 100% = no damping)">
+            <span class="ac-val" id="audioBeatGateDampenVal">20%</span>
+          </div>
+        </div>
+        <div class="lockout-viz" id="gateVuBox" title="Live Bass Share vs Gate TRH (click/drag bar to adjust Gate TRH) + smooth Gate Output fade">
+          <div class="vu-row">
+            <div class="lockout-viz-hdr">
+              <span>Bass Share</span>
+              <span id="gateBassShareLbl">50% · TRH 35%</span>
+              <span class="vu-pill-txt is-open" id="gateVuState">OPEN</span>
+            </div>
+            <div class="vu-track" id="gateBassTrack">
+              <div class="vu-fill is-open" id="gateBassFill" style="width:50%"></div>
+              <div class="vu-thr-tick" id="gateThrTick" style="left:35%"></div>
+            </div>
+          </div>
+          <div class="vu-row">
+            <div class="lockout-viz-hdr">
+              <span>Gate Output</span>
+              <span id="gateOutLbl">100% · Full</span>
+            </div>
+            <div class="vu-sub-track">
+              <div class="vu-sub-fill" id="gateOutFill" style="width:100%"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="gate-card">
+        <div class="gate-card-hdr">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span class="gate-card-title">Beat Detection &amp; BPM Lockout</span>
+            <span class="layout-pill" id="estBpmBadge" style="font-size:11px;padding:2px 8px;font-weight:700;font-variant-numeric:tabular-nums" title="Live auto-detected BPM from LedFx audio analysis (shown even when Tap BPM is active)">Est. BPM: —</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:5px">
+            <button type="button" class="btn beat-lock-pre" data-pct="0" style="padding:3px 9px;font-size:11px">Off</button>
+            <button type="button" class="btn beat-lock-pre" data-pct="38" style="padding:3px 9px;font-size:11px">DnB 38%</button>
+            <button type="button" class="btn beat-lock-pre" data-pct="68" style="padding:3px 9px;font-size:11px">4/4 68%</button>
+          </div>
+        </div>
+        <div class="gate-mode-desc">Watches the red BEAT zone for spikes above <strong style="color:#fda4af">Beat Thresh</strong> to trigger flashes &amp; pulses, then locks out briefly after each hit so kicks don't double-trigger.</div>
+        <div class="gate-sliders">
+          <div class="audio-ctrl">
+            <span class="ac-lbl">Beat Thresh</span>
+            <input type="range" id="audioBeatThreshSlider" min="0.05" max="1.0" step="0.05" value="0.5" title="Minimum beat amplitude/contrast threshold (higher = stricter)">
+            <span class="ac-val" id="audioBeatThreshVal">0.50</span>
+          </div>
+          <div class="audio-ctrl">
+            <span class="ac-lbl">BPM Lockout</span>
+            <input type="range" id="audioBeatLockoutSlider" min="0" max="85" step="1" value="65" title="Minimum refractory cooldown after each beat as % of 1 beat (0 = off, 38% = DnB/loose, 68% = 4/4 tight)">
+            <span class="ac-val" id="audioBeatLockoutVal">65%</span>
+          </div>
+        </div>
+        <div class="lockout-viz" title="Live Beat Level vs Threshold (click/drag bar to adjust Beat Thresh) + live BPM Lockout phase">
+          <div class="vu-row">
+            <div class="lockout-viz-hdr">
+              <span>Beat Level</span>
+              <span id="beatLevelLbl">0% · THR 50%</span>
+              <span class="vu-pill-txt is-open" id="beatVuState">READY</span>
+            </div>
+            <div class="vu-track" id="beatLevelTrack">
+              <div class="vu-fill is-beat" id="beatPeakFill" style="width:0%"></div>
+              <div class="vu-thr-tick is-beat" id="beatThrTick" style="left:50%"></div>
+            </div>
+          </div>
+          <div class="vu-row">
+            <div class="lockout-viz-hdr">
+              <span>Beat 1</span>
+              <span id="lockoutVizLbl">Locked out for 65% of 1 beat</span>
+              <span>Beat 2</span>
+            </div>
+            <div class="lockout-track">
+              <div class="lockout-fill" id="lockoutBarFill" style="width:65%"></div>
+              <div class="lockout-playhead" id="lockoutPlayhead"></div>
+              <div class="lockout-ready">Ready</div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>

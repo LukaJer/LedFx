@@ -233,6 +233,9 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         self._mid_avg = 0.0
         self._high_avg = 0.0
         self._energy_state = "normal"
+        self._gate_flash_scale = 1.0
+        self._breakdown_glow = 0.0
+        self._gate_active = False
         self._rng = random.Random()
         self._update_rgb()
 
@@ -333,11 +336,29 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         self._energy_state = cur_state
         is_drop = cur_state == "drop" and prev_state != "drop"
 
-        if onset or vol_beat or is_drop:
-            self._base_beat_env = 1.0
+        scale_fn = getattr(data, "gate_flash_scale", None)
+        self._gate_flash_scale = (
+            max(0.0, min(1.0, float(scale_fn()))) if callable(scale_fn) else 1.0
+        )
+        glow_fn = getattr(data, "breakdown_glow", None)
+        self._breakdown_glow = (
+            max(0.0, min(1.0, float(glow_fn()))) if callable(glow_fn) else 0.0
+        )
+        gate_fn = getattr(data, "bass_gate_active", None)
+        self._gate_active = bool(gate_fn()) if callable(gate_fn) else False
 
-        if self._eval_trigger(
-            str(self.config.trigger_source),
+        if onset or vol_beat or is_drop:
+            self._base_beat_env = 1.0 if is_drop else self._gate_flash_scale
+
+        src1 = str(self.config.trigger_source)
+        inhibit1 = (
+            self._gate_active
+            and not is_drop
+            and src1 in ("beat", "bass", "any_onset")
+            and self._gate_flash_scale < 0.25
+        )
+        if not inhibit1 and self._eval_trigger(
+            src1,
             float(self.config.sensitivity),
             low=low,
             low_mid=low_mid,
@@ -355,8 +376,15 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         ):
             self._trigger_hit = True
 
-        if self.config.flash_2_enabled and self._eval_trigger(
-            str(self.config.flash_2_trigger),
+        src2 = str(self.config.flash_2_trigger)
+        inhibit2 = (
+            self._gate_active
+            and not is_drop
+            and src2 in ("beat", "bass", "any_onset")
+            and self._gate_flash_scale < 0.25
+        )
+        if self.config.flash_2_enabled and not inhibit2 and self._eval_trigger(
+            src2,
             float(self.config.flash_2_sensitivity),
             low=low,
             low_mid=low_mid,
@@ -573,7 +601,23 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         dt = min(0.1, max(0.001, now - self._last_time))
         self._last_time = now
 
-        f1_decay = float(self.config.decay) ** (dt * 24.0)
+        glow = float(getattr(self, "_breakdown_glow", 0.0))
+        f1_is_mh = str(self.config.trigger_source) in (
+            "low_mids",
+            "high_mids",
+            "mids",
+            "highs",
+        )
+        f2_is_mh = str(self.config.flash_2_trigger) in (
+            "low_mids",
+            "high_mids",
+            "mids",
+            "highs",
+        )
+        f1_rate = dt * 24.0 * (1.0 - 0.55 * glow if f1_is_mh else 1.0)
+        f2_rate = dt * 24.0 * (1.0 - 0.55 * glow if f2_is_mh else 1.0)
+
+        f1_decay = float(self.config.decay) ** f1_rate
         holding = self._f1_hold > 0.0
         if np.any(holding):
             self._f1_hold[holding] = np.maximum(0.0, self._f1_hold[holding] - dt)
@@ -581,7 +625,7 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         self._f1_env[decaying] *= f1_decay
         self._f1_env[self._f1_env < 1e-3] = 0.0
 
-        f2_decay = float(self.config.flash_2_decay) ** (dt * 24.0)
+        f2_decay = float(self.config.flash_2_decay) ** f2_rate
         self._f2_env *= f2_decay
         self._f2_env[self._f2_env < 1e-3] = 0.0
 
@@ -664,14 +708,29 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             rest[None, None, None, :], (n, sides, segs, 3)
         ).copy()
 
+        gate_scale = float(getattr(self, "_gate_flash_scale", 1.0))
         flash1_bri = float(self.config.flash_brightness)
+        if str(self.config.trigger_source) in ("beat", "bass", "any_onset"):
+            flash1_bri *= gate_scale
         flash2_bri = float(self.config.flash_2_brightness)
+        if str(self.config.flash_2_trigger) in ("beat", "bass", "any_onset"):
+            flash2_bri *= gate_scale
         curve = float(self.config.decay_curve)
+        f1_curve = (
+            max(0.7, curve * (1.0 - 0.35 * glow))
+            if (f1_is_mh and glow > 0.01)
+            else curve
+        )
+        f2_curve = (
+            max(0.7, curve * (1.0 - 0.35 * glow))
+            if (f2_is_mh and glow > 0.01)
+            else curve
+        )
 
         if flash1_bri > 0.0 and np.any(self._f1_env > 0.0):
             profile = self._style_profile()[None, None, :]
             f1_raw = np.clip(self._f1_env, 0.0, 1.0)
-            f1_shaped = np.where(f1_raw > 0.0, f1_raw**curve, 0.0)
+            f1_shaped = np.where(f1_raw > 0.0, f1_raw**f1_curve, 0.0)
             if f1_element != "ring":
                 f1_w = np.clip(f1_shaped * profile, 0.0, 1.0)
             else:
@@ -691,7 +750,8 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         f2_raw = np.clip(self._f2_env, 0.0, 1.0)
         if flash2_bri > 0.0 and np.any(f2_raw > 0.0):
             f2_w = (
-                np.where(f2_raw > 0.0, f2_raw**curve, 0.0)[..., None] * flash2_bri
+                np.where(f2_raw > 0.0, f2_raw**f2_curve, 0.0)[..., None]
+                * flash2_bri
             )
             if self.config.flash_2_blend_mode == "additive":
                 grid_rgb = np.clip(

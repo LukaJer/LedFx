@@ -547,6 +547,9 @@ function buildColorPatch(effType, effConfig, colors, opts){
   }else if(effType === 'tube_monolith_shadow'){
     patch.base_color = cLowMid;
     patch.accent_color = pickBandColor(pal, effConfig?.spark_trigger || 'highs', roleMap);
+    if(effConfig?.spark_2_enabled){
+      patch.spark_2_color = pickBandColor(pal, effConfig?.spark_2_trigger || 'high_mids', roleMap);
+    }
     if(applyBg && effConfig?.shadow_color && String(effConfig.shadow_color).toLowerCase() !== '#000000'){
       patch.shadow_color = cBg;
     }
@@ -772,7 +775,7 @@ function buildDecayPatch(effType, val, baseCfg){
   const has = k => Object.prototype.hasOwnProperty.call(props, k);
   const pick = (k, inv) => scaleFromBase(props[k], baseCfg?.[k], val, inv);
   const patch = {};
-  for(const k of ['decay','flash_2_decay','base_decay','shadow_decay','spark_decay','strobe_decay','strobe_decay_rate','kick_decay','snare_decay','bass_decay_rate','sparks_decay_rate']){
+  for(const k of ['decay','flash_2_decay','base_decay','shadow_decay','spark_decay','spark_2_decay','strobe_decay','strobe_decay_rate','kick_decay','snare_decay','bass_decay_rate','sparks_decay_rate']){
     if(has(k)){ const v = pick(k, true); if(v !== null) patch[k] = v; }
   }
   return patch;
@@ -1914,7 +1917,9 @@ function connectWS(){
     const dropNow = Boolean(m.drop_now ?? m.data?.drop_now);
     const bassRatio = m.bass_ratio ?? m.data?.bass_ratio;
     const bassGateActive = m.bass_gate_active ?? m.data?.bass_gate_active;
-    updateSpectrumData(arr, freqs, { agcGain, melGain, audioVol, energyState, dropNow, bassRatio, bassGateActive });
+    const bassShare = m.bass_share ?? m.data?.bass_share;
+    const gateFlashScale = m.gate_flash_scale ?? m.data?.gate_flash_scale;
+    updateSpectrumData(arr, freqs, { agcGain, melGain, audioVol, energyState, dropNow, bassRatio, bassGateActive, bassShare, gateFlashScale, detBpm });
     if(typeof updateBassGateBadge === 'function') updateBassGateBadge(bassGateActive);
     if(typeof handleEnergyTelemetry === 'function') handleEnergyTelemetry({ energyState, dropNow, bassRatio });
   };

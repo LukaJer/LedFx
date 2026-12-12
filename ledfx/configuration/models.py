@@ -208,6 +208,12 @@ class AudioAnalysisConfig(LedFxModel):
         True,
         description="Gate beat triggers and bass/lows power when no real bass is present (quiet parts & breakdowns)",
     )
+    beat_gate_threshold: CoercedFloat = Field(
+        0.35,
+        ge=0.05,
+        le=0.95,
+        description="Minimum Bass Share (0.05–0.95) to keep the Groove / Breakdown Gate open",
+    )
     beat_gate_delay: CoercedFloat = Field(
         5.0,
         ge=0.0,

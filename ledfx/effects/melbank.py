@@ -605,6 +605,24 @@ class Melbanks:
                     bass_ratio = None
         bass_gate_fn = getattr(self._audio, "bass_gate_active", None)
         bass_gate_active = bool(bass_gate_fn()) if callable(bass_gate_fn) else None
+        bass_share_fn = getattr(self._audio, "bass_share", None)
+        bass_share: float | None = None
+        if callable(bass_share_fn):
+            raw_share = bass_share_fn()
+            if raw_share is not None:
+                try:
+                    bass_share = round(float(raw_share), 3)
+                except (TypeError, ValueError):
+                    bass_share = None
+        gate_scale_fn = getattr(self._audio, "gate_flash_scale", None)
+        gate_flash_scale: float | None = None
+        if callable(gate_scale_fn):
+            raw_scale = gate_scale_fn()
+            if raw_scale is not None:
+                try:
+                    gate_flash_scale = round(float(raw_scale), 3)
+                except (TypeError, ValueError):
+                    gate_flash_scale = None
         self._ledfx.events.fire_event(
             GraphUpdateEvent(
                 f"melbank_{i}",
@@ -618,5 +636,7 @@ class Melbanks:
                 drop_now=drop_now,
                 bass_ratio=bass_ratio,
                 bass_gate_active=bass_gate_active,
+                bass_share=bass_share,
+                gate_flash_scale=gate_flash_scale,
             )
         )

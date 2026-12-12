@@ -1324,6 +1324,11 @@ class AudioAnalysisSource(AudioInputSource):
         self._energy_last_ts: float = time.monotonic()
         self._bass_ratio: float = 1.0
         self._bass_energy_raw: float = 0.0
+        self._bass_share: float = 0.5
+        self._quiet_since: float = 0.0
+        self._gate_flash_scale: float = 1.0
+        self._breakdown_glow: float = 0.0
+        self._gate_scale_last_ts: float = time.monotonic()
         self._last_beat_ts: float = 0.0
         self._low_bass_since: float = 0.0
         self._breakdown_hold = False
@@ -1642,26 +1647,43 @@ class AudioAnalysisSource(AudioInputSource):
             and melbank_max >= beat_thresh
             and time_now - self.beat_prev_time > min_gap
         ):
+            was_gated = self.bass_gate_active()
+            gate_thresh = float(
+                getattr(self._config, "beat_gate_threshold", 0.35)
+            )
+            gate_target = str(
+                getattr(self._config, "beat_gate_target", "beat_and_bass")
+            )
             with self._get_energy_lock():
                 energy_state = str(getattr(self, "_energy_state", "normal"))
                 energy_long = float(getattr(self, "_energy_long", 0.0))
                 bass_raw = float(getattr(self, "_bass_energy_raw", 0.0))
-                # Reject AGC-amplified low-end bleed during breakdowns so it
-                # cannot spuriously refresh _last_beat_ts and re-open the gate.
+                bass_share = float(getattr(self, "_bass_share", 0.5))
+                real_drop_hit = bass_raw >= max(0.02, energy_long * 0.85)
+                # Reject AGC-amplified low-end bleed during breakdowns or
+                # mid/high-dominated sections so it cannot spuriously refresh
+                # _last_beat_ts and re-open the gate.
                 if (
                     energy_state == "breakdown"
                     and energy_long >= 0.005
                     and bass_raw < energy_long * 0.45
                 ):
                     return False
+                if (
+                    was_gated
+                    and not real_drop_hit
+                    and bass_share < gate_thresh * 0.65
+                ):
+                    return False
                 self._last_beat_ts = time.monotonic()
+                if real_drop_hit and bass_share >= gate_thresh:
+                    self._low_bass_since = 0.0
             self.beat_prev_time = time_now
             return not (
-                self.bass_gate_active()
-                and str(
-                    getattr(self._config, "beat_gate_target", "beat_and_bass")
-                )
-                in ("beat_only", "beat_and_bass")
+                was_gated
+                and gate_target in ("beat_only", "beat_and_bass")
+                and not real_drop_hit
+                and bass_share < gate_thresh
             )
         else:
             return False
@@ -1695,7 +1717,35 @@ class AudioAnalysisSource(AudioInputSource):
                 bass = 0.0
             self._bass_energy_raw = bass
 
+            # Compute AGC-invariant Bass Share (0.0..1.0) on full-spectrum
+            # melbank: mel_gain cancels out in bass / (bass + mids_highs).
+            raw_share = 0.0
+            if mels and len(self.freq_mel_indexes) >= 4:
+                full_mb = mels[-1]
+                bass_end = self.freq_mel_indexes[0]
+                high_end = self.freq_mel_indexes[3]
+                bass_slice = full_mb[0:bass_end]
+                rest_slice = full_mb[bass_end:high_end]
+                b_mean = float(np.mean(bass_slice)) if len(bass_slice) > 0 else 0.0
+                r_mean = float(np.mean(rest_slice)) if len(rest_slice) > 0 else 0.0
+                if not math.isfinite(b_mean):
+                    b_mean = 0.0
+                if not math.isfinite(r_mean):
+                    r_mean = 0.0
+                denom = b_mean + r_mean
+                if denom > 1e-6:
+                    raw_share = max(0.0, min(1.0, b_mean / denom))
+            elif len(melbank) > 0:
+                raw_share = max(0.0, min(1.0, mel_mean))
+
+            gate_thresh = float(
+                getattr(self._config, "beat_gate_threshold", 0.35)
+            )
+
             if vol is None or vol <= self._config.min_volume:
+                if self._quiet_since == 0.0:
+                    self._quiet_since = cur_now
+                self._bass_share *= math.exp(-dt / 1.0)
                 self._energy_short *= math.exp(-dt / 1.0)
                 self._energy_long *= math.exp(-dt / 20.0)
                 self._breakdown_hold = False
@@ -1709,6 +1759,13 @@ class AudioAnalysisSource(AudioInputSource):
                 )
                 return
 
+            self._quiet_since = 0.0
+            # Fast attack (0.30s) so drops snap open; smooth decay (1.0s) so
+            # gaps between individual kicks never false-trigger the gate.
+            share_tau = 0.30 if raw_share > self._bass_share else 1.0
+            alpha_share = 1.0 - math.exp(-dt / share_tau)
+            self._bass_share += alpha_share * (raw_share - self._bass_share)
+
             alpha_short = 1.0 - math.exp(-dt / 1.0)
             alpha_long = 1.0 - math.exp(-dt / 12.0)
             self._energy_short += alpha_short * (bass - self._energy_short)
@@ -1720,14 +1777,14 @@ class AudioAnalysisSource(AudioInputSource):
             )
             self._bass_ratio = ratio
 
-            bass_weak = mel_mean < 0.14 or (
-                self._energy_long >= 0.005 and ratio < 0.40
-            )
-            if bass_weak:
-                if self._low_bass_since == 0.0:
+            reopen_thresh = min(0.95, gate_thresh + 0.05)
+            ratio_collapsed = self._energy_long >= 0.005 and ratio < 0.35
+            if self._low_bass_since == 0.0:
+                if self._bass_share < gate_thresh or ratio_collapsed:
                     self._low_bass_since = cur_now
             else:
-                self._low_bass_since = 0.0
+                if self._bass_share >= reopen_thresh and not ratio_collapsed:
+                    self._low_bass_since = 0.0
 
             if cur_now < self._drop_until:
                 self._energy_state = "drop"
@@ -1778,18 +1835,36 @@ class AudioAnalysisSource(AudioInputSource):
         with self._get_energy_lock():
             return round(float(self._bass_ratio), 2)
 
+    def bass_share(self) -> float:
+        """Return smoothed AGC-invariant low-end share (0.0..1.0)."""
+        with self._get_energy_lock():
+            return round(float(getattr(self, "_bass_share", 0.5)), 3)
+
+    def gate_flash_scale(self) -> float:
+        """Return smooth flash attenuation multiplier (0.0..1.0) driven by the Groove/Breakdown Gate."""
+        with self._get_energy_lock():
+            return float(getattr(self, "_gate_flash_scale", 1.0))
+
+    def breakdown_glow(self) -> float:
+        """Return smooth 0.0..1.0 glow factor (1.0 when breakdown/groove gate is active)."""
+        with self._get_energy_lock():
+            return float(getattr(self, "_breakdown_glow", 0.0))
+
     def bass_present(self) -> bool:
-        """Return True when real bass/beat is present according to beat_gate_mode."""
-        vol = self.volume(filtered=True)
-        if vol is None or vol <= self._config.min_volume:
-            return False
+        """Return True when real groove/bass is present according to beat_gate_mode."""
         gate_delay = float(getattr(self._config, "beat_gate_delay", 5.0))
+        gate_thresh = float(getattr(self._config, "beat_gate_threshold", 0.35))
         mode = str(getattr(self._config, "beat_gate_mode", "hybrid"))
         now = time.monotonic()
+        quiet_hold = min(1.5, max(0.3, gate_delay)) if gate_delay > 0.0 else 0.3
         with self._get_energy_lock():
+            quiet_since = float(getattr(self, "_quiet_since", 0.0))
+            if quiet_since > 0.0 and (now - quiet_since) >= quiet_hold:
+                return False
             last_beat_ts = float(getattr(self, "_last_beat_ts", 0.0))
             low_bass_since = float(getattr(self, "_low_bass_since", 0.0))
             energy_state = str(getattr(self, "_energy_state", "normal"))
+            bass_share = float(getattr(self, "_bass_share", 0.5))
             beat_recent = (
                 last_beat_ts > 0.0 and (now - last_beat_ts) <= gate_delay
             )
@@ -1800,7 +1875,13 @@ class AudioAnalysisSource(AudioInputSource):
                 return beat_recent if gate_delay > 0.0 else energy_ok
             if mode == "energy":
                 return energy_ok
-            return beat_recent or energy_ok
+            # Hybrid (Groove): open when Bass Share is above Gate TRH (energy_ok),
+            # OR when kicks are landing with meaningful low-end support.
+            return energy_ok or (
+                beat_recent
+                and energy_state != "breakdown"
+                and bass_share >= gate_thresh * 0.6
+            )
 
     def bass_gate_active(self) -> bool:
         """Return True when the bass gate is enabled and actively damping."""
@@ -1821,6 +1902,11 @@ class AudioAnalysisSource(AudioInputSource):
             self._energy_last_ts = time.monotonic()
             self._bass_ratio = 1.0
             self._bass_energy_raw = 0.0
+            self._bass_share = 0.5
+            self._quiet_since = 0.0
+            self._gate_flash_scale = 1.0
+            self._breakdown_glow = 0.0
+            self._gate_scale_last_ts = time.monotonic()
             self._last_beat_ts = 0.0
             self._low_bass_since = 0.0
             self._breakdown_hold = False
@@ -1856,13 +1942,37 @@ class AudioAnalysisSource(AudioInputSource):
         self.freq_power_raw[4] = (
             np.average(high_slice) if len(high_slice) else 0.0
         )
-        if self.bass_gate_active():
-            damp = float(getattr(self._config, "beat_gate_dampen", 0.2))
-            target = str(getattr(self._config, "beat_gate_target", "beat_and_bass"))
+        gated = self.bass_gate_active()
+        damp = float(getattr(self._config, "beat_gate_dampen", 0.2))
+        target = str(getattr(self._config, "beat_gate_target", "beat_and_bass"))
+        if gated:
             if target in ("beat_only", "beat_and_bass"):
                 self.freq_power_raw[0] *= damp
             if target in ("bass_only", "beat_and_bass"):
                 self.freq_power_raw[1] *= damp
+        # Smoothly ramp gate_flash_scale so tube flashes calm down gracefully
+        # on breakdowns and snap open immediately on drops.
+        now_s = time.monotonic()
+        with self._get_energy_lock():
+            last_s = float(getattr(self, "_gate_scale_last_ts", now_s))
+            dt_s = min(0.2, max(0.001, now_s - last_s))
+            self._gate_scale_last_ts = now_s
+            cur_scale = float(getattr(self, "_gate_flash_scale", 1.0))
+            scale_target = (
+                damp
+                if (gated and target in ("beat_only", "beat_and_bass"))
+                else 1.0
+            )
+            tau_s = 0.55 if scale_target < cur_scale else 0.12
+            alpha_s = 1.0 - math.exp(-dt_s / tau_s)
+            self._gate_flash_scale = cur_scale + alpha_s * (
+                scale_target - cur_scale
+            )
+            cur_glow = float(getattr(self, "_breakdown_glow", 0.0))
+            glow_target = 1.0 if gated else 0.0
+            tau_g = 0.80 if glow_target > cur_glow else 0.20
+            alpha_g = 1.0 - math.exp(-dt_s / tau_g)
+            self._breakdown_glow = cur_glow + alpha_g * (glow_target - cur_glow)
         np.minimum(self.freq_power_raw, 1, out=self.freq_power_raw)
         self.freq_power_filter.update(self.freq_power_raw)
 

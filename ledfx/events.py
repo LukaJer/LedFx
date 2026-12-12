@@ -329,6 +329,8 @@ class GraphUpdateEvent(Event):
         drop_now: bool = False,
         bass_ratio: float | None = None,
         bass_gate_active: bool | None = None,
+        bass_share: float | None = None,
+        gate_flash_scale: float | None = None,
     ):
         super().__init__(Event.GRAPH_UPDATE)
         self.graph_id = graph_id
@@ -350,6 +352,10 @@ class GraphUpdateEvent(Event):
             self.bass_ratio = bass_ratio
         if bass_gate_active is not None:
             self.bass_gate_active = bass_gate_active
+        if bass_share is not None:
+            self.bass_share = bass_share
+        if gate_flash_scale is not None:
+            self.gate_flash_scale = gate_flash_scale
 
 
 class VisualisationUpdateEvent(Event):
