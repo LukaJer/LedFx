@@ -59,10 +59,10 @@ What's Inside
 
 - **Unified Header FX Bar:** Full-width live spectrum, **BPM** (Tap default / Auto toggle), Master **Blackout / Whiteout**, live **Energy** state badge (``BREAKDOWN`` / ``NORMAL`` / ``BUILD`` / ``DROP``), momentary **SMOKE** + **Auto-Puff**, and **DMX STROBE**.
 - **Master Energy & Drop HUD:** Global intensity dial with **Chill / Groove / Peak** snaps, 5 parameter toggles (**Speed**, **Sens**, **Decay**, **Bri**, **Elements**), momentary/latchable **Break** strip-back, momentary **Drop** + **Scene Queue** (Shift+click / right-click), **Filter Cycler**, **Cue on Drop**, **Drop Flash**, and **Auto Break/Drop**.
-- **Multi-Layout Decks:** Active layouts render side-by-side on **Main** with live **Sim View / Real View** tube & DMX spotlight previews (including active oneshot flash overlays), per-layout brightness, scene tag & orientation pills (``Vert Fit`` / ``Horiz Fit``), **Scene Variants** re-click cycling (``I → II → III → I``), **Keep Palette** live-color preservation, **Palette Moods** (mood palettes on top + collapsible Other Palettes + ``↻ Shift``), **Scene & Palette Cyclers**, **Vibe Macros**, and **Hold-to-FX Pads** (including per-layout **Hit Scene**).
+- **Multi-Layout Decks:** Active layouts render side-by-side on **Main** with live **Sim View / Real View** tube & DMX spotlight previews (including active oneshot flash overlays), per-layout brightness, scene tag & orientation pills (``Vert Fit`` / ``Horiz Fit``), **Scene Variants** re-click cycling (``I → II → III → I``), **Keep Palette** live-color preservation, **Apply BG** toggle, **Semantic 4-Band + BG Palettes** (BG bar below 4 band blocks, optional diagonal-split alt colors, grouped **Palette Variants** with re-click cycling, **Palette Moods**, ``↻ Shift``), **Scene & Palette Cyclers** (including **Next Variant** mode), **Vibe Macros**, and **Hold-to-FX Pads** (including per-layout **Hit Scene**).
 - **Live Settings:** Unified **Genre / Vibe Packs** (``House``, ``DnB``, ``Techno``, ``Warehouse`` + custom packs with 3-point ``min``/``mid``/``max`` Energy Range sliders and Mood Palette pools), **Smoke Machine** Auto-Puff, **DMX Strobe** target/rate/dimmer, and per-layout **Break / Drop / Hit Scene** mapping with **Auto Breakdown / Auto Drop** triggers.
-- **Scene Designer & Palette Lab:** Layout-scoped multi-virtual composer with live preview, tube coverage bar, effect & palette pickers, scene-specific virtual mapping overrides, collapsible **Scene Notes**, **Hide from Live**, automatic reverse-mapping back to parent templates, plus **Palette Lab** for HSL shift, reverse/rotate, and built-in palette restore.
-- **EQ & Spectrum:** High-DPI log-frequency analyzer with draggable **Min Freq / Bass / Mid / High** zone dividers, stationary **THR** beat threshold line, **Beat Gate & Timing** (``Beat + Bass`` vs ``Bass Only`` with live ``GATE ACTIVE`` / ``GATE OPEN`` / ``GATE OFF`` indicator), live **AGC / Mel / Vol** readouts, and 5-band audio EQ.
+- **Scene Designer & Palette Lab:** Layout-scoped multi-virtual composer with live preview, tube coverage bar, effect & palette pickers, scene-specific virtual mapping overrides, collapsible **Scene Notes**, **Hide from Live**, automatic reverse-mapping back to parent templates, plus **Palette Lab** (persisted to ``config/config.json`` via ``/api/palettes``) for editing ``BG`` + 4 bands, optional diagonal-split alt colors, variant groups, HSL shift, reverse/rotate, and built-in palette restore.
+- **EQ & Spectrum:** High-DPI log-frequency analyzer with draggable **Min Freq / Bass / Low-Mid / High-Mid / High** zone dividers, stationary **THR** beat threshold line, **Beat Gate & Timing** (``hybrid``/``energy``/``beat_timer`` modes with live ``GATE ACTIVE`` / ``GATE OPEN`` / ``GATE OFF`` indicator), live **AGC / Mel / Vol** readouts, and 5-band audio EQ.
 - **Dedicated Tubes, DMX, Layouts & Settings Tabs:** Separate **Tubes** tab (``Tube Virtuals | Physical Tubes`` with **Tube Arranger**), **DMX** tab (``Patched Devices | DMX Virtuals | Device Types`` with interactive **DMX Address Map**), **Layouts** tab (inheritance from parent templates, **Graphical Stage Grid** with **Flip X / Flip Y**), and combined **Settings** tab (Connection, Sim View, **Reload Config**, Diagnostics).
 
 Keyboard Shortcuts
@@ -112,12 +112,13 @@ Keyboard Shortcuts
 - **Shared 512-Channel Universe (``ledfx/dmx_universe.py``, ``ledfx/devices/dmx_usb.py``):** Supports ``sim`` (no hardware), ``enttec_pro``, and ``open_dmx`` (FTDI RS-485) over ``pyserial``.
 - **Fixture Templates & Instances (``ledfx/api/dmx.py``):** Reusable **Parent Fixture Templates** (``r``/``g``/``b``/``w``/``dimmer``/``strobe``/``smoke``/``const:<N>``, multi-zone ``pixel_count``) cloned into patched **Fixture Instances** with auto-created ``dmx_usb`` devices/virtuals, multi-fixture ``group_virtual`` stitching, and kind-wide ``smoke``/``strobe`` triggers.
 
-5. Physical Layout Profiles & Genre Packs (``/api/layouts``, ``/api/genre_packs``)
-----------------------------------------------------------------------------------
+5. Physical Layout Profiles, Genre Packs & Palettes (``/api/layouts``, ``/api/genre_packs``, ``/api/palettes``)
+-------------------------------------------------------------------------------------------------------------
 
 - **Layout Profiles (``ledfx/api/layouts.py``):** Stored in ``config/config.json`` with ``devices``, ``virtuals``, ``grid_cells``, ``scene_tag``, and ``orientation`` (``vertical`` / ``horizontal``).
 - **Template Inheritance:** Child layouts (e.g. ``Pair I``, ``Pair II``) inherit scenes from a parent template (``Pair``) via ``role_map`` and optional ``provision_from_parent`` virtual auto-creation—activating/editing scenes on the template updates every derived pair automatically.
 - **Unified Genre / Vibe Packs (``ledfx/api/genre_packs.py``):** Persisted ``GenrePack`` profiles (``House``, ``DnB``, ``Techno``, ``Warehouse`` + user packs) driving 3-point Master Energy curves and Mood Palette grouping/cycling.
+- **Semantic 4-Band + BG Palettes (``ledfx/api/palettes.py``):** Persisted ``ColorPalette`` entries (``bg``, ``low``, ``low_mid``, ``high_mid``, ``high``, optional per-band ``alt`` splits, ``group`` & ``variant_label``) with trigger-driven effect color mapping (``beat`` → ``low_mid``) and ``Apply BG`` control.
 - **Device Auto-Reconnect Toggle:** ``auto_reconnect_devices`` in ``LedFxConfig`` paired with manual ``POST /api/devices/{id}`` reconnects and thread-safe device/audio locking.
 
 ----
@@ -135,6 +136,8 @@ Project Tracking & Docs
      - Prioritized backlog with effort ratings (``Low`` / ``Medium`` / ``High`` / ``Extreme``)
    * - `IDEAS.md <IDEAS.md>`_
      - Rig, choreography & performance controller concepts
+   * - `THOUGHTS.md <THOUGHTS.md>`_
+     - Open design questions, brainstorming & architecture notes
    * - `BUGS.md <BUGS.md>`_
      - Open findings and resolved bug log
    * - `AGENTS.md <AGENTS.md>`_
@@ -156,6 +159,7 @@ Testing & Checks
      tests/test_atmospheric_tube_effects.py \
      tests/test_house_pack_scenes.py \
      tests/test_melbank_config.py \
+     tests/test_palettes_api.py \
      tests/test_device_lifecycle_regressions.py \
      tests/test_device_config_locking.py
 

@@ -1,9 +1,8 @@
 # TODO
 
 ## Next Up
-- [ ] **Palettes with Background & Semantic Slots + Accent Variants (TBD / brainstorm)** *(Medium)* — unified semantic palette schema (`BG` + `Low/Low-Mid/High-Mid/High` + `Accent 1` + `Accent 2`, with auto-derived gradient) where effects apply only the slots they support (background ignore vs. keep TBD), plus grouped **Palette Accent Variants** (same base scheme, different accents) like Scene Variants; fix palette application for new effects
 - [ ] **Better Scene Cards & Hover Preview** *(Low for cached snapshot thumbnails · Low–Medium for simulated JS mini-canvas · Medium–High for true backend-rendered preview)* — make scene cards visually distinct while staying minimalist, plus a floating mini-preview popover on hover without disturbing live LEDs
-- [ ] **Lower Energy brings in more ambient light (TBD / brainstorm)** *(Medium · best after Palettes with Background)* — inversely boost ambient/background brightness while lowering beat-pulse intensity as Master Energy moves toward Chill/low values
+- [ ] **Lower Energy brings in more ambient light (TBD / brainstorm)** *(Medium)* — inversely boost ambient/background brightness while lowering beat-pulse intensity as Master Energy moves toward Chill/low values
 
 ## Bugs & Quick Fixes
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
@@ -98,3 +97,4 @@
 - [x] **Main tab layout clicks, Police easter egg scoping, Break/Drop restore hardening, DMX inactive preview zeroing & Physical Tubes online/connect UX** (`M33`–`M36`, `L18`)
 - [x] **Bass / Beat Gate fix & rework** (`M37`, `M23`: `hybrid`/`energy`/`beat_timer` modes, steady-bass envelope tracking, switchable `Bass`/`Beat` Dampen buttons replacing ON/OFF toggle, and live spectrum-view gate indicator)
 - [x] **Unified 4-band audio split (Bass / Low-Mid / High-Mid / High)** (`MelbanksConfig.max_frequencies = (250, 1000, 3500, 15000)` unified with `AudioAnalysisSource` `low_mids_power()` / `high_mids_power()` + backwards-compatible `mids_power()`, `POWER_FUNCS_MAPPING`, all 8 tube effect band/trigger selectors, and 4 draggable color-coded zones in EQ & Spectrum)
+- [x] **Semantic 4-Band + Background Palettes, Diagonal-Split Alt Colors, Trigger-Driven Mapping & Palette Variants** (`ColorPalette` in `config.json` via `/api/palettes`, BG bar beneath 4 band blocks, optional per-band diagonal-split alt color with auto-contrasting fallback, trigger-driven `buildColorPatch()` with `beat → Low-Mid` & `Apply BG` toggle, grouped Palette Variants with re-click cycling, Variant Cycler mode, and upgraded Palette Lab)

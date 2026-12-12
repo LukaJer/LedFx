@@ -1,97 +1,250 @@
 // ---- Palette ----
-const PALETTES = [
-  {name:'Warm Amber', colors:['#3a0f02','#c2410c','#f0a336','#ffe08a']},
-  {name:'Cold Steel', colors:['#0a1a2f','#1d4e89','#5aa9e6','#c9e4ff']},
-  {name:'Neon Punch', colors:['#ff2e88','#ff6ec7','#c026d3','#7e22ce']},
-  {name:'Forest', colors:['#0b3d1f','#1f7a3f','#5fbf6b','#c7f2c1']},
-  {name:'Violet Haze', colors:['#1a1035','#4c1d95','#8b5cf6','#ddd6fe']},
-  {name:'Sunset', colors:['#3a0518','#b3123f','#ff5e3a','#ffb37a']},
-  {name:'Aqua Acid', colors:['#042f2e','#0d9488','#2dd4bf','#d9f99d']},
-  {name:'Cyberpunk', colors:['#090d2e','#2563eb','#ec4899','#22d3ee']},
-  {name:'Crimson Club', colors:['#240008','#991b1b','#ef4444','#fecaca']},
-  {name:'Ultraviolet', colors:['#14042e','#6d28d9','#d946ef','#67e8f9']},
-  {name:'Gold Rush', colors:['#1f1200','#854d0e','#eab308','#fef08a']},
-  {name:'Ice Mint', colors:['#082f49','#0284c7','#38bdf8','#a7f3d0']},
-  {name:'Lava', colors:['#1c0400','#9a3412','#f97316','#fde047']},
-  {name:'Techno White', colors:['#18181b','#52525b','#d4d4d8','#ffffff']},
-  {name:'Miami', colors:['#1e1b4b','#ec4899','#f472b6','#2dd4bf']},
-  {name:'Disco', colors:['#7c3aed','#ec4899','#fbbf24','#22d3ee']},
-  {name:'Emerald', colors:['#022c22','#047857','#10b981','#a7f3d0']},
-  {name:'Police', colors:['#ff001e','#ff3b00','#0044ff','#00a6ff']},
-  {name:'Fire & Ice', colors:['#ff2200','#ff7700','#0066ff','#00d9ff']},
-  {name:'Laser Mint', colors:['#ff007f','#ff4da6','#00ff9d','#00d4aa']},
-  {name:'Solar Storm', colors:['#ff5500','#ffb700','#6200ea','#b347ff']},
-  {name:'Toxic Voltage', colors:['#7cff00','#00e676','#7c00ff','#d500f9']},
-  {name:'Club Ember', colors:['#e11d48','#fb7185','#0284c7','#38bdf8']},
-  {name:'Berghain Strobe', colors:['#d4d4d8','#ffffff','#b91c1c','#ff1e42']},
-  {name:'Acid 303', colors:['#a3e635','#ecfccb','#042f2e','#14b8a6']},
-  {name:'Industrial Steel', colors:['#1e293b','#64748b','#f97316','#fbbf24']},
-  {name:'Dark Warehouse', colors:['#3b0764','#9333ea','#09090b','#e11d48']},
-  {name:'Cold Laser', colors:['#e2e8f0','#94a3b8','#06b6d4','#22d3ee']},
-  {name:'Sodium Concrete', colors:['#27272a','#52525b','#ea580c','#fdba74']},
-  {name:'Hardgroove', colors:['#dc2626','#f97316','#7c3aed','#c084fc']},
-  {name:'Subzero Pulse', colors:['#0f172a','#1d4ed8','#e0f2fe','#ffffff']},
-  {name:'Deep Ember', colors:['#5c0800','#e83b00']},
-  {name:'Campfire', colors:['#8f1100','#ff6a00']},
-  {name:'Molten Gold', colors:['#b82900','#ff9900']},
-  {name:'Smoldering Coal', colors:['#3d0400','#c42400']},
-  {name:'Sunset Ember', colors:['#6b0a00','#ff4d00']},
-  {name:'Amber Glow', colors:['#991b00','#ff7b00']},
-  {name:'Nocturne Streetlamp', colors:['#070b14','#1a2f4b','#e8872a','#ffd7a8']},
-  {name:'Miss You Mist', colors:['#0a0d12','#2e3b4e','#7a94a6','#d9e6f2']},
-  {name:'Vamp Noir', colors:['#090408','#3b0a1a','#b81d3a','#ff8c42']},
-  {name:'Abyssal Echo', colors:['#020b12','#063b4d','#12a89d','#7ef9ff']},
-  {name:'Submerged Moss', colors:['#030f0c','#0b4236','#1fd190','#c8fff0']},
-  {name:'Midnight Surface', colors:['#050816','#162c6b','#3a7ca5','#d6eeff']},
+const BAND_KEYS = ['low', 'low_mid', 'high_mid', 'high'];
+const AUTO_ALT_MAP = { low: 'high_mid', low_mid: 'high', high_mid: 'low', high: 'low_mid' };
+const HEX6_RE = /^#[0-9a-f]{6}$/i;
+
+function normHex(v, fallback){
+  if(typeof v === 'string'){
+    const s = v.trim().toLowerCase();
+    if(HEX6_RE.test(s)) return s;
+  }
+  return fallback;
+}
+
+function normalizePaletteObj(raw){
+  if(!raw || typeof raw !== 'object') return null;
+  const legacy = Array.isArray(raw.colors) ? raw.colors.filter(c => typeof c === 'string' && HEX6_RE.test(c.trim())).map(c => c.trim().toLowerCase()) : [];
+  const pick = (i, fb) => legacy.length ? legacy[Math.min(i, legacy.length - 1)] : fb;
+  const bg = normHex(raw.bg || raw.bgColor, pick(0, '#090b10'));
+  const low = normHex(raw.low, pick(0, '#c2410c'));
+  const low_mid = normHex(raw.low_mid, pick(legacy.length > 1 ? 1 : 0, '#ea580c'));
+  const high_mid = normHex(raw.high_mid, pick(legacy.length > 2 ? 2 : legacy.length - 1, '#f0a336'));
+  const high = normHex(raw.high, pick(legacy.length - 1, '#ffe08a'));
+  const alt = {};
+  if(raw.alt && typeof raw.alt === 'object'){
+    for(const k of BAND_KEYS){
+      if(typeof raw.alt[k] === 'string' && HEX6_RE.test(raw.alt[k].trim())){
+        alt[k] = raw.alt[k].trim().toLowerCase();
+      }
+    }
+  }
+  const roll = (typeof raw.roll === 'number' && !Number.isNaN(raw.roll)) ? raw.roll : undefined;
+  return {
+    name: String(raw.name || 'Custom').trim() || 'Custom',
+    bg,
+    low,
+    low_mid,
+    high_mid,
+    high,
+    alt,
+    group: String(raw.group || '').trim(),
+    variant_label: String(raw.variant_label || '').trim(),
+    role_map: String(raw.role_map || raw.roleMap || 'normal').trim() || 'normal',
+    roll,
+    builtin: !!raw.builtin,
+    colors: [low, low_mid, high_mid, high],
+  };
+}
+
+const DEFAULT_PALETTE_ROWS = [
+  ['Warm Amber', '#240901', '#8a2b06', '#c2410c', '#f0a336', '#ffe08a'],
+  ['Cold Steel', '#06101f', '#143866', '#1d4e89', '#5aa9e6', '#c9e4ff'],
+  ['Neon Punch', '#1c051a', '#7e22ce', '#c026d3', '#ff2e88', '#ff8ad8'],
+  ['Forest', '#062111', '#0f4d28', '#1f7a3f', '#5fbf6b', '#c7f2c1'],
+  ['Violet Haze', '#100824', '#3b1475', '#5b21b6', '#8b5cf6', '#ddd6fe'],
+  ['Sunset', '#240310', '#7c0a2b', '#b3123f', '#ff5e3a', '#ffb37a'],
+  ['Aqua Acid', '#021c1c', '#065f5b', '#0d9488', '#2dd4bf', '#d9f99d'],
+  ['Cyberpunk', '#06081f', '#1e3a8a', '#2563eb', '#ec4899', '#22d3ee'],
+  ['Crimson Club', '#1a0006', '#6b0f1a', '#991b1b', '#ef4444', '#fecaca'],
+  ['Ultraviolet', '#0d021f', '#4c1d95', '#7c3aed', '#d946ef', '#67e8f9'],
+  ['Gold Rush', '#170d00', '#633808', '#a16207', '#eab308', '#fef08a'],
+  ['Ice Mint', '#051d2e', '#0369a1', '#0284c7', '#38bdf8', '#a7f3d0'],
+  ['Lava', '#140300', '#6e2208', '#c2410c', '#f97316', '#fde047'],
+  ['Techno White', '#0d0d10', '#3f3f46', '#71717a', '#d4d4d8', '#ffffff'],
+  ['Miami', '#121030', '#6d28d9', '#ec4899', '#f472b6', '#2dd4bf'],
+  ['Disco', '#160829', '#7c3aed', '#ec4899', '#fbbf24', '#22d3ee'],
+  ['Emerald', '#011c16', '#065f46', '#047857', '#10b981', '#a7f3d0'],
+  ['Police', '#07091f', '#cc0018', '#ff3b00', '#0044ff', '#00a6ff'],
+  ['Fire & Ice', '#080d1a', '#cc1b00', '#ff7700', '#0066ff', '#00d9ff'],
+  ['Laser Mint', '#140414', '#cc0066', '#ff4da6', '#00d4aa', '#00ff9d'],
+  ['Solar Storm', '#140824', '#d94800', '#ffb700', '#6200ea', '#b347ff'],
+  ['Toxic Voltage', '#0c031a', '#5ec400', '#00e676', '#7c00ff', '#d500f9'],
+  ['Club Ember', '#1a040c', '#be123c', '#fb7185', '#0284c7', '#38bdf8'],
+  ['Berghain Strobe', '#09090b', '#71717a', '#d4d4d8', '#b91c1c', '#ffffff'],
+  ['Acid 303', '#021c1c', '#0f766e', '#14b8a6', '#a3e635', '#ecfccb'],
+  ['Industrial Steel', '#0f172a', '#334155', '#64748b', '#f97316', '#fbbf24'],
+  ['Dark Warehouse', '#09090b', '#3b0764', '#7e22ce', '#e11d48', '#fb7185'],
+  ['Cold Laser', '#08121a', '#475569', '#94a3b8', '#06b6d4', '#e2e8f0'],
+  ['Sodium Concrete', '#141417', '#3f3f46', '#71717a', '#ea580c', '#fdba74'],
+  ['Hardgroove', '#180412', '#b91c1c', '#f97316', '#7c3aed', '#c084fc'],
+  ['Subzero Pulse', '#080e1c', '#1e3a8a', '#1d4ed8', '#93c5fd', '#ffffff'],
+  ['Deep Ember', '#240300', '#5c0800', '#991b00', '#e83b00', '#ff7a33'],
+  ['Campfire', '#2b0500', '#7a0e00', '#b82400', '#ff6a00', '#ffb347'],
+  ['Molten Gold', '#290a00', '#8c1e00', '#cc4400', '#ff9900', '#ffe066'],
+  ['Smoldering Coal', '#1a0200', '#3d0400', '#7a1200', '#c42400', '#ff5722'],
+  ['Sunset Ember', '#260300', '#6b0a00', '#b32400', '#ff4d00', '#ff944d'],
+  ['Amber Glow', '#290700', '#731300', '#b83200', '#ff7b00', '#ffc266'],
+  ['Nocturne Streetlamp', '#070b14', '#1a2f4b', '#3b5978', '#e8872a', '#ffd7a8'],
+  ['Miss You Mist', '#0a0d12', '#2e3b4e', '#52657d', '#7a94a6', '#d9e6f2'],
+  ['Vamp Noir', '#090408', '#3b0a1a', '#7a122c', '#b81d3a', '#ff8c42'],
+  ['Abyssal Echo', '#020b12', '#063b4d', '#0b6e78', '#12a89d', '#7ef9ff'],
+  ['Submerged Moss', '#030f0c', '#0b4236', '#137a5e', '#1fd190', '#c8fff0'],
+  ['Midnight Surface', '#050816', '#162c6b', '#245294', '#3a7ca5', '#d6eeff'],
 ];
+
+const PALETTES = DEFAULT_PALETTE_ROWS.map(([name, bg, low, low_mid, high_mid, high]) =>
+  normalizePaletteObj({ name, bg, low, low_mid, high_mid, high, builtin: true })
+);
+
+let applyBgEnabled = localStorage.getItem('ledfx_apply_bg') !== '0';
+function syncApplyBgButtons(){
+  const mainBtn = $('#applyBgBtn');
+  if(mainBtn){
+    mainBtn.classList.toggle('on', applyBgEnabled);
+    mainBtn.setAttribute('aria-pressed', applyBgEnabled ? 'true' : 'false');
+  }
+  document.querySelectorAll('[data-apply-bg]').forEach(btn => {
+    btn.classList.toggle('on', applyBgEnabled);
+    btn.setAttribute('aria-pressed', applyBgEnabled ? 'true' : 'false');
+  });
+}
+function isApplyBgEnabled(){ return applyBgEnabled; }
+function toggleApplyBg(){
+  applyBgEnabled = !applyBgEnabled;
+  try{ localStorage.setItem('ledfx_apply_bg', applyBgEnabled ? '1' : '0'); }catch(e){}
+  syncApplyBgButtons();
+  toast(`Apply BG ${applyBgEnabled ? 'ON' : 'OFF'}`);
+}
+window.isApplyBgEnabled = isApplyBgEnabled;
+window.toggleApplyBg = toggleApplyBg;
+$('#applyBgBtn')?.addEventListener('click', toggleApplyBg);
+syncApplyBgButtons();
+
+function getPaletteGroupKey(p){
+  return (p?.group && p.group.trim()) ? p.group.trim() : (p?.name || '');
+}
+function getPaletteGroups(){
+  const map = new Map();
+  for(const p of PALETTES){
+    const key = getPaletteGroupKey(p);
+    if(!map.has(key)) map.set(key, { key, displayName: key, items: [] });
+    map.get(key).items.push(p);
+  }
+  const groups = [...map.values()];
+  groups.forEach(g => {
+    g.items.sort((a, b) => {
+      const la = a.variant_label || a.name;
+      const lb = b.variant_label || b.name;
+      return la.localeCompare(lb, undefined, { sensitivity: 'base', numeric: true });
+    });
+  });
+  groups.sort((a, b) => a.displayName.localeCompare(b.displayName, undefined, { sensitivity: 'base', numeric: true }));
+  return groups;
+}
+window.getPaletteGroups = getPaletteGroups;
+
+const palGroupActiveVariant = {};
+function getActiveVariantForGroup(group, zoneKey){
+  const zk = zoneKey || '__global__';
+  const savedName = palGroupActiveVariant[zk]?.[group.key];
+  if(savedName){
+    const found = group.items.find(p => p.name === savedName);
+    if(found) return found;
+  }
+  return group.items[0];
+}
+function rememberGroupVariant(pal, zoneKey){
+  if(!pal) return;
+  const zk = zoneKey || '__global__';
+  const gk = getPaletteGroupKey(pal);
+  if(!palGroupActiveVariant[zk]) palGroupActiveVariant[zk] = {};
+  palGroupActiveVariant[zk][gk] = pal.name;
+}
+
 let palCycleSelected = null;
 try{
   const savedPool = JSON.parse(localStorage.getItem('ledfx_cycle_pool') || 'null');
   if(Array.isArray(savedPool)) palCycleSelected = new Set(savedPool);
 }catch(e){}
-if(!palCycleSelected) palCycleSelected = new Set(PALETTES.map(p => p.name));
+if(!palCycleSelected) palCycleSelected = new Set(getPaletteGroups().map(g => g.key));
 function savePalCyclePool(){
   try{ localStorage.setItem('ledfx_cycle_pool', JSON.stringify([...palCycleSelected])); }catch(e){}
 }
+
+function isGroupInPool(group, pool){
+  if(!pool) return false;
+  if(pool.has(group.key)) return true;
+  return group.items.some(p => pool.has(p.name));
+}
+
+function renderBandSegStyle(p, bandKey){
+  const main = p[bandKey] || '#ffffff';
+  const alt = p.alt?.[bandKey];
+  if(alt) return `background:linear-gradient(135deg, ${main} 49%, ${alt} 51%)`;
+  return `background:${main}`;
+}
+
+function renderPaletteBarsHtml(p){
+  const labels = { low: 'Low', low_mid: 'Low-Mid', high_mid: 'High-Mid', high: 'High' };
+  const segs = BAND_KEYS.map(k => {
+    const tip = p.alt?.[k] ? `${labels[k]}: ${p[k]} / Alt: ${p.alt[k]}` : `${labels[k]}: ${p[k]}`;
+    return `<span style="${renderBandSegStyle(p, k)}" title="${escHtml(tip)}"></span>`;
+  }).join('');
+  return `<div class="swatch-bars"><div class="strip2">${segs}</div><div class="bg-bar" style="background:${p.bg}" title="BG: ${escHtml(p.bg)}"></div></div>`;
+}
+
 function syncPaletteDisplay(){
-  const mainName = activeDeckId ? (getDeckCycle(activeDeckId).pal?.name || '') : (curPalette?.name || '');
+  const mainPal = activeDeckId ? (getDeckCycle(activeDeckId).pal || null) : (curPalette || null);
+  const mainGroup = mainPal ? getPaletteGroupKey(mainPal) : '';
   document.querySelectorAll('#palette .swatch').forEach(el => {
-    const p = PALETTES[el.dataset.i];
-    el.classList.toggle('cur', !!p && p.name === mainName);
+    el.classList.toggle('cur', !!mainGroup && el.dataset.pgroup === mainGroup);
   });
   document.querySelectorAll('.lprev-card').forEach(card => {
     const did = card.dataset.deck;
-    const deckName = did ? (getDeckCycle(did).pal?.name || '') : '';
+    const deckPal = did ? (getDeckCycle(did).pal || null) : null;
+    const deckGroup = deckPal ? getPaletteGroupKey(deckPal) : '';
     card.querySelectorAll('.lprev-pal .swatch').forEach(sw => {
-      const p = PALETTES[sw.dataset.pi];
-      sw.classList.toggle('cur', !!p && p.name === deckName);
+      sw.classList.toggle('cur', !!deckGroup && sw.dataset.pgroup === deckGroup);
     });
   });
 }
-function renderPaletteGridHtml(pool, activeName, idxAttr){
+
+function renderPaletteGridHtml(pool, activeName, idxAttr, zoneId){
   const moodSet = typeof getActiveMoodPaletteSet === 'function' ? getActiveMoodPaletteSet() : null;
   const pack = typeof getActiveGenrePack === 'function' ? getActiveGenrePack() : null;
-  const swatchHtml = (p, i) => {
-    const inPool = pool.has(p.name);
-    const isCur = p.name === activeName;
+  const groups = getPaletteGroups();
+  const activePal = activeName ? PALETTES.find(p => p.name === activeName) : null;
+  const activeGroupKey = activePal ? getPaletteGroupKey(activePal) : '';
+  const swatchHtml = g => {
+    const inPool = isGroupInPool(g, pool);
+    const isCur = !!activeGroupKey && g.key === activeGroupKey;
+    const displayPal = isCur && activePal ? activePal : getActiveVariantForGroup(g, zoneId || (activeDeckId || ''));
+    const pIdx = PALETTES.indexOf(displayPal);
+    const varLines = g.items.length > 1
+      ? `<div class="pal-var-lines">${g.items.map(v => `<span class="pal-var-line ${v.name===displayPal.name?'on':''}" title="${escHtml(v.variant_label || v.name)}"></span>`).join('')}</div>`
+      : '';
+    const tip = g.items.length > 1
+      ? `${g.displayName} (${displayPal.variant_label || displayPal.name}) — click active tile to cycle variants`
+      : g.displayName;
     return `
-    <div class="swatch ${isCur?'cur':''}" data-${idxAttr}="${i}" role="button" tabindex="0" title="${escHtml(p.name)}">
-      <span class="cyc-pick ${inPool?'on':''}" data-cyc="${i}" title="Include in palette cycle">${inPool?'✓':''}</span>
-      <div class="strip2">${p.colors.map(c=>`<span style="background:${c}"></span>`).join('')}</div>
-      <div class="name">${escHtml(p.name)}</div>
+    <div class="swatch ${isCur?'cur':''}" data-${idxAttr}="${pIdx}" data-pgroup="${escHtml(g.key)}" role="button" tabindex="0" title="${escHtml(tip)}">
+      <span class="cyc-pick ${inPool?'on':''}" data-cyc="${pIdx}" data-cyc-group="${escHtml(g.key)}" title="Include in palette cycle">${inPool?'✓':''}</span>
+      ${renderPaletteBarsHtml(displayPal)}
+      <div class="name">${escHtml(g.displayName)}</div>
+      ${varLines}
     </div>`;
   };
   if(!moodSet){
-    return PALETTES.map((p, i) => swatchHtml(p, i)).join('');
+    return groups.map(swatchHtml).join('');
   }
   const moodItems = [];
   const otherItems = [];
-  PALETTES.forEach((p, i) => {
-    if(moodSet.has(p.name)) moodItems.push(swatchHtml(p, i));
-    else otherItems.push(swatchHtml(p, i));
-  });
+  for(const g of groups){
+    if(moodSet.has(g.key) || g.items.some(p => moodSet.has(p.name))) moodItems.push(swatchHtml(g));
+    else otherItems.push(swatchHtml(g));
+  }
   if(!moodItems.length){
-    return PALETTES.map((p, i) => swatchHtml(p, i)).join('');
+    return groups.map(swatchHtml).join('');
   }
   const packName = pack?.name || 'Pack';
   const hdrHtml = `<div class="pal-mood-hdr"><span>${escHtml(packName)} Mood Palettes (${moodItems.length})</span></div>`;
@@ -102,25 +255,59 @@ function renderPaletteGridHtml(pool, activeName, idxAttr){
 }
 window.renderPaletteGridHtml = renderPaletteGridHtml;
 
+function clickPaletteGroupTile(groupKey, zoneOverride){
+  const group = getPaletteGroups().find(g => g.key === groupKey);
+  if(!group || !group.items.length) return;
+  const targetZone = zoneOverride !== undefined ? zoneOverride : (activeDeckId || '');
+  const curZonePal = targetZone ? getDeckCycle(targetZone).pal : curPalette;
+  const curGroup = curZonePal ? getPaletteGroupKey(curZonePal) : '';
+  let nextPal;
+  if(curGroup === group.key && group.items.length > 1){
+    const curIdx = group.items.findIndex(p => p.name === curZonePal.name);
+    nextPal = group.items[(curIdx + 1) % group.items.length];
+  }else{
+    nextPal = getActiveVariantForGroup(group, targetZone);
+  }
+  rememberGroupVariant(nextPal, targetZone);
+  if(targetZone) getDeckCycle(targetZone).pal = nextPal;
+  applyPalette(nextPal, false, zoneOverride, { userClick: true });
+  renderPalettes();
+  if(group.items.length > 1){
+    multiPreviewKey = '';
+    if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+  }
+}
+window.clickPaletteGroupTile = clickPaletteGroupTile;
+
 function extractLivePaletteForZone(zoneId){
   const ids = typeof targets === 'function' ? targets(zoneId || undefined) : Object.keys(virtualsCache || {});
   const activeIds = ids.filter(id => virtualsCache[id]?.active && virtualsCache[id]?.effect?.type);
   const runIds = activeIds.length ? activeIds : ids.filter(id => virtualsCache[id]?.effect?.type);
   const hexRe = /^#[0-9a-f]{6}$/i;
   const cols = [];
+  let bgHex = null;
   const pushHex = c => {
     if(typeof c !== 'string') return;
     const norm = c.trim().toLowerCase();
     if(hexRe.test(norm) && !cols.includes(norm)) cols.push(norm);
   };
+  const bgKeys = ['base_color', 'ember_color', 'background_color'];
   const keyOrder = [
-    'base_color','ember_color','color_lows','lows_color','color_low','low_band','edge_color',
-    'tide_color','ripple_color','halo_color','filament_color','sub_color','tube_color','color_mids','mids_color','color_mid','mid_band','flash_alt_color',
+    'color_lows','lows_color','color_low','low_band','edge_color','sub_color','cathode_color',
+    'tide_color','ripple_color','halo_color','filament_color','tube_color','color_mids','mids_color','color_mid','mid_band','flash_alt_color',
     'flash_2_color','halo_mid_color','ripple_alt_color','snare_color','hat_color','spark_color',
     'flash_color','accent_color','bloom_color','shimmer_color','color_high','high_color','high_band','color_peak','peak_color','color_max','center_color','kick_color','color'
   ];
   for(const id of runIds){
     const cfg = virtualsCache[id]?.effect?.config || {};
+    if(!bgHex){
+      for(const bk of bgKeys){
+        if(typeof cfg[bk] === 'string' && hexRe.test(cfg[bk].trim())){
+          bgHex = cfg[bk].trim().toLowerCase();
+          break;
+        }
+      }
+    }
     for(const k of keyOrder){
       if(k in cfg) pushHex(cfg[k]);
       if(cols.length >= 4) break;
@@ -136,8 +323,12 @@ function extractLivePaletteForZone(zoneId){
     }
     if(cols.length >= 2) break;
   }
-  if(!cols.length) return null;
-  return { name: 'Live Colors', colors: cols.slice(0, 4) };
+  if(!cols.length && !bgHex) return null;
+  const c0 = cols[0] || bgHex || '#c2410c';
+  const c1 = cols[1] || c0;
+  const c2 = cols[2] || c1;
+  const c3 = cols[3] || c2;
+  return normalizePaletteObj({ name: 'Live Colors', bg: bgHex || '#090b10', low: c0, low_mid: c1, high_mid: c2, high: c3 });
 }
 window.extractLivePaletteForZone = extractLivePaletteForZone;
 
@@ -145,20 +336,19 @@ function renderPalettes(){
   const dc = activeDeckId ? getDeckCycle(activeDeckId) : null;
   const activeName = dc ? (dc.pal?.name || '') : (curPalette?.name || '');
   const pool = dc ? dc.pool : palCycleSelected;
-  $('#palette').innerHTML = renderPaletteGridHtml(pool, activeName, 'i');
+  $('#palette').innerHTML = renderPaletteGridHtml(pool, activeName, 'i', activeDeckId || '');
   document.querySelectorAll('#palette .swatch').forEach(el=>el.addEventListener('click', e => {
     if(e.target.closest('.cyc-pick')) return;
-    const pal = PALETTES[el.dataset.i];
-    if(activeDeckId && pal) getDeckCycle(activeDeckId).pal = pal;
-    applyPalette(pal, false, undefined, { userClick: true });
+    const gk = el.dataset.pgroup;
+    if(gk) clickPaletteGroupTile(gk, undefined);
   }));
   document.querySelectorAll('#palette .cyc-pick').forEach(el=>el.addEventListener('click', e => {
     e.stopPropagation();
-    const p = PALETTES[el.dataset.cyc];
-    if(!p) return;
+    const gk = el.dataset.cycGroup;
+    if(!gk) return;
     const targetPool = activeDeckId ? getDeckCycle(activeDeckId).pool : palCycleSelected;
-    if(targetPool.has(p.name)) targetPool.delete(p.name);
-    else targetPool.add(p.name);
+    if(targetPool.has(gk)) targetPool.delete(gk);
+    else targetPool.add(gk);
     if(activeDeckId) multiPreviewKey = '';
     else savePalCyclePool();
     renderPalettes();
@@ -190,147 +380,173 @@ function toGradientString(colors){
   }).join(', ');
   return `linear-gradient(90deg, ${stops})`;
 }
-function hexRgbMax(hex){
-  if(typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) return 255;
-  return Math.max(parseInt(hex.slice(1,3),16), parseInt(hex.slice(3,5),16), parseInt(hex.slice(5,7),16));
+
+function bandSlotForTrigger(trigger){
+  const t = String(trigger || '').toLowerCase().trim();
+  if(t === 'bass' || t === 'lows' || t === 'low') return 'low';
+  if(t === 'beat' || t === 'low_mids' || t === 'low_mid') return 'low_mid';
+  if(t === 'high_mids' || t === 'high_mid' || t === 'mids' || t === 'mid') return 'high_mid';
+  if(t === 'highs' || t === 'high' || t === 'any_onset') return 'high';
+  return 'low_mid';
 }
+function mapBandSlot(slot, roleMap){
+  if(roleMap === 'reverse' || roleMap === 'accent'){
+    if(slot === 'low') return 'high';
+    if(slot === 'low_mid') return 'high_mid';
+    if(slot === 'high_mid') return 'low_mid';
+    if(slot === 'high') return 'low';
+  }
+  return slot;
+}
+function pickBandColor(pal, trigger, roleMap){
+  const slot = mapBandSlot(bandSlotForTrigger(trigger), roleMap);
+  return pal[slot] || pal.low_mid;
+}
+function pickAltColor(pal, trigger, roleMap){
+  const slot = mapBandSlot(bandSlotForTrigger(trigger), roleMap);
+  if(pal.alt?.[slot]) return pal.alt[slot];
+  const autoSlot = AUTO_ALT_MAP[slot] || 'high';
+  return pal[autoSlot] || pal.high;
+}
+
+const BASE_COLOR_TUBE_EFFECTS = new Set([
+  'tube_beat_flash', 'tube_tide', 'tube_echo', 'tube_halo',
+  'tube_fluorescent', 'tube_amp_glow', 'tube_reese_swell',
+  'tube_break_relay', 'tube_band_play',
+]);
+const NO_BG_EFFECTS = new Set([
+  'tube_monolith_shadow', 'singleColor', 'filter',
+]);
+
 function buildColorPatch(effType, effConfig, colors, opts){
-  if(!Array.isArray(colors) || !colors.length) return {};
+  const pal = normalizePaletteObj(
+    (opts && (opts.low || opts.bg || opts.colors)) ? opts : { colors }
+  );
+  if(!pal) return {};
   const props = { ...(effConfig || {}), ...(effectsSchema[effType]?.schema?.properties || {}) };
   const has = k => Object.prototype.hasOwnProperty.call(props, k);
-  const roleMap = opts?.roleMap || 'normal';
-  const c0 = colors[0], c1 = colors[Math.floor((colors.length - 1) / 2)], c2 = colors[Math.max(0, colors.length - 2)], c3 = colors[colors.length - 1];
-  const [cLow, cMid, cHigh] = roleMap === 'reverse' ? [c3, c1, c0]
-    : roleMap === 'accent' ? [c3, c2, c0]
-    : [c0, c1, c3];
-  const brightStops = colors.filter(c => hexRgbMax(c) >= 85);
-  const vis = brightStops.length >= 2 ? brightStops : colors;
-  const seq = roleMap === 'reverse' ? [...vis].reverse() : vis;
-  const vBase = roleMap === 'accent' ? seq[seq.length - 1] : seq[0];
-  const vFlash = roleMap === 'accent' ? seq[0] : seq[seq.length - 1];
-  const vAlt = seq.length >= 4
-    ? (roleMap === 'accent' ? seq[seq.length - 2] : seq[1])
-    : (seq.length === 3 ? seq[1] : vFlash);
-  const vFlash2 = seq.length >= 4
-    ? (roleMap === 'accent' ? seq[1] : seq[seq.length - 2])
-    : (seq.length === 3 ? seq[1] : vFlash);
-  const vBody = seq.length >= 3
-    ? (roleMap === 'accent' ? seq[1] : seq[seq.length - 2])
-    : vFlash;
-  const vAccent = vFlash;
-  const vMid = seq.length >= 4
-    ? (roleMap === 'accent' ? seq[seq.length - 2] : seq[1])
-    : (seq.length === 3 ? seq[1] : vFlash);
-  const grad = toGradientString(roleMap === 'reverse' ? [...colors].reverse() : colors);
+  const roleMap = opts?.role_map || opts?.roleMap || pal.role_map || 'normal';
+  const applyBg = opts?.applyBg !== undefined ? !!opts.applyBg : applyBgEnabled;
+
+  const cBg = pal.bg;
+  const cLow = pickBandColor(pal, 'low', roleMap);
+  const cLowMid = pickBandColor(pal, 'low_mid', roleMap);
+  const cHighMid = pickBandColor(pal, 'high_mid', roleMap);
+  const cHigh = pickBandColor(pal, 'high', roleMap);
+
+  const bandColors = roleMap === 'reverse' || roleMap === 'accent'
+    ? [pal.high, pal.high_mid, pal.low_mid, pal.low]
+    : [pal.low, pal.low_mid, pal.high_mid, pal.high];
+  const grad = toGradientString(bandColors);
   const patch = {};
+
   if(has('gradient')) patch.gradient = grad;
   if(has('use_gradient')) patch.use_gradient = true;
   if(has('power_gradient') && !Array.isArray(props.power_gradient?.enum)) patch.power_gradient = grad;
   if(opts?.roll !== undefined && opts.roll >= 0 && has('gradient_roll')) patch.gradient_roll = Number(opts.roll);
-  if(opts?.bgColor && has('background_color')) patch.background_color = opts.bgColor;
+
+  // Background color: only for effects without their own base_color/ember_color (avoid double-adding in Effect.get_pixels),
+  // and for gradient effects only when background_brightness > 10% (> 0.1)
+  if(applyBg && has('background_color') && !BASE_COLOR_TUBE_EFFECTS.has(effType) && !NO_BG_EFFECTS.has(effType)){
+    const isGradEff = has('gradient') || (has('power_gradient') && !Array.isArray(props.power_gradient?.enum));
+    const bgBri = Number(effConfig?.background_brightness ?? props.background_brightness?.default ?? 1);
+    if(!isGradEff || bgBri > 0.1){
+      patch.background_color = cBg;
+    }
+  }
+
+  // Generic / classic effect color fields
   if(has('color_lows')) patch.color_lows = cLow;
-  if(has('color_mids')) patch.color_mids = cMid;
+  if(has('color_mids')) patch.color_mids = cHighMid;
   if(has('color_high')) patch.color_high = cHigh;
   if(has('lows_color')) patch.lows_color = cLow;
-  if(has('mids_color')) patch.mids_color = cMid;
+  if(has('mids_color')) patch.mids_color = cHighMid;
   if(has('high_color')) patch.high_color = cHigh;
   if(has('color_low')) patch.color_low = cLow;
-  if(has('color_mid')) patch.color_mid = cMid;
+  if(has('color_mid')) patch.color_mid = cHighMid;
   if(has('color_min')) patch.color_min = cLow;
   if(has('color_max')) patch.color_max = cHigh;
   if(has('color_peak')) patch.color_peak = cHigh;
   if(has('peak_color')) patch.peak_color = cHigh;
   if(has('sparks_color')) patch.sparks_color = cHigh;
-  if(has('sparkle_color')) patch.sparkle_color = vFlash;
+  if(has('sparkle_color')) patch.sparkle_color = cHigh;
   if(has('low_band')) patch.low_band = cLow;
-  if(has('mid_band')) patch.mid_band = cMid;
+  if(has('mid_band')) patch.mid_band = cHighMid;
   if(has('high_band')) patch.high_band = cHigh;
-  if(has('color_beat')) patch.color_beat = vFlash;
-  if(has('color_bar')) patch.color_bar = vAlt;
+  if(has('color_beat')) patch.color_beat = cLowMid;
+  if(has('color_bar')) patch.color_bar = pickAltColor(pal, 'beat', roleMap);
   if(has('center_color')) patch.center_color = cHigh;
   if(has('edge_color')) patch.edge_color = cLow;
-  if(has('color_scan')) patch.color_scan = cHigh;
+  if(has('color_scan')) patch.color_scan = cLowMid;
   if(has('strobe_color')) patch.strobe_color = cHigh;
   if(has('pixel_color')) patch.pixel_color = cHigh;
-  if(has('base_color')) patch.base_color = vBase;
-  if(has('flash_color')) patch.flash_color = vFlash;
-  if(has('flash_alt_color')) patch.flash_alt_color = vAlt;
-  if(has('flash_2_color')) patch.flash_2_color = vFlash2;
-  if(has('tide_color')) patch.tide_color = vBody;
-  if(has('accent_color')) patch.accent_color = vAccent;
-  if(has('ripple_color')) patch.ripple_color = vBody;
-  if(has('ripple_alt_color')) patch.ripple_alt_color = seq.length >= 4 ? vMid : vAccent;
-  if(has('bloom_color')) patch.bloom_color = vAccent;
-  if(has('halo_color')) patch.halo_color = seq.length >= 4 ? vBody : vAccent;
-  if(has('halo_mid_color')) patch.halo_mid_color = vMid;
-  if(has('shimmer_color')) patch.shimmer_color = vAccent;
   if(has('hit_color')) patch.hit_color = cHigh;
   if(has('text_color')) patch.text_color = cHigh;
-  if(has('color')) patch.color = cHigh;
+  if(has('color')) patch.color = cLowMid;
+  if(has('flash_color')) patch.flash_color = cHigh;
+
+  // Trigger-driven tube effect mappings
   if(effType === 'tube_beat_flash'){
-    patch.base_color = vBase;
-    patch.flash_color = vFlash;
-    patch.flash_alt_color = vAlt;
-    patch.flash_2_color = vFlash2;
-  }
-  if(effType === 'tube_tide'){
-    patch.base_color = vBase;
-    patch.tide_color = vBody;
-    patch.accent_color = vAccent;
-  }
-  if(effType === 'tube_echo'){
-    patch.base_color = vBase;
-    patch.ripple_color = vBody;
-    patch.ripple_alt_color = seq.length >= 4 ? vMid : vAccent;
-    patch.bloom_color = vAccent;
-  }
-  if(effType === 'tube_halo'){
-    patch.base_color = vBase;
-    patch.halo_color = seq.length >= 4 ? vBody : vAccent;
-    patch.halo_mid_color = vMid;
-    patch.shimmer_color = vAccent;
-  }
-  if(effType === 'tube_fluorescent'){
-    patch.base_color = vBase;
-    patch.wave_color = vMid;
-    patch.cathode_color = seq.length >= 3 ? seq[1] : vBody;
-    patch.tube_color = vBody;
-    patch.tube_alt_color = seq.length >= 4 ? vMid : vAlt;
-    patch.element_2_color = vFlash2;
-    patch.arc_color = vAccent;
-  }
-  if(effType === 'tube_amp_glow'){
-    patch.ember_color = vBase;
-    patch.filament_color = vBody;
-    patch.bloom_color = vAccent;
-    patch.spark_color = vFlash2;
-  }
-  if(effType === 'tube_reese_swell'){
-    patch.base_color = vBase;
-    patch.sub_color = vBody;
-    patch.reese_color = vAccent;
-  }
-  if(effType === 'tube_break_relay'){
-    patch.base_color = vBase;
-    patch.kick_color = vFlash;
-    patch.snare_color = vAccent;
-    patch.hat_color = vFlash2;
-  }
-  if(effType === 'tube_band_play'){
-    const band = String(effConfig?.band || 'lows');
-    if(band === 'bass' || band === 'lows' || band === 'beat'){
-      patch.base_color = seq[0];
-      patch.color = seq.length >= 2 ? seq[1] : seq[0];
-    }else if(band === 'mids'){
-      patch.base_color = seq.length >= 4 ? seq[1] : seq[0];
-      patch.color = seq.length >= 4 ? seq[2] : (seq.length === 3 ? seq[1] : seq[seq.length - 1]);
-    }else if(band === 'highs'){
-      patch.base_color = seq.length >= 3 ? seq[seq.length - 2] : seq[0];
-      patch.color = seq[seq.length - 1];
-    }else{
-      patch.base_color = vBase;
-      patch.color = vFlash;
-    }
+    const t1 = effConfig?.trigger_source || 'beat';
+    const t2 = effConfig?.flash_2_trigger || 'highs';
+    if(applyBg) patch.base_color = cBg;
+    patch.flash_color = pickBandColor(pal, t1, roleMap);
+    patch.flash_alt_color = pickAltColor(pal, t1, roleMap);
+    patch.flash_2_color = pickBandColor(pal, t2, roleMap);
+  }else if(effType === 'tube_tide'){
+    const tb = effConfig?.audio_band || 'lows';
+    const ab = effConfig?.accent_band || 'highs';
+    if(applyBg) patch.base_color = cBg;
+    patch.tide_color = pickBandColor(pal, tb, roleMap);
+    patch.accent_color = pickBandColor(pal, ab, roleMap);
+  }else if(effType === 'tube_echo'){
+    const rt = effConfig?.ripple_trigger || 'beat';
+    const bt = effConfig?.bloom_trigger || 'highs';
+    if(applyBg) patch.base_color = cBg;
+    patch.ripple_color = pickBandColor(pal, rt, roleMap);
+    patch.ripple_alt_color = pickAltColor(pal, rt, roleMap);
+    patch.bloom_color = pickBandColor(pal, bt, roleMap);
+  }else if(effType === 'tube_halo'){
+    const hb = effConfig?.halo_band || 'lows';
+    const cb = effConfig?.curtain_band || 'high_mids';
+    const sb = effConfig?.shimmer_band || 'highs';
+    if(applyBg) patch.base_color = cBg;
+    patch.halo_color = pickBandColor(pal, hb, roleMap);
+    patch.halo_mid_color = pickBandColor(pal, cb, roleMap);
+    patch.shimmer_color = pickBandColor(pal, sb, roleMap);
+  }else if(effType === 'tube_fluorescent'){
+    const wb = effConfig?.wave_band || 'lows';
+    const t1 = effConfig?.trigger_source || 'beat';
+    const t2 = effConfig?.element_2_trigger || 'highs';
+    if(applyBg) patch.base_color = cBg;
+    patch.wave_color = pickBandColor(pal, wb, roleMap);
+    patch.cathode_color = cLow;
+    patch.tube_color = pickBandColor(pal, t1, roleMap);
+    patch.tube_alt_color = pickAltColor(pal, t1, roleMap);
+    patch.element_2_color = pickBandColor(pal, t2, roleMap);
+    patch.arc_color = cHigh;
+  }else if(effType === 'tube_amp_glow'){
+    const db = effConfig?.drive_band || 'low_mids';
+    if(applyBg) patch.ember_color = cBg;
+    patch.filament_color = pickBandColor(pal, db, roleMap);
+    patch.bloom_color = cHighMid;
+    patch.spark_color = cHigh;
+  }else if(effType === 'tube_reese_swell'){
+    if(applyBg) patch.base_color = cBg;
+    patch.sub_color = cLow;
+    patch.reese_color = cHighMid;
+  }else if(effType === 'tube_break_relay'){
+    if(applyBg) patch.base_color = cBg;
+    patch.kick_color = cLowMid;
+    patch.snare_color = cHighMid;
+    patch.hat_color = cHigh;
+  }else if(effType === 'tube_band_play'){
+    const band = effConfig?.band || 'lows';
+    if(applyBg) patch.base_color = cBg;
+    patch.color = pickBandColor(pal, band, roleMap);
+  }else if(effType === 'tube_monolith_shadow'){
+    patch.base_color = cLowMid;
+    patch.accent_color = cHigh;
   }
   return patch;
 }
@@ -1799,23 +2015,68 @@ $('#macroResetBtn')?.addEventListener('click', () => {
   toast('Restored default Vibe Macros');
 });
 // palette lab + color cycler
-const DEFAULT_PALETTES = PALETTES.map(p => ({ ...p, colors: [...p.colors] }));
+const DEFAULT_PALETTES = PALETTES.map(p => normalizePaletteObj(p));
 function sortPalettes(){
   PALETTES.sort((a, b) => String(a?.name || '').localeCompare(String(b?.name || ''), undefined, { sensitivity: 'base', numeric: true }));
 }
-(function initPalettes(){
-  let deleted = new Set();
-  try{ deleted = new Set(JSON.parse(localStorage.getItem('ledfx_deleted_palettes') || '[]')); }catch(e){}
-  for(let i = PALETTES.length - 1; i >= 0; i--){
-    if(deleted.has(PALETTES[i].name)) PALETTES.splice(i, 1);
-  }
-  try{
-    JSON.parse(localStorage.getItem('ledfx_custom_palettes') || '[]').forEach(p => PALETTES.push({ ...p, _custom: true }));
-  }catch(e){}
-  sortPalettes();
-})();
+sortPalettes();
 
-let labBaseColors = ['#3a0f02','#c2410c','#f0a336','#ffe08a'];
+function replacePalettesList(rawList){
+  if(!Array.isArray(rawList) || !rawList.length) return;
+  const prevGroupKeys = new Set(getPaletteGroups().map(g => g.key));
+  PALETTES.length = 0;
+  for(const item of rawList){
+    const norm = normalizePaletteObj(item);
+    if(norm) PALETTES.push(norm);
+  }
+  sortPalettes();
+  // Ensure newly added groups are in the cycle pool by default
+  for(const g of getPaletteGroups()){
+    if(!prevGroupKeys.has(g.key)) palCycleSelected?.add(g.key);
+  }
+  multiPreviewKey = '';
+  renderPalettes();
+  if(typeof renderMacros === 'function') renderMacros();
+  if(typeof renderLabSavedPalettes === 'function') renderLabSavedPalettes();
+  if(typeof syncPalCycleUI === 'function') syncPalCycleUI();
+  if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+}
+
+async function loadPalettes(){
+  if(!HOST) return;
+  try{
+    const data = await api('/palettes');
+    if(Array.isArray(data?.palettes) && data.palettes.length){
+      replacePalettesList(data.palettes);
+      // One-time migration of legacy localStorage custom palettes into config.json
+      if(localStorage.getItem('ledfx_palettes_migrated_v1') !== '1'){
+        try{
+          const legacy = JSON.parse(localStorage.getItem('ledfx_custom_palettes') || '[]');
+          if(Array.isArray(legacy) && legacy.length){
+            const existing = new Set(PALETTES.map(p => p.name.toLowerCase()));
+            for(const item of legacy){
+              const norm = normalizePaletteObj(item);
+              if(norm && !existing.has(norm.name.toLowerCase())){
+                const res = await api('/palettes', { method: 'POST', body: JSON.stringify({ action: 'upsert', palette: norm }) });
+                if(Array.isArray(res?.palettes)) replacePalettesList(res.palettes);
+              }
+            }
+          }
+          localStorage.setItem('ledfx_palettes_migrated_v1', '1');
+        }catch(_migErr){}
+      }
+    }
+  }catch(e){
+    if(typeof logCall === 'function') logCall('loadPalettes: ' + e.message, 'GET', 'err', 0);
+  }
+}
+window.loadPalettes = loadPalettes;
+
+let labBgColor = '#240901';
+let labBaseColors = ['#8a2b06','#c2410c','#f0a336','#ffe08a'];
+let labAltColors = {}; // { low?: '#...', low_mid?: '#...', high_mid?: '#...', high?: '#...' }
+let labEditingOrigName = '';
+
 function hexToHsl(hex){
   let r=parseInt(hex.slice(1,3),16)/255, g=parseInt(hex.slice(3,5),16)/255, b=parseInt(hex.slice(5,7),16)/255;
   const max=Math.max(r,g,b), min=Math.min(r,g,b), l=(max+min)/2;
@@ -1840,54 +2101,93 @@ function hslToHex(h, s, l){
   };
   return `#${f(0)}${f(8)}${f(4)}`;
 }
+function shiftHexByLabHsl(hex){
+  const dh = Number($('#labHue')?.value) || 0;
+  const sm = (Number($('#labSat')?.value) || 100) / 100;
+  const lm = (Number($('#labLight')?.value) || 100) / 100;
+  if(dh === 0 && sm === 1 && lm === 1) return hex;
+  const [h, s, l] = hexToHsl(hex);
+  return hslToHex(h + dh, s * sm, l * lm);
+}
 function labColors(){
-  const dh = Number($('#labHue').value) || 0;
-  const sm = (Number($('#labSat').value) || 100) / 100;
-  const lm = (Number($('#labLight').value) || 100) / 100;
-  return labBaseColors.map(hex => {
-    if(dh === 0 && sm === 1 && lm === 1) return hex;
-    const [h, s, l] = hexToHsl(hex);
-    return hslToHex(h + dh, s * sm, l * lm);
-  });
+  return labBaseColors.map(shiftHexByLabHsl);
 }
 function buildLabPaletteObj(){
-  const roll = Number($('#labRoll').value);
-  return {
-    name: $('#labName').value.trim() || 'Custom',
-    colors: labColors(),
-    roleMap: $('#labRoleMap').value,
-    bgColor: $('#labBgApply').checked ? $('#labBgColor').value : undefined,
+  const cols = labColors();
+  const roll = Number($('#labRoll')?.value);
+  const alt = {};
+  for(const k of BAND_KEYS){
+    if(labAltColors[k]) alt[k] = shiftHexByLabHsl(labAltColors[k]);
+  }
+  return normalizePaletteObj({
+    name: $('#labName')?.value.trim() || 'Custom',
+    bg: shiftHexByLabHsl(labBgColor),
+    low: cols[0],
+    low_mid: cols[1],
+    high_mid: cols[2],
+    high: cols[3],
+    alt,
+    group: $('#labGroup')?.value.trim() || '',
+    variant_label: $('#labVariantLabel')?.value.trim() || '',
+    role_map: $('#labRoleMap')?.value || 'normal',
     roll: roll >= 0 ? roll : undefined,
-  };
+  });
 }
 function syncLabUI(){
-  const cols = labColors();
+  const pal = buildLabPaletteObj();
   const strip = $('#labPreviewStrip');
-  if(strip) strip.style.background = toGradientString(cols);
-  const inputs = [...document.querySelectorAll('#labStops input[type=color]')];
-  inputs.forEach((inp, i) => {
-    if(cols[i]){
-      inp.value = cols[i];
-      const hx = inp.closest('.lab-stop')?.querySelector('.hex');
-      if(hx) hx.textContent = cols[i];
+  if(strip){
+    strip.innerHTML = BAND_KEYS.map(k => `<span style="${renderBandSegStyle(pal, k)}"></span>`).join('');
+  }
+  const bgBar = $('#labBgPreviewBar');
+  if(bgBar) bgBar.style.background = pal.bg;
+  const bgInp = $('#labBgColor');
+  if(bgInp) bgInp.value = pal.bg;
+  const bgHx = $('#labBgHex');
+  if(bgHx) bgHx.textContent = pal.bg;
+
+  BAND_KEYS.forEach((k, i) => {
+    const stopEl = document.querySelector(`#labStops .lab-stop[data-band="${k}"]`);
+    if(!stopEl) return;
+    const inp = stopEl.querySelector('input[data-role]');
+    const hx = stopEl.querySelector('.hex');
+    if(inp) inp.value = pal[k];
+    if(hx) hx.textContent = pal[k];
+    const altBtn = stopEl.querySelector(`[data-alt-tgl="${k}"]`);
+    const altInp = stopEl.querySelector(`[data-alt-col="${k}"]`);
+    const hasAlt = !!labAltColors[k];
+    if(altBtn){
+      altBtn.classList.toggle('on', hasAlt);
+      altBtn.textContent = hasAlt ? 'Alt Split' : 'Alt Auto';
+    }
+    if(altInp){
+      altInp.disabled = !hasAlt;
+      altInp.value = hasAlt ? pal.alt[k] : pal[AUTO_ALT_MAP[k]];
     }
   });
-  $('#labHueVal').textContent = `${$('#labHue').value}°`;
-  $('#labSatVal').textContent = `${$('#labSat').value}%`;
-  $('#labLightVal').textContent = `${$('#labLight').value}%`;
-  const rv = Number($('#labRoll').value);
-  $('#labRollVal').textContent = rv < 0 ? 'keep' : rv.toFixed(1);
+  if($('#labHueVal')) $('#labHueVal').textContent = `${$('#labHue').value}°`;
+  if($('#labSatVal')) $('#labSatVal').textContent = `${$('#labSat').value}%`;
+  if($('#labLightVal')) $('#labLightVal').textContent = `${$('#labLight').value}%`;
+  const rv = Number($('#labRoll')?.value);
+  if($('#labRollVal')) $('#labRollVal').textContent = rv < 0 ? 'keep' : rv.toFixed(1);
 }
 let labSelectedIdx = -1;
 function loadPaletteIntoLab(idx){
   const p = PALETTES[idx];
   if(!p) return;
   labSelectedIdx = idx;
-  labBaseColors = p.colors.slice(0, 4);
-  while(labBaseColors.length < 4) labBaseColors.push(labBaseColors[labBaseColors.length - 1]);
-  $('#labName').value = p.name + ' (Edit)';
-  $('#labHue').value = 0; $('#labSat').value = 100; $('#labLight').value = 100;
-  $('#labRoleMap').value = p.roleMap || 'normal';
+  labEditingOrigName = p.name;
+  labBgColor = p.bg || '#090b10';
+  labBaseColors = [p.low, p.low_mid, p.high_mid, p.high];
+  labAltColors = { ...(p.alt || {}) };
+  if($('#labName')) $('#labName').value = p.name;
+  if($('#labGroup')) $('#labGroup').value = p.group || '';
+  if($('#labVariantLabel')) $('#labVariantLabel').value = p.variant_label || '';
+  if($('#labHue')) $('#labHue').value = 0;
+  if($('#labSat')) $('#labSat').value = 100;
+  if($('#labLight')) $('#labLight').value = 100;
+  if($('#labRoleMap')) $('#labRoleMap').value = p.role_map || 'normal';
+  if($('#labRoll')) $('#labRoll').value = p.roll !== undefined ? p.roll : -1;
   syncLabUI();
   renderLabSavedPalettes();
 }
@@ -2254,51 +2554,99 @@ $('#fullColorBtn')?.addEventListener('click', e => {
   });
 });
 
-document.querySelectorAll('#labStops .lab-stop').forEach((el, idx) => {
-  const inp = el.querySelector('input[type=color]');
+document.querySelectorAll('#labStops .lab-stop').forEach(el => {
+  const band = el.dataset.band;
+  const mainWrap = el.querySelector('.lab-stop-main');
+  const mainInp = band === 'bg' ? el.querySelector('#labBgColor') : el.querySelector('input[data-role]');
   const openStopPop = e => {
     e.preventDefault();
     e.stopPropagation();
-    openPureColorPopover(el, labBaseColors[idx] || '#ff0000', hex => {
+    const curHex = band === 'bg' ? labBgColor : (labBaseColors[Number(el.dataset.stopIdx)] || '#ff0000');
+    openPureColorPopover(mainWrap || el, curHex, hex => {
       $('#labHue').value = 0; $('#labSat').value = 100; $('#labLight').value = 100;
-      labBaseColors[idx] = hex;
+      if(band === 'bg') labBgColor = hex;
+      else labBaseColors[Number(el.dataset.stopIdx)] = hex;
       syncLabUI();
     });
   };
-  el.addEventListener('click', openStopPop);
-  if(inp) inp.addEventListener('click', openStopPop);
+  if(mainWrap) mainWrap.addEventListener('click', openStopPop);
+  if(mainInp) mainInp.addEventListener('click', openStopPop);
+
+  if(band && band !== 'bg'){
+    const altBtn = el.querySelector(`[data-alt-tgl="${band}"]`);
+    const altInp = el.querySelector(`[data-alt-col="${band}"]`);
+    altBtn?.addEventListener('click', e => {
+      e.stopPropagation();
+      if(labAltColors[band]){
+        delete labAltColors[band];
+      }else{
+        const pal = buildLabPaletteObj();
+        labAltColors[band] = pal[AUTO_ALT_MAP[band]] || '#ffffff';
+      }
+      syncLabUI();
+    });
+    altInp?.addEventListener('click', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      if(!labAltColors[band]) return;
+      openPureColorPopover(altInp, labAltColors[band], hex => {
+        $('#labHue').value = 0; $('#labSat').value = 100; $('#labLight').value = 100;
+        labAltColors[band] = hex;
+        syncLabUI();
+      });
+    });
+  }
 });
 ['#labHue','#labSat','#labLight','#labRoll'].forEach(id => $(id)?.addEventListener('input', syncLabUI));
 $('#labResetHslBtn')?.addEventListener('click', () => {
   $('#labHue').value = 0; $('#labSat').value = 100; $('#labLight').value = 100; $('#labRoll').value = -1;
   syncLabUI();
 });
-$('#labReverseBtn')?.addEventListener('click', () => { labBaseColors.reverse(); syncLabUI(); });
-$('#labRotateBtn')?.addEventListener('click', () => { labBaseColors.push(labBaseColors.shift()); syncLabUI(); });
-$('#labFromActiveBtn')?.addEventListener('click', () => {
-  const active = Object.values(virtualsCache).find(v => v?.active && v?.effect?.type);
-  if(!active){ toast('No active virtual effect found', true); return; }
-  const cfg = active.effect.config || {};
-  const found = [];
-  for(const [k, val] of Object.entries(cfg)){
-    if(k === 'background_color' || typeof val !== 'string') continue;
-    const ms = val.match(/#[0-9a-f]{6}|rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)/gi);
-    if(ms) for(const m of ms){
-      if(m.startsWith('#')) found.push(m.toLowerCase());
-      else{
-        const nums = m.match(/\d+/g);
-        if(nums) found.push('#' + nums.slice(0,3).map(n => Number(n).toString(16).padStart(2,'0')).join(''));
-      }
-    }
-  }
-  if(!found.length){ toast(`No colors found on ${active.effect.type}`, true); return; }
-  const uniq = [...new Set(found)];
-  while(uniq.length < 4) uniq.push(uniq[uniq.length - 1]);
-  labBaseColors = uniq.slice(0, 4);
-  $('#labHue').value = 0; $('#labSat').value = 100; $('#labLight').value = 100;
-  $('#labName').value = active.config?.name || active.effect.type;
+$('#labReverseBtn')?.addEventListener('click', () => {
+  labBaseColors.reverse();
+  const nextAlt = {};
+  if(labAltColors.low) nextAlt.high = labAltColors.low;
+  if(labAltColors.low_mid) nextAlt.high_mid = labAltColors.low_mid;
+  if(labAltColors.high_mid) nextAlt.low_mid = labAltColors.high_mid;
+  if(labAltColors.high) nextAlt.low = labAltColors.high;
+  labAltColors = nextAlt;
   syncLabUI();
-  toast(`Loaded colors from ${active.effect.type}`);
+});
+$('#labRotateBtn')?.addEventListener('click', () => {
+  labBaseColors.push(labBaseColors.shift());
+  const nextAlt = {};
+  if(labAltColors.low_mid) nextAlt.low = labAltColors.low_mid;
+  if(labAltColors.high_mid) nextAlt.low_mid = labAltColors.high_mid;
+  if(labAltColors.high) nextAlt.high_mid = labAltColors.high;
+  if(labAltColors.low) nextAlt.high = labAltColors.low;
+  labAltColors = nextAlt;
+  syncLabUI();
+});
+$('#labAddVariantBtn')?.addEventListener('click', () => {
+  const curName = ($('#labName')?.value || '').trim() || 'Palette';
+  const grp = ($('#labGroup')?.value || '').trim() || curName;
+  const existingInGrp = PALETTES.filter(p => getPaletteGroupKey(p).toLowerCase() === grp.toLowerCase());
+  const romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
+  const nextLabel = romans[existingInGrp.length] || `V${existingInGrp.length + 1}`;
+  if($('#labGroup')) $('#labGroup').value = grp;
+  if($('#labVariantLabel')) $('#labVariantLabel').value = nextLabel;
+  if($('#labName')) $('#labName').value = `${grp} ${nextLabel}`;
+  labEditingOrigName = '';
+  labSelectedIdx = -1;
+  renderLabSavedPalettes();
+  toast(`Drafting variant "${grp} ${nextLabel}" — tweak colors & click Save Palette`);
+});
+$('#labFromActiveBtn')?.addEventListener('click', () => {
+  const livePal = extractLivePaletteForZone('');
+  if(!livePal){ toast('No active virtual effect colors found', true); return; }
+  labBgColor = livePal.bg;
+  labBaseColors = [livePal.low, livePal.low_mid, livePal.high_mid, livePal.high];
+  labAltColors = {};
+  $('#labHue').value = 0; $('#labSat').value = 100; $('#labLight').value = 100;
+  $('#labName').value = 'From Active';
+  labEditingOrigName = '';
+  syncLabUI();
+  toast('Loaded colors from active effect');
 });
 $('#labApply').addEventListener('click', () => applyPalette(buildLabPaletteObj(), false, undefined, { userClick: true }));
 function renderLabSavedPalettes(){
@@ -2309,15 +2657,18 @@ function renderLabSavedPalettes(){
     box.innerHTML = '<div class="empty">No palettes left. Create one below or click Restore Built-in Palettes.</div>';
     return;
   }
-  box.innerHTML = PALETTES.map((p, i) => `
-    <div class="swatch ${i===labSelectedIdx?'cur':''}" data-pick-pal="${i}" role="button" tabindex="0" style="display:flex;flex-direction:column;gap:6px">
-      <div class="strip2" style="margin-bottom:0">${p.colors.map(c => `<span style="background:${c}"></span>`).join('')}</div>
+  box.innerHTML = PALETTES.map((p, i) => {
+    const grpBadge = p.group ? `<span style="font-size:9px;color:var(--amber);opacity:.85">${escHtml(p.group)}${p.variant_label ? ' · ' + escHtml(p.variant_label) : ''}</span>` : '';
+    return `
+    <div class="swatch ${i===labSelectedIdx?'cur':''}" data-pick-pal="${i}" role="button" tabindex="0" style="display:flex;flex-direction:column;gap:5px">
+      ${renderPaletteBarsHtml(p)}
       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
         <span class="name" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(p.name)}</span>
         <button type="button" class="btn" data-del-pal="${i}" style="padding:2px 7px;font-size:11px;color:var(--bad)" title="Delete ${escHtml(p.name)}">&times;</button>
       </div>
-    </div>
-  `).join('');
+      ${grpBadge}
+    </div>`;
+  }).join('');
   box.querySelectorAll('[data-pick-pal]').forEach(sw => sw.addEventListener('click', e => {
     if(e.target.closest('[data-del-pal]')) return;
     loadPaletteIntoLab(Number(sw.dataset.pickPal));
@@ -2332,24 +2683,23 @@ async function deletePaletteAt(idx){
   const p = PALETTES[idx];
   if(!p) return;
   if(!(await uiConfirm(`Delete palette "${p.name}"?`, { title: 'Delete Palette', okText: 'Delete', danger: true }))) return;
-  PALETTES.splice(idx, 1);
-  palCycleSelected?.delete(p.name);
-  for(const dc of Object.values(deckCycleState)) dc?.pool?.delete(p.name);
-  savePalCyclePool();
-  if(p._custom){
+  if(HOST){
     try{
-      const saved = JSON.parse(localStorage.getItem('ledfx_custom_palettes') || '[]');
-      const next = saved.filter(sp => sp.name !== p.name);
-      localStorage.setItem('ledfx_custom_palettes', JSON.stringify(next));
-    }catch(e){}
-  }else{
-    try{
-      const deleted = new Set(JSON.parse(localStorage.getItem('ledfx_deleted_palettes') || '[]'));
-      deleted.add(p.name);
-      localStorage.setItem('ledfx_deleted_palettes', JSON.stringify([...deleted]));
-    }catch(e){}
+      const res = await api('/palettes', { method: 'POST', body: JSON.stringify({ action: 'delete', name: p.name }) });
+      if(Array.isArray(res?.palettes)){
+        if(labSelectedIdx === idx){ labSelectedIdx = -1; labEditingOrigName = ''; }
+        else if(labSelectedIdx > idx) labSelectedIdx--;
+        replacePalettesList(res.palettes);
+        toast(`Deleted palette "${p.name}"`);
+        return;
+      }
+    }catch(e){
+      toast(`Delete failed: ${e.message}`, true);
+      return;
+    }
   }
-  if(labSelectedIdx === idx) labSelectedIdx = -1;
+  PALETTES.splice(idx, 1);
+  if(labSelectedIdx === idx){ labSelectedIdx = -1; labEditingOrigName = ''; }
   else if(labSelectedIdx > idx) labSelectedIdx--;
   multiPreviewKey = '';
   renderPalettes(); renderMacros(); renderLabSavedPalettes(); syncPalCycleUI();
@@ -2361,12 +2711,24 @@ $('#labDelPresetBtn')?.addEventListener('click', () => {
   if(labSelectedIdx < 0 || !PALETTES[labSelectedIdx]){ toast('Click a palette box above first', true); return; }
   deletePaletteAt(labSelectedIdx);
 });
-$('#labRestoreDefaultsBtn')?.addEventListener('click', () => {
-  localStorage.removeItem('ledfx_deleted_palettes');
+$('#labRestoreDefaultsBtn')?.addEventListener('click', async () => {
+  if(HOST){
+    try{
+      const res = await api('/palettes', { method: 'POST', body: JSON.stringify({ action: 'restore_defaults' }) });
+      if(Array.isArray(res?.palettes)){
+        replacePalettesList(res.palettes);
+        toast('Restored built-in palettes');
+        return;
+      }
+    }catch(e){
+      toast(`Restore failed: ${e.message}`, true);
+      return;
+    }
+  }
   for(const dp of DEFAULT_PALETTES){
     if(!PALETTES.some(p => p.name === dp.name)){
-      PALETTES.unshift({ ...dp, colors: [...dp.colors] });
-      palCycleSelected?.add(dp.name);
+      PALETTES.push(normalizePaletteObj(dp));
+      palCycleSelected?.add(getPaletteGroupKey(dp));
     }
   }
   sortPalettes();
@@ -2377,17 +2739,43 @@ $('#labRestoreDefaultsBtn')?.addEventListener('click', () => {
   toast('Restored built-in palettes');
 });
 
-$('#labSave').addEventListener('click', () => {
-  const p = { ...buildLabPaletteObj(), _custom: true };
-  PALETTES.push(p); palCycleSelected.add(p.name); savePalCyclePool();
+$('#labSave').addEventListener('click', async () => {
+  const p = buildLabPaletteObj();
+  if(!p || !p.name){ toast('Enter a palette name first', true); return; }
+  const prevName = (labSelectedIdx >= 0 && labEditingOrigName) ? labEditingOrigName : '';
+  if(HOST){
+    try{
+      const res = await api('/palettes', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'upsert', palette: p, prev_name: prevName }),
+      });
+      if(Array.isArray(res?.palettes)){
+        palCycleSelected?.add(getPaletteGroupKey(p));
+        savePalCyclePool();
+        replacePalettesList(res.palettes);
+        labSelectedIdx = PALETTES.findIndex(x => x.name.toLowerCase() === p.name.toLowerCase());
+        labEditingOrigName = p.name;
+        renderLabSavedPalettes();
+        toast(`Saved palette "${p.name}" to config.json`);
+        return;
+      }
+    }catch(e){
+      toast(`Save failed: ${e.message}`, true);
+      return;
+    }
+  }
+  const existingIdx = PALETTES.findIndex(x => x.name.toLowerCase() === (prevName || p.name).toLowerCase());
+  if(existingIdx >= 0) PALETTES[existingIdx] = p;
+  else PALETTES.push(p);
+  palCycleSelected?.add(getPaletteGroupKey(p));
+  savePalCyclePool();
   sortPalettes();
-  labSelectedIdx = PALETTES.indexOf(p);
+  labSelectedIdx = PALETTES.findIndex(x => x.name === p.name);
+  labEditingOrigName = p.name;
   multiPreviewKey = '';
   renderPalettes(); renderMacros(); renderLabSavedPalettes(); syncPalCycleUI();
   if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
-  const saved = JSON.parse(localStorage.getItem('ledfx_custom_palettes')||'[]');
-  saved.push(p); localStorage.setItem('ledfx_custom_palettes', JSON.stringify(saved));
-  toast('Palette saved');
+  toast(`Saved palette "${p.name}"`);
 });
 renderLabSavedPalettes();
 
@@ -2398,7 +2786,7 @@ function getDeckCycle(deckId){
   if(!deckCycleState[deckId]){
     deckCycleState[deckId] = {
       on: false, mode: 'bpm_pal', div: 1, rand: false, idx: 0, nextAt: 0, busy: false, lastPeakAt: 0,
-      pal: null, pool: new Set(palCycleSelected ? [...palCycleSelected] : PALETTES.map(p => p.name))
+      pal: null, pool: new Set(palCycleSelected ? [...palCycleSelected] : getPaletteGroups().map(g => g.key))
     };
   }
   return deckCycleState[deckId];
@@ -2410,6 +2798,35 @@ function pickNextIdx(len, curIdx, rand){
   if(next === curIdx) next = (curIdx + 1 + Math.floor(Math.random() * (len - 1))) % len;
   return next;
 }
+function rotatePaletteBands(base){
+  const norm = normalizePaletteObj(base);
+  if(!norm) return null;
+  const nextAlt = {};
+  if(norm.alt?.low_mid) nextAlt.low = norm.alt.low_mid;
+  if(norm.alt?.high_mid) nextAlt.low_mid = norm.alt.high_mid;
+  if(norm.alt?.high) nextAlt.high_mid = norm.alt.high;
+  if(norm.alt?.low) nextAlt.high = norm.alt.low;
+  return normalizePaletteObj({
+    ...norm,
+    low: norm.low_mid,
+    low_mid: norm.high_mid,
+    high_mid: norm.high,
+    high: norm.low,
+    alt: nextAlt,
+  });
+}
+function nextVariantInGroup(curPal, rand, zoneKey){
+  const active = curPal || PALETTES[0];
+  if(!active) return null;
+  const gk = getPaletteGroupKey(active);
+  const grp = getPaletteGroups().find(g => g.key === gk);
+  if(!grp || grp.items.length <= 1) return null;
+  const curIdx = Math.max(0, grp.items.findIndex(p => p.name === active.name));
+  const nextIdx = pickNextIdx(grp.items.length, curIdx, rand);
+  const nextPal = grp.items[nextIdx];
+  rememberGroupVariant(nextPal, zoneKey);
+  return nextPal;
+}
 function shiftPaletteColors(zoneOverride){
   if(guardLock()) return;
   const deckId = zoneOverride !== undefined ? zoneOverride : (activeDeckId || '');
@@ -2417,10 +2834,8 @@ function shiftPaletteColors(zoneOverride){
   const sid = deckId ? lastDeckScene[deckId] : (lastDeckScene[''] || activeSceneId);
   const sceneCols = sid && typeof extractSceneColors === 'function' ? extractSceneColors(scenesCache[sid]) : null;
   const base = (dc && dc.pal) || (sceneCols && sceneCols.length > 1 ? { name: scenesCache[sid]?.name || sid, colors: sceneCols } : null) || curPalette || PALETTES[0];
-  if(!base || !Array.isArray(base.colors) || base.colors.length < 2) return;
-  const cols = [...base.colors];
-  cols.push(cols.shift());
-  const nextPal = { ...base, colors: cols };
+  const nextPal = rotatePaletteBands(base);
+  if(!nextPal) return;
   if(dc) dc.pal = nextPal;
   applyPalette(nextPal, false, deckId);
 }
@@ -2434,15 +2849,18 @@ function stepDeckPalCycler(deckId){
     const deckSid = lastDeckScene[deckId];
     const sceneCols = deckSid && typeof extractSceneColors === 'function' ? extractSceneColors(scenesCache[deckSid]) : null;
     const base = dc.pal || (sceneCols ? { name: scenesCache[deckSid]?.name || deckSid, colors: sceneCols } : null) || curPalette || PALETTES[0];
-    const cols = [...base.colors];
-    cols.push(cols.shift());
-    nextPal = { ...base, colors: cols };
+    nextPal = rotatePaletteBands(base);
+    if(!nextPal) return;
+    dc.pal = nextPal;
+  }else if(dc.mode.endsWith('_var')){
+    nextPal = nextVariantInGroup(dc.pal || curPalette, dc.rand, deckId);
+    if(!nextPal) return;
     dc.pal = nextPal;
   }else{
-    const pool = PALETTES.filter(p => dc.pool.has(p.name));
-    if(!pool.length) return;
-    dc.idx = pickNextIdx(pool.length, dc.idx, dc.rand);
-    nextPal = pool[dc.idx];
+    const groups = getPaletteGroups().filter(g => isGroupInPool(g, dc.pool));
+    if(!groups.length) return;
+    dc.idx = pickNextIdx(groups.length, dc.idx, dc.rand);
+    nextPal = getActiveVariantForGroup(groups[dc.idx], deckId);
     dc.pal = nextPal;
   }
   dc.busy = true;
@@ -2488,10 +2906,16 @@ function syncPalCycleUI(){
   btn.classList.toggle('on', on);
   btn.textContent = on ? 'Cycle ON' : 'Cycle OFF';
   const info = $('#palCycleInfo');
-  const poolCount = PALETTES.filter(p => pool.has(p.name)).length;
+  const poolCount = getPaletteGroups().filter(g => isGroupInPool(g, pool)).length;
   if(info){
     if(!on) info.textContent = `manual · ${poolCount} selected`;
-    else{
+    else if(mode.endsWith('_var')){
+      const effBpm = bpm || 120;
+      const active = dc ? dc.pal : curPalette;
+      const grp = active ? getPaletteGroups().find(g => g.key === getPaletteGroupKey(active)) : null;
+      const vCnt = grp ? grp.items.length : 0;
+      info.textContent = mode.startsWith('bpm') ? `${effBpm} BPM · ÷${div} (${vCnt} var)` : `audio peak (${vCnt} var)`;
+    }else{
       const effBpm = bpm || 120;
       info.textContent = mode.startsWith('bpm') ? `${effBpm} BPM · ÷${div} (${poolCount})` : `audio peak (${poolCount})`;
     }
@@ -2502,24 +2926,27 @@ function stepPalCycler(){
   const mode = palCycleMode;
   let nextPal;
   if(mode.endsWith('_rot')){
-    const cols = [...(curPalette?.colors || PALETTES[0].colors)];
-    cols.push(cols.shift());
-    nextPal = { ...curPalette, colors: cols };
+    nextPal = rotatePaletteBands(curPalette || PALETTES[0]);
+    if(!nextPal) return;
+  }else if(mode.endsWith('_var')){
+    nextPal = nextVariantInGroup(curPalette, palCycleRand, '');
+    if(!nextPal) return;
   }else{
-    const pool = PALETTES.filter(p => palCycleSelected.has(p.name));
-    if(!pool.length) return;
-    palCycleIdx = pickNextIdx(pool.length, palCycleIdx, palCycleRand);
-    nextPal = pool[palCycleIdx];
+    const groups = getPaletteGroups().filter(g => isGroupInPool(g, palCycleSelected));
+    if(!groups.length) return;
+    palCycleIdx = pickNextIdx(groups.length, palCycleIdx, palCycleRand);
+    nextPal = getActiveVariantForGroup(groups[palCycleIdx], '');
   }
   palCycleBusy = true;
   applyPalette(nextPal, true, '').finally(() => { palCycleBusy = false; });
 }
 $('#palPoolAllBtn')?.addEventListener('click', () => {
+  const allKeys = getPaletteGroups().map(g => g.key);
   if(activeDeckId){
-    getDeckCycle(activeDeckId).pool = new Set(PALETTES.map(p => p.name));
+    getDeckCycle(activeDeckId).pool = new Set(allKeys);
     multiPreviewKey = '';
   }else{
-    palCycleSelected = new Set(PALETTES.map(p => p.name));
+    palCycleSelected = new Set(allKeys);
     savePalCyclePool();
   }
   renderPalettes(); syncPalCycleUI();

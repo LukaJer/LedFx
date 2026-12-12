@@ -574,6 +574,23 @@ class GenrePack(LedFxModel):
     effect_feel: dict[str, dict[str, object]] = Field(default_factory=dict)
 
 
+class ColorPalette(LedFxModel):
+    """Semantic 4-band + background color palette with optional per-band alt splits and variant grouping."""
+
+    name: str
+    bg: str = "#090b10"
+    low: str = "#c2410c"
+    low_mid: str = "#ea580c"
+    high_mid: str = "#f0a336"
+    high: str = "#ffe08a"
+    alt: dict[str, str] = Field(default_factory=dict)
+    group: str = ""
+    variant_label: str = ""
+    role_map: str = "normal"
+    roll: float | None = None
+    builtin: bool = False
+
+
 @dataclass(frozen=True)
 class Highlight:
     """A device's pixel range (inclusive) to light on a calibrating virtual."""
@@ -866,6 +883,10 @@ class LedFxConfig(LedFxModel):
     )
     active_genre_pack_id: str = Field(
         "",
+        json_schema_extra={X_LEGACY: {"omit": True}},
+    )
+    palettes: list[ColorPalette] = Field(
+        default_factory=list,
         json_schema_extra={X_LEGACY: {"omit": True}},
     )
     dmx: DmxConfig = Field(

@@ -134,6 +134,7 @@
           <div style="display:flex;align-items:center;gap:10px">
             <h2 class="fold" id="toggleMainPaletteBtn" role="button" tabindex="0" aria-expanded="true" style="margin:0" title="Collapse or expand palettes"><span class="tri">&#9662;</span> Palette</h2>
             <button type="button" class="btn full-color-btn" id="fullColorBtn" title="Apply a solid pure color to this layout"><span class="fc-dot" id="fullColorDot"></span><span>Full Color</span></button>
+            <button type="button" class="tgl on" id="applyBgBtn" aria-pressed="true" title="Apply palette background color to effects" style="padding:5px 10px;font-size:11px">Apply BG</button>
             <button type="button" class="tgl" id="keepPaletteBtn" aria-pressed="false" title="Keep the active palette when switching scenes" style="padding:5px 10px;font-size:11px">Keep Palette</button>
             <button type="button" class="btn" id="shiftPaletteBtn" title="Rotate the active palette's colors by 1 step" style="padding:5px 10px;font-size:11px">&#8635; Shift</button>
           </div>
@@ -144,8 +145,10 @@
           <button class="tgl" id="palCycleBtn">Cycle OFF</button>
           <select id="palCycleMode" title="Cycler mode">
             <option value="bpm_pal">BPM → Next Palette</option>
+            <option value="bpm_var">BPM → Next Variant</option>
             <option value="bpm_rot">BPM → Rotate Colors</option>
             <option value="audio_pal">Audio Peak → Next Palette</option>
+            <option value="audio_var">Audio Peak → Next Variant</option>
             <option value="audio_rot">Audio Peak → Rotate Colors</option>
           </select>
           <select id="palCycleDiv" title="BPM divider">
@@ -163,8 +166,9 @@
         <div class="status pal-help" style="margin-top:8px;line-height:1.5;font-size:11px">
           <b>BPM</b>: steps on a steady beat timer (synced to tapped/live BPM &times; divider).
           <b>Audio Peak</b>: triggers on sudden bass spikes (&gt;1.42&times; rolling average).
-          <b>Next Palette</b>: switches to the next checked palette in the pool.
-          <b>Rotate Colors</b>: keeps the active palette and shifts its color stops by one step.
+          <b>Next Palette</b>: steps across checked palette groups.
+          <b>Next Variant</b>: cycles only through variants of the active palette group.
+          <b>Rotate Colors</b>: shifts the 4 band colors by one step.
         </div>
       </div>
       <div class="section"><h2>Global <span style="text-transform:none;font-weight:400">— applies to the target group</span></h2>
@@ -400,11 +404,27 @@
       </div>
     </div>
     <div class="lab-strip" id="labPreviewStrip"></div>
+    <div class="lab-bg-bar" id="labBgPreviewBar" title="Background color"></div>
     <div class="lab-stops" id="labStops">
-      <div class="lab-stop" data-stop-idx="0"><input type="color" data-role="0" value="#3a0f02"><div><div class="role">Low / Base</div><div class="hex">#3a0f02</div></div></div>
-      <div class="lab-stop" data-stop-idx="1"><input type="color" data-role="1" value="#c2410c"><div><div class="role">Mid</div><div class="hex">#c2410c</div></div></div>
-      <div class="lab-stop" data-stop-idx="2"><input type="color" data-role="2" value="#f0a336"><div><div class="role">Accent</div><div class="hex">#f0a336</div></div></div>
-      <div class="lab-stop" data-stop-idx="3"><input type="color" data-role="3" value="#ffe08a"><div><div class="role">High / Peak</div><div class="hex">#ffe08a</div></div></div>
+      <div class="lab-stop" data-stop-idx="0" data-band="low">
+        <div class="lab-stop-main"><input type="color" data-role="0" value="#8a2b06"><div><div class="role">Low (Bass)</div><div class="hex">#8a2b06</div></div></div>
+        <div class="lab-alt-row"><button type="button" class="tgl" data-alt-tgl="low" title="Set custom alternate color (diagonal split); OFF = auto contrast">Alt Auto</button><input type="color" data-alt-col="low" value="#f0a336" disabled></div>
+      </div>
+      <div class="lab-stop" data-stop-idx="1" data-band="low_mid">
+        <div class="lab-stop-main"><input type="color" data-role="1" value="#c2410c"><div><div class="role">Low-Mid (Beat)</div><div class="hex">#c2410c</div></div></div>
+        <div class="lab-alt-row"><button type="button" class="tgl" data-alt-tgl="low_mid" title="Set custom alternate color (diagonal split); OFF = auto contrast">Alt Auto</button><input type="color" data-alt-col="low_mid" value="#ffe08a" disabled></div>
+      </div>
+      <div class="lab-stop" data-stop-idx="2" data-band="high_mid">
+        <div class="lab-stop-main"><input type="color" data-role="2" value="#f0a336"><div><div class="role">High-Mid</div><div class="hex">#f0a336</div></div></div>
+        <div class="lab-alt-row"><button type="button" class="tgl" data-alt-tgl="high_mid" title="Set custom alternate color (diagonal split); OFF = auto contrast">Alt Auto</button><input type="color" data-alt-col="high_mid" value="#8a2b06" disabled></div>
+      </div>
+      <div class="lab-stop" data-stop-idx="3" data-band="high">
+        <div class="lab-stop-main"><input type="color" data-role="3" value="#ffe08a"><div><div class="role">High (Sparks)</div><div class="hex">#ffe08a</div></div></div>
+        <div class="lab-alt-row"><button type="button" class="tgl" data-alt-tgl="high" title="Set custom alternate color (diagonal split); OFF = auto contrast">Alt Auto</button><input type="color" data-alt-col="high" value="#c2410c" disabled></div>
+      </div>
+      <div class="lab-stop lab-stop-bg" data-band="bg">
+        <div class="lab-stop-main"><input type="color" id="labBgColor" value="#240901"><div><div class="role">Background</div><div class="hex" id="labBgHex">#240901</div></div><span class="lab-bg-hint">Resting base / BG bar below the 4 frequency bands</span></div>
+      </div>
     </div>
     <div class="lab-tuners">
       <div class="lab-tuner"><label><span>Hue Shift</span><span id="labHueVal">0°</span></label><input type="range" id="labHue" min="-180" max="180" value="0"></div>
@@ -412,24 +432,27 @@
       <div class="lab-tuner"><label><span>Brightness</span><span id="labLightVal">100%</span></label><input type="range" id="labLight" min="30" max="170" value="100"></div>
       <div class="lab-tuner"><label><span>Gradient Roll</span><span id="labRollVal">keep</span></label><input type="range" id="labRoll" min="-1" max="10" step="0.5" value="-1"></div>
     </div>
-    <div class="row2" style="margin:0 0 14px">
-      <label class="status" style="display:flex;align-items:center;gap:6px">3-Band / Accent Map
+    <div class="lab-group-row">
+      <label class="status" style="display:flex;align-items:center;gap:6px">Group
+        <input type="text" id="labGroup" placeholder="Optional group (e.g. Cold Steel)" style="width:200px">
+      </label>
+      <label class="status" style="display:flex;align-items:center;gap:6px">Variant
+        <input type="text" id="labVariantLabel" placeholder="I / II / III" style="width:90px">
+      </label>
+      <label class="status" style="display:flex;align-items:center;gap:6px">Band Order
         <select id="labRoleMap" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:7px 10px;border-radius:8px;font-size:12px">
-          <option value="normal">Low → Mid → High (Normal)</option>
-          <option value="reverse">High → Mid → Low (Reversed)</option>
-          <option value="accent">Accent-First (High / Accent / Low)</option>
+          <option value="normal">Low → High (Normal)</option>
+          <option value="reverse">High → Low (Reversed)</option>
+          <option value="accent">High-First (Inverted)</option>
         </select>
       </label>
-      <label class="status" style="display:flex;align-items:center;gap:6px">
-        <input type="checkbox" id="labBgApply"> Background
-        <input type="color" id="labBgColor" value="#000000" style="width:32px;height:26px;border:0;background:none;cursor:pointer">
-      </label>
+      <button type="button" class="btn" id="labAddVariantBtn" title="Create a new variant in this palette's group">+ Add Variant</button>
     </div>
     <div class="lab" style="margin:0">
       <input type="text" id="labName" placeholder="Palette name" value="My Palette">
       <button class="btn" id="labResetHslBtn">Reset HSL</button>
       <button class="btn" id="labApply">Apply Now</button>
-      <button class="btn primary" id="labSave">Save to Palettes</button>
+      <button class="btn primary" id="labSave">Save Palette</button>
     </div>
   </div>
 </div>

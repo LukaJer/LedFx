@@ -255,17 +255,8 @@ function drawTubePreview(){
           : '<span class="status">No scenes for this layout</span>';
         const dc = getDeckCycle(id);
         const palHtml = typeof renderPaletteGridHtml === 'function'
-          ? renderPaletteGridHtml(dc.pool, dc.pal?.name || '', 'pi')
-          : PALETTES.map((pal, pi) => {
-              const inPool = dc.pool.has(pal.name);
-              const isCur = dc.pal?.name === pal.name;
-              return `
-              <div class="swatch ${isCur?'cur':''}" data-pi="${pi}" title="${escHtml(pal.name)}">
-                <span class="cyc-pick ${inPool?'on':''}" data-cyc="${pi}" title="Include in palette cycle">${inPool?'✓':''}</span>
-                <div class="strip2">${pal.colors.map(c => `<span style="background:${c}"></span>`).join('')}</div>
-                <div class="name">${escHtml(pal.name)}</div>
-              </div>`;
-            }).join('');
+          ? renderPaletteGridHtml(dc.pool, dc.pal?.name || '', 'pi', id)
+          : '';
         const hitsHtml = HITS.map((h, hi) => `<button type="button" class="hit-btn ${h.cls||''}" data-hi="${hi}">${h.badge?`<span class="hit-badge">${escHtml(h.badge)}</span>`:''}<span class="hit-lbl">${escHtml(h.name)}</span><span class="hit-prog"></span></button>`).join('');
         const macrosHtml = (typeof MACROS !== 'undefined' ? MACROS : []).map((m, mi) => {
           const pal = macroPalette(m);
@@ -321,15 +312,17 @@ function drawTubePreview(){
             <label class="status" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" data-scyc-rand ${scyc.rand?'checked':''}> Shuffle</label>
           </div>
           </div>
-          <div class="lprev-sub" style="display:flex;align-items:center;justify-content:space-between;gap:8px"><span class="lprev-fold ${palCol?'collapsed':''}" data-fold-toggle="pal"><span class="tri">&#9662;</span> Palette</span><span style="display:inline-flex;align-items:center;gap:6px"><button type="button" class="btn" data-shift-pal title="Rotate the active palette's colors by 1 step" style="padding:4px 9px;font-size:11px">&#8635; Shift</button><button type="button" class="tgl ${typeof isKeepPalette==='function'&&isKeepPalette(id)?'on':''}" data-keep-pal="${escHtml(id)}" aria-pressed="${typeof isKeepPalette==='function'&&isKeepPalette(id)?'true':'false'}" title="Keep the active palette when switching scenes on this layout" style="padding:4px 9px;font-size:11px">Keep Palette</button><button type="button" class="btn full-color-btn" data-full-color style="${deckFullColor[id]?`border-color:${deckFullColor[id]}`:''}" title="Apply a solid pure color to this layout"><span class="fc-dot" style="${deckFullColor[id]?`background:${deckFullColor[id]}`:''}"></span><span>Full Color</span></button></span></div>
+          <div class="lprev-sub" style="display:flex;align-items:center;justify-content:space-between;gap:8px"><span class="lprev-fold ${palCol?'collapsed':''}" data-fold-toggle="pal"><span class="tri">&#9662;</span> Palette</span><span style="display:inline-flex;align-items:center;gap:6px"><button type="button" class="btn" data-shift-pal title="Rotate the active palette's colors by 1 step" style="padding:4px 9px;font-size:11px">&#8635; Shift</button><button type="button" class="tgl ${typeof isApplyBgEnabled==='function'&&isApplyBgEnabled()?'on':''}" data-apply-bg aria-pressed="${typeof isApplyBgEnabled==='function'&&isApplyBgEnabled()?'true':'false'}" title="Apply palette background color to effects" style="padding:4px 9px;font-size:11px">Apply BG</button><button type="button" class="tgl ${typeof isKeepPalette==='function'&&isKeepPalette(id)?'on':''}" data-keep-pal="${escHtml(id)}" aria-pressed="${typeof isKeepPalette==='function'&&isKeepPalette(id)?'true':'false'}" title="Keep the active palette when switching scenes on this layout" style="padding:4px 9px;font-size:11px">Keep Palette</button><button type="button" class="btn full-color-btn" data-full-color style="${deckFullColor[id]?`border-color:${deckFullColor[id]}`:''}" title="Apply a solid pure color to this layout"><span class="fc-dot" style="${deckFullColor[id]?`background:${deckFullColor[id]}`:''}"></span><span>Full Color</span></button></span></div>
           <div data-fold-body="pal" class="${palCol?'lprev-box-collapsed':''}">
           <div class="lprev-pal">${palHtml}</div>
           <div class="pal-cyc">
             <button class="tgl ${dc.on?'on':''}" data-cyc-btn>${dc.on?'Cycle ON':'Cycle OFF'}</button>
             <select data-cyc-mode title="Cycler mode">
               <option value="bpm_pal" ${dc.mode==='bpm_pal'?'selected':''}>BPM → Next Palette</option>
+              <option value="bpm_var" ${dc.mode==='bpm_var'?'selected':''}>BPM → Next Variant</option>
               <option value="bpm_rot" ${dc.mode==='bpm_rot'?'selected':''}>BPM → Rotate Colors</option>
               <option value="audio_pal" ${dc.mode==='audio_pal'?'selected':''}>Audio Peak → Next Palette</option>
+              <option value="audio_var" ${dc.mode==='audio_var'?'selected':''}>Audio Peak → Next Variant</option>
               <option value="audio_rot" ${dc.mode==='audio_rot'?'selected':''}>Audio Peak → Rotate Colors</option>
             </select>
             <select data-cyc-div title="BPM divider">
@@ -488,20 +481,29 @@ function drawTubePreview(){
         card.querySelectorAll('.lprev-pal .swatch').forEach(sw => sw.addEventListener('click', e => {
           e.stopPropagation();
           if(e.target.closest('.cyc-pick')) return;
-          const pal = PALETTES[Number(sw.dataset.pi)];
-          getDeckCycle(deckId).pal = pal;
-          applyPalette(pal, false, deckId, { userClick: true });
+          const groupKey = sw.dataset.pgroup || '';
+          if(typeof clickPaletteGroupTile === 'function' && groupKey){
+            clickPaletteGroupTile(groupKey, deckId);
+          }else{
+            const pal = PALETTES[Number(sw.dataset.pi)];
+            if(pal){ getDeckCycle(deckId).pal = pal; applyPalette(pal, false, deckId, { userClick: true }); }
+          }
         }));
         card.querySelectorAll('.lprev-pal .cyc-pick').forEach(pk => pk.addEventListener('click', e => {
           e.stopPropagation();
           const dc = getDeckCycle(deckId);
-          const pal = PALETTES[Number(pk.dataset.cyc)];
-          if(dc.pool.has(pal.name)) dc.pool.delete(pal.name);
-          else dc.pool.add(pal.name);
-          const on = dc.pool.has(pal.name);
+          const groupKey = pk.dataset.cycGroup || '';
+          if(!groupKey) return;
+          if(dc.pool.has(groupKey)) dc.pool.delete(groupKey);
+          else dc.pool.add(groupKey);
+          const on = dc.pool.has(groupKey);
           pk.classList.toggle('on', on);
           pk.textContent = on ? '✓' : '';
         }));
+        card.querySelector('[data-apply-bg]')?.addEventListener('click', e => {
+          e.stopPropagation();
+          if(typeof toggleApplyBg === 'function') toggleApplyBg();
+        });
         const cycBtn = card.querySelector('[data-cyc-btn]');
         const cycMode = card.querySelector('[data-cyc-mode]');
         const cycDiv = card.querySelector('[data-cyc-div]');
@@ -526,7 +528,7 @@ function drawTubePreview(){
         card.querySelector('[data-cyc-all]')?.addEventListener('click', e => {
           e.stopPropagation();
           const dc = getDeckCycle(deckId);
-          dc.pool = new Set(PALETTES.map(p => p.name));
+          dc.pool = new Set(typeof getPaletteGroups === 'function' ? getPaletteGroups().map(g => g.key) : PALETTES.map(p => p.name));
           card.querySelectorAll('.lprev-pal .cyc-pick').forEach(pk => { pk.classList.add('on'); pk.textContent = '✓'; });
         });
         card.querySelector('[data-cyc-none]')?.addEventListener('click', e => {
