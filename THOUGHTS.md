@@ -18,3 +18,11 @@ Open design questions, brainstorming notes, and rough explorations so [TODO.md](
 ## Keep other palettes open when one of them is selected
 
 ## gate should inhibit sputter (maybe have an option of what else is inhibited by the gate)
+
+## drone bass keeps gate open
+
+## long term: true live mode (very few predefined elements, midi board oriented, build your own effect)
+
+## better settings tab
+
+## consistent look (Live Settings looks a bit different)
