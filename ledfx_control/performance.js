@@ -209,6 +209,14 @@ function syncPaletteDisplay(){
   });
 }
 
+const palOtherOpenByZone = {};
+document.addEventListener('toggle', e => {
+  const d = e.target;
+  if(d && d.matches && d.matches('details.pal-other-details') && d.dataset.otherKey){
+    palOtherOpenByZone[d.dataset.otherKey] = !!d.open;
+  }
+}, true);
+
 function renderPaletteGridHtml(pool, activeName, idxAttr, zoneId){
   const moodSet = typeof getActiveMoodPaletteSet === 'function' ? getActiveMoodPaletteSet() : null;
   const pack = typeof getActiveGenrePack === 'function' ? getActiveGenrePack() : null;
@@ -239,17 +247,24 @@ function renderPaletteGridHtml(pool, activeName, idxAttr, zoneId){
   }
   const moodItems = [];
   const otherItems = [];
+  let activeInOther = false;
   for(const g of groups){
-    if(moodSet.has(g.key) || g.items.some(p => moodSet.has(p.name))) moodItems.push(swatchHtml(g));
-    else otherItems.push(swatchHtml(g));
+    if(moodSet.has(g.key) || g.items.some(p => moodSet.has(p.name))){
+      moodItems.push(swatchHtml(g));
+    }else{
+      otherItems.push(swatchHtml(g));
+      if(activeGroupKey && g.key === activeGroupKey) activeInOther = true;
+    }
   }
   if(!moodItems.length){
     return groups.map(swatchHtml).join('');
   }
   const packName = pack?.name || 'Pack';
   const hdrHtml = `<div class="pal-mood-hdr"><span>${escHtml(packName)} Mood Palettes (${moodItems.length})</span></div>`;
+  const otherKey = `${zoneId || '__main__'}:${idxAttr || 'i'}`;
+  const isOtherOpen = (otherKey in palOtherOpenByZone) ? !!palOtherOpenByZone[otherKey] : activeInOther;
   const otherHtml = otherItems.length
-    ? `<details class="pal-other-details"><summary>Other Palettes (${otherItems.length})</summary><div class="pal-other-grid">${otherItems.join('')}</div></details>`
+    ? `<details class="pal-other-details" data-other-key="${escHtml(otherKey)}"${isOtherOpen ? ' open' : ''}><summary>Other Palettes (${otherItems.length})</summary><div class="pal-other-grid">${otherItems.join('')}</div></details>`
     : '';
   return hdrHtml + moodItems.join('') + otherHtml;
 }
@@ -293,20 +308,48 @@ function extractLivePaletteForZone(zoneId){
   };
   const bgKeys = ['base_color', 'ember_color', 'background_color'];
   const keyOrder = [
-    'color_lows','lows_color','color_low','low_band','edge_color','sub_color','cathode_color',
-    'tide_color','ripple_color','halo_color','filament_color','tube_color','color_mids','mids_color','color_mid','mid_band','flash_alt_color',
+    'color_lows','lows_color','color_low','low_band','edge_color','sub_color','wave_color',
+    'tide_color','ripple_color','halo_color','filament_color','tube_color','tube_alt_color','element_2_color','color_mids','mids_color','color_mid','mid_band','flash_alt_color',
     'flash_2_color','halo_mid_color','ripple_alt_color','snare_color','hat_color','spark_color','spark_2_color',
     'flash_color','accent_color','bloom_color','shimmer_color','color_high','high_color','high_band','color_peak','peak_color','color_max','center_color','kick_color','color'
   ];
+  const bandSlots = {};
+  const altSlots = {};
+  const normHex = v => (typeof v === 'string' && hexRe.test(v.trim())) ? v.trim().toLowerCase() : null;
   for(const id of runIds){
+    const effType = virtualsCache[id]?.effect?.type || '';
     const cfg = virtualsCache[id]?.effect?.config || {};
     if(!bgHex){
       for(const bk of bgKeys){
-        if(typeof cfg[bk] === 'string' && hexRe.test(cfg[bk].trim())){
-          bgHex = cfg[bk].trim().toLowerCase();
-          break;
-        }
+        const h = normHex(cfg[bk]);
+        if(h){ bgHex = h; break; }
       }
+    }
+    if(effType === 'tube_fluorescent'){
+      const setSlot = (trig, hex) => {
+        if(!hex) return;
+        const slot = bandSlotForTrigger(trig);
+        if(!bandSlots[slot]) bandSlots[slot] = hex;
+        pushHex(hex);
+      };
+      if((cfg.base_wave_mode || 'plasma_wave') !== 'flat'){
+        const wb = cfg.wave_band || 'bass';
+        setSlot(wb === 'none' ? 'low' : wb, normHex(cfg.wave_color));
+      }
+      const t1 = cfg.trigger_source || 'highs';
+      setSlot(t1, normHex(cfg.tube_color));
+      if(cfg.alt_tube_color){
+        const altHex = normHex(cfg.tube_alt_color);
+        const s1 = bandSlotForTrigger(t1);
+        if(altHex && !altSlots[s1]) altSlots[s1] = altHex;
+      }
+      if(cfg.element_2_enabled !== false){
+        const t2Raw = cfg.element_2_trigger || 'beat';
+        const t2 = t2Raw === 'continuous' ? 'high_mids' : t2Raw;
+        setSlot(t2, normHex(cfg.element_2_color));
+      }
+      if(cols.length >= 2) break;
+      continue;
     }
     for(const k of keyOrder){
       if(k in cfg) pushHex(cfg[k]);
@@ -324,11 +367,11 @@ function extractLivePaletteForZone(zoneId){
     if(cols.length >= 2) break;
   }
   if(!cols.length && !bgHex) return null;
-  const c0 = cols[0] || bgHex || '#c2410c';
-  const c1 = cols[1] || c0;
-  const c2 = cols[2] || c1;
-  const c3 = cols[3] || c2;
-  return normalizePaletteObj({ name: 'Live Colors', bg: bgHex || '#090b10', low: c0, low_mid: c1, high_mid: c2, high: c3 });
+  const c0 = bandSlots.low || cols[0] || bgHex || '#c2410c';
+  const c1 = bandSlots.low_mid || cols[1] || c0;
+  const c2 = bandSlots.high_mid || cols[2] || c1;
+  const c3 = bandSlots.high || cols[3] || c2;
+  return normalizePaletteObj({ name: 'Live Colors', bg: bgHex || '#090b10', low: c0, low_mid: c1, high_mid: c2, high: c3, alt: altSlots });
 }
 window.extractLivePaletteForZone = extractLivePaletteForZone;
 
@@ -515,16 +558,18 @@ function buildColorPatch(effType, effConfig, colors, opts){
     patch.halo_mid_color = pickBandColor(pal, cb, roleMap);
     patch.shimmer_color = pickBandColor(pal, sb, roleMap);
   }else if(effType === 'tube_fluorescent'){
-    const wb = effConfig?.wave_band || 'lows';
-    const t1 = effConfig?.trigger_source || 'beat';
-    const t2 = effConfig?.element_2_trigger || 'highs';
+    const wb = effConfig?.wave_band || 'bass';
+    const t1 = effConfig?.trigger_source || 'highs';
+    const t2Raw = effConfig?.element_2_trigger || 'beat';
+    const t2 = t2Raw === 'continuous' ? 'high_mids' : t2Raw;
     if(applyBg) patch.base_color = cBg;
-    patch.wave_color = pickBandColor(pal, wb, roleMap);
-    patch.cathode_color = cLow;
+    patch.wave_color = pickBandColor(pal, wb === 'none' ? 'low' : wb, roleMap);
     patch.tube_color = pickBandColor(pal, t1, roleMap);
-    patch.tube_alt_color = pickAltColor(pal, t1, roleMap);
-    patch.element_2_color = pickBandColor(pal, t2, roleMap);
-    patch.arc_color = cHigh;
+    if(effConfig?.alt_tube_color) patch.tube_alt_color = pickAltColor(pal, t1, roleMap);
+    if(effConfig?.element_2_enabled !== false){
+      const sameSlot = bandSlotForTrigger(t2) === bandSlotForTrigger(t1);
+      patch.element_2_color = sameSlot ? pickAltColor(pal, t2, roleMap) : pickBandColor(pal, t2, roleMap);
+    }
   }else if(effType === 'tube_amp_glow'){
     const db = effConfig?.drive_band || 'low_mids';
     if(applyBg) patch.ember_color = cBg;
@@ -1772,11 +1817,23 @@ function logCall(path,method,status,ms){
   if(callLog.length>60) callLog.pop();
   const el=$('#log'); if(el && !$('#pane-diag').hidden) el.textContent=callLog.join('\n');
 }
+function getDisabledOnlyLayoutVirtuals(){
+  const enabledVirts = new Set();
+  const disabledVirts = new Set();
+  for(const prof of Object.values(layoutsCache || {})){
+    const vids = Object.keys(prof?.virtuals || {});
+    if(prof?.enabled !== false) vids.forEach(v => enabledVirts.add(v));
+    else vids.forEach(v => disabledVirts.add(v));
+  }
+  enabledVirts.forEach(v => disabledVirts.delete(v));
+  return disabledVirts;
+}
 function targets(zoneOverride){
   const zoneId = zoneOverride !== undefined ? zoneOverride : (activeDeckId || mainTargetZone);
   const deck = zoneId ? layoutsCache[zoneId] : null;
   const deckVirts = deck && deck.virtuals && Object.keys(deck.virtuals).length ? new Set(Object.keys(deck.virtuals)) : null;
-  return Object.keys(virtualsCache).filter(id => (!deckVirts || deckVirts.has(id)) && (S.target==='All' || groups[id]===S.target));
+  const disabledOnly = deckVirts ? null : getDisabledOnlyLayoutVirtuals();
+  return Object.keys(virtualsCache).filter(id => (!deckVirts || deckVirts.has(id)) && (!disabledOnly || !disabledOnly.has(id)) && (S.target==='All' || groups[id]===S.target));
 }
 function guardLock(){ if(S.lock){ toast('Perform-Lock is ON — only hits are active', true); return true; } return false; }
 function quantWait(mode){
@@ -2797,18 +2854,43 @@ $('#labAddVariantBtn')?.addEventListener('click', () => {
   renderLabSavedPalettes();
   toast(`Drafting variant "${grp} ${nextLabel}" — tweak colors & click Save Palette`);
 });
-$('#labFromActiveBtn')?.addEventListener('click', () => {
-  const livePal = extractLivePaletteForZone('');
-  if(!livePal){ toast('No active virtual effect colors found', true); return; }
+function loadLabFromLayout(layoutId, label){
+  const livePal = extractLivePaletteForZone(layoutId || '');
+  if(!livePal){
+    toast(`No active effect colors found${label ? ` in ${label}` : ''}`, true);
+    return;
+  }
   labBgColor = livePal.bg;
   labBaseColors = [livePal.low, livePal.low_mid, livePal.high_mid, livePal.high];
-  labAltColors = {};
+  labAltColors = { ...(livePal.alt || {}) };
   $('#labHue').value = 0; $('#labSat').value = 100; $('#labLight').value = 100;
-  $('#labName').value = 'From Active';
+  $('#labName').value = label ? `From ${label}` : 'From Active';
   labEditingOrigName = '';
   syncLabUI();
-  toast('Loaded colors from active effect');
-});
+  toast(`Loaded colors from ${label || 'active effect'}`);
+}
+function renderLabFromActivePills(){
+  const box = $('#labFromActivePills');
+  if(!box) return;
+  const enabled = Object.entries(layoutsCache || {})
+    .filter(([, p]) => p && p.enabled !== false)
+    .sort((a, b) => (a[1].order ?? 0) - (b[1].order ?? 0));
+  if(!enabled.length){
+    box.innerHTML = `<button type="button" class="sd-layout-pill" data-lab-from="">From Active Effect</button>`;
+  }else{
+    box.innerHTML = `<span class="status" style="margin-right:2px;font-size:11px">From Active:</span>` + enabled.map(([id, p]) => {
+      const name = p.name || id;
+      const vids = Object.keys(p.virtuals || {});
+      const hasLive = vids.some(v => virtualsCache[v]?.active && virtualsCache[v]?.effect?.type);
+      return `<button type="button" class="sd-layout-pill" data-lab-from="${escHtml(id)}" data-lab-from-name="${escHtml(name)}" title="Pull live colors from ${escHtml(name)}">${hasLive ? '<span class="sd-lp-dot"></span>' : ''}${escHtml(name)}</button>`;
+    }).join('');
+  }
+  box.querySelectorAll('[data-lab-from]').forEach(btn => {
+    btn.addEventListener('click', () => loadLabFromLayout(btn.dataset.labFrom || '', btn.dataset.labFromName || ''));
+  });
+}
+window.renderLabFromActivePills = renderLabFromActivePills;
+renderLabFromActivePills();
 $('#labApply').addEventListener('click', () => applyPalette(buildLabPaletteObj(), false, undefined, { userClick: true }));
 function renderLabSavedPalettes(){
   const box = $('#labSavedPalettes'), cnt = $('#labPalCount');
@@ -3380,6 +3462,7 @@ $('#tabs').addEventListener('click',e=>{ const b=e.target.closest('button'); if(
   if(b.dataset.t==='main'){ renderDeckTabs(); renderScenes(); renderPalettes(); syncPalCycleUI(); syncSceneCycleUI(); syncFullColorUI(); syncMainCtlSliders(); if(typeof renderDeckFxSettings === 'function') renderDeckFxSettings(); if(typeof scheduleTubePreview === 'function') scheduleTubePreview(); }
   if(b.dataset.t==='designer'){ if(typeof renderSceneDesigner === 'function') renderSceneDesigner({ syncActive: true }); if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview(); }
   if(b.dataset.t==='virtuals'){ if(typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview(); }
+  if(b.dataset.t==='lab'){ if(typeof renderLabFromActivePills === 'function') renderLabFromActivePills(); }
   if(b.dataset.t==='layout'){ if(typeof renderLayoutEditorBoxes === 'function') renderLayoutEditorBoxes(); if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview(); } });
 $('#resync').addEventListener('click',()=>connect());
 // status + scene cycler countdown

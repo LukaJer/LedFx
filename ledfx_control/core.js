@@ -886,6 +886,7 @@ function renderLayoutsOverview(){
       await api('/layouts', {method:'POST', body:JSON.stringify({id, enabled: nextEnabled, snapshot: false})});
       if(!nextEnabled && activeDeckId === id) activeDeckId = '';
       await loadLayouts();
+      if(typeof loadVirtuals === 'function') await loadVirtuals();
       toast(`${p.name} ${nextEnabled ? 'activated' : 'deactivated'}`);
     }catch(e){ toast('Toggle layout failed: '+e.message, true); }
   }));
@@ -1066,6 +1067,7 @@ function syncLayoutUI(){
   renderDeckTabs();
   renderLayoutsOverview();
   renderLayoutEditorBoxes();
+  if(typeof renderLabFromActivePills === 'function') renderLabFromActivePills();
   if(layoutEditorOpen && typeof renderStageGrid === 'function') renderStageGrid();
 }
 

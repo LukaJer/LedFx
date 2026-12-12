@@ -1639,6 +1639,19 @@ class Virtuals:
     def create_from_config(
         self, config: list[VirtualEntry], pause_all: bool = False
     ) -> None:
+        # Virtuals belonging exclusively to disabled layout profiles should not
+        # auto-activate on boot (e.g. inactive DMX layouts driving the universe).
+        layout_profiles = getattr(self._ledfx.config, "layout_profiles", None) or {}
+        enabled_layout_virts: set[str] = set()
+        disabled_layout_virts: set[str] = set()
+        for prof in layout_profiles.values():
+            vids = getattr(prof, "virtuals", None) or {}
+            if getattr(prof, "enabled", True):
+                enabled_layout_virts.update(vids.keys())
+            else:
+                disabled_layout_virts.update(vids.keys())
+        disabled_only_virts = disabled_layout_virts - enabled_layout_virts
+
         for entry in config:
             _LOGGER.debug("Loading virtual from config: %s", entry)
             new_virtual = self._ledfx.virtuals.create(
@@ -1695,9 +1708,12 @@ class Virtuals:
                     )
 
             # This adds support for configs that are configured as paused
-            # via the active key if it exists. Let the setter deal with it
-            if entry.active is False:
+            # via the active key if it exists, or belong exclusively to
+            # disabled layout profiles. Let the setter deal with it.
+            if entry.active is False or entry.id in disabled_only_virts:
                 new_virtual.active = False
+                if entry.id in disabled_only_virts:
+                    entry.active = False
 
             # global pause is handled differently to virtual pause
             if pause_all:

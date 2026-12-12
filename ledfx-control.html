@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LedFx Control</title>
-<link rel="stylesheet" href="ledfx_control/control.css?v=sd47">
+<link rel="stylesheet" href="ledfx_control/control.css?v=sd48">
 </head>
 <body>
 <div class="top-energy" title="Input Signal Amplitude (VU Meter — green: good, amber: hot, red: clipping)"><i id="eFill"></i></div>
@@ -476,9 +476,9 @@
   <div class="section">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
       <h2 style="margin:0">Palette Lab <span style="text-transform:none;font-weight:400">— tune stops, HSL shift, role mapping &amp; effect overrides</span></h2>
-      <div class="row2" style="margin:0">
+      <div class="row2" style="margin:0;align-items:center;flex-wrap:wrap">
         <button class="btn" id="labDelPresetBtn" style="color:var(--bad)" title="Delete the selected palette">Delete</button>
-        <button class="btn" id="labFromActiveBtn" title="Pull colors from the first active virtual">From Active Effect</button>
+        <div id="labFromActivePills" class="sd-layout-pills" style="gap:5px"></div>
         <button class="btn" id="labReverseBtn">Reverse</button>
         <button class="btn" id="labRotateBtn">Rotate</button>
       </div>

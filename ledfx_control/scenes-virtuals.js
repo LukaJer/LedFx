@@ -962,12 +962,11 @@ const EFFECT_FIELD_LAYOUTS = {
     ],
   },
   tube_fluorescent: {
-    hide: ['background_color', 'background_brightness'],
+    hide: ['background_color', 'background_brightness', 'cathode_color', 'arc_color'],
     labels: {
-      base_color: 'Ballast Base',
+      base_color: 'Ballast Base (BG)',
       idle_glow: 'Idle Hum Glow',
       hum_depth: 'Ballast Hum Depth',
-      cathode_color: 'Cathode Cap Color',
       cathode_glow: 'Cathode Glow',
       base_wave_mode: 'Background Wave',
       wave_color: 'Wave Color',
@@ -977,7 +976,6 @@ const EFFECT_FIELD_LAYOUTS = {
       tube_color: 'Tube Color',
       alt_tube_color: 'Alternate Tube Color',
       tube_alt_color: 'Alt Tube Color',
-      arc_color: 'Arc Strike Color',
       flicker_mode: 'Flicker Mode',
       strike_style: 'Strike Style',
       trigger_source: 'Trigger Source',
@@ -1004,13 +1002,13 @@ const EFFECT_FIELD_LAYOUTS = {
     groups: [
       {
         title: 'Ballast, Cathodes & Neon Wave',
-        sub: 'resting glow, end-cap filaments, and optional background wave',
-        keys: ['base_color', 'idle_glow', 'hum_depth', 'cathode_color', 'cathode_glow', 'base_wave_mode', 'wave_color', 'wave_amount', 'wave_speed', 'wave_band'],
+        sub: 'resting glow, auto-tinted end-caps, and optional background wave',
+        keys: ['base_color', 'idle_glow', 'hum_depth', 'cathode_glow', 'base_wave_mode', 'wave_color', 'wave_amount', 'wave_speed', 'wave_band'],
       },
       {
         title: 'Ignition & Strikes',
-        sub: 'stylized & industrial gas strikes across tubes',
-        keys: ['tube_color', 'alt_tube_color', { key: 'tube_alt_color', cond: 'alt_tube_color' }, 'arc_color', 'flicker_mode', 'strike_style', 'trigger_source', 'sensitivity', 'flicker_rate', 'decay', 'min_gap', 'double_strike_chance', 'dying_ballast', 'drop_all_tubes'],
+        sub: 'stylized & industrial gas strikes across tubes (arc auto-tinted from tube color)',
+        keys: ['tube_color', 'alt_tube_color', { key: 'tube_alt_color', cond: 'alt_tube_color' }, 'flicker_mode', 'strike_style', 'trigger_source', 'sensitivity', 'flicker_rate', 'decay', 'min_gap', 'double_strike_chance', 'dying_ballast', 'drop_all_tubes'],
       },
       {
         title: 'Element 2 Overlay',

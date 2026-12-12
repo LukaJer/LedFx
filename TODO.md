@@ -1,12 +1,14 @@
 # TODO
 
 ## Next Up
+- [ ] **Breakdown Gate: DnB & drone-bass fix + configurable inhibit targets** *(Low–Medium)* — distinguish rhythmic bass punch/modulation from sustained sub/drone bass pads so breakdowns close reliably on DnB/techno (plus Genre Pack gate/lockout defaults), and extend `Dampen:` / inhibit options to cover **Sputter / Flicker** (`tube_fluorescent`) and **Sparks** alongside **Bass** & **Beat**
+- [ ] **Round slider numbers / user-friendly slider readouts (TBD)** *(Low–Medium)* — clean up multi-decimal readouts (e.g. `0.6773`) across sliders & Scene Designer with minimum step sizes, range-based decimal rounding (0–1 decimals), and/or user-friendly scaled percentage displays
+- [ ] **Consistent look (align Live Settings) & better Settings tab** *(Low–Medium)* — bring **Live Settings** styling in line with the rest of `/control` and clean up the **Settings** tab layout
+- [ ] **Palette Tones / Variations without duplicating palettes (TBD / brainstorm)** *(Medium)* — allow per-scene or quick tonal/brightness/color-combination variations on top of an existing palette (e.g. Monolith + Mania palettes) without creating duplicate palettes
+- [ ] **Split config file (Option A — domain files)** *(Medium–High)* — split monolithic `config.json` into portable domain files (`scenes.json`, `palettes.json`, `layouts.json`, `virtuals.json`, `devices.json`, `dmx.json`, `genre_packs.json`, `live_settings.json`) plus machine-local `config.json` (audio device/EQ, DMX serial port, core paths) inside `ConfigStore` for clean git diffs and effortless cross-laptop syncing
 - [ ] **Better Scene Cards & Hover Preview** *(Low for cached snapshot thumbnails · Low–Medium for simulated JS mini-canvas · Medium–High for true backend-rendered preview)* — make scene cards visually distinct while staying minimalist, plus a floating mini-preview popover on hover without disturbing live LEDs
 
 ## Bugs & Quick Fixes
-- [ ] **Breakdown Gate is still buggy for DnB** *(Low–Medium)* — investigate & tune Breakdown Gate (`bass_share`, `Gate TRH`, kick/beat support, and lockout interaction) specifically for Drum & Bass (~170–175 BPM breakbeats + heavy sub/Reese bass + dense high-frequency breaks)
-- [ ] **DMX Address Map bars still updating when no DMX layout is active** *(Low)* — in the DMX tab's Address Map, fixture channel values/bars keep updating even when no DMX layout is active (ensure inactive DMX virtuals/devices stop driving or zero their universe channels)
-- [ ] **Remove yellow hover border on layouts in Main tab** *(Low)* — remove the amber/yellow border highlight when hovering the mouse over layout cards on the Main tab
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
 
 ## DJ Controller & Live Performance
@@ -38,7 +40,7 @@
 - [ ] **Setups (Multi-Zone Choreography)** *(Extreme)* — combine multiple Layouts with whole-rig effects spanning all tubes
 
 ## Audio, BPM & Effects
-- [ ] **Reduce sound-to-LED latency — deeper code upgrades (see [LATENCY.md](LATENCY.md))** *(Medium)* — quick wins (`fft_size: 2048`, `sample_rate: 120`, Linux `PIPEWIRE_LATENCY=256/44100`) are done; remaining upgrades: zero-window-delay IIR bandpass kick detector (~30–40 ms savings) and audio-synced virtual render wakeup (~8–16 ms savings)
+- [ ] **Reduce sound-to-LED latency — deeper code upgrades (see [LATENCY.md](LATENCY.md))** *(Medium)* — `fft_size: 2048` + `melbank.py` fix done (~34 ms saved); remaining upgrades: zero-window-delay IIR bandpass kick detector (~30–40 ms savings) and audio-synced virtual render wakeup (~8–16 ms savings)
 - [ ] **Energy/bass strength effect on effect speed** *(Medium)*
 - [ ] **Energy effect on colors** *(Medium)*
 - [ ] **Audio Auto-Gain (AGC) tuning** *(Medium · needs live audio testing)* — live AGC scale / `mel_gain` / `volume` readouts (`#agcReadout`) and `_breakdown_hold` freeze implemented; tuning during live transitions remains open
@@ -57,11 +59,12 @@
 - [ ] **RGBW support** *(High)*
 
 ## Packaging, Performance & Long Term
-- [ ] **Split config file** *(Medium–High)* — split monolithic `config.json` into separate domain files (e.g. `scenes.json`, `palettes.json`, `layouts.json`, `dmx.json`, `genre_packs.json`, `live_settings.json`, plus machine-local `devices.json` / `audio.json`) for cleaner git diffs and effortless cross-laptop syncing
 - [ ] **Config merger tool** *(Medium)* — CLI or UI tool to diff and selectively merge two `config.json` files (e.g. syncing scenes, palettes, layouts, genre packs, live settings, and DMX fixtures between Linux & Mac rigs without clobbering machine-specific audio/device settings)
 - [ ] **Further refactoring? (TBD)** *(Medium–High)* — audit growing frontend (`ledfx_control/*.js`) and backend (`audio.py`, `tube_*.py`, custom APIs) modules for cleanup, deduplication, and maintainability
 - [ ] **Performance improvements** *(Low for UI/API batching · High for deep render/network profiling)*
 - [ ] **Executable / AppImage creator** *(High)*
+- [ ] **Long term: support for different WLED devices** *(High)* — support mixed WLED hardware beyond the 4×9px 36-segment RGBW tubes (arbitrary LED strips, matrices, pixel counts, and non-tube geometries in layouts, previews, and effects)
+- [ ] **Long term: True Live Mode (MIDI-board oriented, build-your-own-effect live) (TBD)** *(Extreme)* — very few predefined elements, modular live building/layering driven from a MIDI board (pairs with APC40 WebMIDI & Transparent Overlay Effects)
 - [ ] **Long term: remove unused features, vastly improve mapping & scene creation** *(Extreme)*
 
 ## Completed
@@ -109,3 +112,5 @@
 - [x] **Better `tube_monolith_shadow` options & settings structure** (`tube_monolith_shadow.py` expanded with 8 `carve_mode`s incl. `center_in`/`bar_sweep`/`random_tube`/`alternate_tubes`, `tube_spread` stagger, 4-band `carve_trigger` & `spark_trigger`, `shadow_color` tint, `hum_speed`, `base_pulse` + `base_pulse_source`, `spark_enabled`, `spark_brightness`, `spark_style` `pixel`/`ring`/`bar`, `spark_placement` `anywhere`/`in_shadow`/`rim`, `spark_decay`, and a second independent `Static Sparks 2` layer `spark_2_*`; grouped `EFFECT_FIELD_LAYOUTS` sections in `scenes-virtuals.js` matching `tube_beat_flash`, plus trigger-aware palette & Master Energy decay support in `performance.js`)
 - [x] **Groove / Breakdown Gate rework, Breakdown Mid/High Glow & Live EQ/BPM VU Meters** (AGC-invariant `bass_share()` + `beat_gate_threshold` replacing instant `min_volume` false triggers, fixed `volume_beat_now()` gate ordering, smooth `gate_flash_scale()` & `breakdown_glow()` in `audio.py` / `tube_base.py` / `tube_beat_flash.py`, clean zone-only spectrum above 5-Band EQ, matching draggable 2-bar VU meters for Breakdown Gate & Beat/BPM Lockout with live playhead + `Est. BPM` pill, prominent Dampen buttons, and live top-bar `#hdrGatePill`)
 - [x] **Anti-jitter stateful Breakdown Gate, Reset Gate, Monolith BG mapping, Live Settings & Scene Notes in `config.json`, and Grouped Mood Palettes** (stateful `_gate_is_open` + `_gate_want_close_since` full `Gate Delay` hold + hysteresis & `1.6s` Bass Share decay in `audio.py`; `↺ Reset Gate` button; `tube_monolith_shadow` `base_color` mapped to palette BG; `LiveSettingsConfig` & `GET/PUT /api/live_settings` with localStorage migration; auto-saved `scene_notes` + migration; grouped Mood Palettes in Live Settings)
+- [x] **Main layout hover border removal, persistent "Other Palettes" drawer, and inactive DMX layout isolation** (removed `.lprev-card:hover` amber border in `control.css`; persisted `<details class="pal-other-details">` open state per zone across palette/preview re-renders in `performance.js`; excluded disabled-only layout virtuals from `All Zones` `targets()`, persisted `entry.active = False` when disabling a layout in `layouts.py`, and prevented disabled-only layout virtuals from auto-activating at boot in `virtuals.py`)
+- [x] **`tube_fluorescent` color cleanup, 2-way 4-band+BG palette mapping & Breakdown Gate sputter inhibition** (removed redundant `cathode_color` & `arc_color` pickers and auto-derived them harmoniously from `wave_color`/`tube_color` in `tube_fluorescent.py`; hooked `dying_ballast`, ignition sputter, `double_strike_chance`, and beat/bass strikes into `gate_flash_scale()` + `breakdown_glow()`; upgraded 2-way `buildColorPatch()` & `extractLivePaletteForZone()` mapping in `performance.js` and cleaned up `EFFECT_FIELD_LAYOUTS.tube_fluorescent` in `scenes-virtuals.js`)

@@ -362,8 +362,11 @@ class LayoutsEndpoint(RestEndpoint):
                 if vid in other_enabled_virts:
                     continue
                 virt = self._ledfx.virtuals.get(vid)
-                if virt is not None and virt.active:
-                    virt.active = False
+                if virt is not None:
+                    if virt.active:
+                        virt.active = False
+                    if virt.entry is not None:
+                        virt.entry.active = False
         if existing is None or bool(data.get("activate")):
             self._ledfx.config.active_layout_id = layout_id
         self._ledfx.config_store.request_save()

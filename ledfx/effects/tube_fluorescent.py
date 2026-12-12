@@ -53,10 +53,6 @@ class TubeFluorescentEffect(AudioReactiveEffect):
             ge=0.0,
             le=0.5,
         )
-        cathode_color: Color = Field(
-            "#ff7b29",
-            description="Warm filament glow color at the tube end-caps",
-        )
         cathode_glow: CoercedFloat = Field(
             0.22,
             description="End-cap cathode filament warmth at idle and during sputters",
@@ -103,10 +99,6 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         tube_alt_color: Color = Field(
             "#a855f7",
             description="Alternate tube strike color when alternating is enabled",
-        )
-        arc_color: Color = Field(
-            "#ffffff",
-            description="Sharp ignition arc / sputter highlight color",
         )
         flicker_mode: Literal[
             "ignition_sputter",
@@ -295,6 +287,8 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         self._hum_phase = 0.0
         self._e2_cont_env = 0.0
         self._energy_state = "normal"
+        self._gate_flash_scale = 1.0
+        self._breakdown_glow = 0.0
         self._last_tube = -1
         self._rng = random.Random()
         self._update_rgb()
@@ -312,11 +306,21 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         self._tube_alt_rgb = np.array(
             parse_color(self.config.tube_alt_color), dtype=np.float64
         )
-        self._arc_rgb = np.array(
-            parse_color(self.config.arc_color), dtype=np.float64
+        # Auto-derive arc highlight & warm cathode end-cap glow from palette colors
+        self._arc_rgb = np.clip(
+            self._tube_rgb * 0.45 + np.array([255.0, 255.0, 255.0]) * 0.55,
+            0.0,
+            255.0,
         )
-        self._cathode_rgb = np.array(
-            parse_color(self.config.cathode_color), dtype=np.float64
+        cathode_src = (
+            self._wave_rgb
+            if str(self.config.base_wave_mode) != "flat"
+            else self._tube_rgb
+        )
+        self._cathode_rgb = np.clip(
+            cathode_src * 0.72 + np.array([255.0, 165.0, 95.0]) * 0.28,
+            0.0,
+            255.0,
         )
         self._e2_rgb = np.array(
             parse_color(self.config.element_2_color), dtype=np.float64
@@ -398,13 +402,23 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         self._energy_state = cur_state
         is_drop = cur_state == "drop" and prev_state != "drop"
 
+        scale_fn = getattr(data, "gate_flash_scale", None)
+        self._gate_flash_scale = (
+            max(0.0, min(1.0, float(scale_fn()))) if callable(scale_fn) else 1.0
+        )
+        glow_fn = getattr(data, "breakdown_glow", None)
+        self._breakdown_glow = (
+            max(0.0, min(1.0, float(glow_fn()))) if callable(glow_fn) else 0.0
+        )
+
         # Sub-bass drives voltage sag / surge
         if low > max(0.18, prev_low_avg * 1.25):
             self._sag_env = min(1.0, max(self._sag_env, min(1.0, low * 1.15)))
 
         sens = max(0.2, float(self.config.sensitivity))
+        t1_src = str(self.config.trigger_source)
         hit = self._band_hit(
-            str(self.config.trigger_source),
+            t1_src,
             sens,
             low,
             low_mid,
@@ -420,6 +434,8 @@ class TubeFluorescentEffect(AudioReactiveEffect):
             vol_beat,
         )
         if cur_state == "breakdown" and not (hit and high > 0.35):
+            hit = False
+        if t1_src in ("beat", "bass") and self._gate_flash_scale < 0.25:
             hit = False
         if hit or is_drop:
             self._trigger_hit = True
@@ -447,6 +463,8 @@ class TubeFluorescentEffect(AudioReactiveEffect):
                     vol_beat,
                 )
                 if cur_state == "breakdown" and e2_src == "beat":
+                    e2_hit = False
+                if e2_src in ("beat", "bass") and self._gate_flash_scale < 0.25:
                     e2_hit = False
                 if e2_hit or is_drop:
                     self._e2_trigger_hit = True
@@ -698,11 +716,17 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         self._e2_phase += dt * float(self.config.element_2_speed) * 2.5
         self._hum_phase += dt * 3.2 * 2.0 * math.pi
 
-        decay_rate = float(self.config.decay) ** (dt * 24.0)
+        base_decay = float(self.config.decay)
+        eff_decay = (
+            base_decay ** (1.0 - 0.35 * self._breakdown_glow)
+            if self._breakdown_glow > 0.01
+            else base_decay
+        )
+        decay_rate = eff_decay ** (dt * 24.0)
         self._strike_env *= decay_rate
         self._strike_env[self._strike_env < 1e-3] = 0.0
 
-        arc_decay = (float(self.config.decay) * 0.72) ** (dt * 24.0)
+        arc_decay = (eff_decay * 0.72) ** (dt * 24.0)
         self._arc_env *= arc_decay
         self._arc_env[self._arc_env < 1e-3] = 0.0
 
@@ -718,8 +742,10 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         sides = max(1, self._sides)
         segs = max(1, self._segs)
 
-        # Rotate which tube has a dying ballast every few seconds
-        dying_amt = float(self.config.dying_ballast)
+        gate_scale = self._gate_flash_scale
+
+        # Rotate which tube has a dying ballast every few seconds (inhibited when Breakdown Gate closes)
+        dying_amt = float(self.config.dying_ballast) * gate_scale
         if dying_amt > 0.01 and now >= self._dying_next_swap:
             self._dying_tube = self._rng.randrange(n)
             self._dying_next_swap = now + self._rng.uniform(3.0, 7.5)
@@ -745,7 +771,7 @@ class TubeFluorescentEffect(AudioReactiveEffect):
                 c_idx = self._color_toggle if self.config.alt_tube_color else 0
                 self._color_toggle = 1 - self._color_toggle
 
-                dbl_chance = float(self.config.double_strike_chance)
+                dbl_chance = float(self.config.double_strike_chance) * gate_scale
                 shared_side = self._rng.randrange(sides)
                 shared_dbl = (
                     not is_drop
@@ -854,12 +880,16 @@ class TubeFluorescentEffect(AudioReactiveEffect):
                             (prog - norm_pos * 0.85) / 0.15, 0.0, 1.0
                         )
 
-        # Smooth sputter modulation on active ignition tubes (avoids harsh strobe chop)
+        # Smooth sputter modulation on active ignition tubes (calmed down when Breakdown Gate closes)
         sputter_gate = np.ones((n, 1, 1), dtype=np.float64)
-        for t in range(n):
-            if self._sputter_timer[t] > 0.0:
-                gate = 0.65 + 0.35 * math.sin(self._phase * 1.1 + t * 1.9)
-                sputter_gate[t, 0, 0] = gate
+        sputter_depth = 0.35 * gate_scale
+        if sputter_depth > 0.01:
+            for t in range(n):
+                if self._sputter_timer[t] > 0.0:
+                    gate = (1.0 - sputter_depth) + sputter_depth * math.sin(
+                        self._phase * 1.1 + t * 1.9
+                    )
+                    sputter_gate[t, 0, 0] = gate
 
         strike_w = np.clip(
             self._strike_env * plasma_mask * sputter_gate * sag_factor, 0.0, 1.0
