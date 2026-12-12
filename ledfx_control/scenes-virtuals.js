@@ -522,7 +522,8 @@ async function activateScene(id, deckId, opts){
     if(typeof restoreSceneCtl === 'function') await restoreSceneCtl(id, targetDeck);
     if(sceneActivateTokens[scopeKey] !== tok) return;
     const packActive = typeof activeGenrePackId !== 'undefined' && !!activeGenrePackId && hypeState?.packDriveEnergy;
-    if(typeof hypeState !== 'undefined' && (hypeState.hype !== 55 || packActive) && typeof applyHypeToDevices === 'function'){
+    const ambOffsetActive = hypeState?.scaleAmbience && Number(hypeState?.ambBaseline || 0) !== 0;
+    if(typeof hypeState !== 'undefined' && (hypeState.hype !== 55 || packActive || ambOffsetActive) && typeof applyHypeToDevices === 'function'){
       if(typeof syncHypeUI === 'function') syncHypeUI(true);
       await applyHypeToDevices(targetDeck);
       if(sceneActivateTokens[scopeKey] !== tok) return;

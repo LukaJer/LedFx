@@ -739,7 +739,7 @@ function buildSpeedPatch(effType, val, baseCfg){
   const has = k => Object.prototype.hasOwnProperty.call(props, k);
   const pick = (k, inv) => scaleFromBase(props[k], baseCfg?.[k], val, inv);
   const patch = {};
-  for(const k of ['step_period','scroll_time','pulse_period']){
+  for(const k of ['step_period','scroll_time','pulse_period','min_beat_gap']){
     if(has(k)){ const v = pick(k, true); if(v !== null) patch[k] = v; }
   }
   for(const k of [
@@ -769,7 +769,7 @@ function buildDecayPatch(effType, val, baseCfg){
   const has = k => Object.prototype.hasOwnProperty.call(props, k);
   const pick = (k, inv) => scaleFromBase(props[k], baseCfg?.[k], val, inv);
   const patch = {};
-  for(const k of ['decay','flash_2_decay','strobe_decay','strobe_decay_rate','kick_decay','snare_decay','bass_decay_rate','sparks_decay_rate']){
+  for(const k of ['decay','flash_2_decay','base_decay','strobe_decay','strobe_decay_rate','kick_decay','snare_decay','bass_decay_rate','sparks_decay_rate']){
     if(has(k)){ const v = pick(k, true); if(v !== null) patch[k] = v; }
   }
   return patch;
@@ -780,8 +780,117 @@ function buildElementsPatch(effType, val, baseCfg){
   const has = k => Object.prototype.hasOwnProperty.call(props, k);
   const pick = (k, inv) => scaleFromBase(props[k], baseCfg?.[k], val, inv);
   const patch = {};
+  if(effType === 'tube_beat_flash'){
+    const v = Math.max(0, Math.min(1, Number(val) || 0));
+    if(has('flash_count')){
+      const p = props.flash_count;
+      const min = typeof p.minimum === 'number' ? p.minimum : 1;
+      const max = typeof p.maximum === 'number' ? p.maximum : 6;
+      const base = Number.isFinite(Number(baseCfg?.flash_count)) ? Number(baseCfg.flash_count) : Number(p.default ?? 1);
+      const raw = v <= 0.5
+        ? base * (0.4 + 1.2 * v)
+        : base + ((v - 0.5) / 0.5) * Math.max(2.5, base * 2.0);
+      patch.flash_count = Math.max(min, Math.min(max, Math.round(raw)));
+    }
+    if(has('flash_2_count')){
+      const p = props.flash_2_count;
+      const min = typeof p.minimum === 'number' ? p.minimum : 1;
+      const max = typeof p.maximum === 'number' ? p.maximum : 8;
+      const base = Number.isFinite(Number(baseCfg?.flash_2_count)) ? Number(baseCfg.flash_2_count) : Number(p.default ?? 1);
+      const raw = v <= 0.5
+        ? base * (0.33 + 1.34 * v)
+        : base + ((v - 0.5) / 0.5) * Math.max(3, base * 1.4);
+      patch.flash_2_count = Math.max(min, Math.min(max, Math.round(raw)));
+    }
+    return patch;
+  }
   for(const k of ['flash_count','flash_2_count','bloom_count']){
     if(has(k)){ const v = pick(k, false); if(v !== null) patch[k] = Math.max(1, Math.round(v)); }
+  }
+  return patch;
+}
+
+function buildBeatSkipPatch(effType, energy, baseCfg, restore){
+  const props = effectsSchema[effType]?.schema?.properties || {};
+  const p = props.beat_skip;
+  if(!p || p.type !== 'integer') return {};
+  const min = typeof p.minimum === 'number' ? p.minimum : 1;
+  const max = typeof p.maximum === 'number' ? p.maximum : 4;
+  const baseSkip = Math.max(min, Math.min(max, Math.round(
+    Number.isFinite(Number(baseCfg?.beat_skip)) ? Number(baseCfg.beat_skip) : Number(p.default ?? 1)
+  )));
+  if(restore) return { beat_skip: baseSkip };
+  const e = Math.max(0, Math.min(1, Number(energy) || 0));
+  let skip = baseSkip;
+  if(e < 0.18) skip = Math.min(max, Math.max(3, baseSkip + 2));
+  else if(e < 0.38) skip = Math.min(max, baseSkip + 1);
+  else if(e >= 0.88) skip = min;
+  else if(e >= 0.72) skip = Math.max(min, Math.ceil(baseSkip / 2));
+  return { beat_skip: Math.max(min, Math.min(max, Math.round(skip))) };
+}
+
+function buildAmbiencePatch(effType, energy, baseCfg, opts, restore){
+  const props = effectsSchema[effType]?.schema?.properties || {};
+  const has = k => Object.prototype.hasOwnProperty.call(props, k);
+  const patch = {};
+  const e = Math.max(0, Math.min(1, Number(energy) || 0));
+  const baseline = Number.isFinite(Number(opts?.baseline)) ? Number(opts.baseline) : 0;
+  const chillLift = Number.isFinite(Number(opts?.chillLift)) ? Number(opts.chillLift) : 0.65;
+  const peakDarken = Number.isFinite(Number(opts?.peakDarken)) ? Number(opts.peakDarken) : 0.70;
+  const zeroThresh = Number.isFinite(Number(opts?.zeroThresh)) ? Number(opts.zeroThresh) : 0.30;
+
+  let ambKey = null;
+  if(effType !== 'tube_monolith_shadow'){
+    if(has('base_brightness')) ambKey = 'base_brightness';
+    else if(has('ember_brightness')) ambKey = 'ember_brightness';
+    else if(has('background_brightness')){
+      const bgCol = String(baseCfg?.background_color ?? props.background_color?.default ?? '').trim().toLowerCase();
+      if(bgCol && bgCol !== '#000000' && bgCol !== '#000' && bgCol !== 'black') ambKey = 'background_brightness';
+    }
+  }
+  if(ambKey){
+    const p = props[ambKey];
+    const min = typeof p.minimum === 'number' ? p.minimum : 0;
+    const max = typeof p.maximum === 'number' ? p.maximum : 1;
+    const baseVal = Number.isFinite(Number(baseCfg?.[ambKey])) ? Number(baseCfg[ambKey]) : Number(p.default ?? 0);
+    if(restore){
+      patch[ambKey] = Number(Math.max(min, Math.min(max, baseVal)).toFixed(4));
+    }else{
+      const groove = 0.55;
+      let target;
+      if(baseVal <= 0.01){
+        let wake = 0;
+        if(zeroThresh > 0 && e < zeroThresh){
+          const u = (zeroThresh - e) / zeroThresh;
+          wake = Math.pow(u, 1.35) * chillLift * 0.55;
+        }
+        target = wake + Math.max(0, baseline);
+      }else if(e < groove){
+        const chillT = (groove - e) / groove;
+        const lift = chillT * chillLift * Math.max(0.18, 0.72 - baseVal * 0.45);
+        target = baseVal + lift + baseline;
+      }else{
+        const peakT = (e - groove) / (1 - groove);
+        const darkMult = Math.max(0.05, 1 - peakT * peakDarken);
+        target = baseVal * darkMult + baseline;
+      }
+      patch[ambKey] = Number(Math.max(min, Math.min(max, target)).toFixed(4));
+    }
+  }
+
+  for(const fk of ['flash_brightness','flash_2_brightness']){
+    if(!has(fk)) continue;
+    const p = props[fk];
+    const min = typeof p.minimum === 'number' ? p.minimum : 0;
+    const max = typeof p.maximum === 'number' ? p.maximum : 1;
+    const baseVal = Number.isFinite(Number(baseCfg?.[fk])) ? Number(baseCfg[fk]) : Number(p.default ?? 1);
+    if(restore || e >= 0.55){
+      patch[fk] = Number(Math.max(min, Math.min(max, baseVal)).toFixed(4));
+    }else{
+      const chillT = (0.55 - e) / 0.55;
+      const mult = 1 - chillT * 0.58;
+      patch[fk] = Number(Math.max(min, Math.min(max, baseVal * mult)).toFixed(4));
+    }
   }
   return patch;
 }
@@ -948,6 +1057,38 @@ async function setElements(val, zoneOverride){
     if(!v?.effect?.type) continue;
     const baseCfg = ensureBaseCfgForVirtual(id, v);
     const patch = buildElementsPatch(v.effect.type, val, baseCfg);
+    if(!Object.keys(patch).length) continue;
+    jobs.push(
+      api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:patch})})
+        .then(()=>{ patchVirtualConfigCache(id, patch); })
+        .catch(()=>{})
+    );
+  }
+  await Promise.all(jobs);
+}
+async function setBeatSkip(energy, zoneOverride, restore){
+  const jobs = [];
+  for(const id of targets(zoneOverride)){
+    const v = virtualsCache[id];
+    if(!v?.effect?.type) continue;
+    const baseCfg = ensureBaseCfgForVirtual(id, v);
+    const patch = buildBeatSkipPatch(v.effect.type, energy, baseCfg, restore);
+    if(!Object.keys(patch).length) continue;
+    jobs.push(
+      api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:patch})})
+        .then(()=>{ patchVirtualConfigCache(id, patch); })
+        .catch(()=>{})
+    );
+  }
+  await Promise.all(jobs);
+}
+async function setAmbience(energy, opts, zoneOverride, restore){
+  const jobs = [];
+  for(const id of targets(zoneOverride)){
+    const v = virtualsCache[id];
+    if(!v?.effect?.type) continue;
+    const baseCfg = ensureBaseCfgForVirtual(id, v);
+    const patch = buildAmbiencePatch(v.effect.type, energy, baseCfg, opts, restore);
     if(!Object.keys(patch).length) continue;
     jobs.push(
       api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:patch})})
@@ -2651,14 +2792,37 @@ $('#labFromActiveBtn')?.addEventListener('click', () => {
 $('#labApply').addEventListener('click', () => applyPalette(buildLabPaletteObj(), false, undefined, { userClick: true }));
 function renderLabSavedPalettes(){
   const box = $('#labSavedPalettes'), cnt = $('#labPalCount');
-  if(cnt) cnt.textContent = `(${PALETTES.length})`;
+  const q = ($('#labSearch')?.value || '').trim().toLowerCase();
+  const clr = $('#labSearchClear');
+  if(clr) clr.hidden = !q;
+  const groups = getPaletteGroups();
+  const matchedGroups = [];
+  let matchedPalCount = 0;
+  for(const g of groups){
+    const groupMatches = !q || g.displayName.toLowerCase().includes(q);
+    const items = groupMatches
+      ? g.items
+      : g.items.filter(p => (p.name || '').toLowerCase().includes(q) || (p.variant_label || '').toLowerCase().includes(q));
+    if(items.length){
+      matchedGroups.push({ ...g, items });
+      matchedPalCount += items.length;
+    }
+  }
+  if(cnt) cnt.textContent = q ? `(${matchedPalCount} / ${PALETTES.length})` : `(${PALETTES.length})`;
   if(!box) return;
   if(!PALETTES.length){
     box.innerHTML = '<div class="empty">No palettes left. Create one below or click Restore Built-in Palettes.</div>';
     return;
   }
-  box.innerHTML = PALETTES.map((p, i) => {
-    const grpBadge = p.group ? `<span style="font-size:9px;color:var(--amber);opacity:.85">${escHtml(p.group)}${p.variant_label ? ' · ' + escHtml(p.variant_label) : ''}</span>` : '';
+  if(!matchedGroups.length){
+    box.innerHTML = `<div class="empty">No palettes matching "${escHtml(q)}".</div>`;
+    return;
+  }
+  const renderCard = (p, inGroupBox) => {
+    const i = PALETTES.indexOf(p);
+    const subLabel = (!inGroupBox && p.group)
+      ? `<span style="font-size:9px;color:var(--amber);opacity:.85">${escHtml(p.group)}</span>`
+      : '';
     return `
     <div class="swatch ${i===labSelectedIdx?'cur':''}" data-pick-pal="${i}" role="button" tabindex="0" style="display:flex;flex-direction:column;gap:5px">
       ${renderPaletteBarsHtml(p)}
@@ -2666,7 +2830,19 @@ function renderLabSavedPalettes(){
         <span class="name" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(p.name)}</span>
         <button type="button" class="btn" data-del-pal="${i}" style="padding:2px 7px;font-size:11px;color:var(--bad)" title="Delete ${escHtml(p.name)}">&times;</button>
       </div>
-      ${grpBadge}
+      ${subLabel}
+    </div>`;
+  };
+  box.innerHTML = matchedGroups.map(g => {
+    const isGrouped = g.items.length > 1 || !!g.items[0]?.group;
+    if(!isGrouped) return renderCard(g.items[0], false);
+    return `
+    <div class="lab-pal-group" style="--grp-n:${g.items.length}">
+      <div class="lab-pal-group-hdr">
+        <span>${escHtml(g.displayName)}</span>
+        <span class="lab-pal-group-cnt">${g.items.length} ${g.items.length === 1 ? 'variant' : 'variants'}</span>
+      </div>
+      <div class="lab-pal-group-items">${g.items.map(p => renderCard(p, true)).join('')}</div>
     </div>`;
   }).join('');
   box.querySelectorAll('[data-pick-pal]').forEach(sw => sw.addEventListener('click', e => {
@@ -2678,6 +2854,12 @@ function renderLabSavedPalettes(){
     deletePaletteAt(Number(b.dataset.delPal));
   }));
 }
+$('#labSearch')?.addEventListener('input', renderLabSavedPalettes);
+$('#labSearchClear')?.addEventListener('click', () => {
+  if($('#labSearch')) $('#labSearch').value = '';
+  renderLabSavedPalettes();
+  $('#labSearch')?.focus();
+});
 
 async function deletePaletteAt(idx){
   const p = PALETTES[idx];

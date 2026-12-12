@@ -2,7 +2,6 @@
 
 ## Next Up
 - [ ] **Better Scene Cards & Hover Preview** *(Low for cached snapshot thumbnails · Low–Medium for simulated JS mini-canvas · Medium–High for true backend-rendered preview)* — make scene cards visually distinct while staying minimalist, plus a floating mini-preview popover on hover without disturbing live LEDs
-- [ ] **Lower Energy brings in more ambient light (TBD / brainstorm)** *(Medium)* — inversely boost ambient/background brightness while lowering beat-pulse intensity as Master Energy moves toward Chill/low values
 
 ## Bugs & Quick Fixes
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
@@ -98,3 +97,4 @@
 - [x] **Bass / Beat Gate fix & rework** (`M37`, `M23`: `hybrid`/`energy`/`beat_timer` modes, steady-bass envelope tracking, switchable `Bass`/`Beat` Dampen buttons replacing ON/OFF toggle, and live spectrum-view gate indicator)
 - [x] **Unified 4-band audio split (Bass / Low-Mid / High-Mid / High)** (`MelbanksConfig.max_frequencies = (250, 1000, 3500, 15000)` unified with `AudioAnalysisSource` `low_mids_power()` / `high_mids_power()` + backwards-compatible `mids_power()`, `POWER_FUNCS_MAPPING`, all 8 tube effect band/trigger selectors, and 4 draggable color-coded zones in EQ & Spectrum)
 - [x] **Semantic 4-Band + Background Palettes, Diagonal-Split Alt Colors, Trigger-Driven Mapping & Palette Variants** (`ColorPalette` in `config.json` via `/api/palettes`, BG bar beneath 4 band blocks, optional per-band diagonal-split alt color with auto-contrasting fallback, trigger-driven `buildColorPatch()` with `beat → Low-Mid` & `Apply BG` toggle, grouped Palette Variants with re-click cycling, Variant Cycler mode, and upgraded Palette Lab)
+- [x] **Lower Energy → Ambient Light & Stronger `tube_beat_flash` Energy Scaling** (collapsible **Energy Options & BG Tuning** drawer in `#hypeSec` with `Speed`/`Sens`/`Decay`/`Bri`/`Elements`/`Beat Skip`/`Ambience` cards, live BG Baseline / Chill BG Lift / Peak BG Darken / Zero-BG Wakeup sliders, and Break/Drop/Cycler cards; inverse `base_brightness`/`ember_brightness`/`background_brightness` lift in Chill & darkening in Peak, soft Chill `flash_brightness`, `min_beat_gap` speed scaling without `decay` collision, `base_decay` scaling, stronger `tube_beat_flash` element scaling, and integer-safe `beat_skip` cadence scaling)

@@ -50,17 +50,92 @@
         </div>
       </div>
       <input type="range" id="hypeSlider" min="0" max="100" value="55">
-      <div class="hype-toggles">
-        <button type="button" class="tgl on" id="hypeSpdBtn" title="Scale effect speed with Master Energy">Speed</button>
-        <button type="button" class="tgl on" id="hypeSnsBtn" title="Scale audio sensitivity/reactivity with Master Energy">Sens</button>
-        <button type="button" class="tgl on" id="hypeDecBtn" title="Scale decay inversely with Master Energy (higher = snappier)">Decay</button>
-        <button type="button" class="tgl" id="hypeBriBtn" title="Include master brightness when dragging Master Energy">Bri</button>
-        <button type="button" class="tgl on" id="hypeElemBtn" title="Scale flash element count with Master Energy">Elements</button>
-        <span class="hype-sep"></span>
-        <button type="button" class="tgl" id="hypeFilterBtn" title="Filter Scene Cycler pool by current Energy tier (Chill / Groove / Peak)">Filter Cycler OFF</button>
-        <button type="button" class="tgl" id="cueDropBtn" title="Wait to switch clicked scene until next Drop (or Shift+click / right-click any scene anytime)">Cue on Drop OFF</button>
-        <button type="button" class="tgl" id="autoDropFlashBtn" title="Automatically fire a white accent flash on Drop">Drop Flash OFF</button>
-        <button type="button" class="tgl" id="autoEnergyTrigBtn" title="Automatically trigger mapped Break / Drop actions from audio energy detector (configure in Live Settings)">Auto Break/Drop OFF</button>
+      <div class="hype-opts-wrap">
+      <button type="button" class="hype-opts-bar" id="hypeOptsToggle" aria-expanded="false" title="Show or hide Master Energy options, scaling toggles, and BG tuning">
+        <span class="hype-opts-bar-left"><svg class="hype-opts-caret" id="hypeOptsCaret" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><strong>Energy Options &amp; BG Tuning</strong></span>
+        <span class="hype-opts-summary" id="hypeOptsSummary"></span>
+      </button>
+      <div class="hype-opts-drawer" id="hypeOptsDrawer" hidden>
+        <div class="hype-opts-sec">
+          <div class="hype-opts-sec-title">Energy Scaling</div>
+          <div class="hype-toggle-cards">
+            <button type="button" class="hype-tcard on" id="hypeSpdBtn">
+              <span class="hype-tcard-head"><strong>Speed</strong><span class="hype-card-state">ON</span></span>
+              <span class="hype-tcard-desc">Movement speed &amp; Beat Flash minimum hit gap</span>
+            </button>
+            <button type="button" class="hype-tcard on" id="hypeSnsBtn">
+              <span class="hype-tcard-head"><strong>Sensitivity</strong><span class="hype-card-state">ON</span></span>
+              <span class="hype-tcard-desc">Audio reactivity &amp; trigger gain</span>
+            </button>
+            <button type="button" class="hype-tcard on" id="hypeDecBtn">
+              <span class="hype-tcard-head"><strong>Decay</strong><span class="hype-card-state">ON</span></span>
+              <span class="hype-tcard-desc">Dreamier fade in Chill, snappier punch in Peak</span>
+            </button>
+            <button type="button" class="hype-tcard" id="hypeBriBtn">
+              <span class="hype-tcard-head"><strong>Brightness</strong><span class="hype-card-state">OFF</span></span>
+              <span class="hype-tcard-desc">Also scale overall master output brightness</span>
+            </button>
+            <button type="button" class="hype-tcard on" id="hypeElemBtn">
+              <span class="hype-tcard-head"><strong>Elements</strong><span class="hype-card-state">ON</span></span>
+              <span class="hype-tcard-desc">More flashed tubes, bars &amp; rings at high Energy</span>
+            </button>
+            <button type="button" class="hype-tcard on" id="hypeSkipBtn">
+              <span class="hype-tcard-head"><strong>Beat Skip</strong><span class="hype-card-state">ON</span></span>
+              <span class="hype-tcard-desc">Sparse bar hits in Chill, every kick at Peak</span>
+            </button>
+            <button type="button" class="hype-tcard on" id="hypeAmbBtn">
+              <span class="hype-tcard-head"><strong>Ambience</strong><span class="hype-card-state">ON</span></span>
+              <span class="hype-tcard-desc">Lift resting BG in Chill &amp; darken base at Peak</span>
+            </button>
+          </div>
+        </div>
+        <div class="hype-opts-sec">
+          <div class="hype-opts-sec-title">Ambience &amp; Background Tuning</div>
+          <div class="hype-opts-grid">
+            <label class="hype-opt-item" title="Quickly shift the resting background/ambient baseline up or down across active scenes">
+              <span class="hype-opt-head"><span>BG Baseline</span><strong id="hypeAmbBaseVal">0%</strong></span>
+              <input type="range" id="hypeAmbBaseSl" min="-50" max="80" step="2" value="0">
+            </label>
+            <label class="hype-opt-item" title="How strongly low Energy (Chill) boosts resting ambient/background light">
+              <span class="hype-opt-head"><span>Chill BG Lift</span><strong id="hypeAmbLiftVal">65%</strong></span>
+              <input type="range" id="hypeAmbLiftSl" min="0" max="100" step="5" value="65">
+            </label>
+            <label class="hype-opt-item" title="How strongly high Energy (Peak) darkens resting base light so flashes pop harder">
+              <span class="hype-opt-head"><span>Peak BG Darken</span><strong id="hypeAmbDarkVal">70%</strong></span>
+              <input type="range" id="hypeAmbDarkSl" min="0" max="100" step="5" value="70">
+            </label>
+            <label class="hype-opt-item" title="Energy threshold below which even 0%-background scenes gently wake up their ambient glow">
+              <span class="hype-opt-head"><span>Zero-BG Wakeup</span><strong id="hypeAmbZeroVal">&lt;30%</strong></span>
+              <input type="range" id="hypeAmbZeroSl" min="10" max="45" step="5" value="30">
+            </label>
+          </div>
+          <div class="hype-opts-foot">
+            <span class="hype-opts-readout" id="hypeAmbReadout">Ambience active · BG baseline 0%</span>
+            <button type="button" class="btn" id="hypeAmbResetBtn" style="padding:4px 9px;font-size:11px">Reset Tuning</button>
+          </div>
+        </div>
+        <div class="hype-opts-sec">
+          <div class="hype-opts-sec-title">Drop, Break &amp; Cycler Automation</div>
+          <div class="hype-toggle-cards hype-toggle-cards-auto">
+            <button type="button" class="hype-tcard" id="hypeFilterBtn">
+              <span class="hype-tcard-head"><strong>Filter Cycler</strong><span class="hype-card-state">OFF</span></span>
+              <span class="hype-tcard-desc">Filter Scene Cycler pool to match Chill / Groove / Peak</span>
+            </button>
+            <button type="button" class="hype-tcard" id="cueDropBtn">
+              <span class="hype-tcard-head"><strong>Cue on Drop</strong><span class="hype-card-state">OFF</span></span>
+              <span class="hype-tcard-desc">Hold clicked scenes in queue until you hit Drop</span>
+            </button>
+            <button type="button" class="hype-tcard" id="autoDropFlashBtn">
+              <span class="hype-tcard-head"><strong>Drop Flash</strong><span class="hype-card-state">OFF</span></span>
+              <span class="hype-tcard-desc">Fire a crisp white accent flash whenever Drop triggers</span>
+            </button>
+            <button type="button" class="hype-tcard" id="autoEnergyTrigBtn">
+              <span class="hype-tcard-head"><strong>Auto Break/Drop</strong><span class="hype-card-state">OFF</span></span>
+              <span class="hype-tcard-desc">Auto-fire mapped Break &amp; Drop scenes from live audio</span>
+            </button>
+          </div>
+        </div>
+      </div>
       </div>
       <div class="drop-queue-bar" id="dropQueueBar" hidden>
         <span class="drop-queue-swatch" id="dropQueueSwatch"></span>
@@ -387,9 +462,13 @@
 </div>
 <div id="pane-lab" class="pane" hidden>
   <div class="section">
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
-      <h2 style="margin:0">All Palettes <span class="fold-count" id="labPalCount"></span> <span style="text-transform:none;font-weight:400">— click a palette to edit</span></h2>
-      <button class="btn" id="labRestoreDefaultsBtn" title="Restore any deleted built-in palettes">Restore Built-in Palettes</button>
+    <div style="display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:14px">
+      <h2 style="margin:0;white-space:nowrap">All Palettes <span class="fold-count" id="labPalCount"></span> <span style="text-transform:none;font-weight:400">— click a palette to edit</span></h2>
+      <div style="position:relative;display:flex;align-items:center;flex:1;min-width:180px">
+        <input type="text" id="labSearch" placeholder="Search palettes or groups…" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:6px 28px 6px 10px;border-radius:8px;font-size:12px;width:100%;box-sizing:border-box">
+        <button type="button" id="labSearchClear" hidden title="Clear search" style="position:absolute;right:6px;background:none;border:0;color:var(--muted);cursor:pointer;font-size:14px;line-height:1;padding:2px 4px">&times;</button>
+      </div>
+      <button class="btn" id="labRestoreDefaultsBtn" title="Restore any deleted built-in palettes" style="white-space:nowrap">Restore Built-in Palettes</button>
     </div>
     <div class="palette" id="labSavedPalettes"></div>
   </div>

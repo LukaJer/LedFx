@@ -9,6 +9,12 @@ let hypeState = (() => {
     scaleDecay: true,
     scaleBri: false,
     scaleElements: true,
+    scaleBeatSkip: true,
+    scaleAmbience: true,
+    ambBaseline: 0,
+    ambChillLift: 65,
+    ambPeakDarken: 70,
+    ambZeroThresh: 30,
     breakLatch: false,
     filterCycler: false,
     cueOnDrop: false,
@@ -20,6 +26,10 @@ let hypeState = (() => {
     const raw = JSON.parse(localStorage.getItem(HYPE_STORAGE_KEY) || 'null');
     if(raw && typeof raw === 'object'){
       const h = Number(raw.hype);
+      const ab = Number(raw.ambBaseline);
+      const al = Number(raw.ambChillLift);
+      const ad = Number(raw.ambPeakDarken);
+      const az = Number(raw.ambZeroThresh);
       return {
         hype: Number.isFinite(h) ? Math.max(0, Math.min(100, Math.round(h))) : def.hype,
         scaleSpeed: raw.scaleSpeed !== undefined ? !!raw.scaleSpeed : def.scaleSpeed,
@@ -27,6 +37,12 @@ let hypeState = (() => {
         scaleDecay: raw.scaleDecay !== undefined ? !!raw.scaleDecay : def.scaleDecay,
         scaleBri: !!raw.scaleBri,
         scaleElements: raw.scaleElements !== undefined ? !!raw.scaleElements : def.scaleElements,
+        scaleBeatSkip: raw.scaleBeatSkip !== undefined ? !!raw.scaleBeatSkip : def.scaleBeatSkip,
+        scaleAmbience: raw.scaleAmbience !== undefined ? !!raw.scaleAmbience : def.scaleAmbience,
+        ambBaseline: Number.isFinite(ab) ? Math.max(-50, Math.min(80, Math.round(ab))) : def.ambBaseline,
+        ambChillLift: Number.isFinite(al) ? Math.max(0, Math.min(100, Math.round(al))) : def.ambChillLift,
+        ambPeakDarken: Number.isFinite(ad) ? Math.max(0, Math.min(100, Math.round(ad))) : def.ambPeakDarken,
+        ambZeroThresh: Number.isFinite(az) ? Math.max(10, Math.min(45, Math.round(az))) : def.ambZeroThresh,
         breakLatch: !!raw.breakLatch,
         filterCycler: !!raw.filterCycler,
         cueOnDrop: !!raw.cueOnDrop,
@@ -113,30 +129,97 @@ function getHypeMappedPcts(hype){
   };
 }
 
+function getAmbienceOpts(){
+  return {
+    baseline: (Number(hypeState.ambBaseline) || 0) / 100,
+    chillLift: (Number(hypeState.ambChillLift) ?? 65) / 100,
+    peakDarken: (Number(hypeState.ambPeakDarken) ?? 70) / 100,
+    zeroThresh: (Number(hypeState.ambZeroThresh) ?? 30) / 100,
+  };
+}
+
+function syncHypeAmbienceTuningUI(){
+  const base = Number(hypeState.ambBaseline) || 0;
+  const lift = Number(hypeState.ambChillLift) ?? 65;
+  const dark = Number(hypeState.ambPeakDarken) ?? 70;
+  const zero = Number(hypeState.ambZeroThresh) ?? 30;
+  if($('#hypeAmbBaseSl')) $('#hypeAmbBaseSl').value = base;
+  if($('#hypeAmbBaseVal')) $('#hypeAmbBaseVal').textContent = (base > 0 ? '+' : '') + base + '%';
+  if($('#hypeAmbLiftSl')) $('#hypeAmbLiftSl').value = lift;
+  if($('#hypeAmbLiftVal')) $('#hypeAmbLiftVal').textContent = lift + '%';
+  if($('#hypeAmbDarkSl')) $('#hypeAmbDarkSl').value = dark;
+  if($('#hypeAmbDarkVal')) $('#hypeAmbDarkVal').textContent = dark + '%';
+  if($('#hypeAmbZeroSl')) $('#hypeAmbZeroSl').value = zero;
+  if($('#hypeAmbZeroVal')) $('#hypeAmbZeroVal').textContent = '<' + zero + '%';
+  const ro = $('#hypeAmbReadout');
+  if(ro){
+    const e = (Number(hypeState.hype) || 0) / 100;
+    const parts = [];
+    if(hypeState.scaleAmbience){
+      if(e < zero / 100) parts.push('Zero-BG wakeup active');
+      else if(e < 0.55) parts.push('Chill ambient lift');
+      else if(e > 0.60) parts.push('Peak base darken');
+      else parts.push('Groove neutral base');
+      if(base !== 0) parts.push(`Baseline ${base > 0 ? '+' : ''}${base}%`);
+    }else{
+      parts.push('Ambience OFF');
+    }
+    if(hypeState.scaleBeatSkip){
+      const skipHint = e < 0.18 ? 'sparse (up to ÷4)' : (e < 0.38 ? 'relaxed (+1 skip)' : (e >= 0.88 ? 'every kick (÷1)' : (e >= 0.72 ? 'tighter (÷2)' : 'scene default')));
+      parts.push(`Beat Skip: ${skipHint}`);
+    }else{
+      parts.push('Beat Skip OFF');
+    }
+    ro.textContent = parts.join(' · ');
+  }
+}
+
+function setHypeCardState(sel, on){
+  const el = $(sel);
+  if(!el) return;
+  el.classList.toggle('on', !!on);
+  const st = el.querySelector('.hype-card-state');
+  if(st) st.textContent = on ? 'ON' : 'OFF';
+}
+
+function syncHypeOptionsSummary(){
+  const sum = $('#hypeOptsSummary');
+  if(!sum) return;
+  const chips = [];
+  if(hypeState.scaleSpeed) chips.push('<span class="hype-sum-chip">Speed</span>');
+  if(hypeState.scaleSens) chips.push('<span class="hype-sum-chip">Sens</span>');
+  if(hypeState.scaleDecay) chips.push('<span class="hype-sum-chip">Decay</span>');
+  if(hypeState.scaleBri) chips.push('<span class="hype-sum-chip">Bri</span>');
+  if(hypeState.scaleElements) chips.push('<span class="hype-sum-chip">Elements</span>');
+  if(hypeState.scaleBeatSkip) chips.push('<span class="hype-sum-chip">Beat Skip</span>');
+  if(hypeState.scaleAmbience) chips.push('<span class="hype-sum-chip">Ambience</span>');
+  const base = Number(hypeState.ambBaseline) || 0;
+  if(hypeState.scaleAmbience && base !== 0){
+    chips.push(`<span class="hype-sum-chip amb">BG ${base > 0 ? '+' : ''}${base}%</span>`);
+  }
+  if(hypeState.filterCycler) chips.push('<span class="hype-sum-chip auto">Filter Cycler</span>');
+  if(hypeState.cueOnDrop) chips.push('<span class="hype-sum-chip auto">Cue on Drop</span>');
+  if(hypeState.autoDropFlash) chips.push('<span class="hype-sum-chip auto">Drop Flash</span>');
+  if(hypeState.autoBreakdown || hypeState.autoDrop) chips.push('<span class="hype-sum-chip auto">Auto Break/Drop</span>');
+  sum.innerHTML = chips.length ? chips.join('') : '<span class="hype-sum-chip muted">No scaling active</span>';
+}
+
 function syncHypeTogglesUI(){
-  $('#hypeSpdBtn')?.classList.toggle('on', hypeState.scaleSpeed);
-  $('#hypeSnsBtn')?.classList.toggle('on', hypeState.scaleSens);
-  $('#hypeDecBtn')?.classList.toggle('on', hypeState.scaleDecay);
-  $('#hypeBriBtn')?.classList.toggle('on', hypeState.scaleBri);
-  $('#hypeElemBtn')?.classList.toggle('on', hypeState.scaleElements);
+  setHypeCardState('#hypeSpdBtn', hypeState.scaleSpeed);
+  setHypeCardState('#hypeSnsBtn', hypeState.scaleSens);
+  setHypeCardState('#hypeDecBtn', hypeState.scaleDecay);
+  setHypeCardState('#hypeBriBtn', hypeState.scaleBri);
+  setHypeCardState('#hypeElemBtn', hypeState.scaleElements);
+  setHypeCardState('#hypeSkipBtn', hypeState.scaleBeatSkip);
+  setHypeCardState('#hypeAmbBtn', hypeState.scaleAmbience);
   $('#energyBreakLatchBtn')?.classList.toggle('on', hypeState.breakLatch);
   $('#packDriveEnergyBtn')?.classList.toggle('on', hypeState.packDriveEnergy);
   $('#packDrivePalBtn')?.classList.toggle('on', hypeState.packDrivePalettes);
-  const filterBtn = $('#hypeFilterBtn');
-  if(filterBtn){
-    filterBtn.classList.toggle('on', hypeState.filterCycler);
-    filterBtn.textContent = 'Filter Cycler ' + (hypeState.filterCycler ? 'ON' : 'OFF');
-  }
-  const cueBtn = $('#cueDropBtn');
-  if(cueBtn){
-    cueBtn.classList.toggle('on', hypeState.cueOnDrop);
-    cueBtn.textContent = 'Cue on Drop ' + (hypeState.cueOnDrop ? 'ON' : 'OFF');
-  }
-  const flashBtn = $('#autoDropFlashBtn');
-  if(flashBtn){
-    flashBtn.classList.toggle('on', hypeState.autoDropFlash);
-    flashBtn.textContent = 'Drop Flash ' + (hypeState.autoDropFlash ? 'ON' : 'OFF');
-  }
+  setHypeCardState('#hypeFilterBtn', hypeState.filterCycler);
+  setHypeCardState('#cueDropBtn', hypeState.cueOnDrop);
+  setHypeCardState('#autoDropFlashBtn', hypeState.autoDropFlash);
+  syncHypeAmbienceTuningUI();
+  syncHypeOptionsSummary();
 }
 
 function getHypeTargetScopeLabel(){
@@ -242,6 +325,8 @@ async function applyHypeToDevices(zoneOverride){
   if(hypeState.scaleSens && typeof setSensitivity === 'function') tasks.push(setSensitivity(snsPct / 100, z, true));
   if(hypeState.scaleDecay && typeof setDecay === 'function') tasks.push(setDecay(decVal, z));
   if(hypeState.scaleElements && typeof setElements === 'function') tasks.push(setElements(elemVal, z));
+  if(hypeState.scaleBeatSkip && typeof setBeatSkip === 'function') tasks.push(setBeatSkip(hypeState.hype / 100, z));
+  if(hypeState.scaleAmbience && typeof setAmbience === 'function') tasks.push(setAmbience(hypeState.hype / 100, getAmbienceOpts(), z));
   if(tasks.length) await Promise.all(tasks);
 }
 
@@ -290,6 +375,61 @@ $('#hypeElemBtn')?.addEventListener('click', () => {
   hypeState.scaleElements = !hypeState.scaleElements;
   saveHypeState();
   syncHypeTogglesUI();
+});
+$('#hypeSkipBtn')?.addEventListener('click', () => {
+  hypeState.scaleBeatSkip = !hypeState.scaleBeatSkip;
+  saveHypeState();
+  syncHypeTogglesUI();
+  if(typeof setBeatSkip === 'function'){
+    setBeatSkip(hypeState.hype / 100, undefined, !hypeState.scaleBeatSkip);
+  }
+});
+$('#hypeAmbBtn')?.addEventListener('click', () => {
+  hypeState.scaleAmbience = !hypeState.scaleAmbience;
+  saveHypeState();
+  syncHypeTogglesUI();
+  if(typeof setAmbience === 'function'){
+    setAmbience(hypeState.hype / 100, getAmbienceOpts(), undefined, !hypeState.scaleAmbience);
+  }
+});
+$('#hypeOptsToggle')?.addEventListener('click', () => {
+  const drawer = $('#hypeOptsDrawer');
+  const btn = $('#hypeOptsToggle');
+  if(!drawer || !btn) return;
+  const open = drawer.hidden;
+  drawer.hidden = !open;
+  btn.classList.toggle('on', open);
+  btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if(open) syncHypeAmbienceTuningUI();
+});
+function bindHypeAmbSlider(id, key, min, max){
+  $(id)?.addEventListener('input', e => {
+    const v = Math.max(min, Math.min(max, Math.round(Number(e.target.value) || 0)));
+    hypeState[key] = v;
+    saveHypeState();
+    syncHypeAmbienceTuningUI();
+    syncHypeOptionsSummary();
+    if(hypeState.scaleAmbience && typeof setAmbience === 'function'){
+      clearTimeout(hypeApplyTimer);
+      hypeApplyTimer = setTimeout(() => setAmbience(hypeState.hype / 100, getAmbienceOpts()), 90);
+    }
+  });
+}
+bindHypeAmbSlider('#hypeAmbBaseSl', 'ambBaseline', -50, 80);
+bindHypeAmbSlider('#hypeAmbLiftSl', 'ambChillLift', 0, 100);
+bindHypeAmbSlider('#hypeAmbDarkSl', 'ambPeakDarken', 0, 100);
+bindHypeAmbSlider('#hypeAmbZeroSl', 'ambZeroThresh', 10, 45);
+$('#hypeAmbResetBtn')?.addEventListener('click', () => {
+  hypeState.ambBaseline = 0;
+  hypeState.ambChillLift = 65;
+  hypeState.ambPeakDarken = 70;
+  hypeState.ambZeroThresh = 30;
+  saveHypeState();
+  syncHypeAmbienceTuningUI();
+  if(hypeState.scaleAmbience && typeof setAmbience === 'function'){
+    setAmbience(hypeState.hype / 100, getAmbienceOpts());
+  }
+  toast('Ambience tuning reset');
 });
 $('#energyBreakLatchBtn')?.addEventListener('pointerdown', e => {
   e.preventDefault();
@@ -913,9 +1053,9 @@ function syncAutoEnergyUI(){
   const anyAuto = !!(hypeState.autoBreakdown || hypeState.autoDrop);
   const topBtn = $('#autoEnergyTrigBtn');
   if(topBtn){
-    topBtn.classList.toggle('on', anyAuto);
-    topBtn.textContent = anyAuto ? 'Auto Break/Drop ON' : 'Auto Break/Drop OFF';
+    setHypeCardState('#autoEnergyTrigBtn', anyAuto);
   }
+  syncHypeOptionsSummary();
   const abBtn = $('#liveAutoBreakBtn');
   if(abBtn){
     abBtn.classList.toggle('on', !!hypeState.autoBreakdown);
