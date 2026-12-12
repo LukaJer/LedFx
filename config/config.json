@@ -17905,7 +17905,7 @@
             },
             "effect": {
                 "config": {
-                    "accent_amount": 1.64,
+                    "accent_amount": 1.94,
                     "accent_color": "#00ffff",
                     "background_brightness": 1.0,
                     "background_color": "#000000",
@@ -17928,7 +17928,7 @@
                     "shadow_decay": 0.5187,
                     "shadow_depth": 0.96,
                     "shadow_width": 1.8,
-                    "spark_2_amount": 1.64,
+                    "spark_2_amount": 1.92,
                     "spark_2_brightness": 1.0,
                     "spark_2_color": "#00ffff",
                     "spark_2_decay": 0.5743,
@@ -18415,7 +18415,7 @@
                 },
                 "tube_monolith_shadow": {
                     "config": {
-                        "accent_amount": 1.64,
+                        "accent_amount": 1.94,
                         "accent_color": "#00ffff",
                         "background_brightness": 1.0,
                         "background_color": "#000000",
@@ -18438,7 +18438,7 @@
                         "shadow_decay": 0.5187,
                         "shadow_depth": 0.96,
                         "shadow_width": 1.8,
-                        "spark_2_amount": 1.64,
+                        "spark_2_amount": 1.92,
                         "spark_2_brightness": 1.0,
                         "spark_2_color": "#00ffff",
                         "spark_2_decay": 0.5743,
