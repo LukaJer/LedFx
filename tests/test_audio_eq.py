@@ -222,12 +222,10 @@ def test_groove_breakdown_gate_bass_share_and_flash_scale():
     full_mel[0 : idx[0]] = 0.05
     full_mel[idx[0] : idx[3]] = 0.70
     src._energy_last_ts = t
-    for _ in range(35):
+    for _ in range(45):
         t += 0.1
         src._update_energy_envelope(now=t)
     assert src.bass_share() < 0.20
-    # Simulate elapsed time past beat_gate_delay on real monotonic clock
-    src._low_bass_since = time.monotonic() - 3.0
     assert src.bass_gate_active() is True
 
     # Smooth flash scale ramps down when gated
@@ -244,5 +242,20 @@ def test_groove_breakdown_gate_bass_share_and_flash_scale():
         src._update_energy_envelope(now=t)
     assert src.bass_share() >= 0.40
     assert src.bass_gate_active() is False
+
+    # 5) Borderline rhythmic track: bass_share dips below gate_thresh*0.6 between
+    #    kicks and rises on kicks -> Gate Delay must prevent beat-synced jitter!
+    for step in range(40):  # 4.0 seconds (8 beats at 120 BPM)
+        t += 0.1
+        on_kick = (step % 5) == 0
+        if on_kick:
+            src._last_beat_ts = t
+            full_mel[0 : idx[0]] = 0.25
+            full_mel[idx[0] : idx[3]] = 0.55
+        else:
+            full_mel[0 : idx[0]] = 0.08
+            full_mel[idx[0] : idx[3]] = 0.70
+        src._update_energy_envelope(now=t)
+        assert src.bass_gate_active() is False
 
 

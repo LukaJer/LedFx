@@ -626,9 +626,79 @@ let sceneTriggerMap = (() => {
   }catch(e){}
   return {};
 })();
-function saveSceneTriggerMap(){
+function saveSceneTriggerMap(skipServer){
   try{ localStorage.setItem(SCENE_TRIG_KEY, JSON.stringify(sceneTriggerMap)); }catch(e){}
+  if(!skipServer && typeof queueSaveLiveSettings === 'function'){
+    queueSaveLiveSettings({ sceneTriggers: sceneTriggerMap });
+  }
 }
+
+let _liveSettingsSaveT = null;
+let _liveSettingsPending = {};
+function queueSaveLiveSettings(patch){
+  if(!patch || typeof patch !== 'object') return;
+  Object.assign(_liveSettingsPending, patch);
+  clearTimeout(_liveSettingsSaveT);
+  _liveSettingsSaveT = setTimeout(async () => {
+    const body = _liveSettingsPending;
+    _liveSettingsPending = {};
+    if(!Object.keys(body).length) return;
+    try{
+      await api('/live_settings', { method: 'PUT', body: JSON.stringify(body) });
+    }catch(e){
+      if(typeof logCall === 'function') logCall('saveLiveSettings: ' + e.message, 'PUT', 'err', 0);
+    }
+  }, 250);
+}
+window.queueSaveLiveSettings = queueSaveLiveSettings;
+
+async function loadLiveSettings(){
+  try{
+    const res = await api('/live_settings');
+    const srv = res?.live_settings;
+    if(!srv || typeof srv !== 'object') return;
+    // One-time migration from legacy browser localStorage if server config is still at defaults
+    const migKey = 'ledfx_live_settings_migrated_v1';
+    if(localStorage.getItem(migKey) !== '1'){
+      const hasSrvTriggers = srv.sceneTriggers && Object.keys(srv.sceneTriggers).length > 0;
+      const hasLocalTriggers = sceneTriggerMap && Object.keys(sceneTriggerMap).length > 0;
+      const localDmx = typeof window.getLiveDmxSettings === 'function' ? window.getLiveDmxSettings() : null;
+      const hasLegacyDmx = !!localStorage.getItem('ledfx_live_dmx_settings');
+      if(!hasSrvTriggers && (hasLocalTriggers || hasLegacyDmx)){
+        const migPatch = {
+          ...(localDmx || {}),
+          autoBreak: !!hypeState.autoBreakdown,
+          autoDrop: !!hypeState.autoDrop,
+          packDriveEnergy: hypeState.packDriveEnergy !== false,
+          packDrivePalettes: hypeState.packDrivePalettes !== false,
+          sceneTriggers: sceneTriggerMap || {},
+        };
+        await api('/live_settings', { method: 'PUT', body: JSON.stringify(migPatch) });
+        localStorage.setItem(migKey, '1');
+        return;
+      }
+      localStorage.setItem(migKey, '1');
+    }
+    if(typeof window.applyLiveDmxSettings === 'function'){
+      window.applyLiveDmxSettings(srv);
+    }
+    if(srv.sceneTriggers && typeof srv.sceneTriggers === 'object'){
+      sceneTriggerMap = JSON.parse(JSON.stringify(srv.sceneTriggers));
+      saveSceneTriggerMap(true);
+    }
+    if(typeof srv.autoBreak === 'boolean') hypeState.autoBreakdown = srv.autoBreak;
+    if(typeof srv.autoDrop === 'boolean') hypeState.autoDrop = srv.autoDrop;
+    if(typeof srv.packDriveEnergy === 'boolean') hypeState.packDriveEnergy = srv.packDriveEnergy;
+    if(typeof srv.packDrivePalettes === 'boolean') hypeState.packDrivePalettes = srv.packDrivePalettes;
+    saveHypeState();
+    syncAutoEnergyUI();
+    syncHypeTogglesUI();
+    renderLiveSceneTriggerSelects();
+  }catch(e){
+    if(typeof logCall === 'function') logCall('loadLiveSettings: ' + e.message, 'GET', 'err', 0);
+  }
+}
+window.loadLiveSettings = loadLiveSettings;
 function getSceneTriggerEntry(zoneId){
   const key = zoneId || '__all__';
   return sceneTriggerMap[key] || sceneTriggerMap['__all__'] || { breakScene: '', dropScene: '', hitScene: '' };
@@ -1163,11 +1233,13 @@ $('#liveAutoBreakBtn')?.addEventListener('click', () => {
   hypeState.autoBreakdown = !hypeState.autoBreakdown;
   if(!hypeState.autoBreakdown && autoBreakEngaged && breakActive) endBreak();
   saveHypeState();
+  queueSaveLiveSettings({ autoBreak: !!hypeState.autoBreakdown });
   syncAutoEnergyUI();
 });
 $('#liveAutoDropBtn')?.addEventListener('click', () => {
   hypeState.autoDrop = !hypeState.autoDrop;
   saveHypeState();
+  queueSaveLiveSettings({ autoDrop: !!hypeState.autoDrop });
   syncAutoEnergyUI();
 });
 $('#autoEnergyTrigBtn')?.addEventListener('click', () => {
@@ -1176,6 +1248,7 @@ $('#autoEnergyTrigBtn')?.addEventListener('click', () => {
   hypeState.autoDrop = next;
   if(!next && autoBreakEngaged && breakActive) endBreak();
   saveHypeState();
+  queueSaveLiveSettings({ autoBreak: next, autoDrop: next });
   syncAutoEnergyUI();
   toast(next ? 'Auto Breakdown & Drop ON' : 'Auto Breakdown & Drop OFF');
 });
@@ -1409,24 +1482,38 @@ function renderLivePackEditor(){
 
   const palGrid = $('#livePackPalGrid');
   const palList = typeof PALETTES !== 'undefined' ? PALETTES : [];
+  const palGroups = typeof getPaletteGroups === 'function'
+    ? getPaletteGroups()
+    : palList.map(p => ({ key: p.name, displayName: p.name, items: [p] }));
   const palCountEl = $('#livePackPalCount');
-  if(palCountEl) palCountEl.textContent = `(${packDraft.palettes.size} / ${palList.length})`;
+  const countSelectedGroups = () => palGroups.filter(g => g.items.some(p => packDraft.palettes.has(p.name))).length;
+  if(palCountEl) palCountEl.textContent = `(${countSelectedGroups()} / ${palGroups.length})`;
   if(palGrid){
-    palGrid.innerHTML = palList.map(p => {
-      const on = packDraft.palettes.has(p.name);
-      return `<button type="button" class="pack-pal-chip ${on ? 'on' : ''}" data-pack-pal="${escHtml(p.name)}">
-        <span class="pack-pal-strip">${(p.colors || []).map(c => `<span style="background:${c}"></span>`).join('')}</span>
-        <span>${escHtml(p.name)}</span>
+    palGrid.innerHTML = palGroups.map((g, gi) => {
+      const on = g.items.some(p => packDraft.palettes.has(p.name));
+      const rep = g.items[0] || {};
+      const isGrp = g.items.length > 1;
+      const tip = isGrp
+        ? `${g.displayName} (${g.items.length} variants: ${g.items.map(p => p.variant_label || p.name).join(', ')})`
+        : g.displayName;
+      const badge = isGrp ? `<span style="opacity:.65;font-size:10px;margin-left:2px">&times;${g.items.length}</span>` : '';
+      return `<button type="button" class="pack-pal-chip ${on ? 'on' : ''}" data-pack-grp="${gi}" title="${escHtml(tip)}">
+        <span class="pack-pal-strip">${(rep.colors || []).map(c => `<span style="background:${c}"></span>`).join('')}</span>
+        <span>${escHtml(g.displayName)}${badge}</span>
       </button>`;
     }).join('');
-    palGrid.querySelectorAll('[data-pack-pal]').forEach(btn => {
+    palGrid.querySelectorAll('[data-pack-grp]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const pn = btn.dataset.packPal;
-        if(!pn || !packDraft) return;
-        if(packDraft.palettes.has(pn)) packDraft.palettes.delete(pn);
-        else packDraft.palettes.add(pn);
-        btn.classList.toggle('on', packDraft.palettes.has(pn));
-        if(palCountEl) palCountEl.textContent = `(${packDraft.palettes.size} / ${palList.length})`;
+        const g = palGroups[Number(btn.dataset.packGrp)];
+        if(!g || !packDraft) return;
+        const wasOn = g.items.some(p => packDraft.palettes.has(p.name));
+        if(wasOn){
+          g.items.forEach(p => packDraft.palettes.delete(p.name));
+        }else{
+          g.items.forEach(p => packDraft.palettes.add(p.name));
+        }
+        btn.classList.toggle('on', !wasOn);
+        if(palCountEl) palCountEl.textContent = `(${countSelectedGroups()} / ${palGroups.length})`;
       });
     });
   }
@@ -1490,6 +1577,7 @@ window.loadGenrePacks = loadGenrePacks;
 $('#packDriveEnergyBtn')?.addEventListener('click', () => {
   hypeState.packDriveEnergy = !hypeState.packDriveEnergy;
   saveHypeState();
+  queueSaveLiveSettings({ packDriveEnergy: !!hypeState.packDriveEnergy });
   syncHypeUI(true);
   applyHypeToDevices();
   toast(`Pack Energy Range ${hypeState.packDriveEnergy ? 'ON' : 'OFF'}`);
@@ -1497,6 +1585,7 @@ $('#packDriveEnergyBtn')?.addEventListener('click', () => {
 $('#packDrivePalBtn')?.addEventListener('click', () => {
   hypeState.packDrivePalettes = !hypeState.packDrivePalettes;
   saveHypeState();
+  queueSaveLiveSettings({ packDrivePalettes: !!hypeState.packDrivePalettes });
   syncHypeTogglesUI();
   if(hypeState.packDrivePalettes && activeGenrePackId){
     applyPackPalettePool(activeGenrePackId);
@@ -1626,7 +1715,11 @@ async function resetEnergyBaseline(){
     lastDropActive = false;
     lastDropHandledAt = 0;
     handleEnergyTelemetry({ energyState: 'normal', dropNow: false, bassRatio: 1.0 });
-    if(typeof toast === 'function') toast('Energy baseline reset');
+    if(typeof bassShare !== 'undefined') bassShare = 0.5;
+    if(typeof gateFlashScale !== 'undefined') gateFlashScale = 1.0;
+    if(typeof updateBassGateBadge === 'function') updateBassGateBadge(false);
+    if(typeof updateGateAndBeatMeters === 'function') updateGateAndBeatMeters();
+    if(typeof toast === 'function') toast('Gate & energy baseline reset');
   }catch(e){
     if(typeof toast === 'function') toast('Energy reset failed: ' + e.message, true);
   }
@@ -1634,6 +1727,7 @@ async function resetEnergyBaseline(){
 
 $('#resetEnergyBtn')?.addEventListener('click', resetEnergyBaseline);
 $('#eqResetEnergyBtn')?.addEventListener('click', resetEnergyBaseline);
+$('#gateResetBtn')?.addEventListener('click', resetEnergyBaseline);
 
 syncHypeUI(false);
 syncDropQueueUI();

@@ -883,7 +883,7 @@
   window.addEventListener('pointerup', releaseHolds);
   window.addEventListener('pointercancel', releaseHolds);
 
-  // Live Settings (Smoke Auto-Puff & DMX Strobe) persisted in localStorage
+  // Live Settings (Smoke Auto-Puff & DMX Strobe) — synced with config.json via /api/live_settings
   const LIVE_SETTINGS_KEY = 'ledfx_live_dmx_settings';
   let liveSettings = { smokeInterval: 90, smokeDuration: 3, smokePower: 100, strobeDmx: true, strobeTubes: false, strobeRate: 220, strobeDimmer: 100 };
   try{
@@ -893,9 +893,33 @@
       liveSettings = Object.assign(liveSettings, saved);
     }
   }catch(_){}
-  function saveLiveSettings(){
+  function saveLiveSettings(skipServer){
     try{ localStorage.setItem(LIVE_SETTINGS_KEY, JSON.stringify(liveSettings)); }catch(_){}
+    if(!skipServer && typeof window.queueSaveLiveSettings === 'function'){
+      window.queueSaveLiveSettings({
+        smokeInterval: liveSettings.smokeInterval,
+        smokeDuration: liveSettings.smokeDuration,
+        smokePower: liveSettings.smokePower,
+        strobeDmx: liveSettings.strobeDmx !== false,
+        strobeTubes: !!liveSettings.strobeTubes,
+        strobeRate: liveSettings.strobeRate,
+        strobeDimmer: liveSettings.strobeDimmer,
+      });
+    }
   }
+  window.getLiveDmxSettings = () => ({ ...liveSettings });
+  window.applyLiveDmxSettings = s => {
+    if(!s || typeof s !== 'object') return;
+    if(s.smokeInterval !== undefined) liveSettings.smokeInterval = Number(s.smokeInterval);
+    if(s.smokeDuration !== undefined) liveSettings.smokeDuration = Number(s.smokeDuration);
+    if(s.smokePower !== undefined) liveSettings.smokePower = Number(s.smokePower);
+    if(s.strobeDmx !== undefined) liveSettings.strobeDmx = !!s.strobeDmx;
+    if(s.strobeTubes !== undefined) liveSettings.strobeTubes = !!s.strobeTubes;
+    if(s.strobeRate !== undefined) liveSettings.strobeRate = Number(s.strobeRate);
+    if(s.strobeDimmer !== undefined) liveSettings.strobeDimmer = Number(s.strobeDimmer);
+    saveLiveSettings(true);
+    syncLiveSettingsUI();
+  };
   function syncLiveSettingsUI(){
     if($('#liveSmokeInterval')) $('#liveSmokeInterval').value = String(liveSettings.smokeInterval);
     if($('#liveSmokeIntervalVal')) $('#liveSmokeIntervalVal').textContent = `${liveSettings.smokeInterval}s`;

@@ -295,7 +295,7 @@ function extractLivePaletteForZone(zoneId){
   const keyOrder = [
     'color_lows','lows_color','color_low','low_band','edge_color','sub_color','cathode_color',
     'tide_color','ripple_color','halo_color','filament_color','tube_color','color_mids','mids_color','color_mid','mid_band','flash_alt_color',
-    'flash_2_color','halo_mid_color','ripple_alt_color','snare_color','hat_color','spark_color',
+    'flash_2_color','halo_mid_color','ripple_alt_color','snare_color','hat_color','spark_color','spark_2_color',
     'flash_color','accent_color','bloom_color','shimmer_color','color_high','high_color','high_band','color_peak','peak_color','color_max','center_color','kick_color','color'
   ];
   for(const id of runIds){
@@ -545,13 +545,13 @@ function buildColorPatch(effType, effConfig, colors, opts){
     if(applyBg) patch.base_color = cBg;
     patch.color = pickBandColor(pal, band, roleMap);
   }else if(effType === 'tube_monolith_shadow'){
-    patch.base_color = cLowMid;
+    if(applyBg) patch.base_color = cBg;
     patch.accent_color = pickBandColor(pal, effConfig?.spark_trigger || 'highs', roleMap);
     if(effConfig?.spark_2_enabled){
       patch.spark_2_color = pickBandColor(pal, effConfig?.spark_2_trigger || 'high_mids', roleMap);
     }
-    if(applyBg && effConfig?.shadow_color && String(effConfig.shadow_color).toLowerCase() !== '#000000'){
-      patch.shadow_color = cBg;
+    if(effConfig?.shadow_color && String(effConfig.shadow_color).toLowerCase() !== '#000000'){
+      patch.shadow_color = pickBandColor(pal, effConfig?.carve_trigger || 'lows', roleMap);
     }
   }
   return patch;
@@ -1865,7 +1865,7 @@ function connectWS(){
     if(wsWasDropped){
       wsWasDropped=false;
       loadSchema()
-        .then(() => Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null]))
+        .then(() => Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null, typeof loadLiveSettings === 'function' ? loadLiveSettings() : null]))
         .then(()=>{ if(typeof refreshSceneDesignerIfVisible === 'function') refreshSceneDesignerIfVisible(); })
         .catch(()=>{});
     }

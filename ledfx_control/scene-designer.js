@@ -1626,6 +1626,44 @@ $('#sdAllScenesChk')?.addEventListener('change', () => {
 });
 $('#sdShowAllVirtChk')?.addEventListener('change', renderDesignerVirtChips);
 
+let _sdNotesSaveT = null;
+async function autoSaveDesignerNotes(targetSceneId, text){
+  const sid = targetSceneId || sdSceneId;
+  if(!sid || !scenesCache[sid]) return;
+  const sc = scenesCache[sid];
+  const notes = String(text !== undefined ? text : ($('#sdNotesIn')?.value || '')).trim();
+  if((sc.scene_notes || '').trim() === notes) return;
+  const payload = {
+    id: sid,
+    name: sc.name || sid,
+    scene_tags: sc.scene_tags || '',
+    scene_notes: notes,
+    virtuals: sc.virtuals || {},
+  };
+  if(sc.scene_group !== undefined) payload.scene_group = sc.scene_group;
+  if(sc.variant_label !== undefined) payload.variant_label = sc.variant_label;
+  try{
+    await api('/scenes', { method: 'POST', body: JSON.stringify(payload) });
+    sc.scene_notes = notes;
+    setLocalSceneNotes(sid, notes);
+  }catch(e){
+    toast('Note save failed: ' + e.message, true);
+  }
+}
+
+async function migrateLocalSceneNotesToConfig(){
+  if(localStorage.getItem('ledfx_scene_notes_migrated_v1') === '1') return;
+  const entries = Object.entries(localSceneNotes || {}).filter(([sid, txt]) => {
+    const sc = scenesCache?.[sid];
+    return sc && typeof txt === 'string' && txt.trim() && !(sc.scene_notes || '').trim();
+  });
+  for(const [sid, txt] of entries){
+    await autoSaveDesignerNotes(sid, txt);
+  }
+  try{ localStorage.setItem('ledfx_scene_notes_migrated_v1', '1'); }catch(e){}
+}
+window.migrateLocalSceneNotesToConfig = migrateLocalSceneNotesToConfig;
+
 (() => {
   const box = $('#sdNotesBox');
   if(box){
@@ -1637,8 +1675,12 @@ $('#sdShowAllVirtChk')?.addEventListener('change', renderDesignerVirtChips);
   $('#sdNotesIn')?.addEventListener('input', e => {
     updateDesignerNotesPreview();
     if(sdSceneId){
-      setLocalSceneNotes(sdSceneId, e.target.value);
+      const sid = sdSceneId;
+      const val = e.target.value;
+      setLocalSceneNotes(sid, val);
       renderDesignerSceneList();
+      clearTimeout(_sdNotesSaveT);
+      _sdNotesSaveT = setTimeout(() => autoSaveDesignerNotes(sid, val), 500);
     }
   });
 })();

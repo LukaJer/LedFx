@@ -1331,6 +1331,8 @@ class AudioAnalysisSource(AudioInputSource):
         self._gate_scale_last_ts: float = time.monotonic()
         self._last_beat_ts: float = 0.0
         self._low_bass_since: float = 0.0
+        self._gate_is_open: bool = True
+        self._gate_want_close_since: float = 0.0
         self._breakdown_hold = False
 
     def _get_energy_lock(self) -> contextlib.AbstractContextManager[object]:
@@ -1678,6 +1680,8 @@ class AudioAnalysisSource(AudioInputSource):
                 self._last_beat_ts = time.monotonic()
                 if real_drop_hit and bass_share >= gate_thresh:
                     self._low_bass_since = 0.0
+                    self._gate_is_open = True
+                    self._gate_want_close_since = 0.0
             self.beat_prev_time = time_now
             return not (
                 was_gated
@@ -1757,12 +1761,13 @@ class AudioAnalysisSource(AudioInputSource):
                 self._bass_ratio = min(
                     4.0, max(0.0, self._energy_short / max(1e-4, self._energy_long))
                 )
+                self._update_gate_state_locked(cur_now)
                 return
 
             self._quiet_since = 0.0
-            # Fast attack (0.30s) so drops snap open; smooth decay (1.0s) so
-            # gaps between individual kicks never false-trigger the gate.
-            share_tau = 0.30 if raw_share > self._bass_share else 1.0
+            # Fast attack (0.30s) so drops snap open; smooth decay (1.6s) so
+            # gaps between individual kicks stay steady instead of pumping.
+            share_tau = 0.30 if raw_share > self._bass_share else 1.6
             alpha_share = 1.0 - math.exp(-dt / share_tau)
             self._bass_share += alpha_share * (raw_share - self._bass_share)
 
@@ -1823,6 +1828,97 @@ class AudioAnalysisSource(AudioInputSource):
                     self._energy_state = "normal"
                     self._breakdown_hold = False
 
+            self._update_gate_state_locked(cur_now)
+
+    def _update_gate_state_locked(self, cur_now: float) -> None:
+        """Update stateful Groove/Breakdown Gate with hysteresis and full Gate Delay hold.
+
+        Must be called while holding `self._get_energy_lock()`.
+        """
+        gate_delay = float(getattr(self._config, "beat_gate_delay", 5.0))
+        gate_thresh = float(getattr(self._config, "beat_gate_threshold", 0.35))
+        mode = str(getattr(self._config, "beat_gate_mode", "hybrid"))
+        quiet_hold = min(1.5, max(0.3, gate_delay)) if gate_delay > 0.0 else 0.3
+        reopen_thresh = min(0.95, gate_thresh + 0.05)
+
+        if self._quiet_since > 0.0 and (cur_now - self._quiet_since) >= quiet_hold:
+            self._gate_is_open = False
+            self._gate_want_close_since = 0.0
+            return
+
+        beat_recent = (
+            self._last_beat_ts > 0.0
+            and (cur_now - self._last_beat_ts) <= max(1.5, gate_delay)
+        )
+        ratio_collapsed = (
+            self._energy_long >= 0.005 and self._bass_ratio < 0.35
+        )
+        in_breakdown = self._energy_state == "breakdown"
+
+        if mode == "beat_timer":
+            keep_open = (
+                beat_recent
+                if gate_delay > 0.0
+                else (self._bass_share >= gate_thresh)
+            )
+            can_reopen = (
+                (
+                    self._last_beat_ts > 0.0
+                    and (cur_now - self._last_beat_ts) <= 1.0
+                )
+                if gate_delay > 0.0
+                else (self._bass_share >= reopen_thresh)
+            )
+        elif mode == "energy":
+            keep_open = (
+                not in_breakdown
+                and not ratio_collapsed
+                and self._bass_share >= gate_thresh
+            )
+            can_reopen = self._energy_state == "drop" or (
+                not in_breakdown
+                and not ratio_collapsed
+                and self._bass_share >= reopen_thresh
+            )
+        else:
+            # Hybrid (Groove): keep open while Bass Share >= Gate TRH or while
+            # kicks are landing with low-end support. Re-opening from CLOSED
+            # requires hysteresis so borderline tracks never chatter on the beat.
+            keep_open = not in_breakdown and (
+                (not ratio_collapsed and self._bass_share >= gate_thresh)
+                or (beat_recent and self._bass_share >= gate_thresh * 0.60)
+            )
+            can_reopen = (
+                self._energy_state == "drop"
+                or (
+                    not in_breakdown
+                    and not ratio_collapsed
+                    and self._bass_share >= reopen_thresh
+                )
+                or (
+                    not in_breakdown
+                    and self._last_beat_ts > 0.0
+                    and (cur_now - self._last_beat_ts) <= 1.2
+                    and self._bass_share >= gate_thresh * 0.72
+                )
+            )
+
+        if getattr(self, "_gate_is_open", True):
+            if keep_open:
+                self._gate_want_close_since = 0.0
+            else:
+                if self._gate_want_close_since == 0.0:
+                    self._gate_want_close_since = cur_now
+                if (
+                    gate_delay <= 0.0
+                    or (cur_now - self._gate_want_close_since) >= gate_delay
+                ):
+                    self._gate_is_open = False
+                    self._gate_want_close_since = 0.0
+        elif can_reopen:
+            self._gate_is_open = True
+            self._gate_want_close_since = 0.0
+
     def energy_state(self) -> str:
         with self._get_energy_lock():
             return self._energy_state
@@ -1852,36 +1948,8 @@ class AudioAnalysisSource(AudioInputSource):
 
     def bass_present(self) -> bool:
         """Return True when real groove/bass is present according to beat_gate_mode."""
-        gate_delay = float(getattr(self._config, "beat_gate_delay", 5.0))
-        gate_thresh = float(getattr(self._config, "beat_gate_threshold", 0.35))
-        mode = str(getattr(self._config, "beat_gate_mode", "hybrid"))
-        now = time.monotonic()
-        quiet_hold = min(1.5, max(0.3, gate_delay)) if gate_delay > 0.0 else 0.3
         with self._get_energy_lock():
-            quiet_since = float(getattr(self, "_quiet_since", 0.0))
-            if quiet_since > 0.0 and (now - quiet_since) >= quiet_hold:
-                return False
-            last_beat_ts = float(getattr(self, "_last_beat_ts", 0.0))
-            low_bass_since = float(getattr(self, "_low_bass_since", 0.0))
-            energy_state = str(getattr(self, "_energy_state", "normal"))
-            bass_share = float(getattr(self, "_bass_share", 0.5))
-            beat_recent = (
-                last_beat_ts > 0.0 and (now - last_beat_ts) <= gate_delay
-            )
-            energy_ok = energy_state != "breakdown" and (
-                low_bass_since == 0.0 or (now - low_bass_since) < gate_delay
-            )
-            if mode == "beat_timer":
-                return beat_recent if gate_delay > 0.0 else energy_ok
-            if mode == "energy":
-                return energy_ok
-            # Hybrid (Groove): open when Bass Share is above Gate TRH (energy_ok),
-            # OR when kicks are landing with meaningful low-end support.
-            return energy_ok or (
-                beat_recent
-                and energy_state != "breakdown"
-                and bass_share >= gate_thresh * 0.6
-            )
+            return bool(getattr(self, "_gate_is_open", True))
 
     def bass_gate_active(self) -> bool:
         """Return True when the bass gate is enabled and actively damping."""
@@ -1909,6 +1977,8 @@ class AudioAnalysisSource(AudioInputSource):
             self._gate_scale_last_ts = time.monotonic()
             self._last_beat_ts = 0.0
             self._low_bass_since = 0.0
+            self._gate_is_open = True
+            self._gate_want_close_since = 0.0
             self._breakdown_hold = False
 
     def freq_power(self):

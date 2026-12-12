@@ -783,6 +783,31 @@ class DmxConfig(LedFxModel):
     fixtures: dict[str, DmxFixtureInstance] = Field(default_factory=dict)
 
 
+class SceneTriggerEntry(LedFxModel):
+    """Per-layout Break, Drop, and Hit scene mappings."""
+
+    breakScene: str = ""
+    dropScene: str = ""
+    hitScene: str = ""
+
+
+class LiveSettingsConfig(LedFxModel):
+    """Persisted DJ Live Settings (Smoke, Strobe, Break/Drop/Hit scenes & automation)."""
+
+    smokeInterval: CoercedFloat = Field(90.0, ge=5.0, le=600.0)
+    smokeDuration: CoercedFloat = Field(3.0, ge=0.5, le=30.0)
+    smokePower: CoercedInt = Field(100, ge=10, le=100)
+    strobeDmx: bool = True
+    strobeTubes: bool = False
+    strobeRate: CoercedInt = Field(220, ge=1, le=255)
+    strobeDimmer: CoercedInt = Field(100, ge=10, le=100)
+    autoBreak: bool = False
+    autoDrop: bool = False
+    packDriveEnergy: bool = True
+    packDrivePalettes: bool = True
+    sceneTriggers: dict[str, SceneTriggerEntry] = Field(default_factory=dict)
+
+
 class LedFxConfig(LedFxModel):
     """The persisted config.json (minus schema_version/configuration_version)."""
 
@@ -897,6 +922,10 @@ class LedFxConfig(LedFxModel):
     )
     dmx: DmxConfig = Field(
         default_factory=DmxConfig,
+        json_schema_extra={X_LEGACY: {"omit": True}},
+    )
+    live_settings: LiveSettingsConfig = Field(
+        default_factory=LiveSettingsConfig,
         json_schema_extra={X_LEGACY: {"omit": True}},
     )
     # Keys older builds only tolerated via ALLOW_EXTRA; not in the legacy schema.

@@ -685,7 +685,10 @@
     <div class="gate-grid">
       <div class="gate-card">
         <div class="gate-card-hdr">
-          <span class="gate-card-title">Breakdown Gate</span>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="gate-card-title">Breakdown Gate</span>
+            <button type="button" class="btn" id="gateResetBtn" style="padding:3px 9px;font-size:11px" title="Force Gate OPEN and reset breakdown/energy baseline (e.g. after switching tracks or EQ)">&#x21BA; Reset Gate</button>
+          </div>
           <div class="gate-damp-wrap">
             <span class="gate-damp-lbl">Dampen:</span>
             <button type="button" class="tgl gate-damp-btn on" id="audioBeatGateBassBtn" title="Toggle Bass power damping when gated (turn both Bass and Beat OFF to disable the gate)">Bass</button>
