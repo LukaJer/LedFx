@@ -67,11 +67,6 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
 - **Problem:** `Flash.apply()` executes `np.multiply(seg, 1 - self._weight, seg)`, which raises `numpy._core._exceptions._UFuncOutputCastingError` when `seg` has an integer dtype (such as `Virtual.force_frame()` creating `np.full(..., color)` with `dtype=int64`) and `self._weight` is a float.
 - **Fix:** Guard non-floating `seg` dtypes in `Flash.apply()` (and use `dtype=np.float64` in `Virtual.force_frame()`).
 
-### M23. `NaN`/`inf` bass values permanently poison drop/breakdown energy envelopes
-- **Where:** `ledfx/effects/audio.py:1564, 1580-1582`.
-- **Problem:** `_update_energy_envelope()` computes `bass = (float(np.mean(melbank)) * mel_gain) if len(melbank) > 0 else 0.0` without checking `math.isfinite()` on `melbank` or `mel_gain`. A single `NaN`/`inf` frame permanently latches `_energy_short` and `_energy_long` to `NaN` until reset.
-- **Fix:** Validate `mel_gain` and `bass` with `math.isfinite()` (falling back to `0.0`) before updating the energy envelopes.
-
 ### M24. Multi-deck card `Palette Punch` and `Hold Strobe` (Palette ON) ignore deck palette
 - **Where:** `ledfx_control/performance.js:770, 865`.
 - **Problem:** Both `.lprev-card` `Palette Punch` and `Hold Strobe` (when `Palette` is enabled) read the global `curPalette` instead of `getDeckCycle(zoneOverride)?.pal`, flashing the wrong deck's palette whenever another deck was edited last.
@@ -212,6 +207,15 @@ Remaining open findings from the full-codebase review (`28ad9d51`, excluding ite
 - **`MQTT` / `MQTT_HASS` call `username_pw_set("", "")` when `username` defaults to `""`** — `ledfx/integrations/mqtt.py:117-118`, `mqtt_hass.py:764-765`.
 
 ## Fixed
+- **Bass / Beat Gate Fix, Energy-Gate Modes & Spectrum Indicator (`M37`, `M23`):**
+  - **`ledfx/effects/audio.py`, `ledfx/configuration/models.py`, `ledfx/api/utils.py`:** Removed the broken hardcoded `0.015` floor in `volume_beat_now()`, guarded `mel_gain`/`bass` with `math.isfinite()` (`M23`), added `beat_gate_mode` (`hybrid` | `energy` | `beat_timer`) with `_low_bass_since` envelope tracking so steady/rolling bass keeps the gate open, and expanded `beat_gate_target` to `off | bass_only | beat_only | beat_and_bass` (`M37`).
+  - **`ledfx-control.html`, `ledfx_control/audio-eq.js`:** Removed the separate `Bass Gate ON/OFF` switch so the `Bass` and `Beat` Dampen buttons directly control gate state, added `Hybrid / Energy / Beat Timer` mode pills, and added a live amber hatched zone overlay + `GATE ACTIVE / GATE OPEN` pill directly on the spectrum canvas.
+- **Main Tab Layout Clicks, Police Easter Egg, Break/Drop Restore, DMX Inactive Preview & Physical Tubes Status (`M33`–`M36`, `L18`):**
+  - **`ledfx-control.html`, `ledfx_control/previews.js`, `ledfx_control/control.css`:** Moved `#mainZoneBar` outside hidden `#deckGridMain` so `CONTROL ZONE` is visible/clickable on Main, and made the full `.lprev-head` and preview `<canvas>` open that layout's deck tab (`M33`).
+  - **`ledfx_control/performance.js`, `ledfx_control/previews.js`:** Gated Police / Acid 303 easter eggs in `applyPalette()` on `opts?.userClick === true` so `Keep Palette` scene switches, macros, and shifts no longer trigger them (`L18`).
+  - **`ledfx_control/hype-drop.js`:** Serialized Break/Drop in-flight operations and restores (`breakDropRestoreInFlight`), preserved pre-Break snapshots across mixed Break-Scene ↔ Drop-Boost and Break-Patch ↔ Drop-Scene transitions, added `window` `pointerup`/`blur` release listeners for Drop, and synced sliders after restore (`M34`).
+  - **`ledfx/devices/dmx_usb.py`, `ledfx_control/previews.js`:** Overrode `DmxUsbDevice.deactivate()` to zero DMX universe channels on stop, and gated DMX spotlight preview frames on `!!virt.active` (`M35`).
+  - **`ledfx/devices/wled.py`, `ledfx_control/scenes-virtuals.js`, `ledfx_control/audio-eq.js`:** Initialized `WLEDDevice._online = False` and required `self._destination is not None` in `is_online()`, and added `Connecting...` loading states + true online/offline result toasts to all Connect/Reconnect buttons (`M36`).
 - **Melbanks Thread-Safety, Reconciliation, Tube Overlay Blending & DJ Controller UI (`#1`–`#12` review fixes):**
   - **`ledfx/effects/melbank.py`, `ledfx/effects/audio.py`, `ledfx/configuration/models.py`, `tests/test_melbank_low_res.py`:** Synchronized `Melbanks.update_config()`, `__call__()`, and `send_melbank_event()` with `threading.RLock()` and atomic local swaps (fixing live `bark`/`samples` `IndexError`/`ValueError` races), reconciled `melbank_collection` on live `max_frequencies`/`min_frequency` updates, synchronized `AudioReactiveEffect.clear_melbank_freq_props()` + `melbank()` under `_melbank_cache_lock` (and cleared `_transition_effect`), removed `assert max_freq_2 >= freq` and guarded `< 3` melbanks in `_update_melbank_freq_indexes()`, and set `MelbanksConfig.samples >= 1`.
   - **`ledfx/effects/tube_beat_flash.py`, `ledfx/effects/tube_echo.py`, `ledfx/effects/tube_tide.py`:** Scaled overlay blend weights by `*_brightness` and skipped disabled (`<= 0.0`) overlays so triggers at `0.0` brightness no longer punch black holes into underlying layers.

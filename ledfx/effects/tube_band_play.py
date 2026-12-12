@@ -20,7 +20,9 @@ class TubeBandPlayEffect(TubeEffectBase):
         mirror: bool = Field(
             False, description="Mirror output across virtual"
         )
-        band: Literal["beat", "bass", "mids", "highs"] = Field(
+        band: Literal[
+            "beat", "bass", "low_mids", "high_mids", "mids", "highs"
+        ] = Field(
             "mids", description="Frequency band driving this tube pair"
         )
         mode: Literal[
@@ -85,6 +87,8 @@ class TubeBandPlayEffect(TubeEffectBase):
         self._band_env = 0.0
         self._beat_env = 0.0
         self._raw_low = 0.0
+        self._raw_low_mid = 0.0
+        self._raw_high_mid = 0.0
         self._raw_mid = 0.0
         self._raw_high = 0.0
         self._band_avg = 0.0
@@ -125,6 +129,10 @@ class TubeBandPlayEffect(TubeEffectBase):
         band = str(self.config.band)
         if band in ("beat", "bass"):
             return self._raw_low
+        if band == "low_mids":
+            return self._raw_low_mid
+        if band == "high_mids":
+            return self._raw_high_mid
         if band == "highs":
             return self._raw_high
         return self._raw_mid
@@ -136,7 +144,29 @@ class TubeBandPlayEffect(TubeEffectBase):
             0.0,
             float(
                 np.nan_to_num(
-                    np.max(data.lows_power(filtered=True)),  # type: ignore[attr-defined]
+                    self._read_band_power(data, "bass", filtered=True),
+                    nan=0.0,
+                    posinf=1.0,
+                    neginf=0.0,
+                )
+            ),
+        )
+        self._raw_low_mid = max(
+            0.0,
+            float(
+                np.nan_to_num(
+                    self._read_band_power(data, "low_mids", filtered=True),
+                    nan=0.0,
+                    posinf=1.0,
+                    neginf=0.0,
+                )
+            ),
+        )
+        self._raw_high_mid = max(
+            0.0,
+            float(
+                np.nan_to_num(
+                    self._read_band_power(data, "high_mids", filtered=True),
                     nan=0.0,
                     posinf=1.0,
                     neginf=0.0,
@@ -147,7 +177,7 @@ class TubeBandPlayEffect(TubeEffectBase):
             0.0,
             float(
                 np.nan_to_num(
-                    np.max(data.mids_power(filtered=True)),  # type: ignore[attr-defined]
+                    self._read_band_power(data, "mids", filtered=True),
                     nan=0.0,
                     posinf=1.0,
                     neginf=0.0,
@@ -158,7 +188,7 @@ class TubeBandPlayEffect(TubeEffectBase):
             0.0,
             float(
                 np.nan_to_num(
-                    np.max(data.high_power(filtered=True)),  # type: ignore[attr-defined]
+                    self._read_band_power(data, "highs", filtered=True),
                     nan=0.0,
                     posinf=1.0,
                     neginf=0.0,

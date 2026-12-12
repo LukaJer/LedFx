@@ -220,9 +220,13 @@ class AudioAnalysisConfig(LedFxModel):
         le=1.0,
         description="Remaining bass/beat power multiplier when the bass gate is active (0 = mute, 1 = no damping)",
     )
-    beat_gate_target: Literal["beat_and_bass", "bass_only"] = Field(
+    beat_gate_target: Literal["off", "bass_only", "beat_only", "beat_and_bass"] = Field(
         "beat_and_bass",
-        description="Whether the bass gate dampens both beat and bass power or only bass power",
+        description="Which power channels the bass gate dampens (off disables the gate)",
+    )
+    beat_gate_mode: Literal["hybrid", "energy", "beat_timer"] = Field(
+        "hybrid",
+        description="How the bass gate decides when bass is absent (hybrid: beat or energy, energy: bass envelope, beat_timer: seconds since last beat)",
     )
     active_bpm: CoercedFloat = Field(
         0.0,
@@ -279,9 +283,11 @@ class MelbanksConfig(LedFxModel):
         "matt_mel", "log_bass", "triangle", "bark", "mel", "htk", "scott", "scott_mel"
     ] = "matt_mel"
     # A tuple, so the frozen, shared model can't be changed in place either.
+    # 4-band split: Bass, Low-Mid, High-Mid, High upper frequency bounds (Hz).
     max_frequencies: tuple[Annotated[int, Field(ge=0, le=15000), coerce(int)], ...] = (
-        350,
-        2000,
+        250,
+        1000,
+        3500,
         15000,
     )
     min_frequency: CoercedInt = Field(20, ge=0, le=15000)

@@ -473,6 +473,7 @@ async function restoreVirtualSnapshot(restoreMap){
     .map(([id, saved]) => ({ id, patch: saved }));
   await sendVirtualUpdates(updates);
   if(typeof loadVirtuals === 'function') await loadVirtuals().catch(() => {});
+  if(typeof syncMainCtlSliders === 'function') syncMainCtlSliders();
   if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
 }
 
@@ -542,6 +543,7 @@ async function restoreFullVirtualEffects(snap){
   });
   await Promise.all(jobs);
   if(typeof loadVirtuals === 'function') await loadVirtuals().catch(() => {});
+  if(typeof syncMainCtlSliders === 'function') syncMainCtlSliders();
   if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
 }
 async function activateMomentaryScene(sceneId, zoneId){
@@ -607,6 +609,7 @@ function collectMomentarySceneJobs(z, field){
 
 let breakInFlight = null;
 let dropInFlight = null;
+let breakDropRestoreInFlight = null;
 let hitSceneInFlight = null;
 let breakFullRestore = null;
 let dropFullRestore = null;
@@ -654,6 +657,8 @@ async function startBreak(){
   if(breakActive || (typeof guardLock === 'function' && guardLock())) return;
   breakActive = true;
   $('#energyBreakBtn')?.classList.add('on');
+  if(breakDropRestoreInFlight) await breakDropRestoreInFlight.catch(() => {});
+  if(!breakActive) return;
   const z = getEnergyTargetZone();
   const breakJobs = collectMomentarySceneJobs(z, 'breakScene');
   if(breakJobs.length){
@@ -683,16 +688,23 @@ async function endBreak(){
   const map = breakRestoreMap;
   breakFullRestore = null;
   breakRestoreMap = null;
-  if(breakInFlight) await breakInFlight;
-  if(fullSnap) await restoreFullVirtualEffects(fullSnap);
-  else await restoreVirtualSnapshot(map);
+  const p = (async () => {
+    if(breakInFlight) await breakInFlight.catch(() => {});
+    if(fullSnap) await restoreFullVirtualEffects(fullSnap);
+    else await restoreVirtualSnapshot(map);
+  })();
+  breakDropRestoreInFlight = p;
+  await p;
+  if(breakDropRestoreInFlight === p) breakDropRestoreInFlight = null;
 }
 
 async function startDrop(){
   if(typeof guardLock === 'function' && guardLock()) return;
-  const inheritedRestore = breakActive ? breakRestoreMap : null;
-  const inheritedFull = breakActive ? breakFullRestore : null;
-  if(breakActive){
+  const wasBreaking = breakActive;
+  const inheritedRestore = wasBreaking ? breakRestoreMap : null;
+  const inheritedFull = wasBreaking ? breakFullRestore : null;
+  const pendingBreak = wasBreaking ? breakInFlight : null;
+  if(wasBreaking){
     breakActive = false;
     autoBreakEngaged = false;
     $('#energyBreakBtn')?.classList.remove('on');
@@ -700,6 +712,8 @@ async function startDrop(){
     breakFullRestore = null;
   }
   $('#energyDropBtn')?.classList.add('on');
+  if(pendingBreak) await pendingBreak.catch(() => {});
+  if(breakDropRestoreInFlight) await breakDropRestoreInFlight.catch(() => {});
   if(queuedDropScene){
     const q = queuedDropScene;
     clearDropQueue();
@@ -714,7 +728,19 @@ async function startDrop(){
   const z = getEnergyTargetZone();
   const dropJobs = collectMomentarySceneJobs(z, 'dropScene');
   if(dropJobs.length){
-    dropFullRestore = inheritedFull || snapshotFullVirtualEffects(z, dropJobs.map(j => j.zoneId));
+    if(inheritedFull){
+      dropFullRestore = inheritedFull;
+    }else{
+      const snap = snapshotFullVirtualEffects(z, dropJobs.map(j => j.zoneId));
+      if(inheritedRestore){
+        for(const [id, saved] of Object.entries(inheritedRestore)){
+          if(snap[id]?.config && saved){
+            Object.assign(snap[id].config, saved);
+          }
+        }
+      }
+      dropFullRestore = snap;
+    }
     dropBoostRestoreMap = null;
     const p = Promise.all(dropJobs.map(j => activateMomentaryScene(j.sceneId, j.zoneId))).catch(() => {});
     dropInFlight = p;
@@ -725,14 +751,21 @@ async function startDrop(){
     if(dropInFlight === p) dropInFlight = null;
     return;
   }
-  dropFullRestore = null;
-  const { restore, updates } = snapshotVirtualRestore(z, buildDropBoostPatch);
-  if(inheritedRestore){
-    for(const [id, saved] of Object.entries(inheritedRestore)){
-      restore[id] = { ...(restore[id] || {}), ...saved };
-    }
+  if(inheritedFull){
+    dropFullRestore = inheritedFull;
+    dropBoostRestoreMap = null;
+  }else{
+    dropFullRestore = null;
   }
-  dropBoostRestoreMap = restore;
+  const { restore, updates } = snapshotVirtualRestore(z, buildDropBoostPatch);
+  if(!inheritedFull){
+    if(inheritedRestore){
+      for(const [id, saved] of Object.entries(inheritedRestore)){
+        restore[id] = { ...(restore[id] || {}), ...saved };
+      }
+    }
+    dropBoostRestoreMap = restore;
+  }
   const p = sendVirtualUpdates(updates);
   dropInFlight = p;
   if(hypeState.autoDropFlash && typeof triggerOneshotFlash === 'function'){
@@ -750,9 +783,14 @@ async function endDrop(){
   const map = dropBoostRestoreMap;
   dropFullRestore = null;
   dropBoostRestoreMap = null;
-  if(dropInFlight) await dropInFlight;
-  if(fullSnap) await restoreFullVirtualEffects(fullSnap);
-  else await restoreVirtualSnapshot(map);
+  const p = (async () => {
+    if(dropInFlight) await dropInFlight.catch(() => {});
+    if(fullSnap) await restoreFullVirtualEffects(fullSnap);
+    else await restoreVirtualSnapshot(map);
+  })();
+  breakDropRestoreInFlight = p;
+  await p;
+  if(breakDropRestoreInFlight === p) breakDropRestoreInFlight = null;
 }
 
 const breakBtnEl = $('#energyBreakBtn');
@@ -780,10 +818,12 @@ if(dropBtnEl){
     e.preventDefault();
     startDrop();
   });
-  const releaseDrop = () => { endDrop(); };
+  const releaseDrop = () => { if(dropBoostActive || dropBtnEl.classList.contains('on')) endDrop(); };
   dropBtnEl.addEventListener('pointerup', releaseDrop);
   dropBtnEl.addEventListener('pointercancel', releaseDrop);
   dropBtnEl.addEventListener('pointerleave', releaseDrop);
+  window.addEventListener('pointerup', releaseDrop);
+  window.addEventListener('blur', releaseDrop);
 }
 
 $('#dropQueueFireBtn')?.addEventListener('click', () => {

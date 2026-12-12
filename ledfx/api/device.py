@@ -96,7 +96,9 @@ class DeviceEndpoint(RestEndpoint):
             return await self.invalid_request(error_message)
 
         try:
-            if device.type == "wled" or hasattr(device, "resolve_address"):
+            if device.type == "wled" and hasattr(device, "probe_and_connect"):
+                await device.probe_and_connect()
+            elif device.type == "wled" or hasattr(device, "resolve_address"):
                 await device.resolve_address()
 
             response = {"status": "success", "virtuals": {}}
@@ -109,7 +111,8 @@ class DeviceEndpoint(RestEndpoint):
             _LOGGER.warning(error_message)
             return await self.internal_error(error_message, "error")
 
-        device.activate()
+        if device.is_online():
+            device.activate()
         response["online"] = device.is_online()
         return await self.bare_request_success(response)
 

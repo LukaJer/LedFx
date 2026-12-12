@@ -150,7 +150,7 @@ function renderPalettes(){
     if(e.target.closest('.cyc-pick')) return;
     const pal = PALETTES[el.dataset.i];
     if(activeDeckId && pal) getDeckCycle(activeDeckId).pal = pal;
-    applyPalette(pal);
+    applyPalette(pal, false, undefined, { userClick: true });
   }));
   document.querySelectorAll('#palette .cyc-pick').forEach(el=>el.addEventListener('click', e => {
     e.stopPropagation();
@@ -336,7 +336,7 @@ function buildColorPatch(effType, effConfig, colors, opts){
 }
 
 const paletteApplyTokens = {};
-async function applyPalette(p, quiet, zoneOverride){
+async function applyPalette(p, quiet, zoneOverride, opts){
   if(!quiet && guardLock()) return;
   if(quiet && S.lock) return;
   const targetZone = zoneOverride !== undefined ? zoneOverride : (activeDeckId || '');
@@ -347,7 +347,7 @@ async function applyPalette(p, quiet, zoneOverride){
   syncPaletteDisplay();
   if(!quiet && p?.name){
     const pn = p.name.toLowerCase();
-    if(Math.random() < 0.2){
+    if(opts?.userClick && Math.random() < 0.2){
       if(pn === 'police' && typeof window.triggerPoliceFlash === 'function') window.triggerPoliceFlash(2600);
       else if(pn === 'acid 303') (window.eggToast || toast)('TB-303 resonance: 100% 🎛️', 2600);
     }
@@ -2300,7 +2300,7 @@ $('#labFromActiveBtn')?.addEventListener('click', () => {
   syncLabUI();
   toast(`Loaded colors from ${active.effect.type}`);
 });
-$('#labApply').addEventListener('click', () => applyPalette(buildLabPaletteObj()));
+$('#labApply').addEventListener('click', () => applyPalette(buildLabPaletteObj(), false, undefined, { userClick: true }));
 function renderLabSavedPalettes(){
   const box = $('#labSavedPalettes'), cnt = $('#labPalCount');
   if(cnt) cnt.textContent = `(${PALETTES.length})`;

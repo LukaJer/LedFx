@@ -70,7 +70,9 @@ class TubeTideEffect(AudioReactiveEffect):
             ge=0.0,
             le=1.0,
         )
-        audio_band: Literal["bass", "mids", "highs", "none"] = Field(
+        audio_band: Literal[
+            "bass", "low_mids", "high_mids", "mids", "highs", "none"
+        ] = Field(
             "bass",
             description="Audio band subtly lifting swell depth or waterline",
         )
@@ -99,7 +101,9 @@ class TubeTideEffect(AudioReactiveEffect):
             "ring",
             description="Smallest accent element (ring = 4-side ring, bar = 9-seg side, tube = whole tube)",
         )
-        accent_band: Literal["bass", "mids", "highs", "beat"] = Field(
+        accent_band: Literal[
+            "bass", "low_mids", "high_mids", "mids", "highs", "beat"
+        ] = Field(
             "highs",
             description="Frequency / audio source triggering accent blooms",
         )
@@ -146,9 +150,13 @@ class TubeTideEffect(AudioReactiveEffect):
         self._last_acc_slot: tuple[int, int] = (-1, -1)
         self._acc_trigger = False
         self._low = 0.0
+        self._low_mid = 0.0
+        self._high_mid = 0.0
         self._mid = 0.0
         self._high = 0.0
         self._low_avg = 0.0
+        self._low_mid_avg = 0.0
+        self._high_mid_avg = 0.0
         self._mid_avg = 0.0
         self._high_avg = 0.0
         self._energy_state = "normal"
@@ -177,9 +185,13 @@ class TubeTideEffect(AudioReactiveEffect):
         sens: float,
         *,
         low: float,
+        low_mid: float,
+        high_mid: float,
         mid: float,
         high: float,
         prev_low_avg: float,
+        prev_low_mid_avg: float,
+        prev_high_mid_avg: float,
         prev_mid_avg: float,
         prev_high_avg: float,
         onset: bool,
@@ -190,6 +202,12 @@ class TubeTideEffect(AudioReactiveEffect):
         if src == "bass":
             thresh = max(0.16 / sens, prev_low_avg * (1.45 / (sens**0.35)))
             hit = (low > thresh) and (onset or low - prev_low_avg > 0.12 / sens)
+        elif src == "low_mids":
+            thresh = max(0.16 / sens, prev_low_mid_avg * (1.45 / (sens**0.35)))
+            hit = low_mid > thresh
+        elif src == "high_mids":
+            thresh = max(0.16 / sens, prev_high_mid_avg * (1.45 / (sens**0.35)))
+            hit = high_mid > thresh
         elif src == "mids":
             thresh = max(0.16 / sens, prev_mid_avg * (1.45 / (sens**0.35)))
             hit = mid > thresh
@@ -205,19 +223,27 @@ class TubeTideEffect(AudioReactiveEffect):
 
     @override
     def audio_data_updated(self, data: object) -> None:
-        low = float(np.max(data.lows_power(filtered=False)))  # type: ignore[attr-defined]
-        mid = float(np.max(data.mids_power(filtered=False)))  # type: ignore[attr-defined]
-        high = float(np.max(data.high_power(filtered=False)))  # type: ignore[attr-defined]
+        low = TubeEffectBase._read_band_power(data, "bass", filtered=False)
+        low_mid = TubeEffectBase._read_band_power(data, "low_mids", filtered=False)
+        high_mid = TubeEffectBase._read_band_power(data, "high_mids", filtered=False)
+        mid = TubeEffectBase._read_band_power(data, "mids", filtered=False)
+        high = TubeEffectBase._read_band_power(data, "highs", filtered=False)
 
         # Smooth envelopes avoid jitter on slow atmospheric waterlines
         self._low = self._low * 0.80 + low * 0.20
+        self._low_mid = self._low_mid * 0.80 + low_mid * 0.20
+        self._high_mid = self._high_mid * 0.80 + high_mid * 0.20
         self._mid = self._mid * 0.80 + mid * 0.20
         self._high = self._high * 0.80 + high * 0.20
 
         prev_low_avg = self._low_avg
+        prev_low_mid_avg = self._low_mid_avg
+        prev_high_mid_avg = self._high_mid_avg
         prev_mid_avg = self._mid_avg
         prev_high_avg = self._high_avg
         self._low_avg = prev_low_avg * 0.88 + low * 0.12
+        self._low_mid_avg = prev_low_mid_avg * 0.88 + low_mid * 0.12
+        self._high_mid_avg = prev_high_mid_avg * 0.88 + high_mid * 0.12
         self._mid_avg = prev_mid_avg * 0.88 + mid * 0.12
         self._high_avg = prev_high_avg * 0.88 + high * 0.12
 
@@ -238,9 +264,13 @@ class TubeTideEffect(AudioReactiveEffect):
             str(self.config.accent_band),
             float(self.config.accent_sensitivity),
             low=low,
+            low_mid=low_mid,
+            high_mid=high_mid,
             mid=mid,
             high=high,
             prev_low_avg=prev_low_avg,
+            prev_low_mid_avg=prev_low_mid_avg,
+            prev_high_mid_avg=prev_high_mid_avg,
             prev_mid_avg=prev_mid_avg,
             prev_high_avg=prev_high_avg,
             onset=onset,
@@ -399,6 +429,10 @@ class TubeTideEffect(AudioReactiveEffect):
         band = str(self.config.audio_band)
         if band == "bass":
             audio_lvl = self._low
+        elif band == "low_mids":
+            audio_lvl = self._low_mid
+        elif band == "high_mids":
+            audio_lvl = self._high_mid
         elif band == "mids":
             audio_lvl = self._mid
         elif band == "highs":

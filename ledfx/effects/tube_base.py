@@ -43,6 +43,8 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
     def on_activate(self, pixel_count: int) -> None:
         self._n_tubes, self._sides, self._segs = self._compute_grid(pixel_count)
         self._low = 0.0
+        self._low_mid = 0.0
+        self._high_mid = 0.0
         self._mid = 0.0
         self._high = 0.0
         self._onset = False
@@ -73,13 +75,44 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
         self._last_time = now
         return dt
 
+    @staticmethod
+    def _read_band_power(
+        data: object, band: str, *, filtered: bool = False
+    ) -> float:
+        """Read normalized power (0..1) for a named audio band."""
+        if band == "beat":
+            fn = getattr(data, "beat_power", None)
+        elif band == "bass":
+            fn = getattr(data, "lows_power", None)
+        elif band == "low_mids":
+            fn = getattr(data, "low_mids_power", None) or getattr(
+                data, "mids_power", None
+            )
+        elif band == "high_mids":
+            fn = getattr(data, "high_mids_power", None) or getattr(
+                data, "mids_power", None
+            )
+        elif band == "mids":
+            fn = getattr(data, "mids_power", None)
+        elif band == "highs":
+            fn = getattr(data, "high_power", None)
+        else:
+            return 0.0
+        if not callable(fn):
+            return 0.0
+        return float(np.max(fn(filtered=filtered)))
+
     @override
     def audio_data_updated(self, data: object) -> None:
-        low = float(np.max(data.lows_power(filtered=False)))  # type: ignore[attr-defined]
-        mid = float(np.max(data.mids_power(filtered=False)))  # type: ignore[attr-defined]
-        high = float(np.max(data.high_power(filtered=False)))  # type: ignore[attr-defined]
+        low = self._read_band_power(data, "bass", filtered=False)
+        low_mid = self._read_band_power(data, "low_mids", filtered=False)
+        high_mid = self._read_band_power(data, "high_mids", filtered=False)
+        mid = self._read_band_power(data, "mids", filtered=False)
+        high = self._read_band_power(data, "highs", filtered=False)
         decay = float(self.config.decay)
         self._low = max(low, self._low * decay)
+        self._low_mid = max(low_mid, getattr(self, "_low_mid", 0.0) * decay)
+        self._high_mid = max(high_mid, getattr(self, "_high_mid", 0.0) * decay)
         self._mid = max(mid, self._mid * decay)
         self._high = max(high, self._high * decay)
         if data.onset():  # type: ignore[attr-defined]

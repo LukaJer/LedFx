@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import ClassVar, Literal
 
+import requests
 from pydantic import Field
 from typing_extensions import override
 
@@ -57,6 +58,7 @@ class WLEDDevice(NetworkedDevice):
         super().__init__(ledfx, config)
         self.device_lock = threading.RLock()
         self._destination = None
+        self._online = False
         self._generation = 0
         self._requested = False
         self.subdevice: NativePacketDevice | E131Device | None = None
@@ -141,6 +143,8 @@ class WLEDDevice(NetworkedDevice):
 
     @override
     def is_online(self) -> bool:
+        if self._destination is None:
+            return False
         if self.subdevice is not None:
             return self._online and self.subdevice.is_online()
         return self._online
@@ -218,6 +222,49 @@ class WLEDDevice(NetworkedDevice):
             self._online = True
         if success_callback is not None:
             success_callback()
+
+    async def probe_and_connect(self, timeout: float = 1.8) -> bool:
+        """Resolve and actively probe the WLED HTTP endpoint to verify reachability."""
+        with self.device_lock:
+            address, generation = self.config.ip_address, self._generation
+        try:
+            destination = await device_api.resolve_destination(
+                self._ledfx.loop, self._ledfx.thread_executor, address
+            )
+            await WLED._wled_request(
+                requests.get, destination, "json/info", timeout=timeout
+            )
+        except ValueError as error:
+            with self.device_lock:
+                if generation == self._generation and address == self.config.ip_address:
+                    self._destination = None
+                    self._online = False
+                    if self.subdevice is not None:
+                        with self.subdevice.device_lock:
+                            self.subdevice._online = False
+                    _LOGGER.warning("Device %s probe failed: %s", self.name, error)
+            return False
+
+        with self.device_lock:
+            if generation != self._generation or address != self.config.ip_address:
+                return False
+            child = self.subdevice
+            if child is not None:
+                with child.device_lock:
+                    previous = child._destination
+                    child._destination = destination
+                    try:
+                        if self._requested and (
+                            previous != destination or child._sender is None
+                        ):
+                            child.activate()
+                    except Exception:
+                        child._destination = previous
+                        raise
+                    child._online = True
+            self._destination = destination
+            self._online = True
+        return True
 
     def flush(self, data):
         with self.device_lock:

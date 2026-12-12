@@ -104,9 +104,9 @@ def test_melbanks_live_max_frequencies_and_min_frequency_reconcile() -> None:
     audio_cfg = AudioConfig(min_volume=0.2)
     fake_audio = AudioAnalysisSource.__new__(AudioAnalysisSource)
     fake_audio._config = audio_cfg
-    fake_audio.freq_power_raw = np.zeros(4)
+    fake_audio.freq_power_raw = np.zeros(len(AudioAnalysisSource.freq_max_mels))
     fake_audio.freq_power_filter = ExpFilter(
-        np.zeros(4), alpha_decay=0.2, alpha_rise=0.97
+        np.zeros(len(AudioAnalysisSource.freq_max_mels)), alpha_decay=0.2, alpha_rise=0.97
     )
     fake_ledfx = SimpleNamespace(
         config=SimpleNamespace(melbank_collection=[], melbanks=MelbanksConfig()),

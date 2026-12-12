@@ -1239,13 +1239,14 @@ class AudioInputSource:
 
 
 class AudioAnalysisSource(AudioInputSource):
-    # some frequency constants
-    # beat, bass, mids, high
+    # Fallback upper-edge frequencies (Hz) for beat, bass, low_mids, high_mids, high.
+    # Live band cutoffs are unified with melbanks.max_frequencies.
     freq_max_mels: ClassVar[list[int]] = [
         100,
         250,
-        3000,
-        10000,
+        1000,
+        3500,
+        15000,
     ]
 
     def __init__(self, ledfx, config):
@@ -1324,6 +1325,7 @@ class AudioAnalysisSource(AudioInputSource):
         self._bass_ratio: float = 1.0
         self._bass_energy_raw: float = 0.0
         self._last_beat_ts: float = 0.0
+        self._low_bass_since: float = 0.0
         self._breakdown_hold = False
 
     def _get_energy_lock(self) -> contextlib.AbstractContextManager[object]:
@@ -1332,18 +1334,52 @@ class AudioAnalysisSource(AudioInputSource):
         )
         return lock if lock is not None else contextlib.nullcontext()
 
+    def _band_cutoff_frequencies(self) -> tuple[int, int, int, int]:
+        """Return unified (bass_max, low_mid_max, high_mid_max, high_max) Hz from melbanks."""
+        mb_cfg = getattr(self.melbanks, "melbanks_config", None)
+        raw_freqs = getattr(mb_cfg, "max_frequencies", None)
+        freqs = [int(f) for f in raw_freqs] if raw_freqs else []
+        if len(freqs) >= 4:
+            return freqs[0], freqs[1], freqs[2], freqs[3]
+        if len(freqs) == 3:
+            bass, mid, high = freqs[0], freqs[1], freqs[2]
+            if bass > 0 and mid > bass:
+                low_mid = int(round((bass * mid) ** 0.5))
+            else:
+                low_mid = (bass + mid) // 2
+            low_mid = max(bass + 1, min(mid - 1, low_mid)) if mid > bass + 1 else mid
+            return bass, low_mid, mid, high
+        if freqs:
+            top = max(1, freqs[-1])
+            scale = min(1.0, top / 15000.0)
+            return (
+                min(top, max(1, int(round(250 * scale)))),
+                min(top, max(1, int(round(1000 * scale)))),
+                min(top, max(1, int(round(3500 * scale)))),
+                top,
+            )
+        return (
+            self.freq_max_mels[1],
+            self.freq_max_mels[2],
+            self.freq_max_mels[3],
+            self.freq_max_mels[4],
+        )
+
     def _update_melbank_freq_indexes(self) -> None:
         procs = self.melbanks.melbank_processors
         if not procs:
-            self.freq_mel_indexes = [0] * len(self.freq_max_mels)
+            self.freq_mel_indexes = [0, 0, 0, 0]
             self._update_beat_freq_indexes()
             return
-        idx_2 = min(2, len(procs) - 1)
-        freqs_2 = procs[idx_2].melbank_frequencies
+        full_freqs = procs[-1].melbank_frequencies
+        cutoffs = self._band_cutoff_frequencies()
         new_freq_mel_indexes: list[int] = []
-        for freq in self.freq_max_mels:
+        for freq in cutoffs:
             new_freq_mel_indexes.append(
-                next((i for i, f in enumerate(freqs_2) if f > freq), len(freqs_2))
+                next(
+                    (i for i, f in enumerate(full_freqs) if f > freq),
+                    len(full_freqs),
+                )
             )
         self.freq_mel_indexes = new_freq_mel_indexes
         self._update_beat_freq_indexes()
@@ -1370,23 +1406,22 @@ class AudioAnalysisSource(AudioInputSource):
                 len(freqs_0),
             ),
         )
-        idx_2 = min(2, len(procs) - 1)
-        freqs_2 = procs[idx_2].melbank_frequencies
-        min_2 = next(
-            (i for i, f in enumerate(freqs_2) if f >= beat_min_hz),
+        freqs_full = procs[-1].melbank_frequencies
+        min_full = next(
+            (i for i, f in enumerate(freqs_full) if f >= beat_min_hz),
             0,
         )
-        max_2 = max(
-            min_2 + 1,
+        max_full = max(
+            min_full + 1,
             next(
-                (i for i, f in enumerate(freqs_2) if f > beat_max_hz),
-                len(freqs_2),
+                (i for i, f in enumerate(freqs_full) if f > beat_max_hz),
+                len(freqs_full),
             ),
         )
         self.beat_min_mel_index = min_0
         self.beat_max_mel_index = max_0
-        self.beat_power_min_idx = min_2
-        self.beat_power_max_idx = max_2
+        self.beat_power_min_idx = min_full
+        self.beat_power_max_idx = max_full
 
     _ANALYSIS_REBUILD_KEYS: ClassVar[tuple[str, ...]] = (
         "fft_size",
@@ -1593,13 +1628,9 @@ class AudioAnalysisSource(AudioInputSource):
         self.beat_power_history.appendleft(beat_power)
 
         beat_thresh = float(getattr(self._config, "beat_threshold", self.beat_min_amplitude))
-        if getattr(self._config, "beat_bass_gate", True):
-            vol = self.volume(filtered=True)
-            min_bass_floor = 0.015 * (beat_thresh / 0.5)
-            with self._get_energy_lock():
-                has_real_bass = self._bass_energy_raw >= min_bass_floor
-            if vol is None or vol <= self._config.min_volume or not has_real_bass:
-                return False
+        vol = self.volume(filtered=True)
+        if vol is None or vol <= self._config.min_volume:
+            return False
 
         lockout_pct = float(getattr(self._config, "beat_lockout_pct", 65.0))
         min_gap = self.beat_min_time_since
@@ -1637,9 +1668,14 @@ class AudioAnalysisSource(AudioInputSource):
             mel_gain = 1.0
             if procs:
                 mg = getattr(getattr(procs[0], "mel_gain", None), "value", None)
-                if mg is not None:
+                if mg is not None and math.isfinite(float(mg)):
                     mel_gain = max(1e-6, float(mg))
-            bass = (float(np.mean(melbank)) * mel_gain) if len(melbank) > 0 else 0.0
+            mel_mean = float(np.mean(melbank)) if len(melbank) > 0 else 0.0
+            if not math.isfinite(mel_mean):
+                mel_mean = 0.0
+            bass = mel_mean * mel_gain
+            if not math.isfinite(bass):
+                bass = 0.0
             self._bass_energy_raw = bass
 
             if vol is None or vol <= self._config.min_volume:
@@ -1647,6 +1683,8 @@ class AudioAnalysisSource(AudioInputSource):
                 self._energy_long *= math.exp(-dt / 20.0)
                 self._breakdown_hold = False
                 self._breakdown_since = 0.0
+                if self._low_bass_since == 0.0:
+                    self._low_bass_since = cur_now
                 if cur_now >= self._drop_until:
                     self._energy_state = "normal"
                 self._bass_ratio = min(
@@ -1664,6 +1702,15 @@ class AudioAnalysisSource(AudioInputSource):
                 4.0, max(0.0, self._energy_short / max(1e-4, self._energy_long))
             )
             self._bass_ratio = ratio
+
+            bass_weak = mel_mean < 0.14 or (
+                self._energy_long >= 0.005 and ratio < 0.40
+            )
+            if bass_weak:
+                if self._low_bass_since == 0.0:
+                    self._low_bass_since = cur_now
+            else:
+                self._low_bass_since = 0.0
 
             if cur_now < self._drop_until:
                 self._energy_state = "drop"
@@ -1715,30 +1762,35 @@ class AudioAnalysisSource(AudioInputSource):
             return round(float(self._bass_ratio), 2)
 
     def bass_present(self) -> bool:
-        """Return True when real bass/beat is present (gate kicks in after beat_gate_delay without a beat)."""
+        """Return True when real bass/beat is present according to beat_gate_mode."""
         vol = self.volume(filtered=True)
         if vol is None or vol <= self._config.min_volume:
             return False
-        beat_thresh = float(getattr(self._config, "beat_threshold", 0.5))
         gate_delay = float(getattr(self._config, "beat_gate_delay", 5.0))
-        min_bass_floor = 0.015 * (beat_thresh / 0.5)
+        mode = str(getattr(self._config, "beat_gate_mode", "hybrid"))
         now = time.monotonic()
         with self._get_energy_lock():
-            if gate_delay > 0.0:
-                return (
-                    self._last_beat_ts > 0.0
-                    and (now - self._last_beat_ts) <= gate_delay
-                )
-            if self._energy_state == "breakdown":
-                return False
-            return self._bass_energy_raw >= min_bass_floor
+            last_beat_ts = float(getattr(self, "_last_beat_ts", 0.0))
+            low_bass_since = float(getattr(self, "_low_bass_since", 0.0))
+            energy_state = str(getattr(self, "_energy_state", "normal"))
+            beat_recent = (
+                last_beat_ts > 0.0 and (now - last_beat_ts) <= gate_delay
+            )
+            energy_ok = energy_state != "breakdown" and (
+                low_bass_since == 0.0 or (now - low_bass_since) < gate_delay
+            )
+            if mode == "beat_timer":
+                return beat_recent if gate_delay > 0.0 else energy_ok
+            if mode == "energy":
+                return energy_ok
+            return beat_recent or energy_ok
 
     def bass_gate_active(self) -> bool:
         """Return True when the bass gate is enabled and actively damping."""
-        return bool(
-            getattr(self._config, "beat_bass_gate", True)
-            and not self.bass_present()
-        )
+        target = str(getattr(self._config, "beat_gate_target", "beat_and_bass"))
+        if target == "off" or not getattr(self._config, "beat_bass_gate", True):
+            return False
+        return not self.bass_present()
 
     def reset_energy_envelope(self) -> None:
         """Reset short/long bass energy envelopes and drop/breakdown state."""
@@ -1753,43 +1805,47 @@ class AudioAnalysisSource(AudioInputSource):
             self._bass_ratio = 1.0
             self._bass_energy_raw = 0.0
             self._last_beat_ts = 0.0
+            self._low_bass_since = 0.0
             self._breakdown_hold = False
 
     def freq_power(self):
-        # hard coded this bc i'm tired and it'll run faster
-
+        # Compute 5 band powers on the full-spectrum melbank:
+        # [0] beat, [1] bass, [2] low_mids, [3] high_mids, [4] high
         mels = self.melbanks.melbanks
         if not mels:
             self.freq_power_raw[:] = 0.0
             self.freq_power_filter.update(self.freq_power_raw)
             return
-        melbank = mels[min(2, len(mels) - 1)]
+        melbank = mels[-1]
         indexes = self.freq_mel_indexes
 
         beat_slice = melbank[self.beat_power_min_idx : self.beat_power_max_idx]
-        low_slice = melbank[indexes[0] : indexes[1]]
-        mid_slice = melbank[indexes[1] : indexes[2]]
+        bass_slice = melbank[0 : indexes[0]]
+        low_mid_slice = melbank[indexes[0] : indexes[1]]
+        high_mid_slice = melbank[indexes[1] : indexes[2]]
         high_slice = melbank[indexes[2] : indexes[3]]
         self.freq_power_raw[0] = (
             np.average(beat_slice) if len(beat_slice) else 0.0
         )
         self.freq_power_raw[1] = (
-            np.average(low_slice) if len(low_slice) else 0.0
+            np.average(bass_slice) if len(bass_slice) else 0.0
         )
         self.freq_power_raw[2] = (
-            np.average(mid_slice) if len(mid_slice) else 0.0
+            np.average(low_mid_slice) if len(low_mid_slice) else 0.0
         )
         self.freq_power_raw[3] = (
+            np.average(high_mid_slice) if len(high_mid_slice) else 0.0
+        )
+        self.freq_power_raw[4] = (
             np.average(high_slice) if len(high_slice) else 0.0
         )
         if self.bass_gate_active():
             damp = float(getattr(self._config, "beat_gate_dampen", 0.2))
-            if (
-                str(getattr(self._config, "beat_gate_target", "beat_and_bass"))
-                != "bass_only"
-            ):
+            target = str(getattr(self._config, "beat_gate_target", "beat_and_bass"))
+            if target in ("beat_only", "beat_and_bass"):
                 self.freq_power_raw[0] *= damp
-            self.freq_power_raw[1] *= damp
+            if target in ("bass_only", "beat_and_bass"):
+                self.freq_power_raw[1] *= damp
         np.minimum(self.freq_power_raw, 1, out=self.freq_power_raw)
         self.freq_power_filter.update(self.freq_power_raw)
 
@@ -1816,23 +1872,38 @@ class AudioAnalysisSource(AudioInputSource):
     def lows_power(self, filtered=True):
         """
         Returns a float (0<=x<=1) corresponding to the lows power.
-        this is just the sum of bass and beat power.
+        this is just the average of bass and beat power.
         """
         return (
             self.get_freq_power(0, filtered) + self.get_freq_power(1, filtered)
         ) * 0.5
 
-    def mids_power(self, filtered=True):
+    def low_mids_power(self, filtered=True):
         """
-        Returns a float (0<=x<=1) corresponding to the mids power
+        Returns a float (0<=x<=1) corresponding to the lower mids power
         """
         return self.get_freq_power(2, filtered)
+
+    def high_mids_power(self, filtered=True):
+        """
+        Returns a float (0<=x<=1) corresponding to the upper mids power
+        """
+        return self.get_freq_power(3, filtered)
+
+    def mids_power(self, filtered=True):
+        """
+        Returns a float (0<=x<=1) corresponding to the combined mids power
+        (average of lower and upper mids for backwards compatibility).
+        """
+        return (
+            self.get_freq_power(2, filtered) + self.get_freq_power(3, filtered)
+        ) * 0.5
 
     def high_power(self, filtered=True):
         """
         Returns a float (0<=x<=1) corresponding to the highs power
         """
-        return self.get_freq_power(3, filtered)
+        return self.get_freq_power(4, filtered)
 
     @cache  # noqa: B019
     def bar_oscillator(self):
@@ -1902,6 +1973,8 @@ class AudioReactiveEffect(Effect):
         "Beat": "beat_power",
         "Bass": "bass_power",
         "Lows (beat+bass)": "lows_power",
+        "Low Mids": "low_mids_power",
+        "High Mids": "high_mids_power",
         "Mids": "mids_power",
         "High": "high_power",
     }

@@ -85,7 +85,9 @@ class TubeFluorescentEffect(AudioReactiveEffect):
             ge=0.1,
             le=6.0,
         )
-        wave_band: Literal["bass", "mids", "highs", "none"] = Field(
+        wave_band: Literal[
+            "bass", "low_mids", "high_mids", "mids", "highs", "none"
+        ] = Field(
             "bass",
             description="Audio band modulating the background wave",
         )
@@ -121,7 +123,9 @@ class TubeFluorescentEffect(AudioReactiveEffect):
             "ends_meet",
             description="How plasma travels down the tube on ignition",
         )
-        trigger_source: Literal["highs", "mids", "beat", "any_onset"] = Field(
+        trigger_source: Literal[
+            "highs", "low_mids", "high_mids", "mids", "bass", "beat", "any_onset"
+        ] = Field(
             "highs",
             description="Audio band or onset that triggers tube ignition flickers",
         )
@@ -198,7 +202,7 @@ class TubeFluorescentEffect(AudioReactiveEffect):
             description="Animation motion for the 2nd element",
         )
         element_2_trigger: Literal[
-            "beat", "bass", "mids", "highs", "continuous"
+            "beat", "bass", "low_mids", "high_mids", "mids", "highs", "continuous"
         ] = Field(
             "beat",
             description="Trigger source or continuous mode for the 2nd element",
@@ -267,9 +271,13 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         self._dying_tube = 0
         self._dying_next_swap = 0.0
         self._low = 0.0
+        self._low_mid = 0.0
+        self._high_mid = 0.0
         self._mid = 0.0
         self._high = 0.0
         self._low_avg = 0.0
+        self._low_mid_avg = 0.0
+        self._high_mid_avg = 0.0
         self._mid_avg = 0.0
         self._high_avg = 0.0
         self._sag_env = 0.0
@@ -324,9 +332,13 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         src: str,
         sens: float,
         low: float,
+        low_mid: float,
+        high_mid: float,
         mid: float,
         high: float,
         prev_low_avg: float,
+        prev_low_mid_avg: float,
+        prev_high_mid_avg: float,
         prev_mid_avg: float,
         prev_high_avg: float,
         onset: bool,
@@ -339,6 +351,12 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         if src == "bass":
             thresh = max(0.16 / sens, prev_low_avg * (1.35 / (sens**0.35)))
             return low > thresh
+        if src == "low_mids":
+            thresh = max(0.16 / sens, prev_low_mid_avg * (1.42 / (sens**0.35)))
+            return low_mid > thresh
+        if src == "high_mids":
+            thresh = max(0.16 / sens, prev_high_mid_avg * (1.42 / (sens**0.35)))
+            return high_mid > thresh
         if src == "mids":
             thresh = max(0.16 / sens, prev_mid_avg * (1.42 / (sens**0.35)))
             return mid > thresh
@@ -347,18 +365,26 @@ class TubeFluorescentEffect(AudioReactiveEffect):
 
     @override
     def audio_data_updated(self, data: object) -> None:
-        low = float(np.max(data.lows_power(filtered=False)))  # type: ignore[attr-defined]
-        mid = float(np.max(data.mids_power(filtered=False)))  # type: ignore[attr-defined]
-        high = float(np.max(data.high_power(filtered=False)))  # type: ignore[attr-defined]
+        low = TubeEffectBase._read_band_power(data, "bass", filtered=False)
+        low_mid = TubeEffectBase._read_band_power(data, "low_mids", filtered=False)
+        high_mid = TubeEffectBase._read_band_power(data, "high_mids", filtered=False)
+        mid = TubeEffectBase._read_band_power(data, "mids", filtered=False)
+        high = TubeEffectBase._read_band_power(data, "highs", filtered=False)
 
         self._low = max(low, self._low * 0.80)
+        self._low_mid = max(low_mid, self._low_mid * 0.78)
+        self._high_mid = max(high_mid, self._high_mid * 0.78)
         self._mid = max(mid, self._mid * 0.78)
         self._high = max(high, self._high * 0.76)
 
         prev_low_avg = self._low_avg
+        prev_low_mid_avg = self._low_mid_avg
+        prev_high_mid_avg = self._high_mid_avg
         prev_mid_avg = self._mid_avg
         prev_high_avg = self._high_avg
         self._low_avg = prev_low_avg * 0.88 + low * 0.12
+        self._low_mid_avg = prev_low_mid_avg * 0.88 + low_mid * 0.12
+        self._high_mid_avg = prev_high_mid_avg * 0.88 + high_mid * 0.12
         self._mid_avg = prev_mid_avg * 0.88 + mid * 0.12
         self._high_avg = prev_high_avg * 0.88 + high * 0.12
 
@@ -381,9 +407,13 @@ class TubeFluorescentEffect(AudioReactiveEffect):
             str(self.config.trigger_source),
             sens,
             low,
+            low_mid,
+            high_mid,
             mid,
             high,
             prev_low_avg,
+            prev_low_mid_avg,
+            prev_high_mid_avg,
             prev_mid_avg,
             prev_high_avg,
             onset,
@@ -404,9 +434,13 @@ class TubeFluorescentEffect(AudioReactiveEffect):
                     e2_src,
                     e2_sens,
                     low,
+                    low_mid,
+                    high_mid,
                     mid,
                     high,
                     prev_low_avg,
+                    prev_low_mid_avg,
+                    prev_high_mid_avg,
                     prev_mid_avg,
                     prev_high_avg,
                     onset,
@@ -502,6 +536,10 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         wband = str(self.config.wave_band)
         if wband == "bass":
             blvl = self._low
+        elif wband == "low_mids":
+            blvl = self._low_mid
+        elif wband == "high_mids":
+            blvl = self._high_mid
         elif wband == "mids":
             blvl = self._mid
         elif wband == "highs":

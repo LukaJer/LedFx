@@ -38,6 +38,10 @@ Ideas tailored to the current **10× WLED 36-segment RGBW tube rig** (`wledbb00`
   - Glowing monolith surface carved by dark bass shadow slices, center splits, or blackout dips, with high-frequency metallic sparks.
 - [ ] **`tube_tape_dub` — BPM-Synced Tape Delay Decay** *(High impact · Low-Medium effort)*
   - Injects an onset pulse into tube `0` / side `0` that hops across tubes at a BPM-synced delay (`1/4`, dotted `1/8`, `1/2`), saturating warmer/darker and blurring wider on every bounce.
+- [ ] **`tube_strobe_blackout` — Blackout-Carved Strobe Look (`warnblinker III` style)** *(High impact · Low–Medium effort)*
+  - Plays an underlying effect punctuated by crisp rhythmic blackout cuts (similar to `warnblinker III`); also a strong candidate for a Transparent Overlay layer.
+- [ ] **`tube_bass_cannon` — Bass Cannon** *(High impact · Low–Medium effort)*
+  - Fires three rings from the tube sides that fly toward the middle on each beat.
 - [ ] **`tube_sub_pressure` — Slow Sub Swell & Static Shear** *(Medium-High impact · Low effort)*
   - Ignores fast transients; tracks only `< 80 Hz` sub-envelope to push a heavy dark amber/crimson wave outward while `> 6 kHz` static adds subtle grainy edge sparkle.
 
@@ -52,6 +56,8 @@ Ideas tailored to the current **10× WLED 36-segment RGBW tube rig** (`wledbb00`
 - [ ] **Peak-Time Techno Pack** *(High impact · Low effort)*
   - *Industrial White + Single Accent*: cold white / crisp red kick strobes separated by deep blackness (high contrast makes strobes pop far harder).
   - *Laser Cage*: razor-thin vertical face slicing—only sides `0+2` in cyan/white, flipping cleanly to `1+3` on snares.
+- [ ] **Goa / Psytrance / Double Bass Pack** *(High impact · Low–Medium effort)*
+  - Fast, tight 16th-note rolling bassline / double-bass-friendly effects and scenes designed to stay crisp and hypnotic at 138–150+ BPM without turning muddy or over-triggering.
 - [ ] **Breakdown / Vocal Sanctuary Scene** *(Medium-High impact · Low effort)*
   - Ignores sub/kick completely and shimmers softly on mids/highs so vocal breakdowns feel intentionally atmospheric rather than dark or jittery.
 

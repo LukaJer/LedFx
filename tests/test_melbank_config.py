@@ -46,7 +46,7 @@ def test_melbanks_apply_global_settings_as_typed_config():
     # Global settings are applied per melbank but never persisted per melbank.
     assert [e.config.model_dump() for e in ledfx.config.melbank_collection] == [
         {"name": f"Melbank {i}", "min_frequency": 20, "max_frequency": f}
-        for i, f in enumerate([350, 2000, 15000])
+        for i, f in enumerate([250, 1000, 3500, 15000])
     ]
 
 
@@ -65,8 +65,9 @@ def test_shared_melbanks_config_cannot_be_written_in_place():
     assert melbanks.mel_len == 24
     # Still a JSON array everywhere it leaves the model.
     assert ledfx.config.melbanks.model_dump(mode="json")["max_frequencies"] == [
-        350,
-        2000,
+        250,
+        1000,
+        3500,
         15000,
     ]
     schema = MelbanksConfig.model_json_schema()["properties"]["max_frequencies"]

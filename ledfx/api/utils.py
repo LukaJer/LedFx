@@ -17,6 +17,7 @@ PERMITTED_KEYS = {
         "beat_gate_delay",
         "beat_gate_dampen",
         "beat_gate_target",
+        "beat_gate_mode",
         "active_bpm",
         "beat_lockout_pct",
         "eq_enabled",

@@ -13,8 +13,21 @@ const EQ_PRESETS = {
   scoop:    {eq_low:6,   eq_low_mid:2,   eq_mid:-6, eq_high_mid:3,  eq_high:6},
   crisp:    {eq_low:0,   eq_low_mid:-2,  eq_mid:0,  eq_high_mid:5,  eq_high:8}
 };
-let eqState = {eq_enabled:false, eq_low:0, eq_low_mid:0, eq_mid:0, eq_high_mid:0, eq_high:0, input_gain:1.0, autogain:false, autogain_target:0.5, autogain_speed:0.5, min_volume:0.2, pitch_method:'yinfft', onset_method:'hfc', pitch_tolerance:0.8, delay_ms:0, beat_min_freq:20, beat_max_freq:100, beat_threshold:0.5, beat_bass_gate:true, beat_gate_delay:5.0, beat_gate_dampen:0.2, beat_gate_target:'beat_and_bass', beat_lockout_pct:65};
-let melbanksState = {max_frequencies:[350, 2000, 15000], min_frequency:20, peak_isolation:0.4, coeffs_type:'matt_mel', samples:24};
+let eqState = {eq_enabled:false, eq_low:0, eq_low_mid:0, eq_mid:0, eq_high_mid:0, eq_high:0, input_gain:1.0, autogain:false, autogain_target:0.5, autogain_speed:0.5, min_volume:0.2, pitch_method:'yinfft', onset_method:'hfc', pitch_tolerance:0.8, delay_ms:0, beat_min_freq:20, beat_max_freq:100, beat_threshold:0.5, beat_bass_gate:true, beat_gate_delay:5.0, beat_gate_dampen:0.2, beat_gate_target:'beat_and_bass', beat_gate_mode:'hybrid', beat_lockout_pct:65};
+const DEFAULT_BAND_MAX_FREQS = [250, 1000, 3500, 15000];
+function normalizeBandMaxFreqs(raw){
+  if(!Array.isArray(raw) || !raw.length) return [...DEFAULT_BAND_MAX_FREQS];
+  const nums = raw.map(Number).filter(n => Number.isFinite(n) && n > 0);
+  if(nums.length >= 4) return nums.slice(0, 4);
+  if(nums.length === 3){
+    const [bass, mid, high] = nums;
+    let lowMid = (bass > 0 && mid > bass) ? Math.round(Math.sqrt(bass * mid)) : Math.round((bass + mid) / 2);
+    if(mid > bass + 1) lowMid = Math.max(bass + 1, Math.min(mid - 1, lowMid));
+    return [bass, lowMid, mid, high];
+  }
+  return [...DEFAULT_BAND_MAX_FREQS];
+}
+let melbanksState = {max_frequencies:[...DEFAULT_BAND_MAX_FREQS], min_frequency:20, peak_isolation:0.4, coeffs_type:'matt_mel', samples:24};
 let melbanksSaveTimer = null;
 let eqSaveTimer = null;
 const dirtyEqKeys = new Set();
@@ -69,21 +82,20 @@ function syncEqUI(){
   const btSl = $('#audioBeatThreshSlider'), btVal = $('#audioBeatThreshVal');
   if(btSl) btSl.value = eqState.beat_threshold ?? 0.5;
   if(btVal) btVal.textContent = Number(eqState.beat_threshold ?? 0.5).toFixed(2);
-  const bgBtn = $('#audioBeatBassGateBtn');
-  if(bgBtn){
-    const gateOn = eqState.beat_bass_gate !== false;
-    bgBtn.classList.toggle('on', gateOn);
-    bgBtn.textContent = gateOn ? 'Bass Gate ON' : 'Bass Gate OFF';
-  }
   const gdSl = $('#audioBeatGateDelaySlider'), gdVal = $('#audioBeatGateDelayVal');
   if(gdSl) gdSl.value = eqState.beat_gate_delay ?? 5.0;
   if(gdVal) gdVal.textContent = `${Number(eqState.beat_gate_delay ?? 5.0).toFixed(1)}s`;
   const gdmSl = $('#audioBeatGateDampenSlider'), gdmVal = $('#audioBeatGateDampenVal');
   if(gdmSl) gdmSl.value = eqState.beat_gate_dampen ?? 0.2;
   if(gdmVal) gdmVal.textContent = `${Math.round((eqState.beat_gate_dampen ?? 0.2) * 100)}%`;
-  const gateOn = eqState.beat_bass_gate !== false;
-  $('#audioBeatGateBassPill')?.classList.toggle('on', gateOn);
-  $('#audioBeatGateBeatBtn')?.classList.toggle('on', gateOn && (eqState.beat_gate_target || 'beat_and_bass') !== 'bass_only');
+  const tgt = (eqState.beat_bass_gate === false) ? 'off' : (eqState.beat_gate_target || 'beat_and_bass');
+  const dampBass = tgt === 'bass_only' || tgt === 'beat_and_bass';
+  const dampBeat = tgt === 'beat_only' || tgt === 'beat_and_bass';
+  const gateOn = dampBass || dampBeat;
+  $('#audioBeatGateBassBtn')?.classList.toggle('on', dampBass);
+  $('#audioBeatGateBeatBtn')?.classList.toggle('on', dampBeat);
+  const gMode = eqState.beat_gate_mode || 'hybrid';
+  document.querySelectorAll('.beat-gate-mode').forEach(b => b.classList.toggle('on', b.dataset.mode === gMode));
   if(!gateOn) updateBassGateBadge(false);
   const blSl = $('#audioBeatLockoutSlider'), blVal = $('#audioBeatLockoutVal');
   const blPct = Math.round(eqState.beat_lockout_pct ?? 65);
@@ -94,6 +106,7 @@ function syncEqUI(){
     blVal.textContent = blPct === 0 ? 'Off' : `${blPct}%${msStr}`;
   }
   document.querySelectorAll('.beat-lock-pre').forEach(b => b.classList.toggle('on', Number(b.dataset.pct) === blPct));
+  syncGateVisuals();
   if($('#onsetMethodSel')) $('#onsetMethodSel').value = eqState.onset_method || 'hfc';
   if($('#pitchMethodSel')) $('#pitchMethodSel').value = eqState.pitch_method || 'yinfft';
   if($('#pitchTolSlider')) $('#pitchTolSlider').value = eqState.pitch_tolerance ?? 0.8;
@@ -141,23 +154,28 @@ async function loadDevices(){
     holder.innerHTML = `<span class="status">Offline:</span>` + offline.map(([id, d]) =>
       `<button class="btn" data-dev="${escHtml(id)}">Connect ${escHtml(d.config?.name || id)}</button>`
     ).join('');
-    holder.querySelectorAll('button[data-dev]').forEach(b => b.addEventListener('click', () => connectDevice(b.dataset.dev)));
+    holder.querySelectorAll('button[data-dev]').forEach(b => b.addEventListener('click', () => connectDevice(b.dataset.dev, b)));
   }catch(e){
     logCall('loadDevices: '+e.message, 'GET', 'err', 0);
   }
 }
 
-async function connectDevice(id){
+async function connectDevice(id, btn){
+  const name = devicesCache[id]?.config?.name || id;
+  const prevText = btn ? btn.textContent : '';
+  if(btn){ btn.disabled = true; btn.textContent = 'Connecting...'; }
   try{
-    const res = await api(`/devices/${id}`, {method:'POST'});
-    if(res?.online === false){
-      toast(`Device ${id} is offline`, true);
-    }else{
-      toast(`Connected ${id}`);
-    }
+    const res = await api(`/devices/${id}`, {method:'POST', body:'{}'});
     await Promise.all([loadDevices(), loadVirtuals()]);
+    if(res?.online === false || devicesCache[id]?.online === false){
+      toast(`${name} is offline / unreachable`, true);
+    }else{
+      toast(`Connected ${name}`);
+    }
   }catch(e){
-    toast(`Connect ${id} failed: `+e.message, true);
+    toast(`Connect ${name} failed: `+e.message, true);
+  }finally{
+    if(btn){ btn.disabled = false; btn.textContent = prevText; }
   }
 }
 
@@ -173,13 +191,29 @@ $('#autoConnBtn').addEventListener('click', async ()=>{
   }
 });
 
-$('#connOfflineBtn').addEventListener('click', async ()=>{
+$('#connOfflineBtn').addEventListener('click', async e => {
   if(!HOST) return;
-  await loadDevices();
-  if(!offlineDeviceIds.length){ toast('All tubes are already online'); return; }
-  await Promise.allSettled(offlineDeviceIds.map(id => api(`/devices/${id}`, {method:'POST'})));
-  await Promise.all([loadDevices(), loadVirtuals()]);
-  toast('Offline tube reconnect finished');
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  btn.textContent = 'Connecting...';
+  try{
+    await loadDevices();
+    if(!offlineDeviceIds.length){ toast('All tubes are already online'); return; }
+    const total = offlineDeviceIds.length;
+    const results = await Promise.allSettled(offlineDeviceIds.map(id => api(`/devices/${id}`, {method:'POST', body:'{}'})));
+    await Promise.all([loadDevices(), loadVirtuals()]);
+    const okCount = results.filter(r => r.status === 'fulfilled' && r.value?.online !== false).length;
+    if(okCount === 0){
+      toast(`0/${total} offline tubes reached (still offline)`, true);
+    }else if(okCount < total){
+      toast(`Connected ${okCount}/${total} tubes (${total - okCount} still offline)`);
+    }else{
+      toast(`Connected all ${okCount} offline tube${okCount===1?'':'s'}`);
+    }
+  }finally{
+    btn.disabled = false;
+    if(btn) btn.textContent = offlineDeviceIds.length ? `Connect Offline (${offlineDeviceIds.length})` : 'All Tubes Online';
+  }
 });
 
 async function loadAudioConfig(){
@@ -210,10 +244,11 @@ async function loadAudioConfig(){
     if(!dirtyEqKeys.has('beat_gate_delay') && typeof a.beat_gate_delay === 'number') eqState.beat_gate_delay = a.beat_gate_delay;
     if(!dirtyEqKeys.has('beat_gate_dampen') && typeof a.beat_gate_dampen === 'number') eqState.beat_gate_dampen = a.beat_gate_dampen;
     if(!dirtyEqKeys.has('beat_gate_target') && typeof a.beat_gate_target === 'string') eqState.beat_gate_target = a.beat_gate_target;
+    if(!dirtyEqKeys.has('beat_gate_mode') && typeof a.beat_gate_mode === 'string') eqState.beat_gate_mode = a.beat_gate_mode;
     if(!dirtyEqKeys.has('beat_lockout_pct') && typeof a.beat_lockout_pct === 'number') eqState.beat_lockout_pct = a.beat_lockout_pct;
     const mb = cfg.melbanks || {};
     if(!dirtyMelbanksKeys.has('max_frequencies') && Array.isArray(mb.max_frequencies) && mb.max_frequencies.length >= 3){
-      melbanksState.max_frequencies = mb.max_frequencies.slice(0, 3).map(Number);
+      melbanksState.max_frequencies = normalizeBandMaxFreqs(mb.max_frequencies);
     }
     if(!dirtyMelbanksKeys.has('min_frequency') && typeof mb.min_frequency === 'number') melbanksState.min_frequency = mb.min_frequency;
     if(!dirtyMelbanksKeys.has('peak_isolation') && typeof mb.peak_isolation === 'number') melbanksState.peak_isolation = mb.peak_isolation;
@@ -309,11 +344,29 @@ $('#audioBeatThreshSlider')?.addEventListener('input', e => {
   syncEqUI();
   scheduleEqSave('beat_threshold');
 });
-$('#audioBeatBassGateBtn')?.addEventListener('click', () => {
-  eqState.beat_bass_gate = !(eqState.beat_bass_gate !== false);
+function toggleBeatGateDampen(which){
+  const curTgt = (eqState.beat_bass_gate === false) ? 'off' : (eqState.beat_gate_target || 'beat_and_bass');
+  let bass = curTgt === 'bass_only' || curTgt === 'beat_and_bass';
+  let beat = curTgt === 'beat_only' || curTgt === 'beat_and_bass';
+  if(which === 'bass') bass = !bass;
+  else beat = !beat;
+  if(bass && beat) eqState.beat_gate_target = 'beat_and_bass';
+  else if(bass) eqState.beat_gate_target = 'bass_only';
+  else if(beat) eqState.beat_gate_target = 'beat_only';
+  else eqState.beat_gate_target = 'off';
+  eqState.beat_bass_gate = bass || beat;
   syncEqUI();
-  scheduleEqSave('beat_bass_gate');
-});
+  updateBassGateBadge(bassGateLiveActive);
+  scheduleEqSave('beat_bass_gate', 'beat_gate_target');
+  scheduleSpectrumDraw();
+}
+$('#audioBeatGateBassBtn')?.addEventListener('click', () => toggleBeatGateDampen('bass'));
+$('#audioBeatGateBeatBtn')?.addEventListener('click', () => toggleBeatGateDampen('beat'));
+document.querySelectorAll('.beat-gate-mode').forEach(btn => btn.addEventListener('click', () => {
+  eqState.beat_gate_mode = btn.dataset.mode || 'hybrid';
+  syncEqUI();
+  scheduleEqSave('beat_gate_mode');
+}));
 $('#audioBeatGateDelaySlider')?.addEventListener('input', e => {
   eqState.beat_gate_delay = Number(e.target.value);
   syncEqUI();
@@ -323,11 +376,7 @@ $('#audioBeatGateDampenSlider')?.addEventListener('input', e => {
   eqState.beat_gate_dampen = Number(e.target.value);
   syncEqUI();
   scheduleEqSave('beat_gate_dampen');
-});
-$('#audioBeatGateBeatBtn')?.addEventListener('click', () => {
-  eqState.beat_gate_target = (eqState.beat_gate_target === 'bass_only') ? 'beat_and_bass' : 'bass_only';
-  syncEqUI();
-  scheduleEqSave('beat_gate_target');
+  scheduleSpectrumDraw();
 });
 $('#audioBeatLockoutSlider')?.addEventListener('input', e => {
   eqState.beat_lockout_pct = Number(e.target.value);
@@ -340,10 +389,77 @@ document.querySelectorAll('.beat-lock-pre').forEach(btn => btn.addEventListener(
   scheduleEqSave('beat_lockout_pct');
 }));
 let lastBassGateState = null;
+let bassGateLiveActive = false;
+function syncGateVisuals(){
+  const tgt = (eqState.beat_bass_gate === false) ? 'off' : (eqState.beat_gate_target || 'beat_and_bass');
+  const dampBass = tgt === 'bass_only' || tgt === 'beat_and_bass';
+  const dampBeat = tgt === 'beat_only' || tgt === 'beat_and_bass';
+  const enabled = dampBass || dampBeat;
+  const active = enabled && bassGateLiveActive;
+  const mode = eqState.beat_gate_mode || 'hybrid';
+  const delay = Number(eqState.beat_gate_delay ?? 5.0);
+  const dampPct = Math.round((eqState.beat_gate_dampen ?? 0.2) * 100);
+
+  const modeLabels = { hybrid: 'Hybrid', energy: 'Energy', beat_timer: 'Beat Timer' };
+  const modeDescs = {
+    hybrid: 'Stays open on beats or steady bass; closes only when both drop out.',
+    energy: 'Tracks the bass energy envelope — steady/rolling basslines stay open.',
+    beat_timer: 'Closes strictly after Gate Delay seconds without a detected beat.'
+  };
+  const modeShort = {
+    hybrid: 'Open on beat OR bass energy',
+    energy: 'Tracks bass envelope',
+    beat_timer: 'Requires beats within delay'
+  };
+  if($('#gateModeDesc')) $('#gateModeDesc').textContent = modeDescs[mode] || modeDescs.hybrid;
+  if($('#gfTriggerVal')) $('#gfTriggerVal').textContent = `${modeLabels[mode] || 'Hybrid'} · ${delay.toFixed(1)}s`;
+  if($('#gfTriggerSub')) $('#gfTriggerSub').textContent = modeShort[mode] || '';
+  $('#gfTrigger')?.classList.toggle('is-off', !enabled);
+
+  const swNode = $('#gfSwitch');
+  if(swNode){
+    swNode.classList.toggle('is-off', !enabled);
+    swNode.classList.toggle('is-active', active);
+    swNode.classList.toggle('is-open', enabled && !active);
+  }
+  if($('#gfSwitchVal')){
+    $('#gfSwitchVal').textContent = !enabled ? 'BYPASSED (OFF)' : (active ? `DAMPENING → ${dampPct}%` : 'OPEN (100%)');
+  }
+  if($('#gfSwitchSub')){
+    $('#gfSwitchSub').textContent = !enabled
+      ? 'Enable Bass or Beat below'
+      : (active ? 'Breakdown detected — bass/beat reduced' : `Drops to ${dampPct}% when closed`);
+  }
+
+  const pBass = $('#gfPillBass'), pBeat = $('#gfPillBeat'), pMids = $('#gfPillMids');
+  if(pBass){
+    pBass.className = 'gn-pill' + (dampBass ? (active ? ' is-damping' : ' on') : '');
+    pBass.textContent = dampBass ? (active ? `Bass ${dampPct}%` : 'Bass / Lows') : 'Bass (pass)';
+  }
+  if(pBeat){
+    pBeat.className = 'gn-pill' + (dampBeat ? (active ? ' is-damping' : ' on') : '');
+    pBeat.textContent = dampBeat ? (active ? `Beat ${dampPct}%` : 'Beat Power') : 'Beat (pass)';
+  }
+  if(pMids) pMids.className = 'gn-pill is-pass';
+
+  const blPct = Math.round(eqState.beat_lockout_pct ?? 65);
+  const fill = $('#lockoutBarFill');
+  if(fill) fill.style.width = `${blPct}%`;
+  const lbl = $('#lockoutVizLbl');
+  if(lbl){
+    const curBpm = (typeof bpm === 'number' && bpm >= 30) ? bpm : 0;
+    const ms = curBpm > 0 ? Math.round((60000 / curBpm) * (blPct / 100)) : 0;
+    lbl.textContent = blPct === 0
+      ? 'Lockout OFF (no cooldown)'
+      : `Locked out ${blPct}% of 1 beat${ms ? ` (${ms} ms @ ${Math.round(curBpm)} BPM)` : ''}`;
+  }
+}
 function updateBassGateBadge(active){
+  bassGateLiveActive = !!active;
   const badge = $('#bassGateActiveBadge');
   if(!badge) return;
-  const enabled = eqState.beat_bass_gate !== false;
+  const tgt = (eqState.beat_bass_gate === false) ? 'off' : (eqState.beat_gate_target || 'beat_and_bass');
+  const enabled = tgt !== 'off';
   const state = !enabled ? 'off' : (active ? 'active' : 'open');
   if(state === lastBassGateState) return;
   lastBassGateState = state;
@@ -363,6 +479,8 @@ function updateBassGateBadge(active){
     badge.style.borderColor = 'rgba(34,197,94,0.45)';
     badge.style.color = '#86efac';
   }
+  syncGateVisuals();
+  scheduleSpectrumDraw();
 }
 function scheduleMelbanksSave(...keys){
   for(const k of keys) dirtyMelbanksKeys.add(k);
@@ -445,13 +563,13 @@ $('#specResetPeaks').addEventListener('click', ()=>{
 
 $('#specResetZones')?.addEventListener('click', ()=>{
   melbanksState.min_frequency = 20;
-  melbanksState.max_frequencies = [350, 2000, 15000];
+  melbanksState.max_frequencies = [...DEFAULT_BAND_MAX_FREQS];
   eqState.beat_min_freq = 20;
   eqState.beat_max_freq = 100;
   scheduleSpectrumDraw();
   scheduleMelbanksSave('min_frequency', 'max_frequencies');
   scheduleEqSave('beat_min_freq', 'beat_max_freq');
-  toast('Frequency zones reset');
+  toast('Frequency zones reset (Bass / Low-Mid / High-Mid / High)');
 });
 
 let beatZoneAvg = 0, beatPulse = 0, lastBeatPulseAt = 0;
@@ -669,8 +787,8 @@ let hoverZoneIdx = -1;
     };
   };
   const getHandles = () => {
-    const freqs = melbanksState.max_frequencies || [350, 2000, 15000];
-    return [eqState.beat_min_freq || 20, eqState.beat_max_freq || 100, melbanksState.min_frequency || 20, freqs[0], freqs[1], freqs[2]];
+    const freqs = normalizeBandMaxFreqs(melbanksState.max_frequencies);
+    return [eqState.beat_min_freq || 20, eqState.beat_max_freq || 100, melbanksState.min_frequency || 20, freqs[0], freqs[1], freqs[2], freqs[3]];
   };
   const pickHandle = (r, lx, ly, maxDist) => {
     const handles = getHandles();
@@ -718,7 +836,7 @@ let hoverZoneIdx = -1;
       scheduleSpectrumDraw();
       scheduleEqSave('beat_max_freq');
     }else{
-      const nextMax = [...(melbanksState.max_frequencies || [350, 2000, 15000])];
+      const nextMax = normalizeBandMaxFreqs(melbanksState.max_frequencies);
       const minFreq = melbanksState.min_frequency || 20;
       if(dragZoneIdx === 2){
         melbanksState.min_frequency = Math.min(hz, nextMax[0] - 20);
@@ -726,17 +844,22 @@ let hoverZoneIdx = -1;
         scheduleSpectrumDraw();
         scheduleMelbanksSave('min_frequency');
       }else if(dragZoneIdx === 3){
-        nextMax[0] = Math.max(minFreq + 20, Math.min(hz, nextMax[1] - 50));
+        nextMax[0] = Math.max(minFreq + 20, Math.min(hz, nextMax[1] - 40));
         melbanksState.max_frequencies = nextMax;
         scheduleSpectrumDraw();
         scheduleMelbanksSave('max_frequencies');
       }else if(dragZoneIdx === 4){
-        nextMax[1] = Math.max(nextMax[0] + 50, Math.min(hz, nextMax[2] - 100));
+        nextMax[1] = Math.max(nextMax[0] + 40, Math.min(hz, nextMax[2] - 80));
         melbanksState.max_frequencies = nextMax;
         scheduleSpectrumDraw();
         scheduleMelbanksSave('max_frequencies');
       }else if(dragZoneIdx === 5){
-        nextMax[2] = Math.max(10000, nextMax[1] + 100, hz);
+        nextMax[2] = Math.max(nextMax[1] + 80, Math.min(hz, nextMax[3] - 200));
+        melbanksState.max_frequencies = nextMax;
+        scheduleSpectrumDraw();
+        scheduleMelbanksSave('max_frequencies');
+      }else if(dragZoneIdx === 6){
+        nextMax[3] = Math.max(6000, nextMax[2] + 200, hz);
         melbanksState.max_frequencies = nextMax;
         scheduleSpectrumDraw();
         scheduleMelbanksSave('max_frequencies');
@@ -791,17 +914,18 @@ function drawSpectrum(){
   const logMin = Math.log2(minHz), logMax = Math.log2(maxHz);
   const xForHz = hz => padL + ((Math.log2(Math.min(maxHz, Math.max(minHz, hz))) - logMin) / (logMax - logMin)) * plotW;
 
-  // Detection band overlays (Bass, Mid, High melbanks + Beat zone)
+  // Detection band overlays (Bass, Low-Mid, High-Mid, High melbanks + Beat zone)
   const minFreq = melbanksState.min_frequency || 20;
-  const [bassMax, midMax, highMax] = melbanksState.max_frequencies || [350, 2000, 15000];
+  const [bassMax, lowMidMax, highMidMax, highMax] = normalizeBandMaxFreqs(melbanksState.max_frequencies);
   const beatMin = eqState.beat_min_freq || 20;
   const beatMax = eqState.beat_max_freq || 100;
   const beatAlpha = (0.12 + beatPulse * 0.24).toFixed(3);
   const bandZones = [
-    { label: 'BASS', lo: minFreq, hi: bassMax, fill: 'rgba(240,163,54,0.10)', stroke: 'rgba(240,163,54,0.70)', text: '#fcd34d', leftHandleIdx: 2, rightHandleIdx: 3, track: 'below' },
-    { label: 'MID',  lo: bassMax, hi: midMax,  fill: 'rgba(69,212,131,0.07)', stroke: 'rgba(69,212,131,0.70)', text: '#6ee7b7', rightHandleIdx: 4, track: 'below' },
-    { label: 'HIGH', lo: midMax,  hi: highMax, fill: 'rgba(56,189,248,0.07)', stroke: 'rgba(56,189,248,0.70)', text: '#7dd3fc', rightHandleIdx: 5, track: 'below' },
-    { label: 'BEAT', lo: beatMin, hi: beatMax, fill: `rgba(244,63,94,${beatAlpha})`, stroke: `rgba(244,63,94,${(0.75 + beatPulse * 0.25).toFixed(2)})`, text: '#fda4af', leftHandleIdx: 0, rightHandleIdx: 1, track: 'bottom', isBeat: true },
+    { label: 'BASS',   lo: minFreq,    hi: bassMax,    fill: 'rgba(240,163,54,0.10)',  stroke: 'rgba(240,163,54,0.70)',  text: '#fcd34d', leftHandleIdx: 2, rightHandleIdx: 3, track: 'below' },
+    { label: 'LO-MID', lo: bassMax,    hi: lowMidMax,  fill: 'rgba(69,212,131,0.08)',  stroke: 'rgba(69,212,131,0.70)',  text: '#6ee7b7', rightHandleIdx: 4, track: 'below' },
+    { label: 'HI-MID', lo: lowMidMax,  hi: highMidMax, fill: 'rgba(167,139,250,0.08)', stroke: 'rgba(167,139,250,0.72)', text: '#c4b5fd', rightHandleIdx: 5, track: 'below' },
+    { label: 'HIGH',   lo: highMidMax, hi: highMax,    fill: 'rgba(56,189,248,0.08)',  stroke: 'rgba(56,189,248,0.70)',  text: '#7dd3fc', rightHandleIdx: 6, track: 'below' },
+    { label: 'BEAT',   lo: beatMin,    hi: beatMax,    fill: `rgba(244,63,94,${beatAlpha})`, stroke: `rgba(244,63,94,${(0.75 + beatPulse * 0.25).toFixed(2)})`, text: '#fda4af', leftHandleIdx: 0, rightHandleIdx: 1, track: 'bottom', isBeat: true },
   ];
   const n = specMel.length;
   const hasFreqs = Boolean(specFreqs && specFreqs.length === n);
@@ -885,7 +1009,7 @@ function drawSpectrum(){
       ctx.fillStyle = bz.text;
       ctx.font = 'bold 12px system-ui,sans-serif';
       ctx.textAlign = 'center';
-      const labelY = bz.isBeat ? (padT + 15) : 16;
+      const labelY = bz.isBeat ? (padT + 34) : 16;
       const lblTxt = lzw > 58 ? `${bz.label}${pulseDot} ${pct}%` : `${bz.label}${pulseDot}`;
       const lblCx = lx0 + (x1 - lx0) * 0.5;
       if(bz.isBeat){
@@ -901,6 +1025,59 @@ function drawSpectrum(){
     if(bz.rightHandleIdx !== undefined) drawHandle(bz.hi, bz.rightHandleIdx, bz.stroke, bz.text, bz.track);
   });
   const activeIdx = dragZoneIdx >= 0 ? dragZoneIdx : hoverZoneIdx;
+  // Live Bass/Beat Gate visual overlay & status pill on spectrum
+  const gateTgt = (eqState.beat_bass_gate === false) ? 'off' : (eqState.beat_gate_target || 'beat_and_bass');
+  if(gateTgt !== 'off'){
+    const dampPct = Math.round((eqState.beat_gate_dampen ?? 0.2) * 100);
+    if(bassGateLiveActive){
+      const gatedZones = [];
+      if(gateTgt === 'bass_only' || gateTgt === 'beat_and_bass'){
+        gatedZones.push([xForHz(Math.max(minHz, minFreq)), xForHz(Math.min(maxHz, bassMax))]);
+      }
+      if(gateTgt === 'beat_only' || gateTgt === 'beat_and_bass'){
+        gatedZones.push([xForHz(Math.max(minHz, beatMin)), xForHz(Math.min(maxHz, beatMax))]);
+      }
+      ctx.save();
+      for(const [gx0, gx1] of gatedZones){
+        const gw = gx1 - gx0;
+        if(gw <= 2) continue;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(gx0, padT, gw, plotH);
+        ctx.clip();
+        ctx.fillStyle = 'rgba(245,158,11,0.13)';
+        ctx.fillRect(gx0, padT, gw, plotH);
+        ctx.strokeStyle = 'rgba(245,158,11,0.22)';
+        ctx.lineWidth = 1;
+        for(let sx = gx0 - plotH; sx < gx1 + plotH; sx += 12){
+          ctx.beginPath();
+          ctx.moveTo(sx, padT + plotH);
+          ctx.lineTo(sx + plotH, padT);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    ctx.save();
+    const pillTxt = bassGateLiveActive ? `GATE ACTIVE · ${dampPct}%` : 'GATE OPEN';
+    ctx.font = 'bold 10px ui-monospace,monospace';
+    const tw = ctx.measureText(pillTxt).width;
+    const pw = tw + 16, ph = 18;
+    const px = padL + 4, py = padT + 4;
+    ctx.fillStyle = bassGateLiveActive ? 'rgba(245,158,11,0.25)' : 'rgba(34,197,94,0.16)';
+    ctx.strokeStyle = bassGateLiveActive ? 'rgba(245,158,11,0.85)' : 'rgba(34,197,94,0.55)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(px, py, pw, ph, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = bassGateLiveActive ? '#fcd34d' : '#86efac';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(pillTxt, px + pw / 2, py + ph / 2 + 0.5);
+    ctx.restore();
+  }
   if(activeIdx >= 0){
     const hNames = ['BEAT Min', 'BEAT Max', 'BASS Min', 'BASS Max', 'MID Max', 'HIGH Max'];
     const hVals = [beatMin, beatMax, minFreq, bassMax, midMax, highMax];

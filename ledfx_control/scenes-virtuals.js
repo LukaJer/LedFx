@@ -1114,6 +1114,91 @@ function findMatchingGradientName(raw){
   if(userHit) return userHit;
   return Object.keys(LEDFX_GRADIENTS).find(pn => pn === cur || LEDFX_GRADIENTS[pn] === cur) || '';
 }
+const SE_ENUM_LABELS = {
+  beat: 'Beat',
+  bass: 'Bass',
+  low_mids: 'Low Mids',
+  high_mids: 'High Mids',
+  mids: 'Mids',
+  highs: 'Highs',
+  any_onset: 'Any Onset',
+  auto_slow: 'Auto (Slow)',
+  full: 'Full Mix',
+  none: 'None',
+  off: 'Off',
+  continuous: 'Continuous',
+  overwrite: 'Overwrite',
+  additive: 'Additive',
+  all_tubes: 'All Tubes',
+  single_tube: 'Single Tube',
+  pairs: 'Pairs',
+  alternate_sides: 'Alternate Sides',
+  center_out: 'Center Out',
+  head_fade: 'Head Fade',
+  tip_fade: 'Tip Fade',
+  counter_wave: 'Counter Wave',
+  ends_meet: 'Ends Meet',
+  scan_sweep: 'Scan Sweep',
+  ignition_sputter: 'Ignition Sputter',
+  bar_arc: 'Bar Arc',
+  bar_slam: 'Bar Slam',
+  ring_burst: 'Ring Burst',
+  bottom_half: 'Bottom Half',
+  full_tube: 'Full Tube',
+  bottom_up: 'Bottom Up',
+  breathe_orbit: 'Breathe Orbit',
+  vertical_fade: 'Vertical Fade',
+  center_glow: 'Center Glow',
+  slow_drift: 'Slow Drift',
+  band_lift: 'Band Lift',
+  travel_up: 'Travel Up',
+  travel_down: 'Travel Down',
+  head_expand: 'Head Expand',
+  ring_sparkle: 'Ring Sparkle',
+  band_sparkle: 'Band Sparkle',
+  ring_wave: 'Ring Wave',
+  side_spin: 'Side Spin',
+};
+function formatSeEnumLabel(ev, isLegacyMids){
+  const s = String(ev);
+  if(isLegacyMids) return 'Mids (Legacy)';
+  if(SE_ENUM_LABELS[s]) return SE_ENUM_LABELS[s];
+  if(/[A-Z]/.test(s) && !s.includes('_')) return s;
+  return s.replace(/[_-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+}
+function filterSeEnumOptions(rawEnum, curVal){
+  const list = rawEnum.map(String);
+  const hasLowerSplit = list.includes('low_mids') && list.includes('high_mids');
+  const hasTitleSplit = list.includes('Low Mids') && list.includes('High Mids');
+  const curStr = String(curVal);
+  return rawEnum
+    .filter(ev => {
+      const s = String(ev);
+      if(hasLowerSplit && s === 'mids' && curStr !== 'mids') return false;
+      if(hasTitleSplit && s === 'Mids' && curStr !== 'Mids') return false;
+      return true;
+    })
+    .map(ev => {
+      const s = String(ev);
+      const isLegacy = (hasLowerSplit && s === 'mids') || (hasTitleSplit && s === 'Mids');
+      return { value: ev, label: formatSeEnumLabel(ev, isLegacy) };
+    });
+}
+function closeAllSeDropdowns(exceptEl){
+  document.querySelectorAll('.se-dd.open').forEach(dd => {
+    if(dd !== exceptEl) dd.classList.remove('open', 'flip-up');
+  });
+}
+if(!window._seDdGlobalBound){
+  window._seDdGlobalBound = true;
+  document.addEventListener('pointerdown', e => {
+    if(!e.target.closest?.('.se-dd')) closeAllSeDropdowns(null);
+  });
+  document.addEventListener('keydown', e => {
+    if(e.key === 'Escape') closeAllSeDropdowns(null);
+  });
+}
+
 function renderSingleEffectField(vid, k, def, val, labelText, condKey, isDim){
   const dispLbl = labelText || k.replace(/_/g, ' ');
   const tipAttr = def.description ? ` title="${escHtml(def.description)}"` : '';
@@ -1156,10 +1241,22 @@ function renderSingleEffectField(vid, k, def, val, labelText, condKey, isDim){
     </div>`;
   }
   if(Array.isArray(def.enum) && def.enum.length){
-    const opts = def.enum.map(ev => `<option value="${escHtml(ev)}" ${String(ev)===String(val)?'selected':''}>${escHtml(ev)}</option>`).join('');
+    const items = filterSeEnumOptions(def.enum, val);
+    const curItem = items.find(it => String(it.value) === String(val)) || items[0];
+    const menuHtml = items.map(it => {
+      const isSel = String(it.value) === String(val);
+      return `<button type="button" class="se-dd-opt${isSel?' is-sel':''}" role="option" aria-selected="${isSel?'true':'false'}" data-se-dd-val="${escHtml(it.value)}"><span class="se-dd-lbl">${escHtml(it.label)}</span><span class="se-dd-chk">${isSel?'✓':''}</span></button>`;
+    }).join('');
     return `<div class="se-field${dimCls}" data-vid="${escHtml(vid)}" data-key="${escHtml(k)}"${condAttr}>
       <label${tipAttr}><span>${escHtml(dispLbl)}</span></label>
-      <select data-se-input>${opts}</select>
+      <div class="se-dd" data-se-dd>
+        <input type="hidden" data-se-input value="${escHtml(val ?? '')}" />
+        <button type="button" class="se-dd-btn" data-se-dd-btn aria-haspopup="listbox">
+          <span class="se-dd-cur"><span class="se-dd-lbl">${escHtml(curItem ? curItem.label : String(val ?? ''))}</span></span>
+          <span class="se-dd-chev" aria-hidden="true">▾</span>
+        </button>
+        <div class="se-dd-menu" role="listbox">${menuHtml}</div>
+      </div>
     </div>`;
   }
   if(def.type === 'number' || def.type === 'integer' || typeof val === 'number'){
@@ -1491,6 +1588,51 @@ function wireEffectFields(container, draftMap, livePush){
         });
         inp.addEventListener('change', () => pushUpdate(inp.value, true));
       }
+    }else if(field.querySelector('[data-se-dd]')){
+      const dd = field.querySelector('[data-se-dd]');
+      const ddBtn = dd.querySelector('[data-se-dd-btn]');
+      const ddMenu = dd.querySelector('.se-dd-menu');
+      const curWrap = dd.querySelector('.se-dd-cur');
+      const openMenu = () => {
+        closeAllSeDropdowns(dd);
+        const rect = ddBtn.getBoundingClientRect();
+        const spaceBelow = window.innerHeight - rect.bottom;
+        dd.classList.toggle('flip-up', spaceBelow < 220 && rect.top > 220);
+        dd.classList.add('open');
+      };
+      ddBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        if(dd.classList.contains('open')) dd.classList.remove('open', 'flip-up');
+        else openMenu();
+      });
+      ddBtn.addEventListener('keydown', e => {
+        if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){
+          e.preventDefault();
+          const opts = [...ddMenu.querySelectorAll('.se-dd-opt')];
+          if(!opts.length) return;
+          const idx = Math.max(0, opts.findIndex(o => o.classList.contains('is-sel')));
+          const next = opts[(idx + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length];
+          next.click();
+        }
+      });
+      ddMenu.querySelectorAll('.se-dd-opt').forEach(opt => {
+        opt.addEventListener('click', e => {
+          e.stopPropagation();
+          const nextVal = opt.dataset.seDdVal ?? '';
+          const nextLbl = opt.querySelector('.se-dd-lbl')?.textContent || nextVal;
+          inp.value = nextVal;
+          curWrap.innerHTML = `<span class="se-dd-lbl">${escHtml(nextLbl)}</span>`;
+          ddMenu.querySelectorAll('.se-dd-opt').forEach(o => {
+            const sel = o === opt;
+            o.classList.toggle('is-sel', sel);
+            o.setAttribute('aria-selected', sel ? 'true' : 'false');
+            const chk = o.querySelector('.se-dd-chk');
+            if(chk) chk.textContent = sel ? '✓' : '';
+          });
+          dd.classList.remove('open', 'flip-up');
+          pushUpdate(nextVal, true);
+        });
+      });
     }else if(inp.type === 'checkbox'){
       inp.addEventListener('change', () => {
         container.querySelectorAll(`.se-field[data-vid="${CSS.escape(vid)}"][data-se-cond="${CSS.escape(key)}"]`).forEach(dep => {
@@ -1942,12 +2084,26 @@ function renderPhysicalTubes(){
         toast(`Saved "${patch.name}"`);
       }catch(err){ toast('Save failed: ' + err.message, true); }
     });
-    card.querySelector('[data-tube-act="reconnect"]')?.addEventListener('click', async () => {
+    card.querySelector('[data-tube-act="reconnect"]')?.addEventListener('click', async e => {
+      const btn = e.currentTarget;
+      const name = devicesCache[id]?.config?.name || id;
+      const prevText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Connecting...';
       try{
-        await api(`/devices/${id}`, {method:'POST', body:'{}'});
-        toast(`Reconnect sent to ${devicesCache[id]?.config?.name || id}`);
-        if(typeof loadDevices === 'function') setTimeout(loadDevices, 800);
-      }catch(err){ toast('Reconnect failed: ' + err.message, true); }
+        const res = await api(`/devices/${id}`, {method:'POST', body:'{}'});
+        if(typeof loadDevices === 'function') await loadDevices();
+        if(res?.online === false || devicesCache[id]?.online === false){
+          toast(`${name} is offline / unreachable`, true);
+        }else{
+          toast(`Connected ${name}`);
+        }
+      }catch(err){
+        toast(`Reconnect ${name} failed: ` + err.message, true);
+      }finally{
+        btn.disabled = false;
+        btn.textContent = prevText;
+      }
     });
     card.querySelector('[data-tube-act="identify"]')?.addEventListener('click', async () => {
       try{

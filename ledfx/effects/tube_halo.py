@@ -70,7 +70,9 @@ class TubeHaloEffect(AudioReactiveEffect):
             ge=0.0,
             le=1.0,
         )
-        halo_band: Literal["bass", "mids", "highs", "none"] = Field(
+        halo_band: Literal[
+            "bass", "low_mids", "high_mids", "mids", "highs", "none"
+        ] = Field(
             "mids",
             description="Audio band modulating orbital speed and lift",
         )
@@ -97,7 +99,9 @@ class TubeHaloEffect(AudioReactiveEffect):
             ge=0.0,
             le=1.0,
         )
-        curtain_band: Literal["bass", "mids", "highs"] = Field(
+        curtain_band: Literal[
+            "bass", "low_mids", "high_mids", "mids", "highs"
+        ] = Field(
             "bass",
             description="Audio band lifting the vertical ring curtain",
         )
@@ -120,7 +124,9 @@ class TubeHaloEffect(AudioReactiveEffect):
             "ring",
             description="Element illuminated by shimmer accents",
         )
-        shimmer_band: Literal["highs", "mids", "bass", "beat"] = Field(
+        shimmer_band: Literal[
+            "highs", "low_mids", "high_mids", "mids", "bass", "beat"
+        ] = Field(
             "highs",
             description="Frequency band triggering shimmer accents",
         )
@@ -156,9 +162,13 @@ class TubeHaloEffect(AudioReactiveEffect):
 
         self._last_time = time.monotonic()
         self._low = 0.0
+        self._low_mid = 0.0
+        self._high_mid = 0.0
         self._mid = 0.0
         self._high = 0.0
         self._low_avg = 0.0
+        self._low_mid_avg = 0.0
+        self._high_mid_avg = 0.0
         self._mid_avg = 0.0
         self._high_avg = 0.0
         self._energy_state = "normal"
@@ -189,6 +199,10 @@ class TubeHaloEffect(AudioReactiveEffect):
     def _band_level(self, band: str) -> float:
         if band == "bass":
             return self._low
+        if band == "low_mids":
+            return self._low_mid
+        if band == "high_mids":
+            return self._high_mid
         if band == "mids":
             return self._mid
         if band == "highs":
@@ -200,9 +214,13 @@ class TubeHaloEffect(AudioReactiveEffect):
         band: str,
         *,
         low: float,
+        low_mid: float,
+        high_mid: float,
         mid: float,
         high: float,
         prev_low_avg: float,
+        prev_low_mid_avg: float,
+        prev_high_mid_avg: float,
         prev_mid_avg: float,
         prev_high_avg: float,
         onset: bool,
@@ -211,6 +229,10 @@ class TubeHaloEffect(AudioReactiveEffect):
     ) -> bool:
         if band == "highs":
             return high > max(0.16, prev_high_avg * 1.45)
+        if band == "low_mids":
+            return low_mid > max(0.16, prev_low_mid_avg * 1.45)
+        if band == "high_mids":
+            return high_mid > max(0.16, prev_high_mid_avg * 1.45)
         if band == "mids":
             return mid > max(0.16, prev_mid_avg * 1.45)
         if band == "bass":
@@ -221,18 +243,26 @@ class TubeHaloEffect(AudioReactiveEffect):
 
     @override
     def audio_data_updated(self, data: object) -> None:
-        low = float(np.max(data.lows_power(filtered=False)))  # type: ignore[attr-defined]
-        mid = float(np.max(data.mids_power(filtered=False)))  # type: ignore[attr-defined]
-        high = float(np.max(data.high_power(filtered=False)))  # type: ignore[attr-defined]
+        low = TubeEffectBase._read_band_power(data, "bass", filtered=False)
+        low_mid = TubeEffectBase._read_band_power(data, "low_mids", filtered=False)
+        high_mid = TubeEffectBase._read_band_power(data, "high_mids", filtered=False)
+        mid = TubeEffectBase._read_band_power(data, "mids", filtered=False)
+        high = TubeEffectBase._read_band_power(data, "highs", filtered=False)
 
         self._low = max(low, self._low * 0.85)
+        self._low_mid = max(low_mid, self._low_mid * 0.85)
+        self._high_mid = max(high_mid, self._high_mid * 0.85)
         self._mid = max(mid, self._mid * 0.85)
         self._high = max(high, self._high * 0.85)
 
         prev_low_avg = self._low_avg
+        prev_low_mid_avg = self._low_mid_avg
+        prev_high_mid_avg = self._high_mid_avg
         prev_mid_avg = self._mid_avg
         prev_high_avg = self._high_avg
         self._low_avg = prev_low_avg * 0.88 + low * 0.12
+        self._low_mid_avg = prev_low_mid_avg * 0.88 + low_mid * 0.12
+        self._high_mid_avg = prev_high_mid_avg * 0.88 + high_mid * 0.12
         self._mid_avg = prev_mid_avg * 0.88 + mid * 0.12
         self._high_avg = prev_high_avg * 0.88 + high * 0.12
 
@@ -253,9 +283,13 @@ class TubeHaloEffect(AudioReactiveEffect):
         if self.config.shimmer_enabled and self._eval_shimmer_trigger(
             str(self.config.shimmer_band),
             low=low,
+            low_mid=low_mid,
+            high_mid=high_mid,
             mid=mid,
             high=high,
             prev_low_avg=prev_low_avg,
+            prev_low_mid_avg=prev_low_mid_avg,
+            prev_high_mid_avg=prev_high_mid_avg,
             prev_mid_avg=prev_mid_avg,
             prev_high_avg=prev_high_avg,
             onset=onset,

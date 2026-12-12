@@ -286,8 +286,8 @@ function drawTubePreview(){
         <div class="lprev-card" data-deck="${escHtml(id)}">
           <div class="lprev-top">
             <div class="lprev-top-left">
-              <div class="lprev-head">
-                <span class="lprev-title" data-open-tab title="Click to open ${escHtml(p.name || id)} tab">${escHtml(p.name || id)}</span>${inheritHtml}
+              <div class="lprev-head" data-open-tab title="Click to open ${escHtml(p.name || id)} tab">
+                <span class="lprev-title">${escHtml(p.name || id)}</span>${inheritHtml}
                 <span class="status" data-meta></span>
               </div>
               <div class="lprev-bri"><input type="range" data-ctl="bri" min="0" max="100" value="${ctl.bri}" title="Layout Brightness"><span class="lprev-bri-val" data-val="bri">${ctl.bri}%</span></div>
@@ -387,9 +387,18 @@ function drawTubePreview(){
           e.stopPropagation();
           toggleDeckOutMode(deckId, ob.dataset.deckOut, card);
         }));
-        card.querySelectorAll('[data-open-tab]').forEach(el => el.addEventListener('click', () => {
+        card.querySelectorAll('[data-open-tab]').forEach(el => el.addEventListener('click', e => {
+          e.stopPropagation();
           const tabBtn = [...document.querySelectorAll('#tabs button[data-t="main"]')].find(b => (b.dataset.deck || '') === deckId);
-          if(tabBtn) tabBtn.click();
+          if(tabBtn){
+            tabBtn.click();
+          }else if(typeof renderDeckTabs === 'function'){
+            activeDeckId = deckId;
+            renderDeckTabs();
+            if(typeof renderScenes === 'function') renderScenes();
+            if(typeof renderPalettes === 'function') renderPalettes();
+            if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+          }
         }));
         card.querySelectorAll('[data-fold-toggle]').forEach(ft => ft.addEventListener('click', e => {
           e.stopPropagation();
@@ -481,7 +490,7 @@ function drawTubePreview(){
           if(e.target.closest('.cyc-pick')) return;
           const pal = PALETTES[Number(sw.dataset.pi)];
           getDeckCycle(deckId).pal = pal;
-          applyPalette(pal, false, deckId);
+          applyPalette(pal, false, deckId, { userClick: true });
         }));
         card.querySelectorAll('.lprev-pal .cyc-pick').forEach(pk => pk.addEventListener('click', e => {
           e.stopPropagation();
@@ -746,7 +755,7 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
       activeVids.forEach((vid, rIdx) => {
         const virt = virtualsCache[vid] || {};
         const vFrame = virtualFrames[vid];
-        const fresh = vFrame && (nowMs - (virtualFrameAt[vid] || 0) <= 3000);
+        const fresh = !!virt.active && vFrame && (nowMs - (virtualFrameAt[vid] || 0) <= 3000);
         if(fresh) liveCount++;
         const segs = Array.isArray(virt.segments) ? virt.segments : [];
         let segCount = 0;

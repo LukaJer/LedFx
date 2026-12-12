@@ -37,7 +37,9 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             ge=0.0,
             le=1.0,
         )
-        base_pulse_source: Literal["bass", "mids", "highs", "beat"] = Field(
+        base_pulse_source: Literal[
+            "bass", "low_mids", "high_mids", "mids", "highs", "beat"
+        ] = Field(
             "bass",
             description="Frequency band or beat driving the resting base layer pulse",
         )
@@ -85,7 +87,9 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             "full",
             description="Spatial flash shape along each triggered tube/bar",
         )
-        trigger_source: Literal["beat", "bass", "mids", "highs", "any_onset"] = Field(
+        trigger_source: Literal[
+            "beat", "bass", "low_mids", "high_mids", "mids", "highs", "any_onset"
+        ] = Field(
             "beat", description="Frequency / audio trigger source for Flash 1"
         )
         sensitivity: CoercedFloat = Field(
@@ -141,7 +145,9 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             "ring",
             description="Element flashed on Flash 2 hits (tube, 9-seg bar, or 4-side ring)",
         )
-        flash_2_trigger: Literal["beat", "bass", "mids", "highs", "any_onset"] = Field(
+        flash_2_trigger: Literal[
+            "beat", "bass", "low_mids", "high_mids", "mids", "highs", "any_onset"
+        ] = Field(
             "highs",
             description="Frequency / audio trigger source for Flash 2",
         )
@@ -215,11 +221,15 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         self._trigger_hit = False
         self._f2_trigger_hit = False
         self._low = 0.0
+        self._low_mid = 0.0
+        self._high_mid = 0.0
         self._mid = 0.0
         self._high = 0.0
         self._base_beat_env = 0.0
         self._base_pulse_env = 0.0
         self._low_avg = 0.0
+        self._low_mid_avg = 0.0
+        self._high_mid_avg = 0.0
         self._mid_avg = 0.0
         self._high_avg = 0.0
         self._energy_state = "normal"
@@ -251,9 +261,13 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         sens: float,
         *,
         low: float,
+        low_mid: float,
+        high_mid: float,
         mid: float,
         high: float,
         prev_low_avg: float,
+        prev_low_mid_avg: float,
+        prev_high_mid_avg: float,
         prev_mid_avg: float,
         prev_high_avg: float,
         onset: bool,
@@ -266,6 +280,12 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         elif src == "bass":
             thresh = max(0.16 / sens, prev_low_avg * (1.45 / (sens**0.35)))
             hit = (low > thresh) and (onset or low - prev_low_avg > 0.12 / sens)
+        elif src == "low_mids":
+            thresh = max(0.16 / sens, prev_low_mid_avg * (1.45 / (sens**0.35)))
+            hit = low_mid > thresh
+        elif src == "high_mids":
+            thresh = max(0.16 / sens, prev_high_mid_avg * (1.45 / (sens**0.35)))
+            hit = high_mid > thresh
         elif src == "mids":
             thresh = max(0.16 / sens, prev_mid_avg * (1.45 / (sens**0.35)))
             hit = mid > thresh
@@ -281,17 +301,25 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
 
     @override
     def audio_data_updated(self, data: object) -> None:
-        low = float(np.max(data.lows_power(filtered=False)))  # type: ignore[attr-defined]
-        mid = float(np.max(data.mids_power(filtered=False)))  # type: ignore[attr-defined]
-        high = float(np.max(data.high_power(filtered=False)))  # type: ignore[attr-defined]
+        low = TubeEffectBase._read_band_power(data, "bass", filtered=False)
+        low_mid = TubeEffectBase._read_band_power(data, "low_mids", filtered=False)
+        high_mid = TubeEffectBase._read_band_power(data, "high_mids", filtered=False)
+        mid = TubeEffectBase._read_band_power(data, "mids", filtered=False)
+        high = TubeEffectBase._read_band_power(data, "highs", filtered=False)
 
         self._low = max(low, self._low * 0.78)
+        self._low_mid = max(low_mid, self._low_mid * 0.78)
+        self._high_mid = max(high_mid, self._high_mid * 0.78)
         self._mid = max(mid, self._mid * 0.78)
         self._high = max(high, self._high * 0.78)
         prev_low_avg = self._low_avg
+        prev_low_mid_avg = self._low_mid_avg
+        prev_high_mid_avg = self._high_mid_avg
         prev_mid_avg = self._mid_avg
         prev_high_avg = self._high_avg
         self._low_avg = prev_low_avg * 0.88 + low * 0.12
+        self._low_mid_avg = prev_low_mid_avg * 0.88 + low_mid * 0.12
+        self._high_mid_avg = prev_high_mid_avg * 0.88 + high_mid * 0.12
         self._mid_avg = prev_mid_avg * 0.88 + mid * 0.12
         self._high_avg = prev_high_avg * 0.88 + high * 0.12
 
@@ -312,9 +340,13 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             str(self.config.trigger_source),
             float(self.config.sensitivity),
             low=low,
+            low_mid=low_mid,
+            high_mid=high_mid,
             mid=mid,
             high=high,
             prev_low_avg=prev_low_avg,
+            prev_low_mid_avg=prev_low_mid_avg,
+            prev_high_mid_avg=prev_high_mid_avg,
             prev_mid_avg=prev_mid_avg,
             prev_high_avg=prev_high_avg,
             onset=onset,
@@ -327,9 +359,13 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             str(self.config.flash_2_trigger),
             float(self.config.flash_2_sensitivity),
             low=low,
+            low_mid=low_mid,
+            high_mid=high_mid,
             mid=mid,
             high=high,
             prev_low_avg=prev_low_avg,
+            prev_low_mid_avg=prev_low_mid_avg,
+            prev_high_mid_avg=prev_high_mid_avg,
             prev_mid_avg=prev_mid_avg,
             prev_high_avg=prev_high_avg,
             onset=onset,
@@ -597,7 +633,11 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             if pulse_src == "beat":
                 pulse_lvl = self._base_beat_env
             else:
-                if pulse_src == "mids":
+                if pulse_src == "low_mids":
+                    raw_lvl = self._low_mid
+                elif pulse_src == "high_mids":
+                    raw_lvl = self._high_mid
+                elif pulse_src == "mids":
                     raw_lvl = self._mid
                 elif pulse_src == "highs":
                     raw_lvl = self._high

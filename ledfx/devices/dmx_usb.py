@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+from typing import override
 
+import numpy as np
 from pydantic import Field
 
 from ledfx.configuration.fields import CoercedInt
@@ -64,6 +66,24 @@ class DmxUsbDevice(Device):
         else:
             self._universe.configure()
         super().activate(*args, **kwargs)
+
+    @override
+    def deactivate(self) -> None:
+        try:
+            channels = self._resolve_channels()
+            px = max(1, int(self.config.pixel_count))
+            self._universe.write_fixture_pixels(
+                int(self.config.start_address),
+                channels,
+                np.zeros((px, 3), dtype=np.float64),
+            )
+        except Exception:
+            _LOGGER.debug(
+                "Failed to zero DMX channels on deactivate for %s",
+                self.name,
+                exc_info=True,
+            )
+        super().deactivate()
 
     def flush(self, data):
         channels = self._resolve_channels()

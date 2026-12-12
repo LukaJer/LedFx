@@ -47,7 +47,9 @@ class TubeEchoEffect(AudioReactiveEffect):
             ge=0.0,
             le=1.0,
         )
-        base_pulse_source: Literal["bass", "mids", "highs", "beat"] = Field(
+        base_pulse_source: Literal[
+            "bass", "low_mids", "high_mids", "mids", "highs", "beat"
+        ] = Field(
             "bass", description="Frequency band or beat driving base breathing"
         )
         # Ripple Layer (Layer 1 — traveling soft Gaussian rings / tube cascades)
@@ -87,7 +89,9 @@ class TubeEchoEffect(AudioReactiveEffect):
             "all_tubes",
             description="Whether each ripple travels across all tubes, a single tube, or symmetric pairs",
         )
-        ripple_trigger: Literal["beat", "bass", "mids", "highs", "auto_slow"] = (
+        ripple_trigger: Literal[
+            "beat", "bass", "low_mids", "high_mids", "mids", "highs", "auto_slow"
+        ] = (
             Field(
                 "bass",
                 description="Trigger source for spawning ripples (auto_slow spawns gentle ambient ripples)",
@@ -119,7 +123,9 @@ class TubeEchoEffect(AudioReactiveEffect):
             "bar",
             description="Element illuminated by filament blooms (bar = 9-seg side, ring = 4-side ring, tube = whole tube)",
         )
-        bloom_trigger: Literal["mids", "highs", "bass", "beat"] = Field(
+        bloom_trigger: Literal[
+            "low_mids", "high_mids", "mids", "highs", "bass", "beat"
+        ] = Field(
             "mids",
             description="Frequency / audio source triggering filament blooms",
         )
@@ -178,10 +184,14 @@ class TubeEchoEffect(AudioReactiveEffect):
         self._bloom_hit = False
 
         self._low = 0.0
+        self._low_mid = 0.0
+        self._high_mid = 0.0
         self._mid = 0.0
         self._high = 0.0
         self._base_beat_env = 0.0
         self._low_avg = 0.0
+        self._low_mid_avg = 0.0
+        self._high_mid_avg = 0.0
         self._mid_avg = 0.0
         self._high_avg = 0.0
         self._energy_state = "normal"
@@ -213,9 +223,13 @@ class TubeEchoEffect(AudioReactiveEffect):
         sens: float,
         *,
         low: float,
+        low_mid: float,
+        high_mid: float,
         mid: float,
         high: float,
         prev_low_avg: float,
+        prev_low_mid_avg: float,
+        prev_high_mid_avg: float,
         prev_mid_avg: float,
         prev_high_avg: float,
         onset: bool,
@@ -226,6 +240,12 @@ class TubeEchoEffect(AudioReactiveEffect):
         if src == "bass":
             thresh = max(0.16 / sens, prev_low_avg * (1.45 / (sens**0.35)))
             hit = (low > thresh) and (onset or low - prev_low_avg > 0.12 / sens)
+        elif src == "low_mids":
+            thresh = max(0.16 / sens, prev_low_mid_avg * (1.45 / (sens**0.35)))
+            hit = low_mid > thresh
+        elif src == "high_mids":
+            thresh = max(0.16 / sens, prev_high_mid_avg * (1.45 / (sens**0.35)))
+            hit = high_mid > thresh
         elif src == "mids":
             thresh = max(0.16 / sens, prev_mid_avg * (1.45 / (sens**0.35)))
             hit = mid > thresh
@@ -241,17 +261,25 @@ class TubeEchoEffect(AudioReactiveEffect):
 
     @override
     def audio_data_updated(self, data: object) -> None:
-        low = float(np.max(data.lows_power(filtered=False)))  # type: ignore[attr-defined]
-        mid = float(np.max(data.mids_power(filtered=False)))  # type: ignore[attr-defined]
-        high = float(np.max(data.high_power(filtered=False)))  # type: ignore[attr-defined]
+        low = TubeEffectBase._read_band_power(data, "bass", filtered=False)
+        low_mid = TubeEffectBase._read_band_power(data, "low_mids", filtered=False)
+        high_mid = TubeEffectBase._read_band_power(data, "high_mids", filtered=False)
+        mid = TubeEffectBase._read_band_power(data, "mids", filtered=False)
+        high = TubeEffectBase._read_band_power(data, "highs", filtered=False)
 
         self._low = max(low, self._low * 0.78)
+        self._low_mid = max(low_mid, self._low_mid * 0.78)
+        self._high_mid = max(high_mid, self._high_mid * 0.78)
         self._mid = max(mid, self._mid * 0.78)
         self._high = max(high, self._high * 0.78)
         prev_low_avg = self._low_avg
+        prev_low_mid_avg = self._low_mid_avg
+        prev_high_mid_avg = self._high_mid_avg
         prev_mid_avg = self._mid_avg
         prev_high_avg = self._high_avg
         self._low_avg = prev_low_avg * 0.88 + low * 0.12
+        self._low_mid_avg = prev_low_mid_avg * 0.88 + low_mid * 0.12
+        self._high_mid_avg = prev_high_mid_avg * 0.88 + high_mid * 0.12
         self._mid_avg = prev_mid_avg * 0.88 + mid * 0.12
         self._high_avg = prev_high_avg * 0.88 + high * 0.12
 
@@ -273,9 +301,13 @@ class TubeEchoEffect(AudioReactiveEffect):
             ripple_src,
             float(self.config.sensitivity),
             low=low,
+            low_mid=low_mid,
+            high_mid=high_mid,
             mid=mid,
             high=high,
             prev_low_avg=prev_low_avg,
+            prev_low_mid_avg=prev_low_mid_avg,
+            prev_high_mid_avg=prev_high_mid_avg,
             prev_mid_avg=prev_mid_avg,
             prev_high_avg=prev_high_avg,
             onset=onset,
@@ -288,9 +320,13 @@ class TubeEchoEffect(AudioReactiveEffect):
             str(self.config.bloom_trigger),
             float(self.config.bloom_sensitivity),
             low=low,
+            low_mid=low_mid,
+            high_mid=high_mid,
             mid=mid,
             high=high,
             prev_low_avg=prev_low_avg,
+            prev_low_mid_avg=prev_low_mid_avg,
+            prev_high_mid_avg=prev_high_mid_avg,
             prev_mid_avg=prev_mid_avg,
             prev_high_avg=prev_high_avg,
             onset=onset,
@@ -510,7 +546,11 @@ class TubeEchoEffect(AudioReactiveEffect):
         pulse = float(self.config.base_pulse)
         if pulse > 0.0:
             pulse_src = str(self.config.base_pulse_source)
-            if pulse_src == "mids":
+            if pulse_src == "low_mids":
+                pulse_lvl = self._low_mid
+            elif pulse_src == "high_mids":
+                pulse_lvl = self._high_mid
+            elif pulse_src == "mids":
                 pulse_lvl = self._mid
             elif pulse_src == "highs":
                 pulse_lvl = self._high

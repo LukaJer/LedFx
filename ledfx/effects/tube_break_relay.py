@@ -33,7 +33,9 @@ class TubeBreakRelayEffect(AudioReactiveEffect):
             ge=0.0,
             le=1.0,
         )
-        base_pulse_source: Literal["bass", "mids", "highs", "beat"] = Field(
+        base_pulse_source: Literal[
+            "bass", "low_mids", "high_mids", "mids", "highs", "beat"
+        ] = Field(
             "bass",
             description="Frequency band or beat driving background pulse",
         )
@@ -102,6 +104,8 @@ class TubeBreakRelayEffect(AudioReactiveEffect):
         self._mid_avg = 0.0
         self._high_avg = 0.0
         self._low = 0.0
+        self._low_mid = 0.0
+        self._high_mid = 0.0
         self._mid = 0.0
         self._high = 0.0
         self._base_beat_env = 0.0
@@ -143,11 +147,15 @@ class TubeBreakRelayEffect(AudioReactiveEffect):
 
     @override
     def audio_data_updated(self, data: object) -> None:
-        low = float(np.max(data.lows_power(filtered=False)))  # type: ignore[attr-defined]
-        mid = float(np.max(data.mids_power(filtered=False)))  # type: ignore[attr-defined]
-        high = float(np.max(data.high_power(filtered=False)))  # type: ignore[attr-defined]
+        low = TubeEffectBase._read_band_power(data, "bass", filtered=False)
+        low_mid = TubeEffectBase._read_band_power(data, "low_mids", filtered=False)
+        high_mid = TubeEffectBase._read_band_power(data, "high_mids", filtered=False)
+        mid = TubeEffectBase._read_band_power(data, "mids", filtered=False)
+        high = TubeEffectBase._read_band_power(data, "highs", filtered=False)
 
         self._low = max(low, self._low * 0.80)
+        self._low_mid = max(low_mid, self._low_mid * 0.78)
+        self._high_mid = max(high_mid, self._high_mid * 0.78)
         self._mid = max(mid, self._mid * 0.78)
         self._high = max(high, self._high * 0.76)
 
@@ -280,7 +288,11 @@ class TubeBreakRelayEffect(AudioReactiveEffect):
         pulse = float(self.config.base_pulse)
         if pulse > 0.0:
             pulse_src = str(self.config.base_pulse_source)
-            if pulse_src == "mids":
+            if pulse_src == "low_mids":
+                pulse_lvl = self._low_mid
+            elif pulse_src == "high_mids":
+                pulse_lvl = self._high_mid
+            elif pulse_src == "mids":
                 pulse_lvl = self._mid
             elif pulse_src == "highs":
                 pulse_lvl = self._high

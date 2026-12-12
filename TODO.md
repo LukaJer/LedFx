@@ -1,20 +1,9 @@
 # TODO
 
 ## Next Up
-- [ ] **Palettes with Background (dedicated Background + ~4 Element color slots)** *(Medium)* — structure palettes with an explicit background color plus ~4 distinct element/accent colors so effects map cleanly across layers, background handling (e.g. ignore or keep) TBD, fix plaette application for new effects
+- [ ] **Palettes with Background & Semantic Slots + Accent Variants (TBD / brainstorm)** *(Medium)* — unified semantic palette schema (`BG` + `Low/Low-Mid/High-Mid/High` + `Accent 1` + `Accent 2`, with auto-derived gradient) where effects apply only the slots they support (background ignore vs. keep TBD), plus grouped **Palette Accent Variants** (same base scheme, different accents) like Scene Variants; fix palette application for new effects
 - [ ] **Better Scene Cards & Hover Preview** *(Low for cached snapshot thumbnails · Low–Medium for simulated JS mini-canvas · Medium–High for true backend-rendered preview)* — make scene cards visually distinct while staying minimalist, plus a floating mini-preview popover on hover without disturbing live LEDs
-- [ ] **split mids into lower and upper mids**
-- [ ] **option do drop for 2s after break release**
-- [ ] **future of speed and sensitivity sliders**
-- [ ] **improve Vibe/Genre settings (Ambient, any maybe mood presets for selected palettes)**
-- [ ] **lower energy should bring min more ambient light (e.g. higher background brightness, lower beat pulse)**
-- [ ] **rework scene energies vs tags (e.g. separate boxes for different energies/moods) or have a similar selection as mood palettes**
-- [ ] **effect idea: base canon: fires three rings from the tube sides which fly toward the middle on each beat or so**
-- [ ] **add notes/thoughts.md** so that the todo doesn't get spammed
-- [ ] **better tube monolith options**
-- [ ] **BUG layouts aren't clickable on the Main tab**
-- [ ] **auto beat frequencies and range detection, long term: beat prediction so processing delay gets removed**
-- [ ] **scenes for LeRi and top, mid, bottom**
+- [ ] **Lower Energy brings in more ambient light (TBD / brainstorm)** *(Medium · best after Palettes with Background)* — inversely boost ambient/background brightness while lowering beat-pulse intensity as Master Energy moves toward Chill/low values
 
 ## Bugs & Quick Fixes
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
@@ -26,9 +15,11 @@
 - [ ] **Check Target & Hit controls** *(Low · needs hardware verification)* — Hold-to-FX pads & active-virtual filtering implemented; hardware verification still open
 - [ ] **Add Gradient Editor to Palette Lab tab** *(Medium)* — bring the interactive multi-stop gradient editor into `#pane-lab` to edit/save custom gradients
 - [ ] **Sync Hits toggle & Master Hits control** *(Medium)* — add a Master Hits strip and a per-layout option to tie layout hits to Master Hits
-- [ ] **Energy / Break / Drop / Queue settings** *(Medium)* — configure Break strip-back targets, Drop boost intensity/extras, and Scene Queue behavior (Break/Drop/Hit scene mapping & Auto Breakdown/Drop triggers are now in **Live Settings**)
+- [ ] **Energy / Break / Drop / Queue settings** *(Medium)* — configure Break strip-back targets, Drop boost intensity/extras, optional **2s auto-Drop after Break release**, and Scene Queue behavior (Break/Drop/Hit scene mapping & Auto Breakdown/Drop triggers are now in **Live Settings**)
+- [ ] **Improve Vibe / Genre Pack settings** *(Low–Medium)* — add an **Ambient** preset pack and mood presets for selected palettes
 - [ ] **Effects of Macros vs Variants (tbd)** *(Medium)* — define how Vibe Macros layer modifications on top of Variants
 - [ ] **Support for APC40 controller (WebMIDI)** *(Medium–High)* — map Akai APC40 pads, faders, and knobs via browser WebMIDI (`navigator.requestMIDIAccess()`)
+- [ ] **Transparent Overlay Effects (persistent `Virtual._oneshots` layers)** *(Medium–High)* — extend `Virtual._oneshots` into persistent toggleable/momentary composited overlay layers (Sparkles, Strobe/Blackout Gate, Build Riser, Dim/Tint) that blend additively or alpha-blended on top of any active scene without restarting it, optionally replacing or augmenting Break/Build-up scenes
 - [ ] **Separate Palette / Speed / Brightness controls per layer (Main, Background, Flash)** *(High)* — independent controls for Main elements, Background (`background_color`, `background_brightness`, `bg_reactive_*`), and Flash/Beat (`beat_flash`, `flash_color`, `strobe_color`, `sparks_color`, `hit_color`)
 
 ## Scenes, Layouts & Setups
@@ -36,6 +27,11 @@
 - [ ] **Scene Images / Icons** *(Low–Medium)* — optional icons or thumbnails on scene tiles
 - [ ] **Improve Layouts tab** *(Medium)* — remaining polish beyond Edit-mode delete & all-tubes selection
 - [ ] **DMX Stage Positioning in Layout Editor** *(Medium–High)* — visual 2D stage placement for DMX PARs, washers, strobes, and smoke machines inside the Layout Editor (feeding into the live DMX preview)
+- [ ] **Rank Variants by Energy (`I → II → III` = Chill → Groove → Peak)** *(Medium)* — order scene variants from lowest to highest energy with an optional Master Energy toggle that auto-selects the matching variant when Energy crosses Chill/Groove/Peak thresholds
+- [ ] **Combine similar `Libelle` `tube_beat_flash` scenes** *(Low)* — consolidate redundant Libelle `tube_beat_flash` variations into cleaner energy-ranked `I / II / III` variants
+- [ ] **"Port / Adapt Scene to Layout" in Scene Designer** *(Medium)* — pick any existing scene (e.g. from `Libelle` or `Pair`) and auto-map its virtuals/effects onto another layout's virtuals with smart role/geometry matching
+- [ ] **Rework scene energies vs. tags (TBD)** *(Low–Medium)* — explore separate energy/mood boxes or a mood-palette-style selection (matching energy/mood scenes on top + collapsible Other Scenes)
+- [ ] **New scenes for `LeRi` and `top, mid, bottom`** *(Low)* — create dedicated scenes targeting `LeRi` and `top`/`mid`/`bottom` tube zones
 - [ ] **Genre Pack Phase 2: `tube_beat_flash` feel overrides** *(Medium)* — populate `GenrePack.effect_feel` for `tube_beat_flash` (`decay_curve`, `attack_hold`, `base_decay`, `base_pulse`, `min_beat_gap`) while preserving active elements, `pick_mode`, `flash_style`, and triggers
 - [ ] **Mirror from Pair / Cross-Layout Sync** *(High · alongside Setups)* — mirror frames or effects pixel-identically from another pair/zone, sync palettes across layouts, and combine with whole-rig effects
 - [ ] **Setups (Multi-Zone Choreography)** *(Extreme)* — combine multiple Layouts with whole-rig effects spanning all tubes
@@ -48,6 +44,13 @@
 - [ ] **Fix effects that struggle with fast music** *(Medium)*
 - [ ] **Review effects/scene code & better mirroring settings** *(Medium)* — audit tube vs. 1D effect mirroring (`self.mirror` vs. `config.mirror`, `span` vs. `copy` virtuals) and expose clearer symmetry/mirroring controls per scene/effect
 - [ ] **Improve BPM detection** *(High)* — `aubio.tempo` still reads ~40 BPM too high on live tracks even with 160 Hz LPF + confidence/median smoothing (`AudioAnalysisSource.detected_bpm`); Tap is default in `/control` (`#autoBpmBtn`)
+- [ ] **Refine Beat Gate & Beat Detection (TBD / brainstorm)** *(Medium)* — brainstorm further refinements to gate thresholds/modes, beat detection accuracy, and visual feedback on the EQ & Spectrum tab
+- [ ] **Configurable Beat Gate per scene/effect** *(Medium)* — allow individual scenes or effects to override or bypass the global Beat/Bass Gate
+- [ ] **Improve BPM Lockout & tighter BPM-grid beat detection limiter** *(Medium)* — improve existing `beat_lockout_pct` behavior and add a tighter BPM-expected-beat window / phase-locked gate to inhibit overtriggering
+- [ ] **Auto beat frequencies & range detection + long-term beat prediction** *(High)* — automatically detect optimal kick/beat frequency bounds and eventually predict beats ahead of time to cancel audio/processing latency
+- [ ] **Add sparkles to `concentric`** *(Low)*
+- [ ] **Better `tube_monolith_shadow` options & settings structure** *(Low–Medium)* — expand customization controls and clean up the settings structure/grouping for `tube_monolith_shadow`
+- [ ] **Restructure effect settings for the new tube effects** *(Medium)* — clean up, group, and standardize config schemas/labels across the newer tube-native effects
 - [ ] **RGBW support** *(High)*
 
 ## Packaging, Performance & Long Term
@@ -92,3 +95,6 @@
 - [x] **BPM-coupled beat filter & Auto BPM smoothing** (`active_bpm` & `beat_lockout_pct` in `AudioAnalysisConfig`, BPM-scaled rolling baseline + refractory lockout in `volume_beat_now()`, longer median + outlier rejection + breakdown freeze in `detected_bpm()`, active BPM sync from `/control`, and **BPM Lockout** slider + `Off` / `DnB 38%` / `4/4 68%` pills in EQ & Spectrum)
 - [x] **Live preview rendering & tube flip/orientation refactor** (unified `mapVirtualFrameToDevicePixels()` in `previews.js`, pending-segment simulation via `virtualOverrides` in `drawVirtualsPreview()`, fixed `loadArrangerFromVirtual()` `tubeInvRotMap` override bug, split-device `copy` in `virtuals.py`, shared `TubeEffectBase.mirror_tube_sides()` across all tube effects, and unit tests in `tests/test_tube_mapping_and_mirror.py`)
 - [x] **Scene Designer UX & `tube_beat_pulse` upgrades** (parent-only pill layout selector with live active-scene dots, auto-open active scene per layout, single smart **Save** button with overwrite-only confirmation, `Helix I`/`Helix II` variants with `mirror_sides`, smoothed `audio_punch` + beat shockwave rings, and `bg_layer` `off`/`counter_wave`/`glow`)
+- [x] **Main tab layout clicks, Police easter egg scoping, Break/Drop restore hardening, DMX inactive preview zeroing & Physical Tubes online/connect UX** (`M33`–`M36`, `L18`)
+- [x] **Bass / Beat Gate fix & rework** (`M37`, `M23`: `hybrid`/`energy`/`beat_timer` modes, steady-bass envelope tracking, switchable `Bass`/`Beat` Dampen buttons replacing ON/OFF toggle, and live spectrum-view gate indicator)
+- [x] **Unified 4-band audio split (Bass / Low-Mid / High-Mid / High)** (`MelbanksConfig.max_frequencies = (250, 1000, 3500, 15000)` unified with `AudioAnalysisSource` `low_mids_power()` / `high_mids_power()` + backwards-compatible `mids_power()`, `POWER_FUNCS_MAPPING`, all 8 tube effect band/trigger selectors, and 4 draggable color-coded zones in EQ & Spectrum)

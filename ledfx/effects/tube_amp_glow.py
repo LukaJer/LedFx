@@ -52,9 +52,9 @@ class TubeAmpGlowEffect(AudioReactiveEffect):
             le=5.0,
         )
         # Audio thermal envelope
-        drive_band: Literal["mids", "bass", "full"] = Field(
+        drive_band: Literal["low_mids", "high_mids", "mids", "bass", "full"] = Field(
             "mids",
-            description="Audio band driving filament heat (mids is ideal for guitar & vocals)",
+            description="Audio band driving filament heat (mids/low_mids/high_mids are ideal for guitar & vocals)",
         )
         sensitivity: CoercedFloat = Field(
             1.25, description="Input gain for filament heat", ge=0.2, le=4.0
@@ -145,14 +145,18 @@ class TubeAmpGlowEffect(AudioReactiveEffect):
     def audio_data_updated(self, data: object) -> None:
         band = str(self.config.drive_band)
         if band == "bass":
-            drive = float(np.max(data.lows_power(filtered=False)))  # type: ignore[attr-defined]
+            drive = TubeEffectBase._read_band_power(data, "bass", filtered=False)
+        elif band == "low_mids":
+            drive = TubeEffectBase._read_band_power(data, "low_mids", filtered=False)
+        elif band == "high_mids":
+            drive = TubeEffectBase._read_band_power(data, "high_mids", filtered=False)
         elif band == "full":
-            low = float(np.max(data.lows_power(filtered=False)))  # type: ignore[attr-defined]
-            mid = float(np.max(data.mids_power(filtered=False)))  # type: ignore[attr-defined]
+            low = TubeEffectBase._read_band_power(data, "bass", filtered=False)
+            mid = TubeEffectBase._read_band_power(data, "mids", filtered=False)
             drive = 0.45 * low + 0.75 * mid
         else:
-            drive = float(np.max(data.mids_power(filtered=False)))  # type: ignore[attr-defined]
-        high = float(np.max(data.high_power(filtered=False)))  # type: ignore[attr-defined]
+            drive = TubeEffectBase._read_band_power(data, "mids", filtered=False)
+        high = TubeEffectBase._read_band_power(data, "highs", filtered=False)
         self._raw_drive = max(0.0, drive)
         self._raw_high = max(0.0, high)
         es_fn = getattr(data, "energy_state", None)
