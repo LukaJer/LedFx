@@ -18,7 +18,8 @@ def _make_stub_analysis(**audio_overrides: object) -> AudioAnalysisSource:
     src = object.__new__(AudioAnalysisSource)
     src._config = AudioConfig.model_validate(audio_overrides)
     src.lock = threading.Lock()
-    src.__dict__["_callbacks"] = []
+    callbacks: list[object] = []
+    src.__dict__["_callbacks"] = callbacks
     src._audio_hop_cond = threading.Condition()
     src._audio_hop_seq = 0
     src._energy_lock = threading.Lock()
@@ -161,7 +162,8 @@ def test_audio_hop_wait_wakes_immediately() -> None:
     """wait_for_audio_hop wakes waiting virtual threads immediately on fresh audio hop."""
     src = object.__new__(AudioInputSource)
     src.lock = threading.Lock()
-    src.__dict__["_callbacks"] = []
+    callbacks: list[object] = []
+    src.__dict__["_callbacks"] = callbacks
     src._audio_hop_cond = threading.Condition()
     src._audio_hop_seq = 0
 
@@ -184,3 +186,59 @@ def test_audio_hop_wait_wakes_immediately() -> None:
     assert (woke_at[0] - t_notify) < 0.05, (
         f"Audio-hop wakeup took too long: {(woke_at[0] - t_notify) * 1000:.1f} ms"
     )
+
+
+def test_beat_timer_gate_does_not_double_count_delay() -> None:
+    """beat_timer mode closes after 1x beat_gate_delay, not 2x."""
+    src = _make_stub_analysis(
+        beat_bass_gate=True,
+        beat_gate_mode="beat_timer",
+        beat_gate_delay=4.0,
+    )
+    t0 = 100.0
+    src._last_beat_ts = t0
+    src._gate_is_open = True
+    src._gate_want_close_since = 0.0
+
+    # At t0 + 3.5s (< 4.0s): still open
+    src._update_gate_state_locked(t0 + 3.5)
+    assert src._gate_is_open is True
+
+    # At t0 + 4.1s (> 4.0s): closes immediately without waiting another 4.0s
+    src._update_gate_state_locked(t0 + 4.1)
+    assert src._gate_is_open is False
+
+
+def test_inf_pcm_does_not_poison_iir_filters() -> None:
+    """Non-finite Inf PCM samples are sanitized and do not permanently poison IIR filters."""
+    from types import SimpleNamespace
+
+    src = _make_stub_analysis()
+    src._ledfx = SimpleNamespace(silence_scene=None)
+    src._eq_curve = None
+    null_fd = SimpleNamespace(norm=np.zeros(513, dtype=np.float32))
+    src._frequency_domain_null = null_fd
+    src._phase_vocoder = lambda _x: null_fd
+    src.pre_emphasis = None
+    t = 10.0
+    hop = 500
+    bad = np.zeros(hop, dtype=np.float32)
+    bad[10] = np.inf
+    src._raw_audio_sample = bad
+    src.pre_process_audio()
+    assert np.all(np.isfinite(src._raw_audio_sample))
+    src._update_iir_kick_and_bass(now=t)
+
+    # Even if Inf bypasses pre_process_audio directly into _update_iir_kick_and_bass,
+    # the filter resets and recovers on the next valid kick.
+    bad2 = np.zeros(hop, dtype=np.float32)
+    bad2[5] = np.inf
+    src._raw_audio_sample = bad2
+    src._update_iir_kick_and_bass(now=t + 0.01)
+
+    tt = np.arange(hop, dtype=np.float32) / MIC_RATE
+    src._raw_audio_sample = (0.6 * np.sin(2.0 * np.pi * 80.0 * tt)).astype(
+        np.float32
+    )
+    src._update_iir_kick_and_bass(now=t + 0.03)
+    assert src._iir_kick_rms > 0.01

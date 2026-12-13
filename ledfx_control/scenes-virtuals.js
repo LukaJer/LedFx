@@ -425,6 +425,10 @@ async function activateScene(id, deckId, opts){
       || (typeof extractLivePaletteForZone === 'function' ? extractLivePaletteForZone(targetDeck) : null)
       || (typeof curPalette !== 'undefined' ? curPalette : null))
     : null;
+  const keptHueDeg = keepOn && typeof getPaletteHueShift === 'function' ? getPaletteHueShift(targetDeck) : 0;
+  const keptHueBase = keepOn
+    ? ((typeof paletteHueBaseByZone !== 'undefined' && paletteHueBaseByZone[targetDeck]) || keptPal)
+    : null;
   const rm = typeof getLayoutRoleMap === 'function' ? getLayoutRoleMap(targetDeck) : null;
   const resolvedEntries = typeof resolveSceneVirtualsForLayout === 'function'
     ? resolveSceneVirtualsForLayout(sc, targetDeck)
@@ -435,6 +439,9 @@ async function activateScene(id, deckId, opts){
   if(targetDeck){
     lastDeckScene[targetDeck] = id;
     if(typeof getDeckCycle === 'function') getDeckCycle(targetDeck).pal = keptPal || null;
+    if(!keepOn && typeof resetPaletteHueState === 'function') resetPaletteHueState(targetDeck);
+  }else if(!keepOn && typeof resetPaletteHueState === 'function'){
+    resetPaletteHueState('');
   }
   const actParsed = parseSceneVariantName(scenesCache[id]?.name || id);
   lastGroupVariant[`${targetDeck || '__main__'}::${actParsed.key}`] = id;
@@ -456,7 +463,10 @@ async function activateScene(id, deckId, opts){
         lastGroupVariant[`${cid}::${actParsed.key}`] = id;
         if(typeof getDeckCycle === 'function'){
           const keepCid = typeof isKeepPalette === 'function' && isKeepPalette(cid);
-          if(!keepCid) getDeckCycle(cid).pal = null;
+          if(!keepCid){
+            getDeckCycle(cid).pal = null;
+            if(typeof resetPaletteHueState === 'function') resetPaletteHueState(cid);
+          }
         }
       }
     }
@@ -529,8 +539,17 @@ async function activateScene(id, deckId, opts){
       if(sceneActivateTokens[scopeKey] !== tok) return;
     }
     if(keptPal && typeof applyPalette === 'function'){
-      await applyPalette(keptPal, false, targetDeck);
+      if(keptHueDeg !== 0 && keptHueBase){
+        if(typeof paletteHueBaseByZone !== 'undefined') paletteHueBaseByZone[targetDeck] = keptHueBase;
+        if(typeof paletteHueShiftByZone !== 'undefined') paletteHueShiftByZone[targetDeck] = keptHueDeg;
+        await applyPalette(keptPal, false, targetDeck, { fromHueShift: true });
+        if(typeof syncPaletteHueUI === 'function') syncPaletteHueUI();
+      }else{
+        await applyPalette(keptPal, false, targetDeck);
+      }
       if(sceneActivateTokens[scopeKey] !== tok) return;
+    }else if(typeof syncPaletteHueUI === 'function'){
+      syncPaletteHueUI();
     }
     if(typeof blackoutOn !== 'undefined' && blackoutOn && typeof applyBlackoutToVirtuals === 'function'){
       await applyBlackoutToVirtuals(resolvedEntries.map(e => e.targetVid));
@@ -1021,7 +1040,7 @@ const EFFECT_FIELD_LAYOUTS = {
       flicker_rate: ['Slow', 'Rapid'],
       double_strike_chance: ['Never', 'Always'],
       sag_amount: ['None', 'Heavy'],
-      sag_recovery: ['Snap', 'Slow'],
+      sag_recovery: ['Slow', 'Snap'],
     },
     groups: [
       {
@@ -1410,12 +1429,12 @@ const SE_DEFAULT_HINTS = {
   min_kick_gap: ['Rapid', 'Spaced'],
   min_snare_gap: ['Rapid', 'Spaced'],
   hat_min_gap: ['Rapid', 'Spaced'],
-  warmup_speed: ['Instant', 'Slow Rise'],
+  warmup_speed: ['Slow Rise', 'Fast'],
   bloom_attack: ['Instant', 'Slow Rise'],
   accent_attack: ['Instant', 'Slow Rise'],
   sparkle_attack: ['Instant', 'Slow Rise'],
-  cooldown_speed: ['Fast', 'Slow'],
-  release_speed: ['Fast', 'Slow'],
+  cooldown_speed: ['Slow', 'Fast'],
+  release_speed: ['Slow', 'Fast'],
 };
 
 function resolveEffectSliderHints(k, mode, explicitHints){
@@ -1528,15 +1547,14 @@ function seSliderValToRaw(sliderVal, meta){
   const sv = Number(sliderVal);
   if(!Number.isFinite(sv)) return meta.min;
   if(meta.mode === 'int') return Math.round(Math.max(meta.min, Math.min(meta.max, sv)));
+  let raw = sv;
   if(meta.mode === 'pct'){
-    const raw = meta.min + (sv / 100) * meta.span;
-    return roundSliderRaw(Math.max(meta.min, Math.min(meta.max, raw)), meta.span);
+    raw = meta.min + (sv / 100) * meta.span;
+  }else if(meta.mode === 'signed-pct'){
+    raw = sv >= 0 ? (sv / 100) * meta.max : (-sv / 100) * meta.min;
   }
-  if(meta.mode === 'signed-pct'){
-    const raw = sv >= 0 ? (sv / 100) * meta.max : (-sv / 100) * meta.min;
-    return roundSliderRaw(Math.max(meta.min, Math.min(meta.max, raw)), meta.span);
-  }
-  return roundSliderRaw(Math.max(meta.min, Math.min(meta.max, sv)), meta.span);
+  const rounded = roundSliderRaw(raw, meta.span);
+  return Math.max(meta.min, Math.min(meta.max, rounded));
 }
 
 function formatEffectSliderValue(rawVal, meta){
@@ -1552,7 +1570,7 @@ function formatEffectSliderValue(rawVal, meta){
       return p > 0 ? `+${p}%` : `${p}%`;
     }
     case 'unit-s':
-      return meta.span < 0.5 ? `${Number(clamped.toFixed(2))}s` : `${clamped.toFixed(1)}s`;
+      return meta.span <= 2 ? `${Number(clamped.toFixed(2))}s` : `${clamped.toFixed(1)}s`;
     case 'unit-hz':
       return `${Number(clamped.toFixed(meta.span <= 5 ? 1 : 0))} Hz`;
     case 'unit-db':

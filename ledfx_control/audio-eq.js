@@ -97,8 +97,18 @@ function syncEqUI(){
   const gateOn = dampBass || dampBeat;
   $('#audioBeatGateBassBtn')?.classList.toggle('on', dampBass);
   $('#audioBeatGateBeatBtn')?.classList.toggle('on', dampBeat);
-  $('#audioBeatGateSputterBtn')?.classList.toggle('on', eqState.beat_gate_inhibit_sputter !== false);
-  $('#audioBeatGateSparksBtn')?.classList.toggle('on', Boolean(eqState.beat_gate_inhibit_sparks));
+  const sputterBtn = $('#audioBeatGateSputterBtn');
+  const sparksBtn = $('#audioBeatGateSparksBtn');
+  if(sputterBtn){
+    sputterBtn.classList.toggle('on', eqState.beat_gate_inhibit_sputter !== false);
+    sputterBtn.disabled = !gateOn;
+    sputterBtn.style.opacity = gateOn ? '' : '0.45';
+  }
+  if(sparksBtn){
+    sparksBtn.classList.toggle('on', Boolean(eqState.beat_gate_inhibit_sparks));
+    sparksBtn.disabled = !gateOn;
+    sparksBtn.style.opacity = gateOn ? '' : '0.45';
+  }
   const gMode = eqState.beat_gate_mode || 'hybrid';
   document.querySelectorAll('.beat-gate-mode').forEach(b => b.classList.toggle('on', b.dataset.mode === gMode));
   if(!gateOn) updateBassGateBadge(false);
@@ -125,7 +135,14 @@ function syncEqUI(){
     const fftVal = Number(eqState.fft_size || 2048);
     const opt4096 = fftSel.querySelector('option[value="4096"]');
     if(opt4096) opt4096.hidden = (fftVal !== 4096);
-    fftSel.value = String(fftVal);
+    const strVal = String(fftVal);
+    if(![...fftSel.options].some(o => o.value === strVal)){
+      const customOpt = document.createElement('option');
+      customOpt.value = strVal;
+      customOpt.textContent = `${fftVal} (Custom)`;
+      fftSel.appendChild(customOpt);
+    }
+    fftSel.value = strVal;
   }
   if($('#bandPowerModeSel')) $('#bandPowerModeSel').value = eqState.band_power_mode || 'mean';
   if($('#audioDelaySlider')) $('#audioDelaySlider').value = eqState.delay_ms ?? 0;

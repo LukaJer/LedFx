@@ -421,7 +421,7 @@
   .se-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px 14px}
   .se-field{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:8px 10px;display:flex;flex-direction:column;gap:5px}
   .se-field label{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--muted);text-transform:capitalize}
-  .se-field label span:last-child{font-variant-numeric:tabular-nums;color:var(--text);font-weight:600}
+  .se-field label span:last-child{font-variant-numeric:tabular-nums;color:var(--text);font-weight:600;text-transform:none}
   .se-field label span[data-se-val][title]{cursor:help}
   .se-field input[type=range]{width:100%;accent-color:var(--amber);cursor:pointer}
   .se-slider-hints{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:-2px;font-size:9.5px;line-height:1.1;color:var(--muted);opacity:.68;letter-spacing:.01em;user-select:none}

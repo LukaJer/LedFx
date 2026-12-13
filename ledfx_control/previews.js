@@ -317,7 +317,7 @@ function drawTubePreview(){
           <div class="lprev-pal">${palHtml}</div>
           <div class="pal-hue-bar" data-pal-hue-bar="${escHtml(id)}" title="Rotate active palette hue (-180° to +180°). Double-click slider or press ↺ to reset. Resets automatically when picking a new palette.">
             <span class="pal-hue-lbl">Hue Shift</span>
-            <input type="range" class="pal-hue-slider" data-pal-hue-slider min="-180" max="180" step="1" value="${typeof getPaletteHueShift==='function'?getPaletteHueShift(id):0}" style="${typeof buildPaletteHueTrackGradient==='function'&&typeof getZoneBasePaletteForHue==='function'?`background:${buildPaletteHueTrackGradient(getZoneBasePaletteForHue(id))}`:''}">
+            <input type="range" class="pal-hue-slider" data-pal-hue-slider aria-label="Hue Shift" min="-180" max="180" step="1" value="${typeof getPaletteHueShift==='function'?getPaletteHueShift(id):0}" style="${typeof buildPaletteHueTrackGradient==='function'&&typeof getZoneBasePaletteForHue==='function'?`background:${buildPaletteHueTrackGradient(getZoneBasePaletteForHue(id))}`:''}">
             <span class="pal-hue-val ${(typeof getPaletteHueShift==='function'&&getPaletteHueShift(id)!==0)?'is-shifted':''}" data-pal-hue-val>${typeof formatHueDeg==='function'?formatHueDeg(getPaletteHueShift(id)):'0°'}</span>
             <button type="button" class="btn pal-hue-rst" data-pal-hue-reset title="Reset Hue Shift to 0°" ${(typeof getPaletteHueShift==='function'&&getPaletteHueShift(id)!==0)?'':'disabled'}>&#8634;</button>
           </div>
@@ -396,6 +396,8 @@ function drawTubePreview(){
             renderDeckTabs();
             if(typeof renderScenes === 'function') renderScenes();
             if(typeof renderPalettes === 'function') renderPalettes();
+            if(typeof syncPaletteHueUI === 'function') syncPaletteHueUI();
+            if(typeof syncKeepPaletteUI === 'function') syncKeepPaletteUI();
             if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
           }
         }));

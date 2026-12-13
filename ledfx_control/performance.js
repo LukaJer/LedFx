@@ -615,7 +615,7 @@ function getPaletteHueShift(zoneKey){
 function shiftHexHue(hex, deg){
   if(!deg || typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex.trim())) return hex;
   const [h, s, l] = hexToHsl(hex.trim());
-  if(s < 0.02) return hex.trim().toLowerCase();
+  if(s < 2) return hex.trim().toLowerCase();
   return hslToHex(h + deg, s, l);
 }
 
@@ -673,15 +673,15 @@ function buildPaletteHueTrackGradient(pal){
   let bestSat = 0;
   for(const hex of candidates){
     const [h, s, l] = hexToHsl(hex);
-    if(s >= 0.12){ anchor = [h, s, l]; break; }
+    if(s >= 12){ anchor = [h, s, l]; break; }
     if(s > bestSat){ bestSat = s; anchor = [h, s, l]; }
   }
-  if(!anchor || anchor[1] < 0.02){
+  if(!anchor || anchor[1] < 2){
     return 'linear-gradient(90deg, #4b515e, #8d95a6, #4b515e)';
   }
   const h0 = anchor[0];
-  const sPct = Math.round(Math.max(45, Math.min(80, anchor[1] * 100)));
-  const lPct = Math.round(Math.max(42, Math.min(56, anchor[2] * 100)));
+  const sPct = Math.round(Math.max(45, Math.min(80, anchor[1])));
+  const lPct = Math.round(Math.max(42, Math.min(56, anchor[2])));
   const stops = [-180, -120, -60, 0, 60, 120, 180].map(off => {
     const hh = ((h0 + off) % 360 + 360) % 360;
     return `hsl(${Math.round(hh)}, ${sPct}%, ${lPct}%)`;
@@ -689,8 +689,16 @@ function buildPaletteHueTrackGradient(pal){
   return `linear-gradient(90deg, ${stops.join(', ')})`;
 }
 
+function resetPaletteHueState(zoneKey){
+  const z = zoneKey || '';
+  clearTimeout(paletteHueTimers[z]);
+  delete paletteHueTimers[z];
+  paletteHueShiftByZone[z] = 0;
+  delete paletteHueBaseByZone[z];
+}
+
 function syncPaletteHueUI(){
-  const mainZone = activeDeckId || '';
+  const mainZone = activeDeckId || (typeof mainTargetZone === 'string' ? mainTargetZone : '') || '';
   const mainDeg = getPaletteHueShift(mainZone);
   const mainSl = $('#palHueSlider');
   const mainVal = $('#palHueVal');
@@ -723,7 +731,8 @@ function syncPaletteHueUI(){
 }
 
 function applyLivePaletteHueShift(zoneOverride, deg, immediate){
-  const z = zoneOverride !== undefined ? zoneOverride : (activeDeckId || '');
+  if(guardLock()){ syncPaletteHueUI(); return; }
+  const z = zoneOverride !== undefined ? zoneOverride : (activeDeckId || (typeof mainTargetZone === 'string' ? mainTargetZone : '') || '');
   const d = Math.max(-180, Math.min(180, Math.round(Number(deg) || 0)));
   paletteHueShiftByZone[z] = d;
   if(!paletteHueBaseByZone[z]){
@@ -746,13 +755,19 @@ function applyLivePaletteHueShift(zoneOverride, deg, immediate){
 async function applyPalette(p, quiet, zoneOverride, opts){
   if(!quiet && guardLock()) return;
   if(quiet && S.lock) return;
-  const targetZone = zoneOverride !== undefined ? zoneOverride : (activeDeckId || '');
+  const targetZone = zoneOverride !== undefined ? zoneOverride : (activeDeckId || (typeof mainTargetZone === 'string' ? mainTargetZone : '') || '');
   const tokKey = targetZone || '__global__';
   const tok = (paletteApplyTokens[tokKey] = (paletteApplyTokens[tokKey] || 0) + 1);
   if(!opts?.fromHueShift){
+    clearTimeout(paletteHueTimers[targetZone]);
+    delete paletteHueTimers[targetZone];
     paletteHueShiftByZone[targetZone] = 0;
     paletteHueBaseByZone[targetZone] = p;
     if(!targetZone){
+      for(const id of Object.keys(paletteHueTimers)){
+        clearTimeout(paletteHueTimers[id]);
+        delete paletteHueTimers[id];
+      }
       for(const id of Object.keys(paletteHueShiftByZone)){
         if(id) paletteHueShiftByZone[id] = 0;
       }
@@ -3622,7 +3637,7 @@ $('#tabs').addEventListener('click',e=>{ const b=e.target.closest('button'); if(
   document.querySelectorAll('.pane').forEach(p=>p.hidden=p.id!=='pane-'+b.dataset.t);
   if(b.dataset.t==='diag') $('#log').textContent=callLog.join('\n')||'no calls yet';
   if(b.dataset.t==='eq'){ if(typeof invalidateSpectrumSize === 'function') invalidateSpectrumSize(); requestAnimationFrame(drawSpectrum); }
-  if(b.dataset.t==='main'){ renderDeckTabs(); renderScenes(); renderPalettes(); syncPalCycleUI(); syncSceneCycleUI(); syncFullColorUI(); syncMainCtlSliders(); if(typeof renderDeckFxSettings === 'function') renderDeckFxSettings(); if(typeof scheduleTubePreview === 'function') scheduleTubePreview(); }
+  if(b.dataset.t==='main'){ renderDeckTabs(); renderScenes(); renderPalettes(); syncPalCycleUI(); syncSceneCycleUI(); syncFullColorUI(); syncMainCtlSliders(); syncPaletteHueUI(); if(typeof syncKeepPaletteUI === 'function') syncKeepPaletteUI(); if(typeof renderDeckFxSettings === 'function') renderDeckFxSettings(); if(typeof scheduleTubePreview === 'function') scheduleTubePreview(); }
   if(b.dataset.t==='designer'){ if(typeof renderSceneDesigner === 'function') renderSceneDesigner({ syncActive: true }); if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview(); }
   if(b.dataset.t==='virtuals'){ if(typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview(); }
   if(b.dataset.t==='lab'){ if(typeof renderLabFromActivePills === 'function') renderLabFromActivePills(); }

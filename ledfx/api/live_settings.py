@@ -75,7 +75,7 @@ class LiveSettingsEndpoint(RestEndpoint):
             return await self.invalid_request(str(exc))
 
         self._ledfx.config.live_settings = validated
-        self._ledfx.config_store.save()
+        self._ledfx.config_store.request_save()
         _LOGGER.debug("Saved live_settings to config.json")
         return await self.bare_request_success(
             {"status": "success", "live_settings": validated.model_dump()}

@@ -120,7 +120,21 @@ class AudioInputConfig(LedFxModel):
 
     sample_rate: int = Field(60, json_schema_extra=_RO)
     mic_rate: int = Field(44100, json_schema_extra=_RO)
-    fft_size: int = Field(4096)
+    fft_size: int = Field(4096, ge=512, le=16384)
+
+    @model_validator(mode="after")
+    def _validate_fft_size(self) -> "AudioInputConfig":
+        n = int(self.fft_size)
+        if n < 512 or n > 16384 or (n & (n - 1)) != 0:
+            raise ValueError(
+                "fft_size must be a power of two between 512 and 16384"
+            )
+        hop_size = max(1, 30000 // max(1, int(self.sample_rate)))
+        if n < hop_size:
+            raise ValueError(
+                f"fft_size ({n}) must be >= hop size ({hop_size})"
+            )
+        return self
     min_volume: CoercedFloat = Field(0.2, ge=0.0, le=1.0)
     audio_device: AudioDeviceIndex = None
     audio_device_name: str = Field("", json_schema_extra=_RO)

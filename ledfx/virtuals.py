@@ -904,7 +904,7 @@ class Virtual:
                 if run_time < min_frame:
                     time.sleep(min_frame - run_time)
                 rem = max(
-                    0.001, target_interval - (time.perf_counter() - start_time)
+                    0.0, target_interval - (time.perf_counter() - start_time)
                 )
                 last_audio_seq = audio.wait_for_audio_hop(last_audio_seq, rem)
             else:

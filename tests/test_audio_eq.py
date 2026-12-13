@@ -135,11 +135,42 @@ def test_four_band_unified_cutoffs_and_mids_split():
     full_mel[idx[2] : idx[3]] = 0.60  # high
     src.freq_power()
 
-    assert src.bass_power(filtered=False) == pytest.approx(0.20, abs=1e-6)
-    assert src.low_mids_power(filtered=False) == pytest.approx(0.80, abs=1e-6)
-    assert src.high_mids_power(filtered=False) == pytest.approx(0.40, abs=1e-6)
-    assert src.mids_power(filtered=False) == pytest.approx(0.60, abs=1e-6)
-    assert src.high_power(filtered=False) == pytest.approx(0.60, abs=1e-6)
+    # Fractional boundary-bar weights sum to 1.0 per band and match weights @ full_mel
+    weights = src._band_weights
+    assert weights is not None
+    assert weights.shape == (5, len(full_mel))
+    assert np.allclose(weights.sum(axis=1), 1.0, atol=1e-5)
+    expected = weights @ full_mel
+    assert src.bass_power(filtered=False) == pytest.approx(float(expected[1]), abs=1e-6)
+    assert src.low_mids_power(filtered=False) == pytest.approx(float(expected[2]), abs=1e-6)
+    assert src.high_mids_power(filtered=False) == pytest.approx(float(expected[3]), abs=1e-6)
+    assert src.mids_power(filtered=False) == pytest.approx(
+        0.5 * (float(expected[2]) + float(expected[3])), abs=1e-6
+    )
+    assert src.high_power(filtered=False) == pytest.approx(float(expected[4]), abs=1e-6)
+
+    # Single-bar spike: mean < rms < punch
+    full_mel[:] = 0.0
+    full_mel[idx[2] + 1] = 1.0
+    src._config = AudioConfig(min_volume=0.0, beat_bass_gate=False, band_power_mode="mean")
+    src.freq_power()
+    p_mean = src.high_power(filtered=False)
+    src._config = AudioConfig(min_volume=0.0, beat_bass_gate=False, band_power_mode="rms")
+    src.freq_power()
+    p_rms = src.high_power(filtered=False)
+    src._config = AudioConfig(min_volume=0.0, beat_bass_gate=False, band_power_mode="punch")
+    src.freq_power()
+    p_punch = src.high_power(filtered=False)
+    assert 0.0 < p_mean < p_rms < p_punch <= 1.0
+
+    # Invalid fft_size values are rejected by AudioConfig validation
+    from pydantic import ValidationError
+
+    for bad_fft in (0, 256, 1000, 32768):
+        with pytest.raises(ValidationError):
+            AudioConfig(fft_size=bad_fft)
+    assert AudioConfig(fft_size=1024).fft_size == 1024
+    assert AudioConfig(fft_size=2048).fft_size == 2048
 
     # Legacy 3-band max_frequencies splits mids geometrically and stays unified
     src.melbanks.update_config(

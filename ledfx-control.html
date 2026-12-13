@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LedFx Control</title>
-<link rel="stylesheet" href="ledfx_control/control.css?v=sd50">
+<link rel="stylesheet" href="ledfx_control/control.css?v=sd51">
 </head>
 <body>
 <div class="top-energy" title="Input Signal Amplitude (VU Meter — green: good, amber: hot, red: clipping)"><i id="eFill"></i></div>
@@ -219,7 +219,7 @@
         <div class="palette" id="palette"></div>
         <div class="pal-hue-bar" title="Rotate active palette hue (-180° to +180°). Double-click slider or press ↺ to reset. Resets automatically when picking a new palette.">
           <span class="pal-hue-lbl">Hue Shift</span>
-          <input type="range" class="pal-hue-slider" id="palHueSlider" min="-180" max="180" step="1" value="0">
+          <input type="range" class="pal-hue-slider" id="palHueSlider" aria-label="Hue Shift" min="-180" max="180" step="1" value="0">
           <span class="pal-hue-val" id="palHueVal">0°</span>
           <button type="button" class="btn pal-hue-rst" id="palHueReset" title="Reset Hue Shift to 0°" disabled>&#8634;</button>
         </div>
@@ -1324,10 +1324,10 @@
 </div>
 
 <script defer src="ledfx_control/core.js?v=sd67"></script>
-<script defer src="ledfx_control/scenes-virtuals.js?v=sd46"></script>
-<script defer src="ledfx_control/performance.js?v=sd63"></script>
-<script defer src="ledfx_control/audio-eq.js?v=sd52"></script>
-<script defer src="ledfx_control/previews.js?v=sd46"></script>
+<script defer src="ledfx_control/scenes-virtuals.js?v=sd47"></script>
+<script defer src="ledfx_control/performance.js?v=sd64"></script>
+<script defer src="ledfx_control/audio-eq.js?v=sd53"></script>
+<script defer src="ledfx_control/previews.js?v=sd47"></script>
 <script defer src="ledfx_control/hype-drop.js?v=sd54"></script>
 <script defer src="ledfx_control/scene-designer.js?v=sd58"></script>
 <script defer src="ledfx_control/dmx.js?v=sd50"></script>

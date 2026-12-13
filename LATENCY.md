@@ -7,19 +7,19 @@ End-to-end latency audit of the LedFx audio → analysis → render → WLED/DDP
 | Stage | Current Config / Implementation | Before | Now (Kick / Beat) | Now (FFT Bands) | Notes |
 |---|---|---:|---:|---:|---|
 | **1. Audio capture & OS buffer** | `ALSA: default` @ `sample_rate: 60` (`blocksize ≈ 735` samples) | ~20–35 ms | **~20–35 ms** | **~20–35 ms** | `16.7 ms` capture block + PipeWire default quantum. Biggest remaining bottleneck. |
-| **2. Audio analysis** | IIR HPF→LPF kick detector on raw PCM + `fft_size: 2048` @ `30 kHz` | ~68 ms | **~5–8 ms** | **~34 ms** | Kicks bypass the Hann FFT window completely; melbanks halved from `4096 → 2048`. |
+| **2. Audio analysis** | IIR HPF→LPF kick detector on raw PCM + live `fft_size: 1024` / `2048` @ `30 kHz` | ~68 ms | **~5–8 ms** | **~17 ms** *(1024)* / **~34 ms** *(2048)* | Kicks bypass the Hann FFT window completely; live `1024/2048` FFT toggle in EQ & Spectrum with auto-tuned `1024` smoothing. |
 | **3. Smoothing** | `mel_smoothing` (`alpha_rise=0.99`), `freq_power_filter` (`0.97`), `delay_ms: 0` | ~0–5 ms | **~0–2 ms** | **~0–3 ms** | Near-instant attack. |
 | **4. Virtual render loop** | `wait_for_audio_hop()` phase-locked wakeup in `Virtual.thread_function()` | ~8–25 ms | **~1–4 ms** | **~1–4 ms** | Renders immediately behind each audio hop (eliminates ~33 ms worst-case frame miss). |
 | **5. Network + WLED + wire** | `DDP` UDP, Wi-Fi sleep disabled, 36-LED tubes (`~1.2 ms` wire) | ~5–25 ms | **~3–10 ms** | **~3–10 ms** | No ESP32 modem-sleep jitter spikes. |
-| **Total End-to-End** | | **~80–130 ms** | **~30–55 ms** *(typ. ~38–45 ms)* | **~58–85 ms** *(typ. ~65–72 ms)* | **~55–65% faster on kicks**; **~40–45 ms faster** on continuous bands. |
+| **Total End-to-End** | | **~80–130 ms** | **~30–55 ms** *(typ. ~38–45 ms)* | **~41–68 ms** *(typ. ~48–55 ms @ 1024)* / **~58–85 ms** *(@ 2048)* | **~55–65% faster on kicks**; **~55–60 ms faster** on continuous bands @ `1024`. |
 
 ---
 
 ## Quick Wins (Config / OS / WLED — ~34–51 ms savings, zero code)
 
-1. **[Done]** **Lower `audio.fft_size` from `4096` → `2048`** *(saves ~34 ms!)*
-   - At LedFx's internal `MIC_RATE = 30000 Hz`, this halves the STFT window (`136.5 ms → 68.3 ms`, center delay `68.3 ms → 34.1 ms`) while keeping `14.6 Hz` bin resolution.
-   - `fft_size: 1024` drops center delay to `~17.1 ms` (`29.3 Hz` bins — snappiest, saves ~51 ms!).
+1. **[Done]** **Live `fft_size` toggle (`4096` → `2048` / `1024`)** *(saves ~34–51 ms!)*
+   - At LedFx's internal `MIC_RATE = 30000 Hz`, `2048` halves the STFT window (`136.5 ms → 68.3 ms`, center delay `68.3 ms → 34.1 ms`, `14.6 Hz` bins), and `1024` drops center delay to `~17.1 ms` (`29.3 Hz` bins, ~51% Hann overlap at `hop = 500`) with auto-tuned `Melbank` decay/AGC smoothing and sub-bass bin interpolation/equalization so `1024` stays smooth without jitter or low-end gaps.
+   - Live-switchable in **EQ & Spectrum** (`FFT: 1024 (Fast) | 2048 (Sharp)`) without restarting LedFx.
 2. **[Reverted — stalled `ALSA: default`]** **Raise `audio.sample_rate` from `60` → `120` Hz / `PIPEWIRE_LATENCY=256/44100`**
    - Forcing `PIPEWIRE_LATENCY=256/44100` with `sample_rate: 120` (`blocksize=400 > 256`) stalled `pipewire-alsa` (`ALSA: default`) after the first frame. Kept `sample_rate: 60` and removed `PIPEWIRE_LATENCY` override for stability.
 3. **[Done]** **Disable Wi-Fi Sleep on WLED tubes** *(eliminates 10–30 ms jitter)*

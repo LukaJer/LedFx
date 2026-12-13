@@ -8,11 +8,12 @@ import pytest
 
 from ledfx.api.live_settings import LiveSettingsEndpoint
 from ledfx.configuration.models import LedFxConfig, LiveSettingsConfig
+from ledfx.configuration.store import ConfigStore
 
 
 def _make_endpoint():
     cfg = LedFxConfig()
-    store = MagicMock()
+    store = MagicMock(spec=ConfigStore)
     store.read_only = False
     ledfx = SimpleNamespace(config=cfg, config_store=store, safe_mode=False)
     return LiveSettingsEndpoint(ledfx), cfg, store
@@ -42,7 +43,7 @@ async def test_live_settings_get_and_partial_put_merge():
     assert cfg.live_settings.smokeInterval == 45.0
     assert cfg.live_settings.strobeTubes is True
     assert cfg.live_settings.strobeRate == 180
-    assert store.save.call_count == 1
+    assert store.request_save.call_count == 1
 
     # Partial update 2: sceneTriggers & autoBreak from hype-drop.js must NOT clobber Smoke/Strobe
     req2 = MagicMock()
@@ -72,4 +73,4 @@ async def test_live_settings_get_and_partial_put_merge():
     assert cfg.live_settings.sceneTriggers["libelle"].breakScene == "chill-break"
     assert cfg.live_settings.sceneTriggers["libelle"].dropScene == "peak-drop"
     assert cfg.live_settings.sceneTriggers["libelle"].hitScene == "strobe-hit"
-    assert store.save.call_count == 2
+    assert store.request_save.call_count == 2
