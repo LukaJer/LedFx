@@ -29,6 +29,23 @@ CONFIG_FILE_NAME = "config.json"
 QUARANTINE_FILE_NAME = "config.quarantine.jsonl"
 SAVE_DELAY_SECONDS = 1.0
 
+# Portable domain files stored alongside machine-local config.json.
+# Mapping: LedFxConfig field name -> filename in config_dir.
+DOMAIN_FILES: dict[str, str] = {
+    "scenes": "scenes.json",
+    "palettes": "palettes.json",
+    "layout_profiles": "layouts.json",
+    "virtuals": "virtuals.json",
+    "devices": "devices.json",
+    "genre_packs": "genre_packs.json",
+    "live_settings": "live_settings.json",
+}
+DMX_FILE_NAME = "dmx.json"
+# Portable DMX patch keys stored in dmx.json; transport/com_port/refresh_rate
+# stay machine-local in config.json.
+DMX_PORTABLE_KEYS: tuple[str, ...] = ("templates", "fixtures")
+ALL_DOMAIN_FILENAMES: tuple[str, ...] = (*DOMAIN_FILES.values(), DMX_FILE_NAME)
+
 BACKUP_REASONS = {
     "DECODE": "config.json is not valid JSON.",
     "OSERROR": "config.json could not be read.",
@@ -81,7 +98,7 @@ def _on_loop_thread(loop: asyncio.AbstractEventLoop) -> bool:
 
 
 class ConfigStore:
-    """Owns config.json: load -> migrate -> validate, and atomic saves."""
+    """Owns config.json and portable domain files: load -> migrate -> validate, and atomic saves."""
 
     def __init__(self, config_dir: str, data: LedFxConfig) -> None:
         self.config_dir = config_dir
@@ -97,6 +114,7 @@ class ConfigStore:
         self._lock = asyncio.Lock()  # mutate()/replace(); binds a loop on first wait
         self._seq = 0
         self._written_seq = 0
+        self._last_written_files: dict[str, str] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
         self._save_handle: asyncio.TimerHandle | None = None
 
@@ -109,53 +127,135 @@ class ConfigStore:
         """True in safe mode: changes are kept in memory but never saved."""
         return self.error is not None
 
+    @classmethod
+    def _has_any_domain_file(cls, config_dir: str) -> bool:
+        return any(
+            os.path.isfile(os.path.join(config_dir, fname))
+            for fname in ALL_DOMAIN_FILENAMES
+        )
+
+    @classmethod
+    def _load_domain_files(
+        cls, config_dir: str, raw: dict[str, object], store: "ConfigStore"
+    ) -> bool:
+        """Overlay existing portable domain JSON files onto raw. Returns False on error."""
+        for field_name, filename in DOMAIN_FILES.items():
+            fpath = os.path.join(config_dir, filename)
+            if not os.path.isfile(fpath):
+                continue
+            try:
+                with open(fpath, encoding="utf-8") as file:
+                    parsed = json.load(file)
+            except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as err:
+                store._enter_safe_mode(
+                    "DECODE", f"{filename} is not valid JSON: {err}"
+                )
+                return False
+            except OSError as err:
+                store.unreadable = True
+                store._enter_safe_mode(
+                    "OSERROR", f"{filename} could not be read: {err}"
+                )
+                return False
+            raw[field_name] = parsed
+
+        dmx_path = os.path.join(config_dir, DMX_FILE_NAME)
+        if os.path.isfile(dmx_path):
+            try:
+                with open(dmx_path, encoding="utf-8") as file:
+                    dmx_parsed = json.load(file)
+                if not isinstance(dmx_parsed, dict):
+                    raise ValueError("top level is not a JSON object")  # noqa: TRY004
+            except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as err:
+                store._enter_safe_mode(
+                    "DECODE", f"{DMX_FILE_NAME} is not valid JSON: {err}"
+                )
+                return False
+            except OSError as err:
+                store.unreadable = True
+                store._enter_safe_mode(
+                    "OSERROR", f"{DMX_FILE_NAME} could not be read: {err}"
+                )
+                return False
+            existing_dmx = raw.get("dmx")
+            merged_dmx: dict[str, object] = (
+                dict(existing_dmx) if isinstance(existing_dmx, dict) else {}
+            )
+            for key in DMX_PORTABLE_KEYS:
+                if key in dmx_parsed:
+                    merged_dmx[key] = dmx_parsed[key]
+            raw["dmx"] = merged_dmx
+
+        return True
+
     # ---- loading -------------------------------------------------------
     @classmethod
     def load(cls, config_dir: str) -> "ConfigStore":
         os.makedirs(config_dir, exist_ok=True)
         store = cls(config_dir, LedFxConfig())
-        if not os.path.isfile(store.path):
+        had_config_json = os.path.isfile(store.path)
+        if not had_config_json and not cls._has_any_domain_file(config_dir):
             store.save_now()
             return store
-        try:
-            with open(store.path, encoding="utf-8") as file:
-                raw = json.load(file)
-            if not isinstance(raw, dict):
-                raise ValueError("top level is not a JSON object")  # noqa: TRY004
-        except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as err:
-            store._enter_safe_mode("DECODE", f"config.json is not valid JSON: {err}")
-            return store
-        except OSError as err:
-            store.unreadable = True
-            store._enter_safe_mode("OSERROR", f"config.json could not be read: {err}")
-            return store
 
-        version = schema_version_of(raw)
+        raw: dict[str, object] = {}
+        version = CURRENT_SCHEMA_VERSION
         migrated = False
         backup_failed = False
-        if version > CURRENT_SCHEMA_VERSION:
-            backup_failed = store.backup("DOWNGRADE") is None
-        elif version < CURRENT_SCHEMA_VERSION:
-            backup_failed = store.backup("VERSION") is None
+
+        if had_config_json:
             try:
-                raw = run_migrations(raw, version)
-            except Exception as err:  # nothing may reach disk after a failed migration
-                _LOGGER.exception("Config migration failed.")
+                with open(store.path, encoding="utf-8") as file:
+                    loaded = json.load(file)
+                if not isinstance(loaded, dict):
+                    raise ValueError("top level is not a JSON object")  # noqa: TRY004
+                raw = loaded
+            except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as err:
                 store._enter_safe_mode(
-                    None, f"config.json could not be migrated: {err}"
+                    "DECODE", f"config.json is not valid JSON: {err}"
                 )
                 return store
-            migrated = True
-        if backup_failed:
-            # Keep the data in memory, but never overwrite the only copy.
-            store.error = (
-                "config.json could not be backed up before upgrading; "
-                "changes will not be saved"
-            )
-            _LOGGER.error(store.error)
-        # Also after a downgrade and re-upgrade: old builds write hosts back but keep
-        # schema_version 2, so the v2 step alone would not strip it.
-        strip_envelope(raw)
+            except OSError as err:
+                store.unreadable = True
+                store._enter_safe_mode(
+                    "OSERROR", f"config.json could not be read: {err}"
+                )
+                return store
+
+            version = schema_version_of(raw)
+            if version > CURRENT_SCHEMA_VERSION:
+                backup_failed = store.backup("DOWNGRADE") is None
+            elif version < CURRENT_SCHEMA_VERSION:
+                backup_failed = store.backup("VERSION") is None
+                try:
+                    raw = run_migrations(raw, version)
+                except Exception as err:  # nothing may reach disk after a failed migration
+                    _LOGGER.exception("Config migration failed.")
+                    store._enter_safe_mode(
+                        None, f"config.json could not be migrated: {err}"
+                    )
+                    return store
+                migrated = True
+            if backup_failed:
+                # Keep the data in memory, but never overwrite the only copy.
+                store.error = (
+                    "config.json could not be backed up before upgrading; "
+                    "changes will not be saved"
+                )
+                _LOGGER.error(store.error)
+            # Also after a downgrade and re-upgrade: old builds write hosts back but keep
+            # schema_version 2, so the v2 step alone would not strip it.
+            strip_envelope(raw)
+
+        dmx_raw = raw.get("dmx")
+        has_inline_split = any(k in raw for k in DOMAIN_FILES) or (
+            isinstance(dmx_raw, dict)
+            and any(k in dmx_raw for k in DMX_PORTABLE_KEYS)
+        )
+
+        if not cls._load_domain_files(config_dir, raw, store):
+            return store
+
         config = lenient_validate(LedFxConfig, raw, "", store.quarantine)
         if config is None:
             store._enter_safe_mode(None, "config.json is not a LedFx config")
@@ -168,6 +268,7 @@ class ConfigStore:
         dropped = store.quarantined or store.quarantine_failed
         if (
             dropped
+            and had_config_json
             and version == CURRENT_SCHEMA_VERSION
             and store.backup("QUARANTINE") is None
         ):
@@ -176,8 +277,8 @@ class ConfigStore:
                 "entries; changes will not be saved"
             )
             _LOGGER.error(store.error)
-        if migrated or dropped:
-            store.save_now()  # persist the defaulted values, not the bad ones
+        if migrated or dropped or has_inline_split or not had_config_json:
+            store.save_now()  # persist split/migrated/repaired files
         return store
 
     def _enter_safe_mode(self, reason: str | None, message: str) -> None:
@@ -218,10 +319,43 @@ class ConfigStore:
 
     # ---- saving --------------------------------------------------------
     def serialise(self) -> str:
+        """Serialise the complete merged configuration as a single JSON string."""
         view = self.data.model_dump(mode="json")
         view["schema_version"] = CURRENT_SCHEMA_VERSION
         view["configuration_version"] = LEGACY_CONFIGURATION_VERSION
         return json.dumps(view, ensure_ascii=False, sort_keys=True, indent=4)
+
+    def serialise_files(self) -> dict[str, str]:
+        """Serialise into machine-local config.json plus portable domain files."""
+        view = self.data.model_dump(mode="json")
+        files: dict[str, str] = {}
+
+        for field_name, filename in DOMAIN_FILES.items():
+            domain_val = view.pop(field_name, None)
+            files[filename] = json.dumps(
+                domain_val, ensure_ascii=False, sort_keys=True, indent=4
+            )
+
+        dmx_val = view.get("dmx")
+        if isinstance(dmx_val, dict):
+            dmx_portable: dict[str, object] = {}
+            dmx_local: dict[str, object] = {}
+            for k, v in dmx_val.items():
+                if k in DMX_PORTABLE_KEYS:
+                    dmx_portable[k] = v
+                else:
+                    dmx_local[k] = v
+            view["dmx"] = dmx_local
+            files[DMX_FILE_NAME] = json.dumps(
+                dmx_portable, ensure_ascii=False, sort_keys=True, indent=4
+            )
+
+        view["schema_version"] = CURRENT_SCHEMA_VERSION
+        view["configuration_version"] = LEGACY_CONFIGURATION_VERSION
+        files[CONFIG_FILE_NAME] = json.dumps(
+            view, ensure_ascii=False, sort_keys=True, indent=4
+        )
+        return files
 
     def _blocked(self) -> bool:
         if self.error is None:
@@ -231,37 +365,54 @@ class ConfigStore:
             _LOGGER.error("Config change not saved: %s", self.error)
         return True
 
-    def _next_text(self) -> tuple[int, str]:
+    def _next_text(self) -> tuple[int, dict[str, str]]:
         self._seq += 1
-        return self._seq, self.serialise()
+        return self._seq, self.serialise_files()
 
-    def _write(self, seq: int, text: str) -> None:
-        """Atomically replace config.json; skip writes older than one already done."""
+    def _write_atomic(self, target_path: str, text: str) -> None:
+        base = os.path.basename(target_path)
+        fd, tmp = tempfile.mkstemp(
+            dir=self.config_dir, prefix=f".{base}.", suffix=".tmp"
+        )
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as file:
+                file.write(text)
+                file.flush()
+                os.fsync(file.fileno())
+            # mkstemp creates 0600; keep the existing mode (or the usual 0644),
+            # plus owner read, so replacing an unreadable file fixes it.
+            if os.path.exists(target_path):
+                mode = stat.S_IMODE(os.stat(target_path).st_mode) | stat.S_IRUSR
+                os.chmod(tmp, mode)
+            else:
+                os.chmod(tmp, 0o644)
+            os.replace(tmp, target_path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+            raise
+
+    def _write(self, seq: int, payload: str | dict[str, str]) -> None:
+        """Atomically replace changed config files; skip writes older than one done."""
+        files = {CONFIG_FILE_NAME: payload} if isinstance(payload, str) else payload
         with self._write_lock:
             if seq < self._written_seq:
                 return
-            fd, tmp = tempfile.mkstemp(
-                dir=self.config_dir, prefix=".config.", suffix=".tmp"
-            )
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as file:
-                    file.write(text)
-                    file.flush()
-                    os.fsync(file.fileno())
-                # mkstemp creates 0600; keep the existing mode (or the usual 0644),
-                # plus owner read, so replacing an unreadable file fixes it.
-                if os.path.exists(self.path):
-                    mode = stat.S_IMODE(os.stat(self.path).st_mode) | stat.S_IRUSR
-                    os.chmod(tmp, mode)
-                else:
-                    os.chmod(tmp, 0o644)
-                os.replace(tmp, self.path)
-            except BaseException:
-                with contextlib.suppress(OSError):
-                    os.unlink(tmp)
-                raise
-            # Persist the rename itself; a failure here doesn't undo the write.
-            fsync_directory(self.config_dir)
+            wrote_any = False
+            for filename, text in files.items():
+                target = os.path.join(self.config_dir, filename)
+                if (
+                    filename != CONFIG_FILE_NAME
+                    and self._last_written_files.get(filename) == text
+                    and os.path.exists(target)
+                ):
+                    continue
+                self._write_atomic(target, text)
+                self._last_written_files[filename] = text
+                wrote_any = True
+            if wrote_any:
+                # Persist the renames themselves; a failure here doesn't undo the write.
+                fsync_directory(self.config_dir)
             self._written_seq = seq
             self._save_failure_logged = False
 

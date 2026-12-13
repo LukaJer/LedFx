@@ -87,7 +87,8 @@ async def test_post_migrates_legacy_import_backs_up_and_writes(
     assert len(backups) == 1 and json.loads(backups[0].read_text())["port"] == 1234
     data = _disk(tmp_path)
     assert data["schema_version"] == CURRENT_SCHEMA_VERSION
-    virtuals = data["virtuals"]
+    assert "virtuals" not in data
+    virtuals = json.loads((tmp_path / "virtuals.json").read_text())
     assert isinstance(virtuals, list)
     # legacy_to_v1 inverts equalizer2d flip_vertical for 2.3.5 files
     assert virtuals[0]["effect"]["config"]["flip_vertical"] is True
@@ -162,3 +163,93 @@ async def test_unreadable_config_can_be_reset_or_imported(
     assert _disk(tmp_path)["schema_version"] == CURRENT_SCHEMA_VERSION
     assert store.error is None
     core.loop.call_soon_threadsafe.assert_called_once_with(core.stop, 4)
+
+
+async def test_backup_create_and_restore_preserves_split_domains(
+    tmp_path: Path,
+) -> None:
+    endpoint, store, core = _setup(tmp_path)
+    empty_virtuals: dict[str, object] = {}
+    core.virtuals = empty_virtuals
+    store.data.live_settings.smokePower = 66
+    store.data.dmx.com_port = "/dev/ttyUSB9"
+    assert store.save_now()
+
+    req_create = MagicMock()
+    req_create.json = AsyncMock(
+        return_value={"action": "backup_create", "label": "pre_edit"}
+    )
+    resp_create = await endpoint.post(req_create)
+    assert resp_create.status == 200
+    created_body = json.loads(resp_create.text or "{}")
+    fname = created_body["filename"]
+    snapshot = json.loads((tmp_path / "backups" / fname).read_text())
+    assert snapshot["live_settings"]["smokePower"] == 66
+    assert snapshot["dmx"]["com_port"] == "/dev/ttyUSB9"
+
+    # Mutate live state and save
+    store.data.live_settings.smokePower = 99
+    assert store.save_now()
+    assert json.loads((tmp_path / "live_settings.json").read_text())["smokePower"] == 99
+
+    # Restore snapshot -> split domain files and in-memory state both revert
+    req_restore = MagicMock()
+    req_restore.json = AsyncMock(
+        return_value={"action": "backup_restore", "filename": fname}
+    )
+    resp_restore = await endpoint.post(req_restore)
+    assert resp_restore.status == 200
+    assert store.data.live_settings.smokePower == 66
+    assert json.loads((tmp_path / "live_settings.json").read_text())["smokePower"] == 66
+
+
+async def test_config_files_list_reload_download_and_import(tmp_path: Path) -> None:
+    endpoint, store, core = _setup(tmp_path)
+    empty_virtuals: dict[str, object] = {}
+    core.virtuals = empty_virtuals
+
+    # files_list returns all 9 files (8 portable + 1 local)
+    req_list = MagicMock()
+    req_list.json = AsyncMock(return_value={"action": "files_list"})
+    resp_list = await endpoint.post(req_list)
+    assert resp_list.status == 200
+    body_list = json.loads(resp_list.text or "{}")
+    names = [f["filename"] for f in body_list["files"]]
+    assert "config.json" in names and "scenes.json" in names and "dmx.json" in names
+    assert len(names) == 9
+
+    # file_import into live_settings.json updates store and disk without restart
+    req_imp = MagicMock()
+    req_imp.json = AsyncMock(
+        return_value={
+            "action": "file_import",
+            "filename": "live_settings.json",
+            "data": {"smokePower": 42, "strobeRate": 180},
+        }
+    )
+    resp_imp = await endpoint.post(req_imp)
+    assert resp_imp.status == 200
+    assert store.data.live_settings.smokePower == 42
+    assert json.loads((tmp_path / "live_settings.json").read_text())["smokePower"] == 42
+
+    # file_download returns JSON content for single file and full snapshot
+    req_dl = MagicMock()
+    req_dl.json = AsyncMock(
+        return_value={"action": "file_download", "filename": "live_settings.json"}
+    )
+    resp_dl = await endpoint.post(req_dl)
+    assert resp_dl.status == 200
+    dl_body = json.loads(resp_dl.text or "{}")
+    assert json.loads(dl_body["content"])["smokePower"] == 42
+
+    # Edit live_settings.json on disk and hot-reload just that file
+    (tmp_path / "live_settings.json").write_text(
+        json.dumps({"smokePower": 77}), encoding="utf-8"
+    )
+    req_rel = MagicMock()
+    req_rel.json = AsyncMock(
+        return_value={"action": "file_reload", "filename": "live_settings.json"}
+    )
+    resp_rel = await endpoint.post(req_rel)
+    assert resp_rel.status == 200
+    assert store.data.live_settings.smokePower == 77

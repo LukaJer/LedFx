@@ -1,0 +1,25 @@
+{
+    "autoBreak": false,
+    "autoDrop": false,
+    "packDriveEnergy": true,
+    "packDrivePalettes": true,
+    "sceneTriggers": {
+        "libelle": {
+            "breakScene": "",
+            "dropScene": "aggro",
+            "hitScene": ""
+        },
+        "pair-i": {
+            "breakScene": "",
+            "dropScene": "aggro",
+            "hitScene": ""
+        }
+    },
+    "smokeDuration": 3.0,
+    "smokeInterval": 90.0,
+    "smokePower": 100,
+    "strobeDimmer": 100,
+    "strobeDmx": false,
+    "strobeRate": 220,
+    "strobeTubes": true
+}

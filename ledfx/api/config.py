@@ -1,7 +1,7 @@
+import json
 import logging
 import os
 import re
-import shutil
 import time
 from json import JSONDecodeError
 from pathlib import Path
@@ -24,8 +24,15 @@ from ledfx.configuration.models import (
     LedFxConfig,
     MelbanksConfig,
     SilenceSceneConfig,
+    VirtualEntry,
     WledPreferences,
     validate_dict,
+)
+from ledfx.configuration.store import (
+    CONFIG_FILE_NAME,
+    DMX_FILE_NAME,
+    DMX_PORTABLE_KEYS,
+    DOMAIN_FILES,
 )
 from ledfx.consts import LEGACY_CONFIGURATION_VERSION
 from ledfx.effects.audio import AudioInputSource
@@ -140,20 +147,105 @@ class ConfigEndpoint(RestEndpoint):
             )
         return entries
 
-    def _hot_reload_from_disk(self) -> tuple[str | None, str]:
+    def _list_config_files(self) -> list[dict[str, object]]:
         store = self._ledfx.config_store
-        reloaded = type(store).load(store.config_dir)
-        if reloaded.unreadable:
-            return ("Failed to reload config.json from disk.", "")
-        store.data.scenes = reloaded.data.scenes
-        store.data.layout_profiles = reloaded.data.layout_profiles
-        store.data.active_layout_id = reloaded.data.active_layout_id
-        store.data.dmx = reloaded.data.dmx
-        store.data.genre_packs = reloaded.data.genre_packs
-        store.data.active_genre_pack_id = reloaded.data.active_genre_pack_id
-        store.data.palettes = reloaded.data.palettes
-        reloaded_virts = {v.id: v for v in reloaded.data.virtuals}
-        for v_entry in store.data.virtuals:
+        cfg = store.data
+        cfg_dir = Path(store.config_dir)
+        specs: list[tuple[str, str, str, bool, str]] = [
+            (
+                "scenes",
+                DOMAIN_FILES["scenes"],
+                "Scenes",
+                True,
+                f"{len(cfg.scenes)} scenes",
+            ),
+            (
+                "palettes",
+                DOMAIN_FILES["palettes"],
+                "Palettes",
+                True,
+                f"{len(cfg.palettes)} palettes",
+            ),
+            (
+                "layout_profiles",
+                DOMAIN_FILES["layout_profiles"],
+                "Layouts",
+                True,
+                f"{len(cfg.layout_profiles)} layouts",
+            ),
+            (
+                "virtuals",
+                DOMAIN_FILES["virtuals"],
+                "Virtuals",
+                True,
+                f"{len(cfg.virtuals)} virtuals",
+            ),
+            (
+                "devices",
+                DOMAIN_FILES["devices"],
+                "Devices",
+                True,
+                f"{len(cfg.devices)} devices",
+            ),
+            (
+                "dmx",
+                DMX_FILE_NAME,
+                "DMX Patch",
+                True,
+                f"{len(cfg.dmx.fixtures)} fixtures · {len(cfg.dmx.templates)} types",
+            ),
+            (
+                "genre_packs",
+                DOMAIN_FILES["genre_packs"],
+                "Genre Packs",
+                True,
+                f"{len(cfg.genre_packs)} packs",
+            ),
+            (
+                "live_settings",
+                DOMAIN_FILES["live_settings"],
+                "Live Settings",
+                True,
+                "Smoke · Strobe · Triggers",
+            ),
+            (
+                "core",
+                CONFIG_FILE_NAME,
+                "Core & Local",
+                False,
+                f"Audio · EQ · DMX {cfg.dmx.transport}",
+            ),
+        ]
+        entries: list[dict[str, object]] = []
+        for key, filename, label, portable, summary in specs:
+            fpath = cfg_dir / filename
+            exists = fpath.is_file()
+            size = 0
+            mtime = 0
+            if exists:
+                try:
+                    st = fpath.stat()
+                    size = st.st_size
+                    mtime = int(st.st_mtime)
+                except OSError:
+                    pass
+            entries.append(
+                {
+                    "key": key,
+                    "filename": filename,
+                    "label": label,
+                    "portable": portable,
+                    "summary": summary,
+                    "exists": exists,
+                    "size": size,
+                    "mtime": mtime,
+                }
+            )
+        return entries
+
+    def _sync_virtual_segments(self, reloaded_virtuals: list[VirtualEntry]) -> None:
+        reloaded_virts = {v.id: v for v in reloaded_virtuals}
+        for v_entry in self._ledfx.config_store.data.virtuals:
             rv = reloaded_virts.get(v_entry.id)
             if rv is not None and rv.segments != v_entry.segments:
                 v_entry.segments = rv.segments
@@ -166,13 +258,69 @@ class ConfigEndpoint(RestEndpoint):
                             "Skipped invalid reloaded segments for virtual %s",
                             v_entry.id,
                         )
-        return (
-            None,
-            f"Reloaded {len(store.data.scenes)} scenes, {len(store.data.layout_profiles)} layouts, and virtual segments from disk.",
-        )
+
+    def _hot_reload_from_disk(self, filename: str | None = None) -> tuple[str | None, str]:
+        store = self._ledfx.config_store
+        reloaded = type(store).load(store.config_dir)
+        if reloaded.unreadable or reloaded.error is not None:
+            return (reloaded.error or "Failed to reload config from disk.", "")
+
+        if filename is None or filename == "all":
+            store.data.scenes = reloaded.data.scenes
+            store.data.layout_profiles = reloaded.data.layout_profiles
+            store.data.active_layout_id = reloaded.data.active_layout_id
+            store.data.dmx = reloaded.data.dmx
+            store.data.genre_packs = reloaded.data.genre_packs
+            store.data.active_genre_pack_id = reloaded.data.active_genre_pack_id
+            store.data.palettes = reloaded.data.palettes
+            store.data.live_settings = reloaded.data.live_settings
+            self._sync_virtual_segments(reloaded.data.virtuals)
+            store._last_written_files.clear()
+            return (
+                None,
+                f"Reloaded {len(store.data.scenes)} scenes, {len(store.data.layout_profiles)} layouts, {len(store.data.palettes)} palettes, and virtual segments from disk.",
+            )
+
+        if filename == DOMAIN_FILES["scenes"]:
+            store.data.scenes = reloaded.data.scenes
+            msg = f"Reloaded {len(store.data.scenes)} scenes from {filename}."
+        elif filename == DOMAIN_FILES["palettes"]:
+            store.data.palettes = reloaded.data.palettes
+            msg = f"Reloaded {len(store.data.palettes)} palettes from {filename}."
+        elif filename == DOMAIN_FILES["layout_profiles"]:
+            store.data.layout_profiles = reloaded.data.layout_profiles
+            msg = f"Reloaded {len(store.data.layout_profiles)} layouts from {filename}."
+        elif filename == DOMAIN_FILES["virtuals"]:
+            self._sync_virtual_segments(reloaded.data.virtuals)
+            msg = f"Reloaded virtual segments from {filename}."
+        elif filename == DOMAIN_FILES["devices"]:
+            store.data.devices = reloaded.data.devices
+            msg = f"Reloaded {len(store.data.devices)} device entries from {filename} (restart if devices were added/removed)."
+        elif filename == DMX_FILE_NAME:
+            store.data.dmx.templates = reloaded.data.dmx.templates
+            store.data.dmx.fixtures = reloaded.data.dmx.fixtures
+            msg = f"Reloaded {len(store.data.dmx.fixtures)} DMX fixtures from {filename}."
+        elif filename == DOMAIN_FILES["genre_packs"]:
+            store.data.genre_packs = reloaded.data.genre_packs
+            msg = f"Reloaded {len(store.data.genre_packs)} genre packs from {filename}."
+        elif filename == DOMAIN_FILES["live_settings"]:
+            store.data.live_settings = reloaded.data.live_settings
+            msg = f"Reloaded live settings from {filename}."
+        elif filename == CONFIG_FILE_NAME:
+            store.data.active_layout_id = reloaded.data.active_layout_id
+            store.data.active_genre_pack_id = reloaded.data.active_genre_pack_id
+            store.data.dmx.transport = reloaded.data.dmx.transport
+            store.data.dmx.com_port = reloaded.data.dmx.com_port
+            store.data.dmx.refresh_rate = reloaded.data.dmx.refresh_rate
+            msg = f"Reloaded local settings from {filename}."
+        else:
+            return (f"Unknown config file: {filename}", "")
+
+        store._last_written_files.pop(filename, None)
+        return (None, msg)
 
     async def post(self, request: web.Request) -> web.Response:
-        """Import a complete config (leniently) and restart LedFx, or hot-reload from disk."""
+        """Import a complete config (leniently) and restart LedFx, or manage split config files & backups."""
         try:
             raw = await request.json()
         except JSONDecodeError:
@@ -185,24 +333,169 @@ class ConfigEndpoint(RestEndpoint):
             if err:
                 return await self.internal_error(err)
             return await self.request_success("success", msg)
+        if action == "files_list":
+            store = self._ledfx.config_store
+            return await self.bare_request_success(
+                {
+                    "status": "success",
+                    "config_dir": store.config_dir,
+                    "read_only": store.read_only,
+                    "error": store.error,
+                    "files": self._list_config_files(),
+                }
+            )
+        if action == "file_reload":
+            fname = str(raw.get("filename") or "all")
+            err, msg = self._hot_reload_from_disk(fname)
+            if err:
+                return await self.internal_error(err)
+            return await self.bare_request_success(
+                {
+                    "status": "success",
+                    "message": msg,
+                    "files": self._list_config_files(),
+                }
+            )
+        if action == "file_download":
+            fname = str(raw.get("filename") or "")
+            store = self._ledfx.config_store
+            if fname == "full":
+                ts = time.strftime("%Y%m%d-%H%M%S")
+                return await self.bare_request_success(
+                    {
+                        "status": "success",
+                        "filename": f"ledfx-config-{ts}.json",
+                        "content": store.serialise(),
+                    }
+                )
+            files_map = store.serialise_files()
+            if fname not in files_map:
+                return await self.invalid_request(f"Unknown config file: {fname}")
+            return await self.bare_request_success(
+                {
+                    "status": "success",
+                    "filename": fname,
+                    "content": files_map[fname],
+                }
+            )
+        if action == "file_import":
+            fname = str(raw.get("filename") or "")
+            payload_data = raw.get("data")
+            store = self._ledfx.config_store
+            if fname == "full":
+                if not isinstance(payload_data, dict):
+                    return await self.invalid_request("Full config must be a JSON object.")
+                if schema_version_of(payload_data) > CURRENT_SCHEMA_VERSION:
+                    return await self.invalid_request(
+                        "This config is from a newer version of LedFx; update LedFx to import it."
+                    )
+                try:
+                    migrated_raw = run_migrations(dict(payload_data))
+                except Exception as err:  # noqa: BLE001
+                    return await self.internal_error(f"Failed to migrate config: {err}")
+                strip_envelope(migrated_raw)
+                imported_cfg = lenient_validate(
+                    LedFxConfig, migrated_raw, "import", store.quarantine
+                )
+                if imported_cfg is None:
+                    return await self.invalid_request("Imported file is not a valid LedFx config.")
+                if (
+                    os.path.exists(store.path)
+                    and store.backup("IMPORT") is None
+                    and not store.unreadable
+                ):
+                    return await self.internal_error(BACKUP_FAILED)
+                if not await store.replace(imported_cfg):
+                    return await self.internal_error(WRITE_FAILED)
+                self._sync_virtual_segments(imported_cfg.virtuals)
+                return await self.bare_request_success(
+                    {
+                        "status": "success",
+                        "message": f"Loaded full config ({len(imported_cfg.scenes)} scenes, {len(imported_cfg.palettes)} palettes, {len(imported_cfg.layout_profiles)} layouts).",
+                        "files": self._list_config_files(),
+                    }
+                )
+
+            field_by_file = {v: k for k, v in DOMAIN_FILES.items()}
+            if fname in field_by_file:
+                field_name = field_by_file[fname]
+                candidate = store.data.model_dump(mode="json")
+                candidate[field_name] = payload_data
+                validated = lenient_validate(
+                    LedFxConfig, candidate, f"import.{field_name}", store.quarantine
+                )
+                if validated is None:
+                    return await self.invalid_request(f"Invalid data for {fname}.")
+                setattr(store.data, field_name, getattr(validated, field_name))
+                if field_name == "virtuals":
+                    self._sync_virtual_segments(validated.virtuals)
+                store.save_now()
+                extra_note = (
+                    " Restart LedFx if devices/virtuals were added or removed."
+                    if field_name in ("devices", "virtuals")
+                    else ""
+                )
+                return await self.bare_request_success(
+                    {
+                        "status": "success",
+                        "message": f"Loaded {fname}.{extra_note}",
+                        "files": self._list_config_files(),
+                    }
+                )
+            if fname == DMX_FILE_NAME:
+                if not isinstance(payload_data, dict):
+                    return await self.invalid_request("dmx.json must be a JSON object.")
+                candidate = store.data.model_dump(mode="json")
+                dmx_merged = dict(candidate.get("dmx", {}))
+                for key in DMX_PORTABLE_KEYS:
+                    if key in payload_data:
+                        dmx_merged[key] = payload_data[key]
+                candidate["dmx"] = dmx_merged
+                validated = lenient_validate(
+                    LedFxConfig, candidate, "import.dmx", store.quarantine
+                )
+                if validated is None:
+                    return await self.invalid_request("Invalid data for dmx.json.")
+                store.data.dmx.templates = validated.dmx.templates
+                store.data.dmx.fixtures = validated.dmx.fixtures
+                store.save_now()
+                return await self.bare_request_success(
+                    {
+                        "status": "success",
+                        "message": f"Loaded {len(store.data.dmx.fixtures)} DMX fixtures into {fname}.",
+                        "files": self._list_config_files(),
+                    }
+                )
+            return await self.invalid_request(f"Cannot import into {fname}.")
         if action == "backup_list":
             return await self.bare_request_success(
                 {"status": "success", "backups": self._list_backups()}
+            )
+        if action == "backup_download":
+            fname = str(raw.get("filename") or "")
+            target = self._resolve_backup(fname)
+            if target is None or not target.is_file():
+                return await self.invalid_request("Backup file not found.")
+            return await self.bare_request_success(
+                {
+                    "status": "success",
+                    "filename": fname,
+                    "content": target.read_text(encoding="utf-8"),
+                }
             )
         if action == "backup_create":
             label = str(raw.get("label") or "").strip()
             safe_lbl = re.sub(r"[^a-zA-Z0-9_-]+", "_", label).strip("_")[:32]
             store = self._ledfx.config_store
             store.save_now()
-            src = Path(store.config_dir) / "config.json"
-            if not src.is_file():
-                return await self.internal_error("config.json not found on disk.")
             bdir = self._backups_dir()
             bdir.mkdir(parents=True, exist_ok=True)
             ts = time.strftime("%Y%m%d-%H%M%S")
             fname = f"config_{ts}_{safe_lbl}.json" if safe_lbl else f"config_{ts}.json"
             dst = bdir / fname
-            shutil.copy2(src, dst)
+            tmp = dst.with_suffix(".json.tmp")
+            tmp.write_text(store.serialise(), encoding="utf-8")
+            os.replace(tmp, dst)
             return await self.bare_request_success(
                 {
                     "status": "success",
@@ -215,11 +508,22 @@ class ConfigEndpoint(RestEndpoint):
             target = self._resolve_backup(fname)
             if target is None or not target.is_file():
                 return await self.invalid_request("Backup file not found.")
+            try:
+                backup_raw = json.loads(target.read_text(encoding="utf-8"))
+                if not isinstance(backup_raw, dict):
+                    raise ValueError("Backup is not a JSON object")  # noqa: TRY004
+                backup_raw = run_migrations(backup_raw)
+            except Exception as err:  # noqa: BLE001
+                return await self.internal_error(f"Failed to read backup: {err}")
+            strip_envelope(backup_raw)
             store = self._ledfx.config_store
-            dst = Path(store.config_dir) / "config.json"
-            tmp = dst.with_suffix(".json.restore_tmp")
-            shutil.copy2(target, tmp)
-            os.replace(tmp, dst)
+            restored_cfg = lenient_validate(
+                LedFxConfig, backup_raw, "restore", store.quarantine
+            )
+            if restored_cfg is None:
+                return await self.invalid_request("Backup file is not a LedFx config.")
+            if not await store.replace(restored_cfg):
+                return await self.internal_error(WRITE_FAILED)
             err, msg = self._hot_reload_from_disk()
             if err:
                 return await self.internal_error(err)

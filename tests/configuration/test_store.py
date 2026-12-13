@@ -169,8 +169,9 @@ def test_quarantine_backs_up_original_before_rewriting(tmp_path: Path) -> None:
     assert store.error is None and store.quarantined
     [backup] = _backups(tmp_path, "QUARANTINE")
     assert (tmp_path / backup).read_bytes() == before
-    on_disk = json.loads(path.read_text())
-    assert [d["id"] for d in on_disk["devices"]] == ["good"]
+    devices_on_disk = json.loads((tmp_path / "devices.json").read_text())
+    assert [d["id"] for d in devices_on_disk] == ["good"]
+    assert "devices" not in json.loads(path.read_text())
 
 
 def test_quarantine_during_migration_takes_no_second_backup(tmp_path: Path) -> None:
@@ -427,3 +428,140 @@ def test_repeated_save_failures_log_one_error_until_a_save_succeeds(
     monkeypatch.setattr(tempfile, "mkstemp", read_only_dir)
     assert store.save_now() is False
     assert levels()[-1] == logging.ERROR
+
+
+def test_split_config_writes_portable_domain_files_and_keeps_dmx_local(
+    tmp_path: Path,
+) -> None:
+    store = ConfigStore.load(str(tmp_path))
+    store.data.dmx.transport = "enttec_pro"
+    store.data.dmx.com_port = "/dev/ttyUSB0"
+    store.data.dmx.refresh_rate = 35
+    store.data.live_settings.smokePower = 80
+    assert store.save_now()
+
+    expected_files = (
+        "config.json",
+        "scenes.json",
+        "palettes.json",
+        "layouts.json",
+        "virtuals.json",
+        "devices.json",
+        "genre_packs.json",
+        "live_settings.json",
+        "dmx.json",
+    )
+    for fname in expected_files:
+        assert (tmp_path / fname).is_file(), f"missing {fname}"
+
+    core = json.loads((tmp_path / "config.json").read_text())
+    for key in (
+        "scenes",
+        "palettes",
+        "layout_profiles",
+        "virtuals",
+        "devices",
+        "genre_packs",
+        "live_settings",
+    ):
+        assert key not in core
+    assert core["dmx"] == {
+        "transport": "enttec_pro",
+        "com_port": "/dev/ttyUSB0",
+        "refresh_rate": 35,
+    }
+    dmx_portable = json.loads((tmp_path / "dmx.json").read_text())
+    assert "templates" in dmx_portable and "fixtures" in dmx_portable
+    assert "com_port" not in dmx_portable
+
+    reloaded = ConfigStore.load(str(tmp_path))
+    assert reloaded.error is None
+    assert reloaded.data.dmx.transport == "enttec_pro"
+    assert reloaded.data.dmx.com_port == "/dev/ttyUSB0"
+    assert reloaded.data.dmx.refresh_rate == 35
+    assert "rgb-par-3ch" in reloaded.data.dmx.templates
+    assert reloaded.data.live_settings.smokePower == 80
+
+
+def test_stock_monolithic_config_auto_splits_on_load(tmp_path: Path) -> None:
+    _write(
+        tmp_path,
+        {
+            "schema_version": CURRENT_SCHEMA_VERSION,
+            "port": 8899,
+            "devices": [{"id": "d1", "type": "dummy", "config": {}}],
+            "virtuals": [{"id": "v1", "config": {"name": "V1"}, "segments": []}],
+            "scenes": {"s1": {"name": "S1", "virtuals": {}}},
+        },
+    )
+    store = ConfigStore.load(str(tmp_path))
+    assert store.error is None
+    assert store.data.port == 8899
+    assert [d.id for d in store.data.devices] == ["d1"]
+    assert [v.id for v in store.data.virtuals] == ["v1"]
+    assert "s1" in store.data.scenes
+
+    # Auto-split persisted on disk
+    core = json.loads((tmp_path / "config.json").read_text())
+    assert core["port"] == 8899
+    assert "devices" not in core and "virtuals" not in core and "scenes" not in core
+    assert [d["id"] for d in json.loads((tmp_path / "devices.json").read_text())] == [
+        "d1"
+    ]
+    assert [v["id"] for v in json.loads((tmp_path / "virtuals.json").read_text())] == [
+        "v1"
+    ]
+    assert "s1" in json.loads((tmp_path / "scenes.json").read_text())
+
+
+def test_portable_domain_files_load_without_config_json(tmp_path: Path) -> None:
+    # Simulate copying only portable domain files to a fresh laptop
+    (tmp_path / "scenes.json").write_text(
+        json.dumps({"s1": {"name": "Portable Scene", "virtuals": {}}}),
+        encoding="utf-8",
+    )
+    (tmp_path / "devices.json").write_text(
+        json.dumps([{"id": "d1", "type": "dummy", "config": {}}]),
+        encoding="utf-8",
+    )
+    store = ConfigStore.load(str(tmp_path))
+    assert store.error is None
+    assert store.data.port == 8888
+    assert store.data.scenes["s1"].name == "Portable Scene"
+    assert [d.id for d in store.data.devices] == ["d1"]
+    assert (tmp_path / "config.json").is_file()
+
+
+def test_corrupt_domain_file_enters_safe_mode_without_overwriting(
+    tmp_path: Path,
+) -> None:
+    store = ConfigStore.load(str(tmp_path))
+    assert store.save_now()
+    (tmp_path / "scenes.json").write_text("{corrupt", encoding="utf-8")
+
+    reloaded = ConfigStore.load(str(tmp_path))
+    assert reloaded.error is not None and "scenes.json" in reloaded.error
+    assert reloaded.save_now() is False
+    assert (tmp_path / "scenes.json").read_text() == "{corrupt"
+
+
+def test_unchanged_domain_files_are_not_rewritten(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = ConfigStore.load(str(tmp_path))
+    written: list[str] = []
+    real_write_atomic = store._write_atomic
+
+    def track(target_path: str, text: str) -> None:
+        written.append(os.path.basename(target_path))
+        real_write_atomic(target_path, text)
+
+    monkeypatch.setattr(store, "_write_atomic", track)
+    store.data.port = 9001
+    assert store.save_now()
+    assert written == ["config.json"]
+
+    written.clear()
+    store.data.live_settings.smokePower = 75
+    assert store.save_now()
+    assert set(written) == {"config.json", "live_settings.json"}

@@ -61,10 +61,13 @@ performance_insights.txt
 debug_config
 config/*.log*
 config/*.bak*
+config/config.json
+config/config_backup_*.json
 config/config*QUARANTINE*
 config/*.quarantine.*
 config/backups/
 config/assets/
+config/cache/
 # spec file build may leave the ledfx.env behind
 ledfx.env
 # Misc

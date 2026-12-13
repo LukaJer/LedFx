@@ -1,0 +1,486 @@
+[
+    {
+        "config": {
+            "center_offset": 0,
+            "create_segments": false,
+            "icon_name": "wled",
+            "ip_address": "wled-bb04.local",
+            "name": "WLEDBB04",
+            "pixel_count": 36,
+            "refresh_rate": 62,
+            "rgbw_led": true,
+            "sync_mode": "DDP",
+            "timeout": 1
+        },
+        "id": "wledbb04",
+        "type": "wled"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "create_segments": false,
+            "icon_name": "wled",
+            "ip_address": "wled-bb00.local",
+            "name": "WLEDBB00",
+            "pixel_count": 36,
+            "refresh_rate": 62,
+            "rgbw_led": true,
+            "sync_mode": "DDP",
+            "timeout": 1
+        },
+        "id": "wledbb00",
+        "type": "wled"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "create_segments": false,
+            "icon_name": "wled",
+            "ip_address": "wled-bb03.local",
+            "name": "WLEDBB03",
+            "pixel_count": 36,
+            "refresh_rate": 62,
+            "rgbw_led": true,
+            "sync_mode": "DDP",
+            "timeout": 1
+        },
+        "id": "wled-bb03",
+        "type": "wled"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "create_segments": false,
+            "icon_name": "wled",
+            "ip_address": "wled-bb05.local",
+            "name": "WLEDBB05",
+            "pixel_count": 36,
+            "refresh_rate": 62,
+            "rgbw_led": true,
+            "sync_mode": "DDP",
+            "timeout": 1
+        },
+        "id": "wled-bb05",
+        "type": "wled"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "create_segments": false,
+            "icon_name": "wled",
+            "ip_address": "wled-bb01.local",
+            "name": "WLEDBB01",
+            "pixel_count": 36,
+            "refresh_rate": 62,
+            "rgbw_led": true,
+            "sync_mode": "DDP",
+            "timeout": 1
+        },
+        "id": "wledbb01",
+        "type": "wled"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "create_segments": false,
+            "icon_name": "wled",
+            "ip_address": "wled-bb02.local",
+            "name": "WLEDBB02",
+            "pixel_count": 36,
+            "refresh_rate": 62,
+            "rgbw_led": true,
+            "sync_mode": "DDP",
+            "timeout": 1
+        },
+        "id": "wledbb02",
+        "type": "wled"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "icon_name": "mdi:eye-off",
+            "name": "gap-dragonfly",
+            "pixel_count": 4096,
+            "refresh_rate": 66
+        },
+        "id": "gap-dragonfly",
+        "type": "dummy"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "icon_name": "mdi:eye-off",
+            "name": "gap-matrixcamtest",
+            "pixel_count": 4096,
+            "refresh_rate": 66
+        },
+        "id": "gap-matrixcamtest",
+        "type": "dummy"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "icon_name": "mdi:guy-fawkes-mask",
+            "name": "matrixcamtest-mask",
+            "pixel_count": 54,
+            "refresh_rate": 66,
+            "rows": 3
+        },
+        "id": "matrixcamtest-mask",
+        "type": "dummy"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "icon_name": "mdi:star",
+            "name": "matrixcamtest-foreground",
+            "pixel_count": 54,
+            "refresh_rate": 66,
+            "rows": 3
+        },
+        "id": "matrixcamtest-foreground",
+        "type": "dummy"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "icon_name": "mdi:wallpaper",
+            "name": "matrixcamtest-background",
+            "pixel_count": 54,
+            "refresh_rate": 66,
+            "rows": 3
+        },
+        "id": "matrixcamtest-background",
+        "type": "dummy"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "icon_name": "mdi:eye-off",
+            "name": "gap-remap",
+            "pixel_count": 4096,
+            "refresh_rate": 66
+        },
+        "id": "gap-remap",
+        "type": "dummy"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "icon_name": "mdi:guy-fawkes-mask",
+            "name": "remap-mask",
+            "pixel_count": 216,
+            "refresh_rate": 66,
+            "rows": 18
+        },
+        "id": "remap-mask",
+        "type": "dummy"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "icon_name": "mdi:star",
+            "name": "remap-foreground",
+            "pixel_count": 216,
+            "refresh_rate": 66,
+            "rows": 18
+        },
+        "id": "remap-foreground",
+        "type": "dummy"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "icon_name": "mdi:wallpaper",
+            "name": "remap-background",
+            "pixel_count": 216,
+            "refresh_rate": 66,
+            "rows": 18
+        },
+        "id": "remap-background",
+        "type": "dummy"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "create_segments": false,
+            "icon_name": "wled",
+            "ip_address": "10.118.74.20",
+            "name": "WLEDBB06",
+            "pixel_count": 36,
+            "refresh_rate": 62,
+            "rgbw_led": true,
+            "sync_mode": "DDP",
+            "timeout": 1
+        },
+        "id": "wledbb06",
+        "type": "wled"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "create_segments": false,
+            "icon_name": "wled",
+            "ip_address": "10.118.74.172",
+            "name": "WLEDBB07",
+            "pixel_count": 36,
+            "refresh_rate": 62,
+            "rgbw_led": true,
+            "sync_mode": "DDP",
+            "timeout": 1
+        },
+        "id": "wledbb07",
+        "type": "wled"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "create_segments": false,
+            "icon_name": "wled",
+            "ip_address": "wled-bb08.local",
+            "name": "WLEDBB08",
+            "pixel_count": 36,
+            "refresh_rate": 62,
+            "rgbw_led": true,
+            "sync_mode": "DDP",
+            "timeout": 1
+        },
+        "id": "wledbb08",
+        "type": "wled"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "create_segments": false,
+            "icon_name": "wled",
+            "ip_address": "wled-bb09.local",
+            "name": "WLEDBB09",
+            "pixel_count": 36,
+            "refresh_rate": 62,
+            "rgbw_led": true,
+            "sync_mode": "DDP",
+            "timeout": 1
+        },
+        "id": "wledbb09",
+        "type": "wled"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "channels": "r,g,b",
+            "icon_name": "mdi:led-strip",
+            "name": "RGB PAR 3",
+            "pixel_count": 1,
+            "refresh_rate": 40,
+            "start_address": 5,
+            "template_id": "rgb-par-3ch"
+        },
+        "id": "rgb-par-3",
+        "type": "dmx_usb"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "channels": "dimmer,r,g,b,w",
+            "icon_name": "mdi:led-strip",
+            "name": "Washer DRGBW 1",
+            "pixel_count": 1,
+            "refresh_rate": 40,
+            "start_address": 8,
+            "template_id": "washer-drgbw-5ch"
+        },
+        "id": "washer-drgbw-1",
+        "type": "dmx_usb"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "channels": "r,g,b",
+            "icon_name": "mdi:led-strip",
+            "name": "RGB PAR 4",
+            "pixel_count": 1,
+            "refresh_rate": 40,
+            "start_address": 15,
+            "template_id": "rgb-par-3ch"
+        },
+        "id": "rgb-par-4",
+        "type": "dmx_usb"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "channels": "r,g,b",
+            "icon_name": "mdi:led-strip",
+            "name": "RGB PAR 5",
+            "pixel_count": 1,
+            "refresh_rate": 40,
+            "start_address": 18,
+            "template_id": "rgb-par-3ch"
+        },
+        "id": "rgb-par-5",
+        "type": "dmx_usb"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "channels": "r,g,b",
+            "icon_name": "mdi:led-strip",
+            "name": "RGB PAR 6",
+            "pixel_count": 1,
+            "refresh_rate": 40,
+            "start_address": 21,
+            "template_id": "rgb-par-3ch"
+        },
+        "id": "rgb-par-6",
+        "type": "dmx_usb"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "channels": "r,g,b",
+            "icon_name": "mdi:led-strip",
+            "name": "RGB PAR 7",
+            "pixel_count": 1,
+            "refresh_rate": 40,
+            "start_address": 24,
+            "template_id": "rgb-par-3ch"
+        },
+        "id": "rgb-par-7",
+        "type": "dmx_usb"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "channels": "r,g,b",
+            "icon_name": "mdi:led-strip",
+            "name": "RGB PAR 8",
+            "pixel_count": 1,
+            "refresh_rate": 40,
+            "start_address": 27,
+            "template_id": "rgb-par-3ch"
+        },
+        "id": "rgb-par-8",
+        "type": "dmx_usb"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "channels": "r,g,b",
+            "icon_name": "mdi:led-strip",
+            "name": "RGB PAR 9",
+            "pixel_count": 1,
+            "refresh_rate": 40,
+            "start_address": 30,
+            "template_id": "rgb-par-3ch"
+        },
+        "id": "rgb-par-9",
+        "type": "dmx_usb"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "channels": "r,g,b",
+            "icon_name": "mdi:led-strip",
+            "name": "RGB PAR 10",
+            "pixel_count": 1,
+            "refresh_rate": 40,
+            "start_address": 33,
+            "template_id": "rgb-par-3ch"
+        },
+        "id": "rgb-par-10",
+        "type": "dmx_usb"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "channels": "r,g,b",
+            "icon_name": "mdi:led-strip",
+            "name": "RGB PAR 9",
+            "pixel_count": 1,
+            "refresh_rate": 40,
+            "start_address": 30,
+            "template_id": "rgb-par-3ch"
+        },
+        "id": "rgb-par-9-1",
+        "type": "dmx_usb"
+    },
+    {
+        "config": {
+            "center_offset": 0,
+            "channels": "r,g,b",
+            "icon_name": "mdi:led-strip",
+            "name": "SuperPAR 1",
+            "pixel_count": 2,
+            "refresh_rate": 40,
+            "start_address": 28,
+            "template_id": "superpar"
+        },
+        "id": "superpar-1",
+        "type": "dmx_usb"
+    },
+    {
+        "config": {
+            "channels": "dimmer,r,g,b,w",
+            "icon_name": "mdi:led-strip",
+            "name": "Washer DRGBW 2",
+            "pixel_count": 1,
+            "refresh_rate": 40,
+            "start_address": 34,
+            "template_id": "washer-drgbw-5ch"
+        },
+        "id": "washer-drgbw-2",
+        "type": "dmx_usb"
+    },
+    {
+        "config": {
+            "channels": "dimmer,r,g,b,w",
+            "icon_name": "mdi:led-strip",
+            "name": "Washer DRGBW 3",
+            "pixel_count": 1,
+            "refresh_rate": 40,
+            "start_address": 39,
+            "template_id": "washer-drgbw-5ch"
+        },
+        "id": "washer-drgbw-3",
+        "type": "dmx_usb"
+    },
+    {
+        "config": {
+            "channels": "dimmer,r,g,b,w",
+            "icon_name": "mdi:led-strip",
+            "name": "Washer DRGBW 4",
+            "pixel_count": 1,
+            "refresh_rate": 40,
+            "start_address": 44,
+            "template_id": "washer-drgbw-5ch"
+        },
+        "id": "washer-drgbw-4",
+        "type": "dmx_usb"
+    },
+    {
+        "config": {
+            "channels": "r,g,b",
+            "icon_name": "mdi:led-strip",
+            "name": "RGB PAR 10",
+            "pixel_count": 1,
+            "refresh_rate": 40,
+            "start_address": 49,
+            "template_id": "rgb-par-3ch"
+        },
+        "id": "rgb-par-10-dmx",
+        "type": "dmx_usb"
+    },
+    {
+        "config": {
+            "channels": "r,g,b",
+            "icon_name": "mdi:led-strip",
+            "name": "RGB PAR 11",
+            "pixel_count": 1,
+            "refresh_rate": 40,
+            "start_address": 52,
+            "template_id": "rgb-par-3ch"
+        },
+        "id": "rgb-par-11-dmx",
+        "type": "dmx_usb"
+    }
+]

@@ -70,7 +70,7 @@ uv run ledfx --dump-openapi openapi/ledfx-v2.json
 - Decorate intermediate/abstract base classes with `@BaseRegistry.no_registration` so they are not registered as concrete plugins.
 
 ### Configuration (`ledfx/configuration/`)
-- `ConfigStore` (`ledfx/configuration/store.py`) is the single reader/writer for `config.json`, using debounced atomic writes and `SafeMode` (`ensure_writable`) when config is read-only.
+- `ConfigStore` (`ledfx/configuration/store.py`) is the single reader/writer for `config.json` and portable domain files (`scenes.json`, `palettes.json`, `layouts.json`, `virtuals.json`, `devices.json`, `genre_packs.json`, `live_settings.json`, and `dmx.json` for DMX `templates`/`fixtures` while `transport`/`com_port`/`refresh_rate` stay machine-local in `config.json`), using debounced atomic writes (only rewriting changed domain files), automatic splitting of stock/monolithic `config.json`, single-file full-snapshot backups in `/api/config`, and `SafeMode` (`ensure_writable`) when config is read-only or corrupt.
 - Plugin configs inherit from `PluginConfig` (frozen Pydantic v2 `BaseModel` with `extra="allow"` and `defer_build=True`). `PluginConfig.__pydantic_init_subclass__` preserves subclass field declaration order for `/api/schema` and UI forms.
 - Access plugin config through `TypedConfig` (`plugin.config`) and mutate only via `update_config()` (direct assignment to `plugin.config` raises `AttributeError`).
 - `Device.OUTPUT_KEYS` lists config keys that require rebuilding the underlying device output when changed.

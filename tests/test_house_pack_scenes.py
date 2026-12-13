@@ -69,7 +69,13 @@ def _load_effect_registry() -> dict[str, type[Effect]]:
 
 
 def _load_config() -> dict[str, object]:
-    return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    cfg_dir = CONFIG_PATH.parent
+    cfg: dict[str, object] = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    for key, fname in (("scenes", "scenes.json"), ("virtuals", "virtuals.json")):
+        sidecar = cfg_dir / fname
+        if sidecar.is_file():
+            cfg[key] = json.loads(sidecar.read_text(encoding="utf-8"))
+    return cfg
 
 
 def test_house_pack_scenes_present_with_expected_metadata() -> None:

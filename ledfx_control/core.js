@@ -104,7 +104,7 @@ window.uiConfirm = uiConfirm;
 window.uiPrompt = uiPrompt;
 
 async function refreshAfterConfigReload(){
-  await Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null, typeof loadPalettes === 'function' ? loadPalettes() : null, typeof loadLiveSettings === 'function' ? loadLiveSettings() : null]);
+  await Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null, typeof loadPalettes === 'function' ? loadPalettes() : null, typeof loadLiveSettings === 'function' ? loadLiveSettings() : null, loadConfigFiles(), loadConfigBackups()]);
   if(typeof loadDmxState === 'function') await loadDmxState();
   if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
   renderDeckTabs();
@@ -112,11 +112,183 @@ async function refreshAfterConfigReload(){
   if(typeof refreshSceneDesignerIfVisible === 'function') refreshSceneDesignerIfVisible();
 }
 
+function formatCfgBytes(bytes){
+  if(!bytes) return '0 B';
+  if(bytes < 1024) return `${bytes} B`;
+  if(bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function triggerJsonDownload(filename, content){
+  const blob = new Blob([content], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+let _pendingImportTarget = '';
+
+function openCfgFilePicker(targetFilename){
+  const picker = $('#cfgFilePicker');
+  if(!picker) return;
+  _pendingImportTarget = targetFilename;
+  picker.value = '';
+  picker.click();
+}
+
+$('#cfgFilePicker')?.addEventListener('change', async e => {
+  const file = e.target.files && e.target.files[0];
+  const target = _pendingImportTarget;
+  _pendingImportTarget = '';
+  if(!file || !target) return;
+  let parsed;
+  try{
+    const text = await file.text();
+    parsed = JSON.parse(text);
+  }catch(err){
+    toast('Invalid JSON file: ' + err.message, true);
+    return;
+  }
+  const label = target === 'full' ? 'the full configuration (all split files)' : target;
+  const ok = await uiConfirm(
+    `Load "${file.name}" into ${label}? Current data in ${label} will be replaced.`,
+    { title: target === 'full' ? 'Load Full Config' : `Load ${target}`, okText: 'Load' }
+  );
+  if(!ok) return;
+  try{
+    const res = await api('/config', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'file_import', filename: target, data: parsed })
+    });
+    toast(res.message || `Loaded ${target}`);
+    if(Array.isArray(res.files)) renderConfigFiles(res);
+    await refreshAfterConfigReload();
+  }catch(err){
+    toast(`Load ${target} failed: ` + err.message, true);
+  }
+});
+
+function renderConfigFiles(res){
+  const box = $('#cfgFilesList');
+  if(!box) return;
+  const dirEl = $('#cfgDirPath');
+  if(dirEl && res?.config_dir) dirEl.textContent = res.config_dir;
+  const safeEl = $('#cfgSafeBadge');
+  if(safeEl){
+    safeEl.hidden = !res?.read_only;
+    if(res?.error) safeEl.title = res.error;
+  }
+  const list = Array.isArray(res?.files) ? res.files : [];
+  if(!list.length){
+    box.innerHTML = '<div class="status">No config files reported.</div>';
+    return;
+  }
+  const portable = list.filter(f => f.portable);
+  const local = list.filter(f => !f.portable);
+
+  const renderCard = f => {
+    const dt = f.mtime ? new Date(f.mtime * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : 'not on disk';
+    const sz = f.exists ? formatCfgBytes(f.size) : 'missing';
+    const tagCls = f.portable ? 'portable' : 'local';
+    const tagTxt = f.portable ? 'Portable' : 'Local';
+    const loadBtn = f.portable
+      ? `<button type="button" class="btn" data-cfg-load="${escHtml(f.filename)}" title="Load a JSON file into ${escHtml(f.filename)}">Load…</button>`
+      : '';
+    return `<div class="cfg-file-card${f.portable ? '' : ' is-local'}">
+      <div class="cfg-file-top">
+        <div class="cfg-file-title">
+          <span class="cfg-file-name">${escHtml(f.filename)}</span>
+          <span class="cfg-file-sub">${escHtml(f.label)} · ${escHtml(f.summary || '')}</span>
+        </div>
+        <span class="cfg-file-tag ${tagCls}">${tagTxt}</span>
+      </div>
+      <div class="cfg-file-bottom">
+        <span class="cfg-file-meta">${escHtml(sz)} · ${escHtml(dt)}</span>
+        <div class="cfg-file-btns">
+          <button type="button" class="btn" data-cfg-reload="${escHtml(f.filename)}" title="Hot-reload ${escHtml(f.filename)} from disk">↻ Reload</button>
+          ${loadBtn}
+          <button type="button" class="btn" data-cfg-dl="${escHtml(f.filename)}" title="Download ${escHtml(f.filename)}">↓ Save</button>
+        </div>
+      </div>
+    </div>`;
+  };
+
+  let html = '';
+  if(portable.length){
+    html += `<div><div class="cfg-group-lbl">Portable Domain Files (sync across laptops)</div><div class="cfg-files-grid">${portable.map(renderCard).join('')}</div></div>`;
+  }
+  if(local.length){
+    html += `<div><div class="cfg-group-lbl">Machine-Local Settings</div><div class="cfg-files-grid">${local.map(renderCard).join('')}</div></div>`;
+  }
+  box.innerHTML = html;
+
+  box.querySelectorAll('[data-cfg-reload]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const fn = btn.dataset.cfgReload;
+      if(!fn) return;
+      try{
+        const r = await api('/config', { method: 'POST', body: JSON.stringify({ action: 'file_reload', filename: fn }) });
+        toast(r.message || `Reloaded ${fn}`);
+        await refreshAfterConfigReload();
+      }catch(e){
+        toast(`Reload ${fn} failed: ` + e.message, true);
+      }
+    });
+  });
+  box.querySelectorAll('[data-cfg-load]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const fn = btn.dataset.cfgLoad;
+      if(fn) openCfgFilePicker(fn);
+    });
+  });
+  box.querySelectorAll('[data-cfg-dl]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const fn = btn.dataset.cfgDl;
+      if(!fn) return;
+      try{
+        const r = await api('/config', { method: 'POST', body: JSON.stringify({ action: 'file_download', filename: fn }) });
+        triggerJsonDownload(r.filename || fn, r.content || '');
+        toast(`Downloaded ${r.filename || fn}`);
+      }catch(e){
+        toast(`Download ${fn} failed: ` + e.message, true);
+      }
+    });
+  });
+}
+
+async function loadConfigFiles(){
+  try{
+    const res = await api('/config', { method: 'POST', body: JSON.stringify({ action: 'files_list' }) });
+    renderConfigFiles(res);
+  }catch(e){
+    const box = $('#cfgFilesList');
+    if(box) box.innerHTML = `<div class="status">Failed to load config files: ${escHtml(e.message)}</div>`;
+  }
+}
+window.loadConfigFiles = loadConfigFiles;
+
+$('#cfgFilesRefreshBtn')?.addEventListener('click', loadConfigFiles);
+$('#cfgImportFullBtn')?.addEventListener('click', () => openCfgFilePicker('full'));
+$('#cfgExportFullBtn')?.addEventListener('click', async () => {
+  try{
+    const r = await api('/config', { method: 'POST', body: JSON.stringify({ action: 'file_download', filename: 'full' }) });
+    triggerJsonDownload(r.filename || 'ledfx-config.json', r.content || '');
+    toast(`Exported ${r.filename || 'ledfx-config.json'}`);
+  }catch(e){
+    toast('Export full config failed: ' + e.message, true);
+  }
+});
+
 $('#reloadConfigBtn')?.addEventListener('click', async e => {
   try{
     const res = await api('/config', { method: 'POST', body: JSON.stringify({ action: 'reload' }) });
     if(e.shiftKey) eggToast('Config reloaded with extra bass 🔊');
-    else toast(res.payload?.reason || 'Reloaded config.json from disk');
+    else toast(res.payload?.reason || 'Reloaded all config files from disk');
     await refreshAfterConfigReload();
   }catch(err){
     toast('Reload config failed: ' + err.message, true);
@@ -132,22 +304,36 @@ function renderConfigBackups(list){
   }
   box.innerHTML = list.map(b => {
     const dt = b.mtime ? new Date(b.mtime * 1000).toLocaleString() : '';
-    const kb = b.size ? `${Math.round(b.size / 1024)} KB` : '';
+    const kb = b.size ? formatCfgBytes(b.size) : '';
     return `<div class="row2" style="justify-content:space-between;padding:5px 8px;border:1px solid var(--line);border-radius:8px;margin-bottom:5px;background:var(--panel2)">
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-        <strong style="font-size:12px">${escHtml(b.filename)}</strong>
+        <strong style="font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace">${escHtml(b.filename)}</strong>
         <span class="status">${escHtml(dt)}${kb ? ' · ' + kb : ''}</span>
       </div>
       <div style="display:flex;gap:6px">
+        <button type="button" class="btn" data-bk-dl="${escHtml(b.filename)}">↓ Save</button>
         <button type="button" class="btn" data-bk-restore="${escHtml(b.filename)}">Restore</button>
         <button type="button" class="btn" style="color:var(--bad)" data-bk-del="${escHtml(b.filename)}">Delete</button>
       </div>
     </div>`;
   }).join('');
+  box.querySelectorAll('[data-bk-dl]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const fn = btn.dataset.bkDl;
+      if(!fn) return;
+      try{
+        const res = await api('/config', { method: 'POST', body: JSON.stringify({ action: 'backup_download', filename: fn }) });
+        triggerJsonDownload(res.filename || fn, res.content || '');
+        toast(`Downloaded ${fn}`);
+      }catch(e){
+        toast('Download backup failed: ' + e.message, true);
+      }
+    });
+  });
   box.querySelectorAll('[data-bk-restore]').forEach(btn => {
     btn.addEventListener('click', async () => {
       const fn = btn.dataset.bkRestore;
-      if(!fn || !(await uiConfirm(`Restore config.json from "${fn}"? Current unsaved changes will be overwritten.`, { title: 'Restore Backup', okText: 'Restore' }))) return;
+      if(!fn || !(await uiConfirm(`Restore all config files from snapshot "${fn}"? Current unsaved changes will be overwritten.`, { title: 'Restore Snapshot', okText: 'Restore' }))) return;
       try{
         const res = await api('/config', { method: 'POST', body: JSON.stringify({ action: 'backup_restore', filename: fn }) });
         toast(res.payload?.reason || `Restored ${fn}`);
@@ -160,13 +346,13 @@ function renderConfigBackups(list){
   box.querySelectorAll('[data-bk-del]').forEach(btn => {
     btn.addEventListener('click', async () => {
       const fn = btn.dataset.bkDel;
-      if(!fn || !(await uiConfirm(`Delete backup "${fn}"?`, { title: 'Delete Backup', okText: 'Delete', danger: true }))) return;
+      if(!fn || !(await uiConfirm(`Delete snapshot "${fn}"?`, { title: 'Delete Snapshot', okText: 'Delete', danger: true }))) return;
       try{
         const res = await api('/config', { method: 'POST', body: JSON.stringify({ action: 'backup_delete', filename: fn }) });
         renderConfigBackups(res.backups || []);
         toast(`Deleted ${fn}`);
       }catch(e){
-        toast('Delete backup failed: ' + e.message, true);
+        toast('Delete snapshot failed: ' + e.message, true);
       }
     });
   });
@@ -518,7 +704,7 @@ async function connect(){
     setConnected(true); wsSeen=0; connectWS();
     const hr = new Date().getHours();
     toast((hr >= 3 && hr < 6) ? `Connected to ${info.name} ${info.version} — Still going strong 🌙` : `Connected to ${info.name} ${info.version}`);
-    await Promise.all([loadSchema(), loadGradients(), loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null, typeof loadPalettes === 'function' ? loadPalettes() : null, typeof loadLiveSettings === 'function' ? loadLiveSettings() : null, loadConfigBackups()]);
+    await Promise.all([loadSchema(), loadGradients(), loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null, typeof loadPalettes === 'function' ? loadPalettes() : null, typeof loadLiveSettings === 'function' ? loadLiveSettings() : null, loadConfigFiles(), loadConfigBackups()]);
     if(typeof migrateLocalSceneNotesToConfig === 'function') migrateLocalSceneNotesToConfig().catch(()=>{});
     if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
     renderDeckTabs();

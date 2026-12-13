@@ -1,0 +1,151 @@
+{
+    "fixtures": {
+        "dmx-strobe-1": {
+            "device_id": null,
+            "name": "DMX Strobe 1",
+            "start_address": 7,
+            "template_id": "strobe-2ch"
+        },
+        "neebeel": {
+            "device_id": null,
+            "name": "Neebeel",
+            "start_address": 6,
+            "template_id": "smoke-1ch"
+        },
+        "rgb-par-10-dmx": {
+            "device_id": "rgb-par-10-dmx",
+            "name": "RGB PAR 10",
+            "start_address": 49,
+            "template_id": "rgb-par-3ch"
+        },
+        "rgb-par-11-dmx": {
+            "device_id": "rgb-par-11-dmx",
+            "name": "RGB PAR 11",
+            "start_address": 52,
+            "template_id": "rgb-par-3ch"
+        },
+        "rgb-par-4": {
+            "device_id": "rgb-par-4",
+            "name": "RGB PAR 4",
+            "start_address": 9,
+            "template_id": "rgb-par-3ch"
+        },
+        "rgb-par-5": {
+            "device_id": "rgb-par-5",
+            "name": "RGB PAR 5",
+            "start_address": 12,
+            "template_id": "rgb-par-3ch"
+        },
+        "rgb-par-6": {
+            "device_id": "rgb-par-6",
+            "name": "RGB PAR 6",
+            "start_address": 15,
+            "template_id": "rgb-par-3ch"
+        },
+        "rgb-par-7": {
+            "device_id": "rgb-par-7",
+            "name": "RGB PAR 7",
+            "start_address": 18,
+            "template_id": "rgb-par-3ch"
+        },
+        "rgb-par-8": {
+            "device_id": "rgb-par-8",
+            "name": "RGB PAR 8",
+            "start_address": 21,
+            "template_id": "rgb-par-3ch"
+        },
+        "rgb-par-9": {
+            "device_id": "rgb-par-9-1",
+            "name": "RGB PAR 9",
+            "start_address": 24,
+            "template_id": "rgb-par-3ch"
+        },
+        "smoke-machine-2": {
+            "device_id": null,
+            "name": "Smoke Machine 2",
+            "start_address": 27,
+            "template_id": "smoke-1ch"
+        },
+        "superpar-1": {
+            "device_id": "superpar-1",
+            "name": "SuperPAR 1",
+            "start_address": 28,
+            "template_id": "superpar"
+        },
+        "washer-drgbw-1": {
+            "device_id": "washer-drgbw-1",
+            "name": "Washer DRGBW 1",
+            "start_address": 1,
+            "template_id": "washer-drgbw-5ch"
+        },
+        "washer-drgbw-2": {
+            "device_id": "washer-drgbw-2",
+            "name": "Washer DRGBW 2",
+            "start_address": 34,
+            "template_id": "washer-drgbw-5ch"
+        },
+        "washer-drgbw-3": {
+            "device_id": "washer-drgbw-3",
+            "name": "Washer DRGBW 3",
+            "start_address": 39,
+            "template_id": "washer-drgbw-5ch"
+        },
+        "washer-drgbw-4": {
+            "device_id": "washer-drgbw-4",
+            "name": "Washer DRGBW 4",
+            "start_address": 44,
+            "template_id": "washer-drgbw-5ch"
+        }
+    },
+    "templates": {
+        "rgb-par-3ch": {
+            "channels": [
+                "r",
+                "g",
+                "b"
+            ],
+            "kind": "color",
+            "name": "RGB PAR (3ch)",
+            "pixel_count": 1
+        },
+        "smoke-1ch": {
+            "channels": [
+                "smoke"
+            ],
+            "kind": "smoke",
+            "name": "Smoke Machine (1ch)",
+            "pixel_count": 1
+        },
+        "strobe-2ch": {
+            "channels": [
+                "dimmer",
+                "strobe"
+            ],
+            "kind": "strobe",
+            "name": "DMX Strobe (2ch)",
+            "pixel_count": 1
+        },
+        "superpar": {
+            "channels": [
+                "r",
+                "g",
+                "b"
+            ],
+            "kind": "color",
+            "name": "SuperPAR",
+            "pixel_count": 2
+        },
+        "washer-drgbw-5ch": {
+            "channels": [
+                "dimmer",
+                "r",
+                "g",
+                "b",
+                "w"
+            ],
+            "kind": "color",
+            "name": "Washer DRGBW (5ch)",
+            "pixel_count": 1
+        }
+    }
+}
