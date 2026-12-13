@@ -232,7 +232,15 @@ class AudioAnalysisConfig(LedFxModel):
     )
     beat_gate_mode: Literal["hybrid", "energy", "beat_timer"] = Field(
         "hybrid",
-        description="How the bass gate decides when bass is absent (hybrid: beat or energy, energy: bass envelope, beat_timer: seconds since last beat)",
+        description="How the bass gate decides when bass is absent (hybrid: groove punch + bass share, energy: bass share only, beat_timer: seconds since last beat)",
+    )
+    beat_gate_inhibit_sputter: bool = Field(
+        True,
+        description="Inhibit fluorescent dying-ballast sputter & double-strikes when the Breakdown Gate is active",
+    )
+    beat_gate_inhibit_sparks: bool = Field(
+        False,
+        description="Inhibit static sparks & sparkle overlays (e.g. monolith/piston) when the Breakdown Gate is active",
     )
     active_bpm: CoercedFloat = Field(
         0.0,

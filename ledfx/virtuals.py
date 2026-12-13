@@ -845,6 +845,7 @@ class Virtual:
         return self._active_effect
 
     def thread_function(self):
+        last_audio_seq = -1
         while True:
             if not self._active:
                 break
@@ -888,8 +889,27 @@ class Virtual:
             # adjust for the frame assemble time, min allowed sleep 1 ms
             # this will be more frame accurate on high res sleep systems
             run_time = time.perf_counter() - start_time
-            sleep_time = max(0.001, fps_to_sleep_interval(self.refresh_rate) - run_time)
-            time.sleep(sleep_time)
+            target_interval = fps_to_sleep_interval(self.refresh_rate)
+            audio = getattr(self._ledfx, "audio", None)
+            if (
+                audio is not None
+                and self._active_effect is not None
+                and getattr(self._active_effect, "audio", None) is not None
+                and hasattr(audio, "wait_for_audio_hop")
+            ):
+                # Phase-lock audio-reactive virtuals to fresh audio hops
+                # (saves ~8-16 ms average unsynced sleep latency) while
+                # capping frame rate so slow/serial transports aren't overdriven.
+                min_frame = max(0.004, target_interval * 0.78)
+                if run_time < min_frame:
+                    time.sleep(min_frame - run_time)
+                rem = max(
+                    0.001, target_interval - (time.perf_counter() - start_time)
+                )
+                last_audio_seq = audio.wait_for_audio_hop(last_audio_seq, rem)
+            else:
+                sleep_time = max(0.001, target_interval - run_time)
+                time.sleep(sleep_time)
 
             # use an aggressive check for did we sleep against expected min clk
             # for all high res scenarios this will be passive

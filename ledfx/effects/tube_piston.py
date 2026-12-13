@@ -66,7 +66,9 @@ class TubePistonEffect(TubeEffectBase):
         self._piston = max(
             self._low, self._piston * (float(self.config.decay) ** (dt * 30.0))
         )
-        spark_amt = float(self.config.sparkle_amount)
+        spark_amt = float(self.config.sparkle_amount) * float(
+            getattr(self, "_gate_spark_scale", 1.0)
+        )
         self._spark *= float(self.config.sparkle_decay) ** (dt * 30.0)
         if spark_amt > 0.005:
             s_sens = float(self.config.sparkle_sensitivity)

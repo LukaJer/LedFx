@@ -66,7 +66,7 @@ class LiveSettingsEndpoint(RestEndpoint):
                         "hitScene": str(entry.get("hitScene") or ""),
                     }
                 merged["sceneTriggers"] = clean_triggers
-            else:
+            elif k in LiveSettingsConfig.model_fields:
                 merged[k] = v
 
         try:

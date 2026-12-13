@@ -19,6 +19,8 @@ PERMITTED_KEYS = {
         "beat_gate_dampen",
         "beat_gate_target",
         "beat_gate_mode",
+        "beat_gate_inhibit_sputter",
+        "beat_gate_inhibit_sparks",
         "active_bpm",
         "beat_lockout_pct",
         "eq_enabled",

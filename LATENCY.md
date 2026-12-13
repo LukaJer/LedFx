@@ -28,13 +28,12 @@ End-to-end latency audit of the LedFx audio → analysis → render → WLED/DDP
 
 ## Code Upgrades (Target: ~25–45 ms end-to-end)
 
-### 1. Zero-Window-Delay Time-Domain Kick / Bass Detector *(saves ~30–40 ms on kicks)*
-- Run a lightweight 2nd-order Butterworth IIR bandpass (`beat_min_freq..beat_max_freq`, e.g. `80–142 Hz`) directly on the raw PCM chunk inside `AudioInputSource._audio_sample_callback` (reusing the biquad helper already in `audio.py`).
-- Compute instantaneous RMS/envelope onset on the bandpass-filtered PCM chunk so `volume_beat_now()` triggers in **~5–8 ms** instead of waiting `~46 ms` for the 4096-sample Hann FFT window.
-- Keep the full FFT (`2048` or `4096`) for the spectrum visualizer, EQ curve, and mids/highs melbanks.
+### 1. **[Done]** Zero-Window-Delay Time-Domain Kick / Bass Detector *(saves ~30–40 ms on kicks)*
+- Implemented in `ledfx/effects/audio.py` (`_make_highpass_biquad`, `_ensure_iir_kick_filters`, `_update_iir_kick_and_bass`): runs a C-speed 2nd-order Butterworth `aubio.digital_filter` HPF→LPF bandpass (`beat_min_freq..beat_max_freq`) directly on the raw `MIC_RATE` PCM chunk before melbanks.
+- `volume_beat_now()` triggers immediately on the time-domain IIR kick onset (with melbank confirmation as fallback), firing in **~5–8 ms** instead of waiting on the FFT Hann window center, and also computes rhythmic `bass_punch()` modulation for the Breakdown Gate.
 
-### 2. Audio-Synced Virtual Render Wakeup *(saves ~8–16 ms)*
-- Replace pure `time.sleep(sleep_time)` in `Virtual.thread_function()` with a `threading.Event.wait(timeout=sleep_time)` that is pulsed whenever a fresh audio hop (or beat hit) completes, while keeping a minimum frame interval cap (`max_refresh_rate`).
+### 2. **[Done]** Audio-Synced Virtual Render Wakeup *(saves ~8–16 ms)*
+- Implemented via `AudioInputSource.wait_for_audio_hop()` (`threading.Condition` notified at the end of `_invoke_callbacks()`) and `Virtual.thread_function()` in `ledfx/virtuals.py`: audio-reactive virtuals phase-lock right behind fresh audio hops while respecting a minimum frame interval cap (`0.78 × target_interval`) so slow/serial transports aren't overdriven.
 - Optionally raise WLED DDP `refresh_rate` from `62` → `90 FPS` (for 36-LED tubes, each DDP packet is only ~144 bytes and physical wire time is ~1.2 ms).
 
 ### 3. Dual-Resolution FFT (Fast Band FFT + High-Res Spectrum FFT)

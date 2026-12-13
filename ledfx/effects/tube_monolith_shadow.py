@@ -238,6 +238,7 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
             (n, max(1, self._sides), max(1, self._segs)), dtype=np.float64
         )
         self._last_slice_time = 0.0
+        self._gate_spark_scale = 1.0
         self._update_rgb()
 
     def _update_rgb(self) -> None:
@@ -307,6 +308,10 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
     @override
     def audio_data_updated(self, data: object) -> None:
         now = time.monotonic()
+        spark_fn = getattr(data, "gate_spark_scale", None)
+        self._gate_spark_scale = (
+            max(0.0, min(1.0, float(spark_fn()))) if callable(spark_fn) else 1.0
+        )
 
         # Optional audio-reactive monolith base pulse
         if float(self.config.base_pulse) > 0.005:
@@ -558,6 +563,7 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
             + self._shadow_rgb[None, None, None, :] * shad_lvl[..., None]
         )
 
+        spark_gate = float(getattr(self, "_gate_spark_scale", 1.0))
         # Static/rim sparks (layer 1 & layer 2) with crisp base-layer separation
         self._spark_grid *= float(self.config.spark_decay) ** (dt * 30.0)
         grid = self._composite_spark_layer(
@@ -567,7 +573,7 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
             carve,
             enabled=bool(self.config.spark_enabled),
             amount=float(self.config.accent_amount),
-            brightness=float(self.config.spark_brightness),
+            brightness=float(self.config.spark_brightness) * spark_gate,
             placement=str(self.config.spark_placement),
         )
         self._spark2_grid *= float(self.config.spark_2_decay) ** (dt * 30.0)
@@ -578,7 +584,7 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
             carve,
             enabled=bool(self.config.spark_2_enabled),
             amount=float(self.config.spark_2_amount),
-            brightness=float(self.config.spark_2_brightness),
+            brightness=float(self.config.spark_2_brightness) * spark_gate,
             placement=str(self.config.spark_2_placement),
         )
 

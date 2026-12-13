@@ -13,7 +13,7 @@ const EQ_PRESETS = {
   scoop:    {eq_low:6,   eq_low_mid:2,   eq_mid:-6, eq_high_mid:3,  eq_high:6},
   crisp:    {eq_low:0,   eq_low_mid:-2,  eq_mid:0,  eq_high_mid:5,  eq_high:8}
 };
-let eqState = {eq_enabled:false, eq_low:0, eq_low_mid:0, eq_mid:0, eq_high_mid:0, eq_high:0, input_gain:1.0, autogain:false, autogain_target:0.5, autogain_speed:0.5, min_volume:0.2, pitch_method:'yinfft', onset_method:'hfc', pitch_tolerance:0.8, delay_ms:0, beat_min_freq:20, beat_max_freq:100, beat_threshold:0.5, beat_bass_gate:true, beat_gate_threshold:0.35, beat_gate_delay:5.0, beat_gate_dampen:0.2, beat_gate_target:'beat_and_bass', beat_gate_mode:'hybrid', beat_lockout_pct:65};
+let eqState = {eq_enabled:false, eq_low:0, eq_low_mid:0, eq_mid:0, eq_high_mid:0, eq_high:0, input_gain:1.0, autogain:false, autogain_target:0.5, autogain_speed:0.5, min_volume:0.2, pitch_method:'yinfft', onset_method:'hfc', pitch_tolerance:0.8, delay_ms:0, beat_min_freq:20, beat_max_freq:100, beat_threshold:0.5, beat_bass_gate:true, beat_gate_threshold:0.35, beat_gate_delay:5.0, beat_gate_dampen:0.2, beat_gate_target:'beat_and_bass', beat_gate_mode:'hybrid', beat_gate_inhibit_sputter:true, beat_gate_inhibit_sparks:false, beat_lockout_pct:65};
 const DEFAULT_BAND_MAX_FREQS = [250, 1000, 3500, 15000];
 function normalizeBandMaxFreqs(raw){
   if(!Array.isArray(raw) || !raw.length) return [...DEFAULT_BAND_MAX_FREQS];
@@ -97,6 +97,8 @@ function syncEqUI(){
   const gateOn = dampBass || dampBeat;
   $('#audioBeatGateBassBtn')?.classList.toggle('on', dampBass);
   $('#audioBeatGateBeatBtn')?.classList.toggle('on', dampBeat);
+  $('#audioBeatGateSputterBtn')?.classList.toggle('on', eqState.beat_gate_inhibit_sputter !== false);
+  $('#audioBeatGateSparksBtn')?.classList.toggle('on', Boolean(eqState.beat_gate_inhibit_sparks));
   const gMode = eqState.beat_gate_mode || 'hybrid';
   document.querySelectorAll('.beat-gate-mode').forEach(b => b.classList.toggle('on', b.dataset.mode === gMode));
   if(!gateOn) updateBassGateBadge(false);
@@ -249,6 +251,8 @@ async function loadAudioConfig(){
     if(!dirtyEqKeys.has('beat_gate_dampen') && typeof a.beat_gate_dampen === 'number') eqState.beat_gate_dampen = a.beat_gate_dampen;
     if(!dirtyEqKeys.has('beat_gate_target') && typeof a.beat_gate_target === 'string') eqState.beat_gate_target = a.beat_gate_target;
     if(!dirtyEqKeys.has('beat_gate_mode') && typeof a.beat_gate_mode === 'string') eqState.beat_gate_mode = a.beat_gate_mode;
+    if(!dirtyEqKeys.has('beat_gate_inhibit_sputter') && typeof a.beat_gate_inhibit_sputter === 'boolean') eqState.beat_gate_inhibit_sputter = a.beat_gate_inhibit_sputter;
+    if(!dirtyEqKeys.has('beat_gate_inhibit_sparks') && typeof a.beat_gate_inhibit_sparks === 'boolean') eqState.beat_gate_inhibit_sparks = a.beat_gate_inhibit_sparks;
     if(!dirtyEqKeys.has('beat_lockout_pct') && typeof a.beat_lockout_pct === 'number') eqState.beat_lockout_pct = a.beat_lockout_pct;
     const mb = cfg.melbanks || {};
     if(!dirtyMelbanksKeys.has('max_frequencies') && Array.isArray(mb.max_frequencies) && mb.max_frequencies.length >= 3){
@@ -366,6 +370,16 @@ function toggleBeatGateDampen(which){
 }
 $('#audioBeatGateBassBtn')?.addEventListener('click', () => toggleBeatGateDampen('bass'));
 $('#audioBeatGateBeatBtn')?.addEventListener('click', () => toggleBeatGateDampen('beat'));
+$('#audioBeatGateSputterBtn')?.addEventListener('click', () => {
+  eqState.beat_gate_inhibit_sputter = !(eqState.beat_gate_inhibit_sputter !== false);
+  syncEqUI();
+  scheduleEqSave('beat_gate_inhibit_sputter');
+});
+$('#audioBeatGateSparksBtn')?.addEventListener('click', () => {
+  eqState.beat_gate_inhibit_sparks = !eqState.beat_gate_inhibit_sparks;
+  syncEqUI();
+  scheduleEqSave('beat_gate_inhibit_sparks');
+});
 document.querySelectorAll('.beat-gate-mode').forEach(btn => btn.addEventListener('click', () => {
   eqState.beat_gate_mode = btn.dataset.mode || 'hybrid';
   syncEqUI();
@@ -401,6 +415,7 @@ document.querySelectorAll('.beat-lock-pre').forEach(btn => btn.addEventListener(
 let lastBassGateState = null;
 let bassGateLiveActive = false;
 let bassShareLive = null;
+let bassPunchLive = null;
 let gateFlashScaleLive = 1.0;
 let beatPeakLive = 0;
 let estBpmLive = null;
@@ -423,7 +438,8 @@ function updateGateAndBeatMeters(){
   const gTick = $('#gateThrTick');
   if(gTick) gTick.style.left = `${gThrPct}%`;
   const gLbl = $('#gateBassShareLbl');
-  if(gLbl) gLbl.textContent = bassShareLive !== null ? `${bsPct}% · TRH ${gThrPct}%` : `— · TRH ${gThrPct}%`;
+  const punchTxt = bassPunchLive !== null ? ` · Punch ${Math.round(bassPunchLive * 100)}%` : '';
+  if(gLbl) gLbl.textContent = bassShareLive !== null ? `${bsPct}%${punchTxt} · TRH ${gThrPct}%` : `— · TRH ${gThrPct}%`;
   const gSt = $('#gateVuState');
   if(gSt){
     gSt.textContent = !enabled ? 'OFF' : (active ? 'ACTIVE' : 'OPEN');
@@ -737,6 +753,9 @@ function updateSpectrumData(mel, freqs, telemetry){
   updateAgcReadout(telemetry);
   if(telemetry && typeof telemetry.bassShare === 'number' && Number.isFinite(telemetry.bassShare)){
     bassShareLive = Math.max(0, Math.min(1, telemetry.bassShare));
+  }
+  if(telemetry && typeof telemetry.bassPunch === 'number' && Number.isFinite(telemetry.bassPunch)){
+    bassPunchLive = Math.max(0, Math.min(1, telemetry.bassPunch));
   }
   if(telemetry && typeof telemetry.gateFlashScale === 'number' && Number.isFinite(telemetry.gateFlashScale)){
     gateFlashScaleLive = Math.max(0, Math.min(1, telemetry.gateFlashScale));

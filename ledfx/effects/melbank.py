@@ -617,6 +617,15 @@ class Melbanks:
                     bass_share = round(float(raw_share), 3)
                 except (TypeError, ValueError):
                     bass_share = None
+        bass_punch_fn = getattr(self._audio, "bass_punch", None)
+        bass_punch: float | None = None
+        if callable(bass_punch_fn):
+            raw_punch = bass_punch_fn()
+            if raw_punch is not None:
+                try:
+                    bass_punch = round(float(raw_punch), 3)
+                except (TypeError, ValueError):
+                    bass_punch = None
         gate_scale_fn = getattr(self._audio, "gate_flash_scale", None)
         gate_flash_scale: float | None = None
         if callable(gate_scale_fn):
@@ -640,6 +649,7 @@ class Melbanks:
                 bass_ratio=bass_ratio,
                 bass_gate_active=bass_gate_active,
                 bass_share=bass_share,
+                bass_punch=bass_punch,
                 gate_flash_scale=gate_flash_scale,
             )
         )

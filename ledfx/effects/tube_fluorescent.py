@@ -288,6 +288,7 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         self._e2_cont_env = 0.0
         self._energy_state = "normal"
         self._gate_flash_scale = 1.0
+        self._gate_sputter_scale = 1.0
         self._breakdown_glow = 0.0
         self._last_tube = -1
         self._rng = random.Random()
@@ -405,6 +406,12 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         scale_fn = getattr(data, "gate_flash_scale", None)
         self._gate_flash_scale = (
             max(0.0, min(1.0, float(scale_fn()))) if callable(scale_fn) else 1.0
+        )
+        sputter_fn = getattr(data, "gate_sputter_scale", None)
+        self._gate_sputter_scale = (
+            max(0.0, min(1.0, float(sputter_fn())))
+            if callable(sputter_fn)
+            else self._gate_flash_scale
         )
         glow_fn = getattr(data, "breakdown_glow", None)
         self._breakdown_glow = (
@@ -742,7 +749,7 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         sides = max(1, self._sides)
         segs = max(1, self._segs)
 
-        gate_scale = self._gate_flash_scale
+        gate_scale = self._gate_sputter_scale
 
         # Rotate which tube has a dying ballast every few seconds (inhibited when Breakdown Gate closes)
         dying_amt = float(self.config.dying_ballast) * gate_scale

@@ -476,6 +476,8 @@ class AudioInputSource:
     def __init__(self, ledfx, config):
         self._ledfx = ledfx
         self.lock = threading.Lock()
+        self._audio_hop_cond = threading.Condition()
+        self._audio_hop_seq = 0
         self._has_volume_measurement = False
         # We must not inherit legacy _callbacks from prior instances
         self._callbacks = []
@@ -1139,6 +1141,29 @@ class AudioInputSource:
             callbacks = list(self._callbacks)
         for callback in callbacks:
             callback()
+        cond = getattr(self, "_audio_hop_cond", None)
+        if cond is not None:
+            with cond:
+                self._audio_hop_seq = getattr(self, "_audio_hop_seq", 0) + 1
+                cond.notify_all()
+
+    def current_audio_hop_seq(self) -> int:
+        """Return the monotonically increasing audio hop sequence counter."""
+        return int(getattr(self, "_audio_hop_seq", 0))
+
+    def wait_for_audio_hop(self, last_seq: int, timeout: float) -> int:
+        """Wait until a newer audio hop completes or `timeout` seconds elapse."""
+        cond = getattr(self, "_audio_hop_cond", None)
+        if cond is None or timeout <= 0.0:
+            if timeout > 0.0:
+                time.sleep(timeout)
+            return int(getattr(self, "_audio_hop_seq", 0))
+        with cond:
+            cur = int(getattr(self, "_audio_hop_seq", 0))
+            if cur == last_seq:
+                cond.wait(timeout=timeout)
+                cur = int(getattr(self, "_audio_hop_seq", 0))
+            return cur
 
     def _invalidate_caches(self):
         """Invalidates the necessary cache"""
@@ -1254,6 +1279,7 @@ class AudioAnalysisSource(AudioInputSource):
         self.initialise_analysis()
 
         # Subscribe functions to be run on every frame of audio
+        self.subscribe(self._update_iir_kick_and_bass)
         self.subscribe(self.melbanks)
         self.subscribe(self.pitch)
         self.subscribe(self.onset)
@@ -1311,6 +1337,27 @@ class AudioAnalysisSource(AudioInputSource):
 
         self.beat_prev_time = time.time()
         self.beat_power_history = deque(maxlen=self.beat_power_history_len)
+
+        # Zero-window-delay IIR bandpass kick detector & rhythmic bass punch tracker
+        self._iir_band_freqs: tuple[float, float] = (0.0, 0.0)
+        self._iir_kick_hpf: object | None = None
+        self._iir_kick_lpf: object | None = None
+        self._iir_bass_lpf: object = self._make_lowpass_biquad(
+            250.0, MIC_RATE
+        )
+        self._iir_kick_history_len: int = self.beat_power_history_len
+        self._iir_kick_history: deque[float] = deque(
+            maxlen=self._iir_kick_history_len
+        )
+        self._iir_kick_rms: float = 0.0
+        self._iir_kick_peak: float = 0.02
+        self._iir_kick_norm: float = 0.0
+        self._iir_kick_diff: float = 0.0
+        self._iir_last_ts: float = time.monotonic()
+        self._bass_env_fast: float = 0.0
+        self._bass_env_floor: float = 0.0
+        self._bass_punch: float = 0.5
+        self._ensure_iir_kick_filters()
 
         # drop & breakdown envelope detector
         if not hasattr(self, "_energy_lock"):
@@ -1499,6 +1546,143 @@ class AudioAnalysisSource(AudioInputSource):
         )
         return filt
 
+    @staticmethod
+    def _make_highpass_biquad(
+        cutoff_hz: float, sample_rate: int, q: float = 0.70710678
+    ) -> object:
+        """Build a 2nd-order Butterworth high-pass filter for time-domain kick bandpass."""
+        clamped = max(10.0, min(sample_rate * 0.45, float(cutoff_hz)))
+        w0 = 2.0 * math.pi * clamped / sample_rate
+        cos_w0 = math.cos(w0)
+        alpha = math.sin(w0) / (2.0 * q)
+        a0 = 1.0 + alpha
+        filt = aubio.digital_filter(3)  # type: ignore[attr-defined]
+        filt.set_biquad(
+            ((1.0 + cos_w0) / 2.0) / a0,
+            (-(1.0 + cos_w0)) / a0,
+            ((1.0 + cos_w0) / 2.0) / a0,
+            (-2.0 * cos_w0) / a0,
+            (1.0 - alpha) / a0,
+        )
+        return filt
+
+    def _ensure_iir_kick_filters(self) -> None:
+        """Build or rebuild the zero-window-delay kick bandpass biquad cascade."""
+        lo = float(getattr(self._config, "beat_min_freq", 50) or 50)
+        hi = float(getattr(self._config, "beat_max_freq", 180) or 180)
+        lo = max(20.0, min(500.0, lo))
+        hi = max(lo + 20.0, min(1500.0, hi))
+        if (lo, hi) != getattr(self, "_iir_band_freqs", (0.0, 0.0)) or (
+            getattr(self, "_iir_kick_hpf", None) is None
+        ):
+            self._iir_kick_hpf = self._make_highpass_biquad(lo, MIC_RATE)
+            self._iir_kick_lpf = self._make_lowpass_biquad(hi, MIC_RATE)
+            self._iir_band_freqs = (lo, hi)
+
+    def _update_iir_kick_and_bass(self, now: float | None = None) -> None:
+        """Compute zero-window-delay kick RMS onset and rhythmic bass modulation on raw PCM."""
+        raw = getattr(self, "_raw_audio_sample", None)
+        if raw is None or len(raw) == 0:
+            return
+        self._ensure_iir_kick_filters()
+        hpf = self._iir_kick_hpf
+        lpf = self._iir_kick_lpf
+        bass_lpf = getattr(self, "_iir_bass_lpf", None)
+        if not callable(hpf) or not callable(lpf):
+            return
+
+        cur_now = time.monotonic() if now is None else now
+        last_ts = float(getattr(self, "_iir_last_ts", cur_now))
+        dt = min(0.2, max(0.001, cur_now - last_ts))
+        self._iir_last_ts = cur_now
+
+        # Copy to contiguous float32 so aubio.digital_filter never mutates _raw_audio_sample
+        pcm = np.array(raw, dtype=np.float32, copy=True)
+        bp = np.asarray(lpf(hpf(pcm)), dtype=np.float32)
+        kick_rms = float(np.sqrt(np.mean(bp * bp)))
+        if not math.isfinite(kick_rms):
+            kick_rms = 0.0
+
+        # Adaptive peak follower for normalized kick level (0..1)
+        prev_peak = float(getattr(self, "_iir_kick_peak", 0.02))
+        peak_tau = 0.008 if kick_rms > prev_peak else 1.2
+        peak_alpha = 1.0 - math.exp(-dt / peak_tau)
+        new_peak = max(0.015, prev_peak + peak_alpha * (kick_rms - prev_peak))
+        self._iir_kick_peak = new_peak
+        kick_norm = min(1.0, kick_rms / max(0.015, new_peak * 0.88))
+
+        # BPM-coupled rolling baseline for kick onset contrast
+        eff_bpm = self._effective_bpm()
+        if eff_bpm > 0.0:
+            beat_sec = 60.0 / eff_bpm
+            target_len = max(
+                int(self._config.sample_rate * 0.2),
+                min(
+                    int(self._config.sample_rate * 1.0),
+                    round(self._config.sample_rate * beat_sec),
+                ),
+            )
+        else:
+            target_len = int(self._config.sample_rate * 0.2)
+        if target_len != getattr(self, "_iir_kick_history_len", 0):
+            self._iir_kick_history_len = target_len
+            self._iir_kick_history = deque(
+                getattr(self, "_iir_kick_history", ()), maxlen=target_len
+            )
+        hist = self._iir_kick_history
+        hist_sum = sum(hist)
+        if hist_sum > 1e-6 and len(hist) >= 3:
+            kick_diff = (kick_rms * len(hist) / hist_sum) - 1.0
+        else:
+            kick_diff = 0.0
+        hist.appendleft(kick_rms)
+
+        self._iir_kick_rms = kick_rms
+        self._iir_kick_norm = kick_norm
+        self._iir_kick_diff = kick_diff
+
+        # Rhythmic bass punch / modulation index (distinguishes kicking drums
+        # from flat sustained sub/Reese drone pads during DnB & techno breakdowns)
+        if callable(bass_lpf):
+            bass_pcm = np.asarray(
+                bass_lpf(np.array(raw, dtype=np.float32, copy=True)),
+                dtype=np.float32,
+            )
+            bass_rms = float(np.sqrt(np.mean(bass_pcm * bass_pcm)))
+            if not math.isfinite(bass_rms):
+                bass_rms = 0.0
+        else:
+            bass_rms = kick_rms
+
+        fast_prev = float(getattr(self, "_bass_env_fast", 0.0))
+        fast_tau = 0.015 if bass_rms > fast_prev else 0.30
+        fast_alpha = 1.0 - math.exp(-dt / fast_tau)
+        fast_val = fast_prev + fast_alpha * (bass_rms - fast_prev)
+
+        floor_prev = float(getattr(self, "_bass_env_floor", 0.0))
+        # Tracks the sustained floor/mean between kicks (~0.55s rise, ~0.40s fall)
+        floor_tau = 0.55 if bass_rms > floor_prev else 0.40
+        floor_alpha = 1.0 - math.exp(-dt / floor_tau)
+        floor_val = floor_prev + floor_alpha * (bass_rms - floor_prev)
+
+        if fast_val > 0.004:
+            # 0.0 on flat sustained sine/Reese drone, 0.35..0.85 on kicking drums
+            raw_mod = max(
+                0.0, min(1.0, (fast_val - floor_val) / max(1e-5, fast_val))
+            )
+        else:
+            raw_mod = 0.0
+
+        with self._get_energy_lock():
+            self._bass_env_fast = fast_val
+            self._bass_env_floor = floor_val
+            punch_prev = float(getattr(self, "_bass_punch", 0.5))
+            # Fast attack (0.14s) so drops open immediately; smooth decay (0.95s)
+            # so gaps between kicks stay open while sustained drones decay cleanly.
+            punch_tau = 0.14 if raw_mod > punch_prev else 0.95
+            punch_alpha = 1.0 - math.exp(-dt / punch_tau)
+            self._bass_punch = punch_prev + punch_alpha * (raw_mod - punch_prev)
+
     @cache  # noqa: B019
     def bpm_beat_now(self):
         """
@@ -1644,11 +1828,22 @@ class AudioAnalysisSource(AudioInputSource):
         if eff_bpm > 0.0 and lockout_pct > 0.0:
             min_gap = max(min_gap, beat_sec * (lockout_pct / 100.0))
 
-        if (
+        # Zero-window-delay time-domain IIR kick trigger (~30-40 ms faster than FFT window)
+        # combined with melbank confirmation as a fallback for soft sub kicks.
+        iir_rms = float(getattr(self, "_iir_kick_rms", 0.0))
+        iir_norm = float(getattr(self, "_iir_kick_norm", 0.0))
+        iir_diff = float(getattr(self, "_iir_kick_diff", 0.0))
+        iir_beat_hit = (
+            iir_rms >= 0.008
+            and iir_diff >= self.beat_min_percent_diff * 1.1
+            and iir_norm >= beat_thresh
+        )
+        fft_beat_hit = (
             difference >= self.beat_min_percent_diff
             and melbank_max >= beat_thresh
-            and time_now - self.beat_prev_time > min_gap
-        ):
+        )
+
+        if (iir_beat_hit or fft_beat_hit) and time_now - self.beat_prev_time > min_gap:
             was_gated = self.bass_gate_active()
             gate_thresh = float(
                 getattr(self._config, "beat_gate_threshold", 0.35)
@@ -1848,8 +2043,14 @@ class AudioAnalysisSource(AudioInputSource):
 
         beat_recent = (
             self._last_beat_ts > 0.0
+            and (cur_now - self._last_beat_ts) <= 1.6
+        )
+        beat_timer_recent = (
+            self._last_beat_ts > 0.0
             and (cur_now - self._last_beat_ts) <= max(1.5, gate_delay)
         )
+        bass_punch = float(getattr(self, "_bass_punch", 0.5))
+        has_groove = beat_recent or bass_punch >= 0.20
         ratio_collapsed = (
             self._energy_long >= 0.005 and self._bass_ratio < 0.35
         )
@@ -1857,7 +2058,7 @@ class AudioAnalysisSource(AudioInputSource):
 
         if mode == "beat_timer":
             keep_open = (
-                beat_recent
+                beat_timer_recent
                 if gate_delay > 0.0
                 else (self._bass_share >= gate_thresh)
             )
@@ -1881,11 +2082,15 @@ class AudioAnalysisSource(AudioInputSource):
                 and self._bass_share >= reopen_thresh
             )
         else:
-            # Hybrid (Groove): keep open while Bass Share >= Gate TRH or while
-            # kicks are landing with low-end support. Re-opening from CLOSED
-            # requires hysteresis so borderline tracks never chatter on the beat.
+            # Hybrid (Groove): keep open while Bass Share >= Gate TRH AND
+            # rhythmic groove/punch is present (so sustained DnB/techno sub
+            # or Reese drone pads without drums close cleanly after Gate Delay).
             keep_open = not in_breakdown and (
-                (not ratio_collapsed and self._bass_share >= gate_thresh)
+                (
+                    not ratio_collapsed
+                    and self._bass_share >= gate_thresh
+                    and has_groove
+                )
                 or (beat_recent and self._bass_share >= gate_thresh * 0.60)
             )
             can_reopen = (
@@ -1894,6 +2099,7 @@ class AudioAnalysisSource(AudioInputSource):
                     not in_breakdown
                     and not ratio_collapsed
                     and self._bass_share >= reopen_thresh
+                    and has_groove
                 )
                 or (
                     not in_breakdown
@@ -1936,10 +2142,27 @@ class AudioAnalysisSource(AudioInputSource):
         with self._get_energy_lock():
             return round(float(getattr(self, "_bass_share", 0.5)), 3)
 
+    def bass_punch(self) -> float:
+        """Return smoothed rhythmic bass modulation index (0.0=flat drone, 1.0=punchy kicks)."""
+        with self._get_energy_lock():
+            return round(float(getattr(self, "_bass_punch", 0.5)), 3)
+
     def gate_flash_scale(self) -> float:
         """Return smooth flash attenuation multiplier (0.0..1.0) driven by the Groove/Breakdown Gate."""
         with self._get_energy_lock():
             return float(getattr(self, "_gate_flash_scale", 1.0))
+
+    def gate_sputter_scale(self) -> float:
+        """Return smooth fluorescent sputter/flicker attenuation (1.0 when Sputter inhibit is off)."""
+        if not bool(getattr(self._config, "beat_gate_inhibit_sputter", True)):
+            return 1.0
+        return self.gate_flash_scale()
+
+    def gate_spark_scale(self) -> float:
+        """Return smooth spark/sparkle attenuation (1.0 when Sparks inhibit is off)."""
+        if not bool(getattr(self._config, "beat_gate_inhibit_sparks", False)):
+            return 1.0
+        return self.gate_flash_scale()
 
     def breakdown_glow(self) -> float:
         """Return smooth 0.0..1.0 glow factor (1.0 when breakdown/groove gate is active)."""
@@ -1980,6 +2203,15 @@ class AudioAnalysisSource(AudioInputSource):
             self._gate_is_open = True
             self._gate_want_close_since = 0.0
             self._breakdown_hold = False
+            self._bass_punch = 0.5
+            self._bass_env_fast = 0.0
+            self._bass_env_floor = 0.0
+            self._iir_kick_peak = 0.02
+            self._iir_kick_rms = 0.0
+            self._iir_kick_norm = 0.0
+            self._iir_kick_diff = 0.0
+            if hasattr(self, "_iir_kick_history"):
+                self._iir_kick_history.clear()
 
     def freq_power(self):
         # Compute 5 band powers on the full-spectrum melbank:

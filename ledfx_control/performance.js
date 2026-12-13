@@ -1975,8 +1975,9 @@ function connectWS(){
     const bassRatio = m.bass_ratio ?? m.data?.bass_ratio;
     const bassGateActive = m.bass_gate_active ?? m.data?.bass_gate_active;
     const bassShare = m.bass_share ?? m.data?.bass_share;
+    const bassPunch = m.bass_punch ?? m.data?.bass_punch;
     const gateFlashScale = m.gate_flash_scale ?? m.data?.gate_flash_scale;
-    updateSpectrumData(arr, freqs, { agcGain, melGain, audioVol, energyState, dropNow, bassRatio, bassGateActive, bassShare, gateFlashScale, detBpm });
+    updateSpectrumData(arr, freqs, { agcGain, melGain, audioVol, energyState, dropNow, bassRatio, bassGateActive, bassShare, bassPunch, gateFlashScale, detBpm });
     if(typeof updateBassGateBadge === 'function') updateBassGateBadge(bassGateActive);
     if(typeof handleEnergyTelemetry === 'function') handleEnergyTelemetry({ energyState, dropNow, bassRatio });
   };

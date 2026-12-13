@@ -693,13 +693,15 @@
             <span class="gate-damp-lbl">Dampen:</span>
             <button type="button" class="tgl gate-damp-btn on" id="audioBeatGateBassBtn" title="Toggle Bass power damping when gated (turn both Bass and Beat OFF to disable the gate)">Bass</button>
             <button type="button" class="tgl gate-damp-btn on" id="audioBeatGateBeatBtn" title="Toggle Beat power damping when gated (turn both Bass and Beat OFF to disable the gate)">Beat</button>
+            <button type="button" class="tgl gate-damp-btn on" id="audioBeatGateSputterBtn" title="Also inhibit fluorescent dying-ballast sputter &amp; double-strikes during breakdowns">Sputter</button>
+            <button type="button" class="tgl gate-damp-btn" id="audioBeatGateSparksBtn" title="Also inhibit static sparks &amp; sparkles (Monolith / Piston) during breakdowns">Sparks</button>
           </div>
         </div>
-        <div class="gate-mode-desc">Detects breakdowns &amp; quiet non-dance parts using <strong>Bass Share</strong> (low-end share of the spectrum, immune to AGC) and smoothly calms down beat flashes &amp; bass power while keeping ambient base light &amp; mids/highs alive.</div>
+        <div class="gate-mode-desc">Detects breakdowns &amp; quiet non-dance parts using <strong>Bass Share</strong> + rhythmic <strong>Punch</strong> (ignores flat sub/Reese drone pads) and smoothly calms down beat flashes, bass, sputter, or sparks while keeping ambient glow alive.</div>
         <div class="gate-seg-row">
           <span class="ac-lbl" style="font-size:11px;font-weight:600;color:var(--muted)">Mode</span>
           <div class="gate-seg">
-            <button type="button" class="btn beat-gate-mode on" data-mode="hybrid" title="Groove mode: stays open while Bass Share is above Gate TRH or kicks are landing with low-end support">Groove</button>
+            <button type="button" class="btn beat-gate-mode on" data-mode="hybrid" title="Groove mode: requires Bass Share ≥ Gate TRH plus rhythmic bass punch or kicks — closes reliably on DnB/techno drone-bass breakdowns">Groove</button>
             <button type="button" class="btn beat-gate-mode" data-mode="energy" title="Purely compares Bass Share against Gate TRH (great for rolling basslines)">Bass Share</button>
             <button type="button" class="btn beat-gate-mode" data-mode="beat_timer" title="Closes strictly after Gate Delay seconds without a detected beat">Beat Timer</button>
           </div>

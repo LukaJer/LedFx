@@ -890,6 +890,7 @@
     const saved = JSON.parse(localStorage.getItem(LIVE_SETTINGS_KEY) || 'null');
     if(saved && typeof saved === 'object'){
       if(saved.strobeTarget === 'both' && saved.strobeTubes === undefined) saved.strobeTubes = true;
+      delete saved.strobeTarget;
       liveSettings = Object.assign(liveSettings, saved);
     }
   }catch(_){}
@@ -907,7 +908,15 @@
       });
     }
   }
-  window.getLiveDmxSettings = () => ({ ...liveSettings });
+  window.getLiveDmxSettings = () => ({
+    smokeInterval: liveSettings.smokeInterval,
+    smokeDuration: liveSettings.smokeDuration,
+    smokePower: liveSettings.smokePower,
+    strobeDmx: liveSettings.strobeDmx !== false,
+    strobeTubes: !!liveSettings.strobeTubes,
+    strobeRate: liveSettings.strobeRate,
+    strobeDimmer: liveSettings.strobeDimmer,
+  });
   window.applyLiveDmxSettings = s => {
     if(!s || typeof s !== 'object') return;
     if(s.smokeInterval !== undefined) liveSettings.smokeInterval = Number(s.smokeInterval);

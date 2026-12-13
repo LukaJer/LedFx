@@ -50,6 +50,7 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
         self._onset = False
         self._flash = 0.0
         self._gate_flash_scale = 1.0
+        self._gate_spark_scale = 1.0
         self._breakdown_glow = 0.0
         self._energy_state: str = "normal"
         self._last_time = time.monotonic()
@@ -127,6 +128,9 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
         scale_fn = getattr(data, "gate_flash_scale", None)
         gate_scale = float(scale_fn()) if callable(scale_fn) else 1.0
         self._gate_flash_scale = max(0.0, min(1.0, gate_scale))
+        spark_fn = getattr(data, "gate_spark_scale", None)
+        spark_scale = float(spark_fn()) if callable(spark_fn) else 1.0
+        self._gate_spark_scale = max(0.0, min(1.0, spark_scale))
         if data.onset():  # type: ignore[attr-defined]
             self._onset = True
             self._flash = self._gate_flash_scale
