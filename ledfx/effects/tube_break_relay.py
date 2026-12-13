@@ -6,7 +6,7 @@ import numpy as np
 from pydantic import Field
 
 from ledfx.color import parse_color
-from ledfx.configuration.fields import CoercedFloat, Color
+from ledfx.configuration.fields import CoercedFloat, CoercedInt, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.audio import AudioReactiveEffect
 from ledfx.effects.tube_base import TubeEffectBase
@@ -40,13 +40,61 @@ class TubeBreakRelayEffect(AudioReactiveEffect):
             description="Frequency band or beat driving background pulse",
         )
         kick_color: Color = Field(
-            "#ff2e88", description="Color for kick hits on outer/bottom tubes"
+            "#ff2e88", description="Color for kick hits"
+        )
+        kick_brightness: CoercedFloat = Field(
+            1.0,
+            description="Kick hit brightness (0 mutes kicks)",
+            ge=0.0,
+            le=1.0,
+        )
+        kick_placement: Literal[
+            "outer", "center", "all", "alternate", "chase", "random"
+        ] = Field(
+            "outer",
+            description="Which tubes fire on kick hits",
         )
         snare_color: Color = Field(
-            "#f8fafc", description="Color for snare slams on center/inner tubes"
+            "#f8fafc", description="Color for snare slams"
+        )
+        snare_brightness: CoercedFloat = Field(
+            1.0,
+            description="Snare hit brightness (0 mutes snares)",
+            ge=0.0,
+            le=1.0,
+        )
+        snare_placement: Literal[
+            "center", "outer", "all", "alternate", "chase", "random"
+        ] = Field(
+            "center",
+            description="Which tubes fire on snare hits",
         )
         hat_color: Color = Field(
             "#22d3ee", description="Color for fast hi-hat/ghost-note darts"
+        )
+        hat_brightness: CoercedFloat = Field(
+            1.0,
+            description="Hi-hat brightness (0 mutes hi-hats)",
+            ge=0.0,
+            le=1.0,
+        )
+        hat_placement: Literal[
+            "random", "symmetric", "outer", "center", "all", "chase"
+        ] = Field(
+            "random",
+            description="Whether hi-hat hits land on random, symmetric, or grouped tubes",
+        )
+        hat_style: Literal[
+            "dart", "ring_flick", "top_spark", "bottom_spark", "streak", "side_flash"
+        ] = Field(
+            "dart",
+            description="Visual shape of hi-hat hits",
+        )
+        hat_count: CoercedInt = Field(
+            1,
+            description="Number of hi-hat hits spawned per trigger",
+            ge=1,
+            le=4,
         )
         kick_decay: CoercedFloat = Field(
             0.78, description="Afterglow persistence for kick hits", ge=0.2, le=0.95
@@ -78,13 +126,29 @@ class TubeBreakRelayEffect(AudioReactiveEffect):
         sensitivity: CoercedFloat = Field(
             1.15, description="Overall drum detection sensitivity", ge=0.2, le=3.0
         )
-        kick_style: Literal["bottom_half", "full_tube", "rings"] = Field(
+        kick_style: Literal[
             "bottom_half",
-            description="Visual shape of kick hits on outer tubes",
-        )
-        snare_style: Literal["bar_slam", "full_tube", "ring_burst"] = Field(
+            "top_half",
+            "full_tube",
+            "rings",
+            "top_rings",
+            "center_band",
             "bar_slam",
-            description="Visual shape of snare hits on center tubes",
+        ] = Field(
+            "bottom_half",
+            description="Visual shape of kick hits",
+        )
+        snare_style: Literal[
+            "bar_slam",
+            "full_tube",
+            "ring_burst",
+            "top_half",
+            "bottom_half",
+            "cross_slash",
+            "end_caps",
+        ] = Field(
+            "bar_slam",
+            description="Visual shape of snare hits",
         )
         mirror: bool = Field(
             True, description="Mirror kick and snare hits symmetrically"
@@ -118,6 +182,8 @@ class TubeBreakRelayEffect(AudioReactiveEffect):
         self._last_snare_t = 0.0
         self._last_hat_t = 0.0
         self._kick_step = 0
+        self._snare_step = 0
+        self._hat_step = 0
         self._last_time = time.monotonic()
         self._rng = random.Random()
         self._base_rgb = np.zeros(3, dtype=np.float64)
@@ -193,11 +259,19 @@ class TubeBreakRelayEffect(AudioReactiveEffect):
             self._kick_hit = True
             self._snare_hit = True
 
-    def _outer_tubes(self, n: int) -> list[int]:
+    @staticmethod
+    def _mirror_partner(t: int, n: int) -> int:
+        if n <= 1:
+            return 0
+        if n == 6:
+            return (t + 3) % 6
+        return (n - 1) - t
+
+    def _outer_tubes(self, n: int, step: int) -> list[int]:
         if n <= 1:
             return [0]
         if n == 6:
-            return [0, 2, 3, 5] if self.config.mirror else [self._kick_step % 6]
+            return [0, 2, 3, 5] if self.config.mirror else [step % 6]
         return [0, n - 1]
 
     def _center_tubes(self, n: int) -> list[int]:
@@ -207,6 +281,118 @@ class TubeBreakRelayEffect(AudioReactiveEffect):
             return [1, 4]
         mid = n // 2
         return sorted({max(0, mid - 1), mid})
+
+    def _resolve_targets(self, placement: str, n: int, step: int) -> list[int]:
+        if n <= 1:
+            return [0]
+        if placement == "outer":
+            return self._outer_tubes(n, step)
+        if placement == "center":
+            return self._center_tubes(n)
+        if placement == "all":
+            return list(range(n))
+        if placement == "alternate":
+            parity = step % 2
+            return [i for i in range(n) if i % 2 == parity]
+        if placement == "chase":
+            if self.config.mirror and n >= 4:
+                half = n // 2
+                t = step % half
+                return sorted({t, self._mirror_partner(t, n)})
+            return [step % n]
+        # "random"
+        t = self._rng.randrange(n)
+        if self.config.mirror:
+            return sorted({t, self._mirror_partner(t, n)})
+        return [t]
+
+    def _paint_kick(
+        self, t: int, style: str, sides: int, segs: int, is_drop: bool
+    ) -> None:
+        if style == "full_tube" or is_drop:
+            self._kick_env[t, :, :] = 1.0
+        elif style == "top_half":
+            self._kick_env[t, :, segs // 2 :] = 1.0
+        elif style == "rings":
+            self._kick_env[t, :, : min(2, segs)] = 1.0
+        elif style == "top_rings":
+            self._kick_env[t, :, max(0, segs - 2) :] = 1.0
+        elif style == "center_band":
+            c = segs // 2
+            self._kick_env[t, :, max(0, c - 1) : min(segs, c + 2)] = 1.0
+        elif style == "bar_slam":
+            s = self._rng.randrange(sides)
+            self._kick_env[t, s, :] = 1.0
+            self._kick_env[t, (s + 2) % sides, :] = 1.0
+        else:  # bottom_half
+            self._kick_env[t, :, : max(1, segs // 2 + 1)] = 1.0
+
+    def _paint_snare(
+        self,
+        t: int,
+        style: str,
+        n: int,
+        sides: int,
+        segs: int,
+        is_drop: bool,
+        use_top_split: bool,
+    ) -> None:
+        if style == "bar_slam":
+            s = self._rng.randrange(sides)
+            if use_top_split and not is_drop:
+                top_start = segs // 2
+                self._snare_env[t, s, top_start:] = 1.0
+                self._snare_env[t, (s + 2) % sides, top_start:] = 1.0
+            else:
+                self._snare_env[t, s, :] = 1.0
+                self._snare_env[t, (s + 2) % sides, :] = 1.0
+        elif style == "ring_burst":
+            c = segs // 2 if n != 2 else max(segs // 2, segs - 3)
+            self._snare_env[t, :, max(0, c - 1) : min(segs, c + 2)] = 1.0
+        elif style == "top_half":
+            self._snare_env[t, :, segs // 2 :] = 1.0
+        elif style == "bottom_half":
+            self._snare_env[t, :, : max(1, segs // 2 + 1)] = 1.0
+        elif style == "cross_slash":
+            base_s = self._rng.randrange(sides)
+            for g in range(segs):
+                s = (base_s + g) % sides
+                self._snare_env[t, s, g] = 1.0
+                self._snare_env[t, (s + 2) % sides, g] = 1.0
+        elif style == "end_caps":
+            self._snare_env[t, :, 0] = 1.0
+            self._snare_env[t, :, segs - 1] = 1.0
+        else:  # full_tube
+            if use_top_split and not is_drop:
+                self._snare_env[t, :, segs // 2 :] = 1.0
+            else:
+                self._snare_env[t, :, :] = 1.0
+
+    def _paint_hat(
+        self, t: int, style: str, g: int, s: int, sides: int, segs: int
+    ) -> None:
+        s_opp = (s + 2) % sides
+        if style == "ring_flick":
+            self._hat_env[t, :, g] = 1.0
+        elif style == "top_spark":
+            span = min(3, segs)
+            top_g = max(0, segs - span) + (g % span)
+            self._hat_env[t, s, top_g] = 1.0
+            self._hat_env[t, s_opp, top_g] = 1.0
+        elif style == "bottom_spark":
+            bot_g = g % min(3, segs)
+            self._hat_env[t, s, bot_g] = 1.0
+            self._hat_env[t, s_opp, bot_g] = 1.0
+        elif style == "streak":
+            g0 = min(g, max(0, segs - 3))
+            g1 = min(segs, g0 + 3)
+            self._hat_env[t, s, g0:g1] = 1.0
+            self._hat_env[t, s_opp, g0:g1] = 1.0
+        elif style == "side_flash":
+            self._hat_env[t, s, :] = 1.0
+        else:  # dart
+            self._hat_env[t, s, g] = 1.0
+            self._hat_env[t, s_opp, g] = 1.0
 
     @override
     def render(self) -> None:
@@ -225,64 +411,80 @@ class TubeBreakRelayEffect(AudioReactiveEffect):
         sides = max(1, self._sides)
         segs = max(1, self._segs)
 
+        k_bri = float(self.config.kick_brightness)
+        s_bri = float(self.config.snare_brightness)
+        h_bri = float(self.config.hat_brightness)
+
         is_drop = self._drop_hit
         self._drop_hit = False
 
         if self._kick_hit:
             self._kick_hit = False
-            if is_drop or (now - self._last_kick_t) >= float(self.config.min_kick_gap):
+            if k_bri > 0.0 and (
+                is_drop or (now - self._last_kick_t) >= float(self.config.min_kick_gap)
+            ):
                 self._last_kick_t = now
                 self._kick_step += 1
-                k_targets = list(range(n)) if is_drop else self._outer_tubes(n)
+                k_targets = (
+                    list(range(n))
+                    if is_drop
+                    else self._resolve_targets(
+                        str(self.config.kick_placement), n, self._kick_step
+                    )
+                )
                 k_style = str(self.config.kick_style)
                 for t in k_targets:
-                    if k_style == "full_tube" or is_drop:
-                        self._kick_env[t, :, :] = 1.0
-                    elif k_style == "rings":
-                        self._kick_env[t, :, : min(2, segs)] = 1.0
-                    else:
-                        self._kick_env[t, :, : max(1, segs // 2 + 1)] = 1.0
+                    self._paint_kick(t, k_style, sides, segs, is_drop)
 
         if self._snare_hit:
             self._snare_hit = False
-            if is_drop or (now - self._last_snare_t) >= float(self.config.min_snare_gap):
+            if s_bri > 0.0 and (
+                is_drop
+                or (now - self._last_snare_t) >= float(self.config.min_snare_gap)
+            ):
                 self._last_snare_t = now
-                style = str(self.config.snare_style)
-                s_targets = list(range(n)) if is_drop else self._center_tubes(n)
+                self._snare_step += 1
+                s_placement = str(self.config.snare_placement)
+                s_style = str(self.config.snare_style)
+                s_targets = (
+                    list(range(n))
+                    if is_drop
+                    else self._resolve_targets(s_placement, n, self._snare_step)
+                )
+                use_top_split = n == 2 and s_placement == "center"
                 for t in s_targets:
-                    if style == "bar_slam":
-                        s = self._rng.randrange(sides)
-                        if n == 2 and not is_drop:
-                            # Differentiate from bottom-half kick on 2-tube rigs
-                            top_start = segs // 2
-                            self._snare_env[t, s, top_start:] = 1.0
-                            self._snare_env[t, (s + 2) % sides, top_start:] = 1.0
-                        else:
-                            self._snare_env[t, s, :] = 1.0
-                            self._snare_env[t, (s + 2) % sides, :] = 1.0
-                    elif style == "ring_burst":
-                        c = segs // 2 if n != 2 else max(segs // 2, segs - 3)
-                        self._snare_env[t, :, max(0, c - 1) : min(segs, c + 2)] = 1.0
-                    else:
-                        if n == 2 and not is_drop:
-                            self._snare_env[t, :, segs // 2 :] = 1.0
-                        else:
-                            self._snare_env[t, :, :] = 1.0
+                    self._paint_snare(
+                        t, s_style, n, sides, segs, is_drop, use_top_split
+                    )
 
         if self._hat_hit:
             self._hat_hit = False
-            if (now - self._last_hat_t) >= float(self.config.hat_min_gap):
+            if h_bri > 0.0 and (now - self._last_hat_t) >= float(
+                self.config.hat_min_gap
+            ):
                 self._last_hat_t = now
-                t = self._rng.randrange(n)
-                g = self._rng.randrange(segs)
-                s = self._rng.randrange(sides)
-                s_opp = (s + 2) % sides
-                self._hat_env[t, s, g] = 1.0
-                self._hat_env[t, s_opp, g] = 1.0
-                if self.config.mirror and n == 6:
-                    t_pair = (t + 3) % 6
-                    self._hat_env[t_pair, s, g] = 1.0
-                    self._hat_env[t_pair, s_opp, g] = 1.0
+                h_placement = str(self.config.hat_placement)
+                h_style = str(self.config.hat_style)
+                h_count = max(1, int(self.config.hat_count))
+                for _ in range(h_count):
+                    self._hat_step += 1
+                    g = self._rng.randrange(segs)
+                    s = self._rng.randrange(sides)
+                    if h_placement == "symmetric":
+                        t = self._rng.randrange(n)
+                        h_targets = sorted({t, self._mirror_partner(t, n)})
+                    elif h_placement == "outer":
+                        h_targets = self._outer_tubes(n, self._hat_step)
+                    elif h_placement == "center":
+                        h_targets = self._center_tubes(n)
+                    elif h_placement == "all":
+                        h_targets = list(range(n))
+                    elif h_placement == "chase":
+                        h_targets = [self._hat_step % n]
+                    else:  # random
+                        h_targets = [self._rng.randrange(n)]
+                    for t in h_targets:
+                        self._paint_hat(t, h_style, g, s, sides, segs)
 
         base_bri = float(self.config.base_brightness)
         pulse = float(self.config.base_pulse)
@@ -309,17 +511,29 @@ class TubeBreakRelayEffect(AudioReactiveEffect):
             rest[None, None, None, :], (n, sides, segs, 3)
         ).copy()
 
-        kw = np.clip(self._kick_env, 0.0, 1.0)[..., None]
-        if np.any(kw > 0.0):
-            grid = grid * (1.0 - kw) + self._kick_rgb[None, None, None, :] * kw
+        if k_bri > 0.0:
+            kw = np.clip(self._kick_env * k_bri, 0.0, 1.0)[..., None]
+            if np.any(kw > 0.0):
+                grid = (
+                    grid * (1.0 - kw)
+                    + self._kick_rgb[None, None, None, :] * kw
+                )
 
-        sw = np.clip(self._snare_env, 0.0, 1.0)[..., None]
-        if np.any(sw > 0.0):
-            grid = grid * (1.0 - sw) + self._snare_rgb[None, None, None, :] * sw
+        if s_bri > 0.0:
+            sw = np.clip(self._snare_env * s_bri, 0.0, 1.0)[..., None]
+            if np.any(sw > 0.0):
+                grid = (
+                    grid * (1.0 - sw)
+                    + self._snare_rgb[None, None, None, :] * sw
+                )
 
-        hw = np.clip(self._hat_env, 0.0, 1.0)[..., None]
-        if np.any(hw > 0.0):
-            grid = grid * (1.0 - hw) + self._hat_rgb[None, None, None, :] * hw
+        if h_bri > 0.0:
+            hw = np.clip(self._hat_env * h_bri, 0.0, 1.0)[..., None]
+            if np.any(hw > 0.0):
+                grid = (
+                    grid * (1.0 - hw)
+                    + self._hat_rgb[None, None, None, :] * hw
+                )
 
         flat = grid.reshape(-1, 3)
         if len(flat) == self.pixel_count:
