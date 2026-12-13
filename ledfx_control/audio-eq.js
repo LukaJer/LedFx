@@ -13,7 +13,7 @@ const EQ_PRESETS = {
   scoop:    {eq_low:6,   eq_low_mid:2,   eq_mid:-6, eq_high_mid:3,  eq_high:6},
   crisp:    {eq_low:0,   eq_low_mid:-2,  eq_mid:0,  eq_high_mid:5,  eq_high:8}
 };
-let eqState = {eq_enabled:false, eq_low:0, eq_low_mid:0, eq_mid:0, eq_high_mid:0, eq_high:0, input_gain:1.0, autogain:false, autogain_target:0.5, autogain_speed:0.5, min_volume:0.2, pitch_method:'yinfft', onset_method:'hfc', pitch_tolerance:0.8, delay_ms:0, beat_min_freq:20, beat_max_freq:100, beat_threshold:0.5, beat_bass_gate:true, beat_gate_threshold:0.35, beat_gate_delay:5.0, beat_gate_dampen:0.2, beat_gate_target:'beat_and_bass', beat_gate_mode:'hybrid', beat_gate_inhibit_sputter:true, beat_gate_inhibit_sparks:false, beat_lockout_pct:65};
+let eqState = {eq_enabled:false, eq_low:0, eq_low_mid:0, eq_mid:0, eq_high_mid:0, eq_high:0, input_gain:1.0, autogain:false, autogain_target:0.5, autogain_speed:0.5, min_volume:0.2, pitch_method:'yinfft', onset_method:'hfc', pitch_tolerance:0.8, delay_ms:0, fft_size:2048, band_power_mode:'mean', beat_min_freq:20, beat_max_freq:100, beat_threshold:0.5, beat_bass_gate:true, beat_gate_threshold:0.35, beat_gate_delay:5.0, beat_gate_dampen:0.2, beat_gate_target:'beat_and_bass', beat_gate_mode:'hybrid', beat_gate_inhibit_sputter:true, beat_gate_inhibit_sparks:false, beat_lockout_pct:65};
 const DEFAULT_BAND_MAX_FREQS = [250, 1000, 3500, 15000];
 function normalizeBandMaxFreqs(raw){
   if(!Array.isArray(raw) || !raw.length) return [...DEFAULT_BAND_MAX_FREQS];
@@ -120,6 +120,14 @@ function syncEqUI(){
   if($('#peakIsolVal')) $('#peakIsolVal').textContent = `${Math.round(Number(melbanksState.peak_isolation ?? 0.4) * 100)}%`;
   if($('#melCoeffSel')) $('#melCoeffSel').value = melbanksState.coeffs_type || 'matt_mel';
   if($('#melSamplesSel')) $('#melSamplesSel').value = String(melbanksState.samples || 24);
+  const fftSel = $('#audioFftSizeSel');
+  if(fftSel){
+    const fftVal = Number(eqState.fft_size || 2048);
+    const opt4096 = fftSel.querySelector('option[value="4096"]');
+    if(opt4096) opt4096.hidden = (fftVal !== 4096);
+    fftSel.value = String(fftVal);
+  }
+  if($('#bandPowerModeSel')) $('#bandPowerModeSel').value = eqState.band_power_mode || 'mean';
   if($('#audioDelaySlider')) $('#audioDelaySlider').value = eqState.delay_ms ?? 0;
   if($('#audioDelayVal')) $('#audioDelayVal').textContent = `${Math.round(eqState.delay_ms || 0)}ms`;
   scheduleSpectrumDraw();
@@ -242,6 +250,8 @@ async function loadAudioConfig(){
     if(!dirtyEqKeys.has('onset_method') && typeof a.onset_method === 'string') eqState.onset_method = a.onset_method;
     if(!dirtyEqKeys.has('pitch_tolerance') && typeof a.pitch_tolerance === 'number') eqState.pitch_tolerance = a.pitch_tolerance;
     if(!dirtyEqKeys.has('delay_ms') && typeof a.delay_ms === 'number') eqState.delay_ms = a.delay_ms;
+    if(!dirtyEqKeys.has('fft_size') && typeof a.fft_size === 'number') eqState.fft_size = a.fft_size;
+    if(!dirtyEqKeys.has('band_power_mode') && typeof a.band_power_mode === 'string') eqState.band_power_mode = a.band_power_mode;
     if(!dirtyEqKeys.has('beat_min_freq') && typeof a.beat_min_freq === 'number') eqState.beat_min_freq = a.beat_min_freq;
     if(!dirtyEqKeys.has('beat_max_freq') && typeof a.beat_max_freq === 'number') eqState.beat_max_freq = a.beat_max_freq;
     if(!dirtyEqKeys.has('beat_threshold') && typeof a.beat_threshold === 'number') eqState.beat_threshold = a.beat_threshold;
@@ -670,6 +680,24 @@ $('#melSamplesSel')?.addEventListener('change', e => {
   specGeomKey = '';
   syncEqUI();
   scheduleMelbanksSave('samples');
+});
+$('#audioFftSizeSel')?.addEventListener('change', e => {
+  const nextFft = Number(e.target.value) || 2048;
+  eqState.fft_size = nextFft;
+  specPeaks = [];
+  specFreqs = null;
+  specGeomKey = '';
+  syncEqUI();
+  scheduleEqSave('fft_size');
+  toast(`FFT size → ${nextFft} (${nextFft <= 1024 ? 'faster bands, ~17 ms less latency' : 'sharper sub-bass'})`);
+});
+$('#bandPowerModeSel')?.addEventListener('change', e => {
+  const mode = e.target.value || 'mean';
+  eqState.band_power_mode = mode;
+  syncEqUI();
+  scheduleEqSave('band_power_mode');
+  const desc = mode === 'punch' ? '50% RMS + 50% peak' : (mode === 'rms' ? 'balanced RMS' : 'smooth mean');
+  toast(`Band power → ${mode.toUpperCase()} (${desc})`);
 });
 $('#audioDelaySlider')?.addEventListener('input', e => { eqState.delay_ms = Number(e.target.value); syncEqUI(); scheduleEqSave('delay_ms'); });
 

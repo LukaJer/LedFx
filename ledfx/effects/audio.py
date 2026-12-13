@@ -630,6 +630,8 @@ class AudioInputSource:
             self._auto_scale = 1.0
             self._breakdown_hold = False
         self._eq_curve = _build_eq_curve(self._config)
+        if pipeline_changing:
+            self._on_pipeline_config_updated(old_config)
         # Resolve device by name if available (handles index drift across restarts)
         self._resolve_device_from_name()
 
@@ -655,6 +657,9 @@ class AudioInputSource:
 
         # Shared, not copied: AudioConfig is frozen.
         self._ledfx.config.audio = self._config
+
+    def _on_pipeline_config_updated(self, old_config) -> None:
+        """Hook invoked after pipeline-affecting config changes, before reactivation."""
 
     def activate(self):
         # Re-entry guard - must be atomic with _class_lock so concurrent
@@ -1476,6 +1481,69 @@ class AudioAnalysisSource(AudioInputSource):
         self.beat_max_mel_index = max_0
         self.beat_power_min_idx = min_full
         self.beat_power_max_idx = max_full
+        self._rebuild_band_weights()
+
+    def _rebuild_band_weights(self) -> None:
+        """Build fractional per-bar weight matrices for [beat, bass, low_mids, high_mids, high]."""
+        procs = self.melbanks.melbank_processors
+        if not procs:
+            self._band_weights = np.zeros((5, 0), dtype=np.float32)
+            self._band_peak_mask = np.zeros((5, 0), dtype=np.float32)
+            return
+        full_freqs = np.asarray(procs[-1].melbank_frequencies, dtype=np.float64)
+        n = len(full_freqs)
+        if n == 0:
+            self._band_weights = np.zeros((5, 0), dtype=np.float32)
+            self._band_peak_mask = np.zeros((5, 0), dtype=np.float32)
+            return
+
+        # Compute bar frequency spans [edges[i], edges[i+1]] around each center.
+        edges = np.empty(n + 1, dtype=np.float64)
+        if n == 1:
+            edges[0] = max(0.0, full_freqs[0] * 0.5)
+            edges[1] = full_freqs[0] * 1.5
+        else:
+            mids = 0.5 * (full_freqs[:-1] + full_freqs[1:])
+            edges[1:-1] = mids
+            edges[0] = max(0.0, full_freqs[0] - (mids[0] - full_freqs[0]))
+            edges[-1] = full_freqs[-1] + (full_freqs[-1] - mids[-1])
+        bar_widths = np.maximum(edges[1:] - edges[:-1], 1e-6)
+
+        mb_cfg = getattr(self.melbanks, "melbanks_config", None)
+        min_hz = float(getattr(mb_cfg, "min_frequency", 20))
+        c_bass, c_low_mid, c_high_mid, c_high = self._band_cutoff_frequencies()
+        beat_min_hz = float(
+            min(self._config.beat_min_freq, self._config.beat_max_freq - 10)
+        )
+        beat_max_hz = float(max(beat_min_hz + 10.0, self._config.beat_max_freq))
+
+        zone_bounds = (
+            (beat_min_hz, beat_max_hz),
+            (min_hz, float(c_bass)),
+            (float(c_bass), float(c_low_mid)),
+            (float(c_low_mid), float(c_high_mid)),
+            (float(c_high_mid), float(c_high)),
+        )
+
+        weights = np.zeros((5, n), dtype=np.float32)
+        peak_mask = np.zeros((5, n), dtype=np.float32)
+        for row_idx, (lo_hz, hi_hz) in enumerate(zone_bounds):
+            overlap = np.maximum(
+                0.0, np.minimum(edges[1:], hi_hz) - np.maximum(edges[:-1], lo_hz)
+            )
+            frac = overlap / bar_widths
+            total = float(np.sum(frac))
+            if total > 1e-6:
+                weights[row_idx] = (frac / total).astype(np.float32)
+                peak_mask[row_idx] = frac.astype(np.float32)
+            else:
+                # Narrow zone between centers: fall back to nearest bar.
+                nearest = int(np.argmin(np.abs(full_freqs - 0.5 * (lo_hz + hi_hz))))
+                weights[row_idx, nearest] = 1.0
+                peak_mask[row_idx, nearest] = 1.0
+
+        self._band_weights = weights
+        self._band_peak_mask = peak_mask
 
     _ANALYSIS_REBUILD_KEYS: ClassVar[tuple[str, ...]] = (
         "fft_size",
@@ -1486,9 +1554,25 @@ class AudioAnalysisSource(AudioInputSource):
         "pitch_tolerance",
     )
 
+    def _on_pipeline_config_updated(self, old_config) -> None:
+        """Rebuild melbanks and analysis objects while stream is deactivated."""
+        if (
+            old_config is not None
+            and old_config.fft_size != self._config.fft_size
+            and hasattr(self, "melbanks")
+        ):
+            self.melbanks.update_config(
+                self._ledfx.config.melbanks.model_dump()
+            )
+        self.initialise_analysis()
+        self._pipeline_rebuilt = True
+
     def update_config(self, config):
         old_config = getattr(self, "_config", None)
+        self._pipeline_rebuilt = False
         super().update_config(config)
+        if self._pipeline_rebuilt:
+            return
         if old_config is None or any(
             getattr(old_config, k) != getattr(self._config, k)
             for k in self._ANALYSIS_REBUILD_KEYS
@@ -2222,28 +2306,45 @@ class AudioAnalysisSource(AudioInputSource):
             self.freq_power_filter.update(self.freq_power_raw)
             return
         melbank = mels[-1]
-        indexes = self.freq_mel_indexes
-
-        beat_slice = melbank[self.beat_power_min_idx : self.beat_power_max_idx]
-        bass_slice = melbank[0 : indexes[0]]
-        low_mid_slice = melbank[indexes[0] : indexes[1]]
-        high_mid_slice = melbank[indexes[1] : indexes[2]]
-        high_slice = melbank[indexes[2] : indexes[3]]
-        self.freq_power_raw[0] = (
-            np.average(beat_slice) if len(beat_slice) else 0.0
-        )
-        self.freq_power_raw[1] = (
-            np.average(bass_slice) if len(bass_slice) else 0.0
-        )
-        self.freq_power_raw[2] = (
-            np.average(low_mid_slice) if len(low_mid_slice) else 0.0
-        )
-        self.freq_power_raw[3] = (
-            np.average(high_mid_slice) if len(high_mid_slice) else 0.0
-        )
-        self.freq_power_raw[4] = (
-            np.average(high_slice) if len(high_slice) else 0.0
-        )
+        weights = getattr(self, "_band_weights", None)
+        if weights is not None and weights.shape == (5, len(melbank)):
+            mode = str(getattr(self._config, "band_power_mode", "mean"))
+            if mode == "rms":
+                self.freq_power_raw[:] = np.sqrt(
+                    np.maximum(0.0, weights @ (melbank * melbank))
+                )
+            elif mode == "punch":
+                rms = np.sqrt(np.maximum(0.0, weights @ (melbank * melbank)))
+                peak_mask = getattr(self, "_band_peak_mask", None)
+                if peak_mask is not None and peak_mask.shape == weights.shape:
+                    peaks = np.max(melbank[None, :] * peak_mask, axis=1)
+                else:
+                    peaks = rms
+                self.freq_power_raw[:] = 0.5 * rms + 0.5 * peaks
+            else:
+                self.freq_power_raw[:] = weights @ melbank
+        else:
+            indexes = self.freq_mel_indexes
+            beat_slice = melbank[self.beat_power_min_idx : self.beat_power_max_idx]
+            bass_slice = melbank[0 : indexes[0]]
+            low_mid_slice = melbank[indexes[0] : indexes[1]]
+            high_mid_slice = melbank[indexes[1] : indexes[2]]
+            high_slice = melbank[indexes[2] : indexes[3]]
+            self.freq_power_raw[0] = (
+                np.average(beat_slice) if len(beat_slice) else 0.0
+            )
+            self.freq_power_raw[1] = (
+                np.average(bass_slice) if len(bass_slice) else 0.0
+            )
+            self.freq_power_raw[2] = (
+                np.average(low_mid_slice) if len(low_mid_slice) else 0.0
+            )
+            self.freq_power_raw[3] = (
+                np.average(high_mid_slice) if len(high_mid_slice) else 0.0
+            )
+            self.freq_power_raw[4] = (
+                np.average(high_slice) if len(high_slice) else 0.0
+            )
         gated = self.bass_gate_active()
         damp = float(getattr(self._config, "beat_gate_dampen", 0.2))
         target = str(getattr(self._config, "beat_gate_target", "beat_and_bass"))

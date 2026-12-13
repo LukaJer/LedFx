@@ -120,7 +120,7 @@ class AudioInputConfig(LedFxModel):
 
     sample_rate: int = Field(60, json_schema_extra=_RO)
     mic_rate: int = Field(44100, json_schema_extra=_RO)
-    fft_size: int = Field(4096, json_schema_extra=_RO)
+    fft_size: int = Field(4096)
     min_volume: CoercedFloat = Field(0.2, ge=0.0, le=1.0)
     audio_device: AudioDeviceIndex = None
     audio_device_name: str = Field("", json_schema_extra=_RO)
@@ -253,6 +253,10 @@ class AudioAnalysisConfig(LedFxModel):
         ge=0.0,
         le=85.0,
         description="Minimum refractory cooldown after a beat trigger as a percentage of one beat (0 = off)",
+    )
+    band_power_mode: Literal["mean", "rms", "punch"] = Field(
+        "mean",
+        description="How energy across melbank bars in each zone is combined (mean: smooth average, rms: punchy narrow hits, punch: 50/50 RMS + peak)",
     )
 
 

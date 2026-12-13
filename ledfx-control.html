@@ -601,6 +601,22 @@
           <option value="64">64</option>
         </select>
       </div>
+      <div class="audio-ctrl">
+        <span class="ac-lbl">FFT</span>
+        <select id="audioFftSizeSel" title="FFT window size (live switchable — 1024 saves ~17 ms on continuous bands; 2048 gives sharper sub-bass bins)">
+          <option value="1024">1024 (Fast)</option>
+          <option value="2048">2048 (Sharp)</option>
+          <option value="4096" hidden>4096 (Legacy)</option>
+        </select>
+      </div>
+      <div class="audio-ctrl">
+        <span class="ac-lbl">Band</span>
+        <select id="bandPowerModeSel" title="How energy across bars in each frequency zone is combined: Mean (smooth), RMS (punchy narrow hits), Punch (50/50 RMS + peak)">
+          <option value="mean">Mean (Smooth)</option>
+          <option value="rms">RMS (Balanced)</option>
+          <option value="punch">Punch (Peak)</option>
+        </select>
+      </div>
     </div>
     <div class="spec-wrap">
       <canvas id="specCanvas"></canvas>
@@ -880,6 +896,8 @@
         <ul class="ag-list">
           <li><b>Pitch Tol</b> (<code>0.0&ndash;1.0</code>): Confidence threshold for pitch tracking. Higher values accept looser/more reactive pitch matches; lower values require stricter harmonic clarity.</li>
           <li><b>Peak Isol</b> (<code>0.0&ndash;0.99</code>): Spectral peak isolation. Emphasizes dominant frequency peaks over background noise across Bass, Low-Mid, High-Mid, and High bands.</li>
+          <li><b>FFT</b> (<code>1024 / 2048</code>): Live-switchable FFT window size. <code>1024</code> cuts ~17 ms off continuous Bass/Mid/High latency; <code>2048</code> doubles sub-bass frequency resolution.</li>
+          <li><b>Band</b> (<code>Mean / RMS / Punch</code>): How energy across bars in each zone is combined. <code>Mean</code> gives smooth broadband washes; <code>RMS</code> and <code>Punch</code> let narrow hi-hats, claps, and synths pop in wide zones.</li>
           <li><b>Delay</b> (<code>0&ndash;1000 ms</code>): Delays light output to stay in sync with Bluetooth, soundbar, or DSP speaker latency.</li>
         </ul>
       </div>

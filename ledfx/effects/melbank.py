@@ -84,6 +84,7 @@ class Melbank:
         fft_size = int(
             getattr(getattr(audio, "_config", None), "fft_size", FFT_SIZE)
         )
+        self._fft_bins = (fft_size // 2) + 1
         # adjustable power (peak isolation) based on parameter a (0-1)
         # a=0    -> linear response (filter bank value maps to itself)
         # a=0.4  -> roughly equivalent to filter_banks ** 2.0
@@ -336,6 +337,36 @@ class Melbank:
             coeffs = self.filterbank.get_coeffs()
             coeffs /= np.maximum(np.max(coeffs, axis=-1)[:, None], 1e-6)
             self.filterbank.set_coeffs(coeffs)
+        elif self._config.coeffs_type in ("matt_mel", "log_bass"):
+            # Area-normalized triangle bands can under-sample or miss FFT bins
+            # at the low end (especially at fft_size=1024 where bin spacing is
+            # 29.3 Hz), leaving dead gaps or sawtooth gain ripples. Smoothly
+            # interpolate narrow (<2-bin) low-end bands across their two
+            # bracketing FFT bins and equalize row sums to the median band area.
+            coeffs = self.filterbank.get_coeffs().copy()
+            row_sums = coeffs.sum(axis=-1)
+            pos_sums = row_sums[row_sums > 0]
+            if pos_sums.size > 0:
+                target_sum = float(np.median(pos_sums))
+                bin_hz = MIC_RATE / float(fft_size)
+                n_bins = coeffs.shape[-1]
+                for i in range(coeffs.shape[0]):
+                    if np.count_nonzero(coeffs[i] > 0) < 2 and i < len(
+                        self.melbank_frequencies
+                    ):
+                        pos = float(self.melbank_frequencies[i]) / bin_hz
+                        lo = max(1, min(n_bins - 1, int(np.floor(pos))))
+                        hi = max(1, min(n_bins - 1, lo + 1))
+                        frac = max(0.0, min(1.0, pos - lo))
+                        coeffs[i, :] = 0.0
+                        if lo == hi:
+                            coeffs[i, lo] = target_sum
+                        else:
+                            coeffs[i, lo] = target_sum * (1.0 - frac)
+                            coeffs[i, hi] = target_sum * frac
+                    elif row_sums[i] > 0:
+                        coeffs[i, :] *= target_sum / row_sums[i]
+                self.filterbank.set_coeffs(coeffs.astype(np.float32))
 
         # Find the indexes for each of the frequency ranges
         self.lows_index = self.mids_index = self.highs_index = 1
@@ -347,9 +378,19 @@ class Melbank:
             elif self.melbank_frequencies[i] < FREQUENCY_RANGES_SIMPLE[HIGH_RANGE].max:
                 self.highs_index = i + 1
 
-        # Build up some of the common filters
-        self.mel_gain = ExpFilter(alpha_decay=0.01, alpha_rise=0.99)
-        self.mel_smoothing = ExpFilter(alpha_decay=0.7, alpha_rise=0.99)
+        # Build up some of the common filters.
+        # Shorter FFT windows (<= 1024) have less frame-to-frame overlap (~51% vs
+        # ~76% at 2048) and sharper single-frame transient peaks. Soften release
+        # decay (0 ms attack penalty) and tame single-frame mel_gain spikes.
+        fast_fft = fft_size <= 1024
+        self.mel_gain = ExpFilter(
+            alpha_decay=0.01,
+            alpha_rise=0.6 if fast_fft else 0.99,
+        )
+        self.mel_smoothing = ExpFilter(
+            alpha_decay=0.45 if fast_fft else 0.7,
+            alpha_rise=0.99,
+        )
         self.common_filter = ExpFilter(alpha_decay=0.99, alpha_rise=0.01)
         self.diff_filter = ExpFilter(alpha_decay=0.15, alpha_rise=0.99)
 
@@ -359,6 +400,10 @@ class Melbank:
         this function has been modified a bit to make sure all operations
         are applied to filter_banks in place
         """
+
+        # Guard against transient size mismatch during live fft_size switches.
+        if len(frequency_domain.norm) != self._fft_bins:
+            return
 
         # Compute the filterbank from the frequency information.
         filter_banks[:] = self.filterbank(frequency_domain)

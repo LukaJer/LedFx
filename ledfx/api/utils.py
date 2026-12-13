@@ -4,6 +4,7 @@ from ledfx.configuration.paths import _default_wled_settings
 
 PERMITTED_KEYS = {
     "audio": (
+        "fft_size",
         "min_volume",
         "audio_device",
         "delay_ms",
@@ -23,6 +24,7 @@ PERMITTED_KEYS = {
         "beat_gate_inhibit_sparks",
         "active_bpm",
         "beat_lockout_pct",
+        "band_power_mode",
         "eq_enabled",
         "eq_low",
         "eq_low_mid",

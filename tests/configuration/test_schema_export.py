@@ -443,7 +443,7 @@ def test_tempo_method_is_hidden_but_still_stored() -> None:
 # Kinds whose legacy entry carried permitted_keys: what the UI may edit.
 # Exposed, not permitted and scalar => readOnly (shown, not editable).
 READ_ONLY = {
-    "audio": {"sample_rate", "mic_rate", "fft_size", "audio_device_name"},
+    "audio": {"sample_rate", "mic_rate", "audio_device_name"},
     "core": {"instance_id", "debug_asyncio"},
     "melbanks": set[str](),
     "melbank_collection": set[str](),
