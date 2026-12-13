@@ -63,8 +63,8 @@ Every numeric slider is classified in this priority order:
 
 ---
 
-## 3. Verification Checklist
-- [ ] Open Scene Designer on `tube_fluorescent`, `tube_beat_flash`, `tube_monolith_shadow`, `tube_beat_pulse`, and a classic effect (`gradient`, `rain`, `strobe`): verify abstract floats show `0%–100%`, integers show whole numbers, durations show `s`, multipliers show `x`, and signed sliders center at `0%`.
-- [ ] Drag sliders and save a scene — verify backend receives the real float within `[min, max]` and reloading the scene restores the exact percentage.
-- [ ] Move Master Energy slider and inspect Scene Designer — verify no multi-decimal floats leak into readouts.
-- [ ] Check EQ & Spectrum sliders and tooltips — verify `Gate TRH`, `Beat Thresh`, `Min Vol`, `AGC Target/Speed`, `Pitch Tol`, `Peak Isol` display `%` cleanly and still save/load `0..1` floats via `/api/config`.
+## 3. Implementation Status & Verification
+- [x] Implemented `getEffectSliderMeta()`, `rawToSeSliderVal()`, `seSliderValToRaw()`, `formatEffectSliderValue()`, `resolveEffectSliderHints()`, and `updateSeFieldSliderValue()` in `ledfx_control/scenes-virtuals.js`.
+- [x] Added low/high endpoint hints to every Scene Designer slider (helpful directional hints + playful labels for obvious controls like Brightness & Count) and all 4 Palette Lab sliders (`Hue Shift`, `Saturation`, `Brightness`, `Gradient Roll`).
+- [x] Aligned EQ & Spectrum dimensionless `0–1` readouts (`Gate TRH`, `Beat Thresh`, `Min Vol`, `AGC Target/Speed`, `Pitch Tol`, `Peak Isol`) to `%` in `ledfx_control/audio-eq.js` and `ledfx-control.html`.
+- [x] Tightened Master Energy / performance float patching to `toFixed(3)` and synced live palette patches to Scene Designer range sliders in `ledfx_control/performance.js`.

@@ -315,6 +315,12 @@ function drawTubePreview(){
           <div class="lprev-sub" style="display:flex;align-items:center;justify-content:space-between;gap:8px"><span class="lprev-fold ${palCol?'collapsed':''}" data-fold-toggle="pal"><span class="tri">&#9662;</span> Palette</span><span style="display:inline-flex;align-items:center;gap:6px"><button type="button" class="btn" data-shift-pal title="Rotate the active palette's colors by 1 step" style="padding:4px 9px;font-size:11px">&#8635; Shift</button><button type="button" class="tgl ${typeof isApplyBgEnabled==='function'&&isApplyBgEnabled()?'on':''}" data-apply-bg aria-pressed="${typeof isApplyBgEnabled==='function'&&isApplyBgEnabled()?'true':'false'}" title="Apply palette background color to effects" style="padding:4px 9px;font-size:11px">Apply BG</button><button type="button" class="tgl ${typeof isKeepPalette==='function'&&isKeepPalette(id)?'on':''}" data-keep-pal="${escHtml(id)}" aria-pressed="${typeof isKeepPalette==='function'&&isKeepPalette(id)?'true':'false'}" title="Keep the active palette when switching scenes on this layout" style="padding:4px 9px;font-size:11px">Keep Palette</button><button type="button" class="btn full-color-btn" data-full-color style="${deckFullColor[id]?`border-color:${deckFullColor[id]}`:''}" title="Apply a solid pure color to this layout"><span class="fc-dot" style="${deckFullColor[id]?`background:${deckFullColor[id]}`:''}"></span><span>Full Color</span></button></span></div>
           <div data-fold-body="pal" class="${palCol?'lprev-box-collapsed':''}">
           <div class="lprev-pal">${palHtml}</div>
+          <div class="pal-hue-bar" data-pal-hue-bar="${escHtml(id)}" title="Rotate active palette hue (-180° to +180°). Double-click slider or press ↺ to reset. Resets automatically when picking a new palette.">
+            <span class="pal-hue-lbl">Hue Shift</span>
+            <input type="range" class="pal-hue-slider" data-pal-hue-slider min="-180" max="180" step="1" value="${typeof getPaletteHueShift==='function'?getPaletteHueShift(id):0}" style="${typeof buildPaletteHueTrackGradient==='function'&&typeof getZoneBasePaletteForHue==='function'?`background:${buildPaletteHueTrackGradient(getZoneBasePaletteForHue(id))}`:''}">
+            <span class="pal-hue-val ${(typeof getPaletteHueShift==='function'&&getPaletteHueShift(id)!==0)?'is-shifted':''}" data-pal-hue-val>${typeof formatHueDeg==='function'?formatHueDeg(getPaletteHueShift(id)):'0°'}</span>
+            <button type="button" class="btn pal-hue-rst" data-pal-hue-reset title="Reset Hue Shift to 0°" ${(typeof getPaletteHueShift==='function'&&getPaletteHueShift(id)!==0)?'':'disabled'}>&#8634;</button>
+          </div>
           <div class="pal-cyc">
             <button class="tgl ${dc.on?'on':''}" data-cyc-btn>${dc.on?'Cycle ON':'Cycle OFF'}</button>
             <select data-cyc-mode title="Cycler mode">
@@ -464,6 +470,28 @@ function drawTubePreview(){
           e.stopPropagation();
           if(typeof shiftPaletteColors === 'function') shiftPaletteColors(deckId);
         });
+        const hueBar = card.querySelector('[data-pal-hue-bar]');
+        if(hueBar){
+          hueBar.addEventListener('click', e => e.stopPropagation());
+          const hSl = hueBar.querySelector('[data-pal-hue-slider]');
+          const hRst = hueBar.querySelector('[data-pal-hue-reset]');
+          hSl?.addEventListener('input', e => {
+            e.stopPropagation();
+            if(typeof applyLivePaletteHueShift === 'function') applyLivePaletteHueShift(deckId, Number(e.target.value), false);
+          });
+          hSl?.addEventListener('change', e => {
+            e.stopPropagation();
+            if(typeof applyLivePaletteHueShift === 'function') applyLivePaletteHueShift(deckId, Number(e.target.value), true);
+          });
+          hSl?.addEventListener('dblclick', e => {
+            e.stopPropagation();
+            if(typeof applyLivePaletteHueShift === 'function') applyLivePaletteHueShift(deckId, 0, true);
+          });
+          hRst?.addEventListener('click', e => {
+            e.stopPropagation();
+            if(typeof applyLivePaletteHueShift === 'function') applyLivePaletteHueShift(deckId, 0, true);
+          });
+        }
         card.querySelector('[data-full-color]')?.addEventListener('click', e => {
           e.stopPropagation();
           const btn = e.currentTarget;

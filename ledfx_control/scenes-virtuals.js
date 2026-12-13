@@ -768,6 +768,10 @@ const EFFECT_FIELD_LAYOUTS = {
       flash_2_sensitivity: 'Sensitivity',
       flash_2_min_gap: 'Min Gap',
     },
+    hints: {
+      base_pulse: ['Steady', 'Heavy Swell'],
+      decay_curve: ['Linear', 'Snappy Punch'],
+    },
     groups: [
       { title: 'Base Layer', sub: 'resting glow across all tubes', keys: ['base_color', 'base_brightness', 'base_pulse', { key: 'base_pulse_source', cond: 'base_pulse' }] },
       {
@@ -836,6 +840,9 @@ const EFFECT_FIELD_LAYOUTS = {
       accent_attack: 'Attack Time',
       accent_decay: 'Decay',
     },
+    hints: {
+      tide_width: ['Tight', 'Wide'],
+    },
     groups: [
       { title: 'Base Layer', sub: 'uniform resting glow', keys: ['base_color', 'base_brightness'] },
       { title: 'Primary Swell', sub: 'ring tide, horizon & pendulum', keys: ['tide_mode', 'tide_color', 'tide_brightness', 'tide_width', 'speed', 'tube_spread', 'audio_band', 'reactivity'] },
@@ -881,6 +888,10 @@ const EFFECT_FIELD_LAYOUTS = {
       bloom_attack: 'Warm-up Time',
       bloom_decay: 'Cool-down',
       bloom_sensitivity: 'Sensitivity',
+    },
+    hints: {
+      base_pulse: ['Steady', 'Heavy Swell'],
+      ripple_width: ['Thin', 'Wide'],
     },
     groups: [
       { title: 'Base Layer', sub: 'resting glow & subtle breathing', keys: ['base_color', 'base_brightness', 'base_pulse', { key: 'base_pulse_source', cond: 'base_pulse' }] },
@@ -933,6 +944,11 @@ const EFFECT_FIELD_LAYOUTS = {
       shimmer_element: 'Element',
       shimmer_band: 'Trigger Band',
       shimmer_decay: 'Decay',
+    },
+    hints: {
+      halo_softness: ['Hard Edge', 'Soft Wrap'],
+      shadow_floor: ['Black', 'Lifted'],
+      curtain_amount: ['Subtle', 'Deep'],
     },
     groups: [
       { title: 'Halo & Orbit (4 Bars)', sub: '3D light & shadow wrap around each tube', keys: ['halo_mode', 'base_color', 'halo_mid_color', 'halo_color', 'shadow_floor', 'halo_brightness', 'halo_softness', 'speed', 'tube_spread', 'halo_band', 'reactivity'] },
@@ -999,6 +1015,14 @@ const EFFECT_FIELD_LAYOUTS = {
       element_2_min_gap: 'Min Gap (s)',
       element_2_count: 'Count',
     },
+    hints: {
+      dying_ballast: ['Steady', 'Heavy Flicker'],
+      hum_depth: ['Still', 'Deep Hum'],
+      flicker_rate: ['Slow', 'Rapid'],
+      double_strike_chance: ['Never', 'Always'],
+      sag_amount: ['None', 'Heavy'],
+      sag_recovery: ['Snap', 'Slow'],
+    },
     groups: [
       {
         title: 'Ballast, Cathodes & Neon Wave',
@@ -1050,6 +1074,12 @@ const EFFECT_FIELD_LAYOUTS = {
       spark_color: 'Spark Color',
       spark_brightness: 'Spark Bri',
     },
+    hints: {
+      core_width: ['Narrow', 'Full Tube'],
+      bloom_spread: ['Tight', 'Wide'],
+      beat_punch: ['None', 'Strong Flare'],
+      hum_depth: ['Still', 'Deep Hum'],
+    },
     groups: [
       { title: 'Vacuum Filament & Bloom', sub: 'warm-up center glow that expands on sustain', keys: ['ember_color', 'ember_brightness', 'filament_color', 'bloom_color', 'filament_brightness', 'core_width', 'bloom_spread'] },
       { title: 'Thermal Envelope', sub: 'audio drive, warm-up/cool-down curves, and beat flare', keys: ['drive_band', 'sensitivity', 'warmup_speed', 'cooldown_speed', 'beat_punch', 'hum_depth'] },
@@ -1071,6 +1101,10 @@ const EFFECT_FIELD_LAYOUTS = {
       release_speed: 'Release Speed',
       grit_shimmer: 'Grit Color Mix',
       spread_mode: 'Spread Mode',
+    },
+    hints: {
+      twist_depth: ['Flat', 'Full Twist'],
+      grit_shimmer: ['Sub Only', 'Full Grit'],
     },
     groups: [
       { title: 'Sub & Reese Core', sub: 'low-end core expansion and mid-bass grit crest', keys: ['base_color', 'base_brightness', 'sub_color', 'reese_color', 'swell_brightness', 'spread_mode'] },
@@ -1139,6 +1173,14 @@ const EFFECT_FIELD_LAYOUTS = {
       spark_2_placement: 'Placement',
       spark_2_decay: 'Spark 2 Decay',
       spark_2_sensitivity: 'Sensitivity',
+    },
+    hints: {
+      base_pulse: ['Steady', 'Heavy Swell'],
+      hum_depth: ['Still', 'Deep Hum'],
+      shadow_depth: ['Subtle', 'Full Black'],
+      shadow_width: ['Thin Cut', 'Wide Void'],
+      accent_amount: ['Sparse', 'Dense'],
+      spark_2_amount: ['Sparse', 'Dense'],
     },
     groups: [
       {
@@ -1294,7 +1336,269 @@ if(!window._seDdGlobalBound){
   });
 }
 
-function renderSingleEffectField(vid, k, def, val, labelText, condKey, isDim){
+const SE_DEFAULT_HINTS = {
+  // Brightness / intensity (cheeky!)
+  brightness: ['Stealth Mode', 'MY EYEEES'],
+  base_brightness: ['Cave', 'Mood Lamp'],
+  ember_brightness: ['Cave', 'Mood Lamp'],
+  background_brightness: ['Cave', 'Mood Lamp'],
+  flash_brightness: ['Polite Blink', 'MY EYEEES'],
+  flash_2_brightness: ['Polite Blink', 'MY EYEEES'],
+  element_2_brightness: ['Polite Blink', 'MY EYEEES'],
+  spark_brightness: ['Dust', 'Welding Arc'],
+  spark_2_brightness: ['Dust', 'Welding Arc'],
+  filament_brightness: ['Whisper', 'Sun Core'],
+  halo_brightness: ['Whisper', 'Blinding'],
+  tide_brightness: ['Whisper', 'Blinding'],
+  ripple_brightness: ['Whisper', 'Blinding'],
+  bloom_brightness: ['Whisper', 'Blinding'],
+  accent_brightness: ['Whisper', 'Blinding'],
+  shimmer_brightness: ['Whisper', 'Blinding'],
+  swell_brightness: ['Whisper', 'Blinding'],
+  idle_glow: ['Pitch Black', 'Cozy Hum'],
+  cathode_glow: ['Cold Ends', 'Hot Filaments'],
+  // Counts (cheeky!)
+  flash_count: ['Just One', 'All of Them'],
+  flash_2_count: ['Just One', 'All of Them'],
+  element_2_count: ['Just One', 'All of Them'],
+  bloom_count: ['Just One', 'All of Them'],
+  wave_count: ['Solo Wave', 'Tsunami'],
+  // Useful directional hints
+  speed: ['Slow', 'Fast'],
+  wave_speed: ['Slow', 'Fast'],
+  hum_speed: ['Slow', 'Fast'],
+  twist_speed: ['Slow', 'Fast'],
+  element_2_speed: ['Slow', 'Fast'],
+  decay: ['Snappy', 'Long Tail'],
+  base_decay: ['Snappy', 'Long Tail'],
+  flash_2_decay: ['Snappy', 'Long Tail'],
+  element_2_decay: ['Snappy', 'Long Tail'],
+  accent_decay: ['Snappy', 'Long Tail'],
+  bloom_decay: ['Snappy', 'Long Tail'],
+  shimmer_decay: ['Snappy', 'Long Tail'],
+  kick_decay: ['Snappy', 'Long Tail'],
+  snare_decay: ['Snappy', 'Long Tail'],
+  hat_decay: ['Snappy', 'Long Tail'],
+  shadow_decay: ['Snappy', 'Long Tail'],
+  spark_decay: ['Snappy', 'Long Tail'],
+  spark_2_decay: ['Snappy', 'Long Tail'],
+  decay_curve: ['Linear', 'Snappy Punch'],
+  sensitivity: ['Calm', 'Reactive'],
+  flash_2_sensitivity: ['Calm', 'Reactive'],
+  element_2_sensitivity: ['Calm', 'Reactive'],
+  accent_sensitivity: ['Calm', 'Reactive'],
+  bloom_sensitivity: ['Calm', 'Reactive'],
+  bass_sensitivity: ['Calm', 'Reactive'],
+  high_sensitivity: ['Calm', 'Reactive'],
+  spark_2_sensitivity: ['Calm', 'Reactive'],
+  reactivity: ['Subtle', 'Strong'],
+  blur: ['Crispy', 'Vaseline Lens'],
+  threshold: ['Sensitive', 'Strict'],
+  smoothing: ['Instant', 'Smooth'],
+  tube_spread: ['In Sync', 'Staggered'],
+  attack_hold: ['Instant', 'Long Hold'],
+  beat_skip: ['Every Beat', 'Slower'],
+  energy_count_scale: ['Fixed Count', 'Full Energy Swing'],
+  base_pulse: ['Steady', 'Heavy Swell'],
+  wave_amount: ['Flat', 'Full Wave'],
+  sparkle_rate: ['Rare', 'Glitter Storm'],
+  min_beat_gap: ['Rapid', 'Spaced'],
+  min_gap: ['Rapid', 'Spaced'],
+  flash_2_min_gap: ['Rapid', 'Spaced'],
+  element_2_min_gap: ['Rapid', 'Spaced'],
+  ripple_min_gap: ['Rapid', 'Spaced'],
+  min_kick_gap: ['Rapid', 'Spaced'],
+  min_snare_gap: ['Rapid', 'Spaced'],
+  hat_min_gap: ['Rapid', 'Spaced'],
+  warmup_speed: ['Instant', 'Slow Rise'],
+  bloom_attack: ['Instant', 'Slow Rise'],
+  accent_attack: ['Instant', 'Slow Rise'],
+  sparkle_attack: ['Instant', 'Slow Rise'],
+  cooldown_speed: ['Fast', 'Slow'],
+  release_speed: ['Fast', 'Slow'],
+};
+
+function resolveEffectSliderHints(k, mode, explicitHints){
+  if(Array.isArray(explicitHints) && explicitHints.length === 2) return explicitHints;
+  if(SE_DEFAULT_HINTS[k]) return SE_DEFAULT_HINTS[k];
+  if(k === 'gradient_roll') return mode === 'signed-pct' ? ['Reverse', 'Forward'] : ['Static', 'Fast Roll'];
+  if(/brightness|_bri$/.test(k)) return ['Pitch Dark', 'MY EYEEES'];
+  if(/count|bars|rings|balls|drops|stars|bands|segments|pixels|^num_/.test(k)) return ['Lonely', 'Chaos'];
+  if(/decay|fade|tail|release/.test(k)) return ['Snappy', 'Long Tail'];
+  if(/speed|rate|vel|freq/.test(k)) return ['Glacial', 'Warp Speed'];
+  if(/sens|react|punch|gain|mult/.test(k)) return ['Zen', 'Twitchy'];
+  if(/width|size|thick|radius|spread/.test(k)) return ['Tiny', 'Chonky'];
+  if(/gap|delay|hold|period|time|duration|attack/.test(k)) return ['Instant', 'Eventually'];
+  if(/blur|smooth|soft/.test(k)) return ['Crispy', 'Vaseline Lens'];
+  if(/amount|depth|intensity|mix|opacity|level|glow|chance|prob/.test(k)) return ['Barely There', 'Full Send'];
+  if(/scale/.test(k)) return ['Fixed', 'Max Swing'];
+  if(/thresh|gate|floor|^min_/.test(k)) return ['Anything Goes', 'Strict'];
+  if(mode === 'signed-pct') return ['Full Reverse', 'Full Forward'];
+  return ['Chill', 'Full Send'];
+}
+
+function roundSliderRaw(v, span){
+  const dec = span < 0.5 ? 4 : (span < 10 ? 3 : 2);
+  return Number(Number(v).toFixed(dec));
+}
+
+function getEffectSliderMeta(key, def, val, labelText, explicitHints){
+  const k = String(key || '').toLowerCase();
+  const desc = String(def?.description || '').toLowerCase();
+  const lbl = String(labelText || '').toLowerCase();
+  const min = typeof def?.minimum === 'number' ? def.minimum : 0;
+  const rawMax = typeof def?.maximum === 'number' ? def.maximum : (typeof val === 'number' && val > 1 ? Math.max(10, val * 2) : 1);
+  const max = rawMax > min ? rawMax : min + 1;
+  const span = max - min;
+
+  let mode = 'pct';
+  let step = 1;
+  let sliderMin = 0;
+  let sliderMax = 100;
+
+  if(def?.type === 'integer'){
+    mode = 'int';
+    sliderMin = Math.round(min);
+    sliderMax = Math.round(max);
+    step = 1;
+  }else if(/(^|_)(hz)$|flicker_rate/.test(k) || /\(hz\)|\bhz\b/.test(lbl) || /\bhz\b/.test(desc)){
+    mode = 'unit-hz';
+    sliderMin = min;
+    sliderMax = max;
+    step = span <= 5 ? 0.1 : (span <= 30 ? 0.5 : 1);
+  }else if(/_db$/.test(k) || /\(db\)|\bdecibels?\b/.test(desc)){
+    mode = 'unit-db';
+    sliderMin = min;
+    sliderMax = max;
+    step = 0.5;
+  }else if(/(angle|deg|rotation)/.test(k) || /\bdegrees?\b|\(°\)/.test(desc)){
+    mode = 'unit-deg';
+    sliderMin = min;
+    sliderMax = max;
+    step = span >= 90 ? 1 : 0.5;
+  }else if(/bpm/.test(k)){
+    mode = 'unit-bpm';
+    sliderMin = min;
+    sliderMax = max;
+    step = 1;
+  }else if(
+    /(^|_)(gap|hold|delay|duration|time|period|attack|min_gap|min_beat_gap|min_kick_gap|min_snare_gap|hat_min_gap|ripple_min_gap|flash_2_min_gap|element_2_min_gap|attack_hold|fade_time|hold_time|step_period|scroll_time|pulse_period|bloom_attack|accent_attack|sparkle_attack)$/.test(k)
+    || (/\(s\)|\bseconds?\b/.test(lbl + ' ' + desc) && !/per second|\/s\b|\bhz\b/.test(desc))
+  ){
+    mode = 'unit-s';
+    sliderMin = min;
+    sliderMax = max;
+    step = span <= 0.5 ? 0.01 : (span <= 2 ? 0.05 : (span <= 10 ? 0.1 : 0.5));
+  }else if(/(multiplier|gain|_mult$|_scale$)/.test(k) && !/(color|count|brightness)/.test(k)){
+    mode = 'mult';
+    sliderMin = min;
+    sliderMax = max;
+    step = span <= 2 ? 0.05 : 0.1;
+  }else if(min < 0 && max > 0){
+    mode = 'signed-pct';
+    sliderMin = -100;
+    sliderMax = 100;
+    step = 1;
+  }else{
+    mode = 'pct';
+    sliderMin = 0;
+    sliderMax = 100;
+    step = 1;
+  }
+
+  const hints = resolveEffectSliderHints(k, mode, explicitHints);
+  return { mode, min, max, span, sliderMin, sliderMax, step, hints };
+}
+
+function rawToSeSliderVal(rawVal, meta){
+  const v = Number.isFinite(Number(rawVal)) ? Number(rawVal) : meta.min;
+  const clamped = Math.max(meta.min, Math.min(meta.max, v));
+  if(meta.mode === 'int') return Math.round(clamped);
+  if(meta.mode === 'pct'){
+    return Math.round(((clamped - meta.min) / meta.span) * 100);
+  }
+  if(meta.mode === 'signed-pct'){
+    if(clamped >= 0) return meta.max > 0 ? Math.round((clamped / meta.max) * 100) : 0;
+    return meta.min < 0 ? -Math.round((clamped / meta.min) * 100) : 0;
+  }
+  return roundSliderRaw(clamped, meta.span);
+}
+
+function seSliderValToRaw(sliderVal, meta){
+  const sv = Number(sliderVal);
+  if(!Number.isFinite(sv)) return meta.min;
+  if(meta.mode === 'int') return Math.round(Math.max(meta.min, Math.min(meta.max, sv)));
+  if(meta.mode === 'pct'){
+    const raw = meta.min + (sv / 100) * meta.span;
+    return roundSliderRaw(Math.max(meta.min, Math.min(meta.max, raw)), meta.span);
+  }
+  if(meta.mode === 'signed-pct'){
+    const raw = sv >= 0 ? (sv / 100) * meta.max : (-sv / 100) * meta.min;
+    return roundSliderRaw(Math.max(meta.min, Math.min(meta.max, raw)), meta.span);
+  }
+  return roundSliderRaw(Math.max(meta.min, Math.min(meta.max, sv)), meta.span);
+}
+
+function formatEffectSliderValue(rawVal, meta){
+  const v = Number.isFinite(Number(rawVal)) ? Number(rawVal) : meta.min;
+  const clamped = Math.max(meta.min, Math.min(meta.max, v));
+  switch(meta.mode){
+    case 'int':
+      return String(Math.round(clamped));
+    case 'pct':
+      return `${Math.round(((clamped - meta.min) / meta.span) * 100)}%`;
+    case 'signed-pct': {
+      const p = rawToSeSliderVal(clamped, meta);
+      return p > 0 ? `+${p}%` : `${p}%`;
+    }
+    case 'unit-s':
+      return meta.span < 0.5 ? `${Number(clamped.toFixed(2))}s` : `${clamped.toFixed(1)}s`;
+    case 'unit-hz':
+      return `${Number(clamped.toFixed(meta.span <= 5 ? 1 : 0))} Hz`;
+    case 'unit-db':
+      return `${clamped > 0 ? '+' : ''}${Number(clamped.toFixed(1))} dB`;
+    case 'unit-deg':
+      return `${Math.round(clamped)}°`;
+    case 'unit-bpm':
+      return `${Math.round(clamped)} BPM`;
+    case 'mult':
+      return `${clamped.toFixed(1)}x`;
+    default:
+      return String(roundSliderRaw(clamped, meta.span));
+  }
+}
+
+function formatEffectSliderRawTip(rawVal, meta){
+  if(meta.mode !== 'pct' && meta.mode !== 'signed-pct') return '';
+  const v = Number.isFinite(Number(rawVal)) ? Number(rawVal) : meta.min;
+  const r = Number(v.toFixed(4));
+  const lo = Number(meta.min.toFixed(4));
+  const hi = Number(meta.max.toFixed(4));
+  return `Raw: ${r} (${lo}–${hi})`;
+}
+
+function getSliderMetaFromInput(inp){
+  const mode = inp.dataset.seMode || (inp.dataset.num === 'int' ? 'int' : 'pct');
+  const min = Number(inp.dataset.seMin ?? inp.min ?? 0);
+  const max = Number(inp.dataset.seMax ?? inp.max ?? 1);
+  const span = max > min ? (max - min) : 1;
+  return { mode, min, max, span };
+}
+
+function updateSeFieldSliderValue(field, rawVal){
+  const inp = field?.querySelector('input[type="range"][data-se-input]');
+  if(!inp) return;
+  const meta = getSliderMetaFromInput(inp);
+  inp.value = String(rawToSeSliderVal(rawVal, meta));
+  const valEl = field.querySelector('[data-se-val]');
+  if(valEl){
+    valEl.textContent = formatEffectSliderValue(rawVal, meta);
+    const rawTip = formatEffectSliderRawTip(rawVal, meta);
+    if(rawTip) valEl.title = rawTip;
+  }
+}
+
+function renderSingleEffectField(vid, k, def, val, labelText, condKey, isDim, explicitHints){
   const dispLbl = labelText || k.replace(/_/g, ' ');
   const tipAttr = def.description ? ` title="${escHtml(def.description)}"` : '';
   const condAttr = condKey ? ` data-se-cond="${escHtml(condKey)}"` : '';
@@ -1355,13 +1659,19 @@ function renderSingleEffectField(vid, k, def, val, labelText, condKey, isDim){
     </div>`;
   }
   if(def.type === 'number' || def.type === 'integer' || typeof val === 'number'){
-    const min = def.minimum ?? 0;
-    const max = def.maximum ?? (typeof val === 'number' && val > 1 ? Math.max(10, val * 2) : 1);
-    const step = def.type === 'integer' ? 1 : Number(((max - min) / 100 || 0.01).toPrecision(2));
-    const numVal = Number(val ?? min);
+    const meta = getEffectSliderMeta(k, def, val, dispLbl, explicitHints);
+    const numVal = Number.isFinite(Number(val)) ? Number(val) : meta.min;
+    const sliderVal = rawToSeSliderVal(numVal, meta);
+    const dispVal = formatEffectSliderValue(numVal, meta);
+    const rawTip = formatEffectSliderRawTip(numVal, meta);
+    const rawTipAttr = rawTip ? ` title="${escHtml(rawTip)}"` : '';
+    const hintsHtml = meta.hints
+      ? `<div class="se-slider-hints"><span>${escHtml(meta.hints[0])}</span><span>${escHtml(meta.hints[1])}</span></div>`
+      : '';
     return `<div class="se-field${dimCls}" data-vid="${escHtml(vid)}" data-key="${escHtml(k)}"${condAttr}>
-      <label${tipAttr}><span>${escHtml(dispLbl)}</span><span data-se-val>${escHtml(numVal)}</span></label>
-      <input type="range" data-se-input data-num="${def.type==='integer'?'int':'float'}" min="${min}" max="${max}" step="${step}" value="${numVal}" />
+      <label${tipAttr}><span>${escHtml(dispLbl)}</span><span data-se-val${rawTipAttr}>${escHtml(dispVal)}</span></label>
+      <input type="range" data-se-input data-num="${meta.mode==='int'?'int':'float'}" data-se-mode="${escHtml(meta.mode)}" data-se-min="${meta.min}" data-se-max="${meta.max}" min="${meta.sliderMin}" max="${meta.sliderMax}" step="${meta.step}" value="${sliderVal}" />
+      ${hintsHtml}
     </div>`;
   }
   const isColor = !isGrad && (def.type === 'color' || def.format === 'color' || (typeof val === 'string' && (k.includes('color') || /^#[0-9a-f]{6}$/i.test(val))));
@@ -1400,6 +1710,7 @@ function buildEffectFieldsHtml(vid, type, mergedCfg){
   const activeSet = new Set(activeKeys);
   const used = new Set();
   const labels = layout.labels || {};
+  const hintsMap = layout.hints || {};
   const parts = [];
 
   for(const grp of layout.groups || []){
@@ -1410,7 +1721,7 @@ function buildEffectFieldsHtml(vid, type, mergedCfg){
       if(!activeSet.has(k)) continue;
       used.add(k);
       const isDim = !!(condKey && !mergedCfg[condKey]);
-      grpHtml.push(renderSingleEffectField(vid, k, schemaProps[k] || {}, mergedCfg[k], labels[k], condKey, isDim));
+      grpHtml.push(renderSingleEffectField(vid, k, schemaProps[k] || {}, mergedCfg[k], labels[k], condKey, isDim, hintsMap[k]));
     }
     if(grpHtml.length){
       parts.push(`<div class="se-group-head"><span>${escHtml(grp.title)}</span>${grp.sub ? `<span class="se-group-sub">— ${escHtml(grp.sub)}</span>` : ''}</div>`);
@@ -1420,7 +1731,7 @@ function buildEffectFieldsHtml(vid, type, mergedCfg){
 
   const extraHtml = activeKeys
     .filter(k => !used.has(k))
-    .map(k => renderSingleEffectField(vid, k, schemaProps[k] || {}, mergedCfg[k], labels[k]));
+    .map(k => renderSingleEffectField(vid, k, schemaProps[k] || {}, mergedCfg[k], labels[k], '', false, hintsMap[k]));
   if(extraHtml.length){
     parts.push(`<div class="se-group-head"><span>Other</span></div>`);
     parts.push(...extraHtml);
@@ -1649,18 +1960,23 @@ function wireEffectFields(container, draftMap, livePush){
     }
     if(!inp) return;
     if(inp.type === 'range'){
+      const readRawVal = () => seSliderValToRaw(inp.value, getSliderMetaFromInput(inp));
       inp.addEventListener('input', () => {
-        const v = inp.dataset.num === 'int' ? parseInt(inp.value, 10) : Number(inp.value);
+        const meta = getSliderMetaFromInput(inp);
+        const v = seSliderValToRaw(inp.value, meta);
         const valEl = field.querySelector('[data-se-val]');
-        if(valEl) valEl.textContent = v;
+        if(valEl){
+          valEl.textContent = formatEffectSliderValue(v, meta);
+          const rawTip = formatEffectSliderRawTip(v, meta);
+          if(rawTip) valEl.title = rawTip;
+        }
         container.querySelectorAll(`.se-field[data-vid="${CSS.escape(vid)}"][data-se-cond="${CSS.escape(key)}"]`).forEach(dep => {
           dep.classList.toggle('se-field-dim', !(v > 0));
         });
         pushUpdate(v, false);
       });
       inp.addEventListener('change', () => {
-        const v = inp.dataset.num === 'int' ? parseInt(inp.value, 10) : Number(inp.value);
-        pushUpdate(v, true);
+        pushUpdate(readRawVal(), true);
       });
     }else if(inp.type === 'color' || field.querySelector('[data-se-color-btn]')){
       const colBtn = field.querySelector('[data-se-color-btn]');

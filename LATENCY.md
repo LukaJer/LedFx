@@ -2,15 +2,16 @@
 
 End-to-end latency audit of the LedFx audio → analysis → render → WLED/DDP pipeline based on `config/config.json`, `ledfx/effects/audio.py`, `ledfx/effects/melbank.py`, and `ledfx/virtuals.py`.
 
-## Current Pipeline Breakdown (~80–130 ms total)
+## Updated Pipeline Breakdown (After Optimizations)
 
-| Stage | Current Config / Implementation | Estimated Latency | Notes |
-|---|---|---:|---|
-| **1. Audio capture & OS buffer** | `ALSA: default` @ `sample_rate: 60` (`blocksize = 44100 / 60 = 735` samples) | **~20–35 ms** | `16.7 ms` per capture block + PipeWire/PulseAudio default quantum (~1024 samples = 23 ms) when routing through `ALSA: default`. |
-| **2. FFT window (largest contributor)** | `fft_size: 4096` @ internal `MIC_RATE = 30000 Hz` (`aubio.pvoc`) | **~68 ms** | A 4096-sample Hann window at `30 kHz` spans `136.5 ms`; a transient peaks at the window center (`~68.3 ms` group delay). |
-| **3. Band/melbank smoothing** | `mel_smoothing` (`alpha_rise=0.99`), `freq_power_filter` (`alpha_rise=0.97`), `delay_ms: 0` | **~0–5 ms** | Attack smoothing is already near-instant; not a bottleneck. |
-| **4. Unsynced virtual render loop** | `Virtual.thread_function()` sleeps `1/62s` (`16.1 ms`) independently of audio callbacks | **~8–25 ms** | Average ~half audio hop + half render frame; worst-case ~33 ms when audio arrives right after a render tick. |
-| **5. Network + WLED + LED wire time** | `sync_mode: "DDP"`, Wi-Fi, 36-LED SK6812/WS2812B tubes | **~5–25 ms** | DDP UDP is minimal overhead and 36 LEDs take only `~1.2 ms` on the wire, but ESP32 Wi-Fi modem sleep can add `10–30 ms` jitter spikes. |
+| Stage | Current Config / Implementation | Before | Now (Kick / Beat) | Now (FFT Bands) | Notes |
+|---|---|---:|---:|---:|---|
+| **1. Audio capture & OS buffer** | `ALSA: default` @ `sample_rate: 60` (`blocksize ≈ 735` samples) | ~20–35 ms | **~20–35 ms** | **~20–35 ms** | `16.7 ms` capture block + PipeWire default quantum. Biggest remaining bottleneck. |
+| **2. Audio analysis** | IIR HPF→LPF kick detector on raw PCM + `fft_size: 2048` @ `30 kHz` | ~68 ms | **~5–8 ms** | **~34 ms** | Kicks bypass the Hann FFT window completely; melbanks halved from `4096 → 2048`. |
+| **3. Smoothing** | `mel_smoothing` (`alpha_rise=0.99`), `freq_power_filter` (`0.97`), `delay_ms: 0` | ~0–5 ms | **~0–2 ms** | **~0–3 ms** | Near-instant attack. |
+| **4. Virtual render loop** | `wait_for_audio_hop()` phase-locked wakeup in `Virtual.thread_function()` | ~8–25 ms | **~1–4 ms** | **~1–4 ms** | Renders immediately behind each audio hop (eliminates ~33 ms worst-case frame miss). |
+| **5. Network + WLED + wire** | `DDP` UDP, Wi-Fi sleep disabled, 36-LED tubes (`~1.2 ms` wire) | ~5–25 ms | **~3–10 ms** | **~3–10 ms** | No ESP32 modem-sleep jitter spikes. |
+| **Total End-to-End** | | **~80–130 ms** | **~30–55 ms** *(typ. ~38–45 ms)* | **~58–85 ms** *(typ. ~65–72 ms)* | **~55–65% faster on kicks**; **~40–45 ms faster** on continuous bands. |
 
 ---
 

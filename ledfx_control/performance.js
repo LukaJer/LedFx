@@ -207,6 +207,7 @@ function syncPaletteDisplay(){
       sw.classList.toggle('cur', !!deckGroup && sw.dataset.pgroup === deckGroup);
     });
   });
+  if(typeof syncPaletteHueUI === 'function') syncPaletteHueUI();
 }
 
 const palOtherOpenByZone = {};
@@ -603,12 +604,164 @@ function buildColorPatch(effType, effConfig, colors, opts){
 }
 
 const paletteApplyTokens = {};
+const paletteHueShiftByZone = {};
+const paletteHueBaseByZone = {};
+const paletteHueTimers = {};
+
+function getPaletteHueShift(zoneKey){
+  return Number(paletteHueShiftByZone[zoneKey || ''] || 0);
+}
+
+function shiftHexHue(hex, deg){
+  if(!deg || typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex.trim())) return hex;
+  const [h, s, l] = hexToHsl(hex.trim());
+  if(s < 0.02) return hex.trim().toLowerCase();
+  return hslToHex(h + deg, s, l);
+}
+
+function shiftPaletteByHue(pal, deg){
+  if(!pal || !deg) return pal;
+  const shiftStr = s => typeof s === 'string' ? s.replace(/#[0-9a-f]{6}/gi, m => shiftHexHue(m, deg)) : s;
+  const out = { ...pal };
+  for(const k of ['bg', 'low', 'low_mid', 'high_mid', 'high']){
+    if(typeof pal[k] === 'string') out[k] = shiftHexHue(pal[k], deg);
+  }
+  if(Array.isArray(pal.colors)){
+    out.colors = pal.colors.map(c => shiftHexHue(c, deg));
+  }
+  if(pal.alt && typeof pal.alt === 'object'){
+    const altOut = {};
+    for(const [ak, av] of Object.entries(pal.alt)){
+      altOut[ak] = shiftHexHue(av, deg);
+    }
+    out.alt = altOut;
+  }
+  if(typeof pal.grad === 'string') out.grad = shiftStr(pal.grad);
+  return out;
+}
+
+function formatHueDeg(deg){
+  const n = Math.round(Number(deg) || 0);
+  return n > 0 ? `+${n}°` : `${n}°`;
+}
+
+function getZoneBasePaletteForHue(z){
+  const dc = z ? getDeckCycle(z) : null;
+  if(paletteHueBaseByZone[z]) return paletteHueBaseByZone[z];
+  if(dc && dc.pal) return dc.pal;
+  if(!z && curPalette) return curPalette;
+  if(typeof extractLivePaletteForZone === 'function'){
+    const live = extractLivePaletteForZone(z);
+    if(live) return live;
+  }
+  return curPalette || PALETTES[0] || null;
+}
+
+function buildPaletteHueTrackGradient(pal){
+  const candidates = [];
+  if(pal){
+    for(const k of ['low_mid', 'low', 'high_mid', 'high', 'bg']){
+      if(typeof pal[k] === 'string' && /^#[0-9a-f]{6}$/i.test(pal[k].trim())) candidates.push(pal[k].trim());
+    }
+    if(Array.isArray(pal.colors)){
+      for(const c of pal.colors){
+        if(typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c.trim())) candidates.push(c.trim());
+      }
+    }
+  }
+  let anchor = null;
+  let bestSat = 0;
+  for(const hex of candidates){
+    const [h, s, l] = hexToHsl(hex);
+    if(s >= 0.12){ anchor = [h, s, l]; break; }
+    if(s > bestSat){ bestSat = s; anchor = [h, s, l]; }
+  }
+  if(!anchor || anchor[1] < 0.02){
+    return 'linear-gradient(90deg, #4b515e, #8d95a6, #4b515e)';
+  }
+  const h0 = anchor[0];
+  const sPct = Math.round(Math.max(45, Math.min(80, anchor[1] * 100)));
+  const lPct = Math.round(Math.max(42, Math.min(56, anchor[2] * 100)));
+  const stops = [-180, -120, -60, 0, 60, 120, 180].map(off => {
+    const hh = ((h0 + off) % 360 + 360) % 360;
+    return `hsl(${Math.round(hh)}, ${sPct}%, ${lPct}%)`;
+  });
+  return `linear-gradient(90deg, ${stops.join(', ')})`;
+}
+
+function syncPaletteHueUI(){
+  const mainZone = activeDeckId || '';
+  const mainDeg = getPaletteHueShift(mainZone);
+  const mainSl = $('#palHueSlider');
+  const mainVal = $('#palHueVal');
+  const mainRst = $('#palHueReset');
+  if(mainSl){
+    if(Number(mainSl.value) !== mainDeg) mainSl.value = String(mainDeg);
+    mainSl.style.background = buildPaletteHueTrackGradient(getZoneBasePaletteForHue(mainZone));
+  }
+  if(mainVal){
+    mainVal.textContent = formatHueDeg(mainDeg);
+    mainVal.classList.toggle('is-shifted', mainDeg !== 0);
+  }
+  if(mainRst) mainRst.disabled = mainDeg === 0;
+  document.querySelectorAll('[data-pal-hue-bar]').forEach(bar => {
+    const z = bar.dataset.palHueBar || '';
+    const d = getPaletteHueShift(z);
+    const sl = bar.querySelector('[data-pal-hue-slider]');
+    const val = bar.querySelector('[data-pal-hue-val]');
+    const rst = bar.querySelector('[data-pal-hue-reset]');
+    if(sl){
+      if(Number(sl.value) !== d) sl.value = String(d);
+      sl.style.background = buildPaletteHueTrackGradient(getZoneBasePaletteForHue(z));
+    }
+    if(val){
+      val.textContent = formatHueDeg(d);
+      val.classList.toggle('is-shifted', d !== 0);
+    }
+    if(rst) rst.disabled = d === 0;
+  });
+}
+
+function applyLivePaletteHueShift(zoneOverride, deg, immediate){
+  const z = zoneOverride !== undefined ? zoneOverride : (activeDeckId || '');
+  const d = Math.max(-180, Math.min(180, Math.round(Number(deg) || 0)));
+  paletteHueShiftByZone[z] = d;
+  if(!paletteHueBaseByZone[z]){
+    const dc = z ? getDeckCycle(z) : null;
+    const live = typeof extractLivePaletteForZone === 'function' ? extractLivePaletteForZone(z) : null;
+    paletteHueBaseByZone[z] = (dc && dc.pal) || live || curPalette || PALETTES[0];
+  }
+  syncPaletteHueUI();
+  const base = paletteHueBaseByZone[z];
+  if(!base) return;
+  const run = () => {
+    const shifted = d === 0 ? base : shiftPaletteByHue(base, d);
+    applyPalette(shifted, true, z, { fromHueShift: true });
+  };
+  clearTimeout(paletteHueTimers[z]);
+  if(immediate) run();
+  else paletteHueTimers[z] = setTimeout(run, 70);
+}
+
 async function applyPalette(p, quiet, zoneOverride, opts){
   if(!quiet && guardLock()) return;
   if(quiet && S.lock) return;
   const targetZone = zoneOverride !== undefined ? zoneOverride : (activeDeckId || '');
   const tokKey = targetZone || '__global__';
   const tok = (paletteApplyTokens[tokKey] = (paletteApplyTokens[tokKey] || 0) + 1);
+  if(!opts?.fromHueShift){
+    paletteHueShiftByZone[targetZone] = 0;
+    paletteHueBaseByZone[targetZone] = p;
+    if(!targetZone){
+      for(const id of Object.keys(paletteHueShiftByZone)){
+        if(id) paletteHueShiftByZone[id] = 0;
+      }
+      for(const id of Object.keys(layoutsCache || {})){
+        if(layoutsCache[id]?.enabled !== false) paletteHueBaseByZone[id] = p;
+      }
+    }
+    syncPaletteHueUI();
+  }
   if(targetZone) getDeckCycle(targetZone).pal = p;
   curPalette=p; if($('#stPal')) $('#stPal').textContent=p.name;
   syncPaletteDisplay();
@@ -696,6 +849,7 @@ async function applyPalette(p, quiet, zoneOverride, opts){
           const inp = field.querySelector('[data-se-input]');
           if(inp){
             if(inp.type === 'checkbox') inp.checked = Boolean(v);
+            else if(inp.type === 'range' && typeof updateSeFieldSliderValue === 'function') updateSeFieldSliderValue(field, v);
             else inp.value = String(v);
           }
           const gc = field.querySelector('[data-se-grad-canvas]');
@@ -758,7 +912,7 @@ function scaleAroundDefault(prop, val, inv){
     const t = (u - 0.5) / 0.5;
     out = def + (max - def) * Math.pow(t, 1.5);
   }
-  return prop.type === 'integer' ? Math.round(out) : Number(out.toFixed(4));
+  return prop.type === 'integer' ? Math.round(out) : Number(out.toFixed(3));
 }
 
 function scaleFromBase(prop, baseVal, val, inv){
@@ -772,7 +926,7 @@ function scaleFromBase(prop, baseVal, val, inv){
   b = Math.max(min, Math.min(max, b));
   const v = Math.max(0, Math.min(1, Number(val)));
   if(Math.abs(v - 0.5) < 1e-4){
-    return prop.type === 'integer' ? Math.round(b) : Number(b.toFixed(4));
+    return prop.type === 'integer' ? Math.round(b) : Number(b.toFixed(3));
   }
   if(b === 0){
     return scaleAroundDefault(prop, v, inv);
@@ -782,7 +936,7 @@ function scaleFromBase(prop, baseVal, val, inv){
     : Math.pow(1 / 0.35, (v - 0.5) / 0.5);
   const raw = inv ? (b / mult) : (b * mult);
   const clamped = Math.max(min, Math.min(max, raw));
-  return prop.type === 'integer' ? Math.round(clamped) : Number(clamped.toFixed(4));
+  return prop.type === 'integer' ? Math.round(clamped) : Number(clamped.toFixed(3));
 }
 
 function buildSpeedPatch(effType, val, baseCfg){
@@ -905,7 +1059,7 @@ function buildAmbiencePatch(effType, energy, baseCfg, opts, restore){
     const max = typeof p.maximum === 'number' ? p.maximum : 1;
     const baseVal = Number.isFinite(Number(baseCfg?.[ambKey])) ? Number(baseCfg[ambKey]) : Number(p.default ?? 0);
     if(restore){
-      patch[ambKey] = Number(Math.max(min, Math.min(max, baseVal)).toFixed(4));
+      patch[ambKey] = Number(Math.max(min, Math.min(max, baseVal)).toFixed(3));
     }else{
       const groove = 0.55;
       let target;
@@ -925,7 +1079,7 @@ function buildAmbiencePatch(effType, energy, baseCfg, opts, restore){
         const darkMult = Math.max(0.05, 1 - peakT * peakDarken);
         target = baseVal * darkMult + baseline;
       }
-      patch[ambKey] = Number(Math.max(min, Math.min(max, target)).toFixed(4));
+      patch[ambKey] = Number(Math.max(min, Math.min(max, target)).toFixed(3));
     }
   }
 
@@ -936,11 +1090,11 @@ function buildAmbiencePatch(effType, energy, baseCfg, opts, restore){
     const max = typeof p.maximum === 'number' ? p.maximum : 1;
     const baseVal = Number.isFinite(Number(baseCfg?.[fk])) ? Number(baseCfg[fk]) : Number(p.default ?? 1);
     if(restore || e >= 0.55){
-      patch[fk] = Number(Math.max(min, Math.min(max, baseVal)).toFixed(4));
+      patch[fk] = Number(Math.max(min, Math.min(max, baseVal)).toFixed(3));
     }else{
       const chillT = (0.55 - e) / 0.55;
       const mult = 1 - chillT * 0.58;
-      patch[fk] = Number(Math.max(min, Math.min(max, baseVal * mult)).toFixed(4));
+      patch[fk] = Number(Math.max(min, Math.min(max, baseVal * mult)).toFixed(3));
     }
   }
   return patch;
@@ -1629,7 +1783,7 @@ async function hitDown(h, btn, zoneOverride){
           if(!st.busy){
             st.busy = true;
             const reqs = Object.entries(st.baseVirt).map(([id, info]) => {
-              const patch = { ...buildSpeedPatch(info.type, spd), brightness: Number(bri.toFixed(4)) };
+              const patch = { ...buildSpeedPatch(info.type, spd), brightness: Number(bri.toFixed(3)) };
               return api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config: patch})})
                 .then(()=>{ patchVirtualConfigCache(id, patch); })
                 .catch(()=>{});
@@ -2388,7 +2542,11 @@ function syncLabUI(){
   if($('#labSatVal')) $('#labSatVal').textContent = `${$('#labSat').value}%`;
   if($('#labLightVal')) $('#labLightVal').textContent = `${$('#labLight').value}%`;
   const rv = Number($('#labRoll')?.value);
-  if($('#labRollVal')) $('#labRollVal').textContent = rv < 0 ? 'keep' : rv.toFixed(1);
+  const rvEl = $('#labRollVal');
+  if(rvEl){
+    if(rv < 0){ rvEl.textContent = 'keep'; rvEl.title = 'Keep current scene gradient roll'; }
+    else{ rvEl.textContent = `${Math.round((rv / 10) * 100)}%`; rvEl.title = `Raw: ${rv.toFixed(1)} (0–10)`; }
+  }
 }
 let labSelectedIdx = -1;
 function loadPaletteIntoLab(idx){
@@ -3125,6 +3283,10 @@ function shiftPaletteColors(zoneOverride){
   applyPalette(nextPal, false, deckId);
 }
 $('#shiftPaletteBtn')?.addEventListener('click', () => shiftPaletteColors());
+$('#palHueSlider')?.addEventListener('input', e => applyLivePaletteHueShift(undefined, Number(e.target.value), false));
+$('#palHueSlider')?.addEventListener('change', e => applyLivePaletteHueShift(undefined, Number(e.target.value), true));
+$('#palHueSlider')?.addEventListener('dblclick', () => applyLivePaletteHueShift(undefined, 0, true));
+$('#palHueReset')?.addEventListener('click', () => applyLivePaletteHueShift(undefined, 0, true));
 
 function stepDeckPalCycler(deckId){
   const dc = getDeckCycle(deckId);

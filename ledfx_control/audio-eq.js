@@ -61,7 +61,7 @@ function syncEqUI(){
   });
   const gSl = $('#audioGainSlider'), gVal = $('#audioGainVal');
   if(gSl) gSl.value = eqState.input_gain;
-  if(gVal) gVal.textContent = `${Number(eqState.input_gain).toFixed(2)}x`;
+  if(gVal) gVal.textContent = `${Number(eqState.input_gain).toFixed(1)}x`;
   const agBtn = $('#audioAutogainBtn'), agTgt = $('#audioAutogainTarget'), agVal = $('#audioAutogainVal');
   if(agBtn){
     agBtn.classList.toggle('on', !!eqState.autogain);
@@ -72,19 +72,19 @@ function syncEqUI(){
   const energyBadge = $('#eqEnergyBadge');
   if(energyBadge) energyBadge.hidden = !eqState.autogain;
   if(agTgt) agTgt.value = eqState.autogain_target;
-  if(agVal) agVal.textContent = Number(eqState.autogain_target).toFixed(2);
+  if(agVal) agVal.textContent = `${Math.round(Number(eqState.autogain_target) * 100)}%`;
   const agSpd = $('#audioAutogainSpeed'), agSpdVal = $('#audioAutogainSpeedVal');
   if(agSpd) agSpd.value = eqState.autogain_speed ?? 0.5;
-  if(agSpdVal) agSpdVal.textContent = Number(eqState.autogain_speed ?? 0.5).toFixed(2);
+  if(agSpdVal) agSpdVal.textContent = `${Math.round(Number(eqState.autogain_speed ?? 0.5) * 100)}%`;
   const mvSl = $('#audioMinVolSlider'), mvVal = $('#audioMinVolVal');
   if(mvSl) mvSl.value = eqState.min_volume;
-  if(mvVal) mvVal.textContent = Number(eqState.min_volume).toFixed(2);
+  if(mvVal) mvVal.textContent = `${Math.round(Number(eqState.min_volume) * 100)}%`;
   const btSl = $('#audioBeatThreshSlider'), btVal = $('#audioBeatThreshVal');
   if(btSl) btSl.value = eqState.beat_threshold ?? 0.5;
-  if(btVal) btVal.textContent = Number(eqState.beat_threshold ?? 0.5).toFixed(2);
+  if(btVal) btVal.textContent = `${Math.round(Number(eqState.beat_threshold ?? 0.5) * 100)}%`;
   const gtSl = $('#audioBeatGateThreshSlider'), gtVal = $('#audioBeatGateThreshVal');
   if(gtSl) gtSl.value = eqState.beat_gate_threshold ?? 0.35;
-  if(gtVal) gtVal.textContent = Number(eqState.beat_gate_threshold ?? 0.35).toFixed(2);
+  if(gtVal) gtVal.textContent = `${Math.round(Number(eqState.beat_gate_threshold ?? 0.35) * 100)}%`;
   const gdSl = $('#audioBeatGateDelaySlider'), gdVal = $('#audioBeatGateDelayVal');
   if(gdSl) gdSl.value = eqState.beat_gate_delay ?? 5.0;
   if(gdVal) gdVal.textContent = `${Number(eqState.beat_gate_delay ?? 5.0).toFixed(1)}s`;
@@ -115,9 +115,9 @@ function syncEqUI(){
   if($('#onsetMethodSel')) $('#onsetMethodSel').value = eqState.onset_method || 'hfc';
   if($('#pitchMethodSel')) $('#pitchMethodSel').value = eqState.pitch_method || 'yinfft';
   if($('#pitchTolSlider')) $('#pitchTolSlider').value = eqState.pitch_tolerance ?? 0.8;
-  if($('#pitchTolVal')) $('#pitchTolVal').textContent = Number(eqState.pitch_tolerance ?? 0.8).toFixed(2);
+  if($('#pitchTolVal')) $('#pitchTolVal').textContent = `${Math.round(Number(eqState.pitch_tolerance ?? 0.8) * 100)}%`;
   if($('#peakIsolSlider')) $('#peakIsolSlider').value = melbanksState.peak_isolation ?? 0.4;
-  if($('#peakIsolVal')) $('#peakIsolVal').textContent = Number(melbanksState.peak_isolation ?? 0.4).toFixed(2);
+  if($('#peakIsolVal')) $('#peakIsolVal').textContent = `${Math.round(Number(melbanksState.peak_isolation ?? 0.4) * 100)}%`;
   if($('#melCoeffSel')) $('#melCoeffSel').value = melbanksState.coeffs_type || 'matt_mel';
   if($('#melSamplesSel')) $('#melSamplesSel').value = String(melbanksState.samples || 24);
   if($('#audioDelaySlider')) $('#audioDelaySlider').value = eqState.delay_ms ?? 0;
@@ -537,18 +537,19 @@ function syncGateVisuals(){
   const active = enabled && bassGateLiveActive;
   const mode = eqState.beat_gate_mode || 'hybrid';
   const gateThr = Number(eqState.beat_gate_threshold ?? 0.35);
+  const gateThrPct = Math.round(gateThr * 100);
   const delay = Number(eqState.beat_gate_delay ?? 5.0);
   const dampPct = Math.round((eqState.beat_gate_dampen ?? 0.2) * 100);
 
   const modeLabels = { hybrid: 'Groove', energy: 'Bass Share', beat_timer: 'Beat Timer' };
   const modeDescs = {
-    hybrid: `Stays open while Bass Share ≥ ${gateThr.toFixed(2)} or kicks are landing; closes during breakdowns and snaps open on drops.`,
-    energy: `Purely compares AGC-invariant Bass Share against Gate TRH (${gateThr.toFixed(2)}) — steady basslines stay open.`,
+    hybrid: `Stays open while Bass Share ≥ ${gateThrPct}% or kicks are landing; closes during breakdowns and snaps open on drops.`,
+    energy: `Purely compares AGC-invariant Bass Share against Gate TRH (${gateThrPct}%) — steady basslines stay open.`,
     beat_timer: 'Closes strictly after Gate Delay seconds without a detected beat.'
   };
   const modeShort = {
-    hybrid: `Bass Share ≥ ${gateThr.toFixed(2)} or kicks`,
-    energy: `Bass Share ≥ ${gateThr.toFixed(2)}`,
+    hybrid: `Bass Share ≥ ${gateThrPct}% or kicks`,
+    energy: `Bass Share ≥ ${gateThrPct}%`,
     beat_timer: 'Requires beats within delay'
   };
   if($('#gateModeDesc')) $('#gateModeDesc').textContent = modeDescs[mode] || modeDescs.hybrid;
