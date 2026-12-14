@@ -75,7 +75,7 @@ Ideas tailored to the current **10× WLED 36-segment RGBW tube rig** (`wledbb00`
   - Top dial scaling Speed, Sensitivity, and Hit Intensity (`Chill` / `Groove` / `Peak` snaps, opt-in `Scale Bri` default OFF) with optional Scene Cycler tag filtering (`Filter Cycler`).
 - [ ] **Cross-Deck Sync / Mirror / Offset Toggle** *(Medium impact · Low effort)*
   - Syncs `front` and `back` decks to the same scene/palette with one click, or offsets `back` (half-speed, inverted palette, or 180° phase shift).
-- [ ] **Scene Energy Tags & Filters (`chill` / `groove` / `peak` / `strobe`)** *(Medium impact · Low effort)*
+- [x] **Scene Energy Tags & Filters (`chill` / `groove` / `peak` / `strobe`)** *(Implemented via `scene_tags`, Scene Designer quick tags, and Scene Cycler tag filter)*
   - Tag scenes by energy/intensity to filter the Scene Picker and restrict Scene Cycler pools during specific parts of a set.
 - [ ] **BPM Phase Nudge (`-` / `+` / `Re-Sync`)** *(High impact · Low effort)*
   - Small pitch-bend style nudge buttons next to BPM so when a tapped BPM is right (e.g. `128.0`) but drifts slightly off the kick, one tap snaps the beat clock back in phase without re-tapping.
@@ -99,17 +99,6 @@ Ideas tailored to the current **10× WLED 36-segment RGBW tube rig** (`wledbb00`
 
 ---
 
-## Break Hit Button (Buildup / Breakdown Strip-Back)
+## Break Hit Button (Buildup / Breakdown Strip-Back) *(Implemented)*
 
-*(Planned DJ performance pad in [TODO.md](TODO.md) — keeps core/ambient elements running during buildups while stripping back high-energy hits until release or drop.)*
-
-1. **Audio Band / Beat Gate Mute *(Universal across all effects)***
-   - Runtime-only (non-persisted) mute mask on `AudioAnalysisSource` (`mute_beat`, `mute_bass`, `mute_mids`, `mute_highs` via a lightweight `/api/audio/gate` endpoint) returning `0.0` / `False` for muted bands or onsets.
-   - Zero effect restarts; suppresses kick/beat flashes across the whole zone while leaving snare rolls / risers on `mids`/`highs` alive.
-2. **Per-Effect Layer Strip-Back *(Tailored for hybrid tube effects)***
-   - Momentarily snapshot and mute/zero overlay layers (`flash_brightness` / `flash_2_enabled` on `tube_beat_flash`, `accent_enabled` on `tube_tide`, `ripple_brightness` / `bloom_enabled` on `tube_echo`, `shimmer_enabled` on `tube_halo`, `beat_flash` on other tube effects) while keeping resting `base_color` / `tide` / `halo` / `curtain` breathing cleanly, then restore on release (`RESTART_ON_COLOR_CHANGE = False` avoids restarts).
-3. **Multi-Virtual Element Mute *(For multi-virtual scenes like `Libelle 3-Band`)***
-   - Mute or dim only selected virtual band roles (e.g., `bass`/`beat` virtuals) while keeping `mids`/`highs` virtuals active.
-4. **Recommended Design — Configurable Hybrid Break Pad**
-   - Combine **Layer Strip-Back** + configurable **Audio Gate Mask** (`Beat`, `Bass`, `Mids`, `Highs` checkboxes in **FX Settings**, defaulting to `Beat + Bass` muted).
-   - Support **Hold or Latch (Toggle)** mode plus an optional **Auto-Release on Drop** hook (driven by `drop_now` detector telemetry) so the full scene snaps back in cleanly on the drop.
+*(Implemented in `hype-drop.js` & Live Settings — Break strip-back, per-layout Break/Drop/Hit scenes, Auto Breakdown/Drop triggers, and the automatic Breakdown Gate.)*

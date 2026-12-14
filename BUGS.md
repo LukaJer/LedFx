@@ -28,10 +28,10 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
 - **Problem:** Custom/mock non-finite audio values (`NaN`/`Inf`) can poison EMA averages until reactivation; `Virtuals.patch_effect()` in-place branch updates/persists config outside `virtual.lock`. *(Note: `self.mirror = False` 1D decimation bypass is now fixed across `TubeEffectBase`, `tube_tide`, `tube_echo`, `tube_halo`, `tube_beat_flash`, and `tube_monolith_shadow`.)*
 - **Fix:** Sanitize `low`/`mid`/`high` with `np.nan_to_num`, and hold `with virtual.lock:` in `patch_effect()`.
 
-### M31. `AudioAnalysisSource` stream restart order, stale `pre_emphasis`/`minimum_volume`, and `volume_beat_now()` bin scaling
+### M31. `AudioAnalysisSource` stale `pre_emphasis`/`minimum_volume` and `volume_beat_now()` bin scaling
 - **Where:** `ledfx/effects/audio.py:777-786, 1385-1397, 1520-1548`, `ledfx/effects/melbank.py:462`.
-- **Problem:** Changing `fft_size`/`sample_rate` restarts PortAudio before `initialise_analysis()` rebuilds aubio objects; live `coeffs_type`/`min_volume` edits don't refresh `AudioInputSource.pre_emphasis` or `Melbanks.minimum_volume`; `volume_beat_now()` sums bins (scaling with `samples`) and divides by `beat_power_history_len` during warmup.
-- **Fix:** Rebuild aubio objects before `activate()`, refresh `pre_emphasis`/`minimum_volume` on live updates, average `volume_beat_now()` bins over `len(beat_power_history)`, and hold/decay `_auto_scale` smoothly during brief silence.
+- **Problem:** Live `coeffs_type`/`min_volume` edits don't refresh `AudioInputSource.pre_emphasis` or `Melbanks.minimum_volume`; `volume_beat_now()` sums bins (scaling with `samples`) and divides by `beat_power_history_len` during warmup. *(Live `fft_size` restart ordering was fixed in `H23`.)*
+- **Fix:** Refresh `pre_emphasis`/`minimum_volume` on live updates, average `volume_beat_now()` bins over `len(beat_power_history)`, and hold/decay `_auto_scale` smoothly during brief silence.
 
 ### M32. DJ Controller background deck/cycler isolation, gradient DOM sync, and debounced dirty keys
 - **Where:** `ledfx_control/scenes-virtuals.js:435`, `ledfx_control/performance.js:233, 278-299, 907, 1012, 1129-1134`, `ledfx_control/audio-eq.js:206-223, 261-276`.
@@ -88,13 +88,12 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
   - `renderScenes()` early-returns on empty/no-match without calling `renderSceneEditor('')` and `syncDropQueueUI()`, and `drawTubePreview()` rebuilds `.lprev-card .lprev-scenes` without syncing `.drop-queued` state.
 - **Fix:** Capture `targetDeck = deckId || activeDeckId || ''` before `tryQueueDropScene`, guard post-`await` HUD/editor updates on `targetDeck === activeDeckId`, defer active UI/state updates until `api('/scenes')` succeeds, and call `renderSceneEditor('')` / `syncDropQueueUI()` on `renderScenes()` early returns and `multiGrid` rebuilds.
 
-### M27. Stale `multiPreviewKey` on `loadLayouts()`, Main/Deck slider desync, sticky `deckOutMode`, and unreachable `#mainZoneBar` in multi-layout Main view
-- **Where:** `ledfx_control/previews.js:120-159, 170-173`, `ledfx_control/performance.js:204-227, 474, 1194-1195`, `ledfx_control/hype-drop.js:68-70`, `ledfx_control/core.js:267`, `ledfx-control.html:66-68`.
+### M27. Stale `multiPreviewKey` on `loadLayouts()`, Main/Deck slider desync, and sticky `deckOutMode`
+- **Where:** `ledfx_control/previews.js:120-159, 170-173`, `ledfx_control/performance.js:204-227, 474, 1194-1195`, `ledfx_control/hype-drop.js:68-70`, `ledfx_control/core.js:267`.
 - **Problem:**
   - `multiPreviewKey` omits layout `devices`/`virtuals`/`grid_cells` (`loadLayouts()` never resets it), keeping stale multi-deck card layouts after layout edits.
-  - Deck-tab slider and Macro updates do not sync `.lprev-card` `[data-ctl]` DOM inputs, and `activateScene()` never clears `deckOutMode[targetDeck]`, leaving Blackout/Whiteout buttons `.on` after loading a new scene.
-  - `#mainZoneBar` sits inside `#deckGridMain`, which is hidden whenever enabled layouts exist, making `mainTargetZone` unreachable in multi-layout Main view.
-- **Fix:** Reset `multiPreviewKey = ''` in `loadLayouts()`, sync `.lprev-card` sliders from slider/Macro handlers, clear `deckOutMode[targetDeck]` in `activateScene()`, and move `#mainZoneBar` outside `#deckGridMain`.
+  - Deck-tab slider and Macro updates do not sync `.lprev-card` `[data-ctl]` DOM inputs, and `activateScene()` never clears `deckOutMode[targetDeck]`, leaving Blackout/Whiteout buttons `.on` after loading a new scene. *(Unreachable `#mainZoneBar` was fixed in `M33`.)*
+- **Fix:** Reset `multiPreviewKey = ''` in `loadLayouts()`, sync `.lprev-card` sliders from slider/Macro handlers, and clear `deckOutMode[targetDeck]` in `activateScene()`.
 
 ### M28. `Z`/`X`/`C`/`V` and `1`–`9` hotkeys fire when target panes/grids are hidden or target is `contenteditable`
 - **Where:** `ledfx_control/performance.js:931-947`, `ledfx_control/audio-eq.js:917-920`, `ledfx-control.html:66, 184`.

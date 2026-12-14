@@ -520,17 +520,17 @@
                 "config": {
                     "attack": 0.85,
                     "background_brightness": 1,
-                    "background_color": "#000000",
+                    "background_color": "#1c051a",
                     "beat_reverse": false,
                     "blend_mode": "alpha",
                     "blur": 1.5,
                     "bounce": false,
                     "brightness": 1,
-                    "color_high": "#0000ff",
-                    "color_high_mid": "#66ccff",
+                    "color_high": "#ff8ad8",
+                    "color_high_mid": "#ff2e88",
                     "color_intensity": true,
-                    "color_low": "#000080",
-                    "color_mid": "#00ffff",
+                    "color_low": "#7e22ce",
+                    "color_mid": "#c026d3",
                     "decay": 0.65,
                     "diag": false,
                     "direction": "alternate",
@@ -541,7 +541,7 @@
                     "eye_shape": "soft",
                     "filter": true,
                     "flip": false,
-                    "gradient": "linear-gradient(90deg, rgb(0, 255, 255) 0%, rgb(0, 0, 255) 100%)",
+                    "gradient": "linear-gradient(90deg, rgb(126, 34, 206) 0.00%, rgb(192, 38, 211) 33.33%, rgb(255, 46, 136) 66.67%, rgb(255, 138, 216) 100.00%)",
                     "gradient_roll": 0,
                     "input_source": "Power",
                     "min_brightness": 0.18,
@@ -549,19 +549,13 @@
                     "mirror": true,
                     "multiplier": 2.6,
                     "scan_width": 24,
-                    "speed": 42,
+                    "speed": 27,
                     "stagger_start": true,
                     "trail_decay": 0.84,
                     "use_grad": false,
                     "width_reactive": true
                 },
-                "type": "scan_multi",
-                "virtual_config": {
-                    "grouping": 1,
-                    "mapping": "span",
-                    "rotate": 0,
-                    "rows": 1
-                }
+                "type": "scan_multi"
             }
         }
     },
@@ -576,17 +570,17 @@
                 "config": {
                     "attack": 0.9,
                     "background_brightness": 1,
-                    "background_color": "#000000",
+                    "background_color": "#1c051a",
                     "beat_reverse": true,
                     "blend_mode": "max",
                     "blur": 0.8,
                     "bounce": true,
                     "brightness": 1,
-                    "color_high": "#0000ff",
-                    "color_high_mid": "#00b8ff",
+                    "color_high": "#ff8ad8",
+                    "color_high_mid": "#ff2e88",
                     "color_intensity": true,
-                    "color_low": "#000080",
-                    "color_mid": "#00ffff",
+                    "color_low": "#7e22ce",
+                    "color_mid": "#c026d3",
                     "decay": 0.7,
                     "diag": false,
                     "direction": "alternate",
@@ -597,27 +591,21 @@
                     "eye_shape": "comet",
                     "filter": false,
                     "flip": false,
-                    "gradient": "linear-gradient(90deg, rgb(0, 255, 255) 0%, rgb(0, 0, 255) 100%)",
+                    "gradient": "linear-gradient(90deg, rgb(126, 34, 206) 0.00%, rgb(192, 38, 211) 33.33%, rgb(255, 46, 136) 66.67%, rgb(255, 138, 216) 100.00%)",
                     "gradient_roll": 0,
                     "input_source": "Power",
                     "min_brightness": 0.05,
                     "min_speed": 0.08,
                     "mirror": true,
-                    "multiplier": 3.4,
+                    "multiplier": 0.8,
                     "scan_width": 20,
-                    "speed": 62,
+                    "speed": 5,
                     "stagger_start": true,
                     "trail_decay": 0.72,
                     "use_grad": false,
                     "width_reactive": true
                 },
-                "type": "scan_multi",
-                "virtual_config": {
-                    "grouping": 1,
-                    "mapping": "span",
-                    "rotate": 0,
-                    "rows": 1
-                }
+                "type": "scan_multi"
             }
         }
     },
@@ -632,17 +620,17 @@
                 "config": {
                     "attack": 0.9,
                     "background_brightness": 0.55,
-                    "background_color": "#001233",
+                    "background_color": "#1c051a",
                     "beat_reverse": true,
                     "blend_mode": "additive",
                     "blur": 0.5,
                     "bounce": false,
                     "brightness": 1,
-                    "color_high": "#e0f7ff",
-                    "color_high_mid": "#2b6cff",
+                    "color_high": "#ff8ad8",
+                    "color_high_mid": "#ff2e88",
                     "color_intensity": true,
-                    "color_low": "#000000",
-                    "color_mid": "#00ffff",
+                    "color_low": "#7e22ce",
+                    "color_mid": "#c026d3",
                     "decay": 0.7,
                     "diag": false,
                     "direction": "alternate",
@@ -653,7 +641,7 @@
                     "eye_shape": "comet",
                     "filter": false,
                     "flip": false,
-                    "gradient": "linear-gradient(90deg, rgb(0, 255, 255) 0%, rgb(0, 0, 255) 100%)",
+                    "gradient": "linear-gradient(90deg, rgb(126, 34, 206) 0.00%, rgb(192, 38, 211) 33.33%, rgb(255, 46, 136) 66.67%, rgb(255, 138, 216) 100.00%)",
                     "gradient_roll": 0,
                     "input_source": "Power",
                     "min_brightness": 0,
@@ -661,19 +649,13 @@
                     "mirror": true,
                     "multiplier": 3.8,
                     "scan_width": 14,
-                    "speed": 72,
+                    "speed": 8,
                     "stagger_start": true,
                     "trail_decay": 0.55,
                     "use_grad": false,
                     "width_reactive": true
                 },
-                "type": "scan_multi",
-                "virtual_config": {
-                    "grouping": 1,
-                    "mapping": "span",
-                    "rotate": 0,
-                    "rows": 1
-                }
+                "type": "scan_multi"
             }
         }
     },

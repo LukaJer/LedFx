@@ -1,30 +1,25 @@
 # TODO
 
 ## Next Up
-- [ ] **Better Scene Cards & Hover Preview** *(Low for cached snapshot thumbnails · Low–Medium for simulated JS mini-canvas · Medium–High for true backend-rendered preview)* — make scene cards visually distinct while staying minimalist, plus a floating mini-preview popover on hover without disturbing live LEDs
+- [ ] **Better Scene Cards & Icons** *(Low–Medium)* — make scene cards visually distinct while staying minimalist (optional icons, badges, or color accents on scene tiles)
+- [ ] **Scene Hover Preview** *(Low for cached snapshot thumbnails · Low–Medium for simulated JS mini-canvas · Medium–High for true backend-rendered preview)* — floating mini-preview popover on hover without disturbing live LEDs
 
 ## Bugs & Quick Fixes
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
 
 ## DJ Controller & Live Performance
-- [ ] **Improve Master Energy bar layout (`#hypeSec`)** *(Low)* — tighten and rebalance the Master Energy bar layout (header, slider, parameter/action toggles, Break/Drop controls)
 - [ ] **Live Mode toggle (hide setup/design tabs during a gig) (tbd)** *(Low)* — one-click Live Mode toggle that hides setup tabs (`Scene Designer`, `Palette Lab`, `Layouts`, `Tubes`, `DMX`, `Settings`) and keeps only `Main`, active layout decks, `Live Settings`, and `EQ & Spectrum`
-- [ ] **Improve Vibe Macros** *(Low)*
-- [ ] **Check Target & Hit controls** *(Low · needs hardware verification)* — Hold-to-FX pads & active-virtual filtering implemented; hardware verification still open
+- [ ] **Improve Vibe Macros & how they layer on Variants (tbd)** *(Low–Medium)* — polish Vibe Macros and define how they layer modifications on top of Variants
 - [ ] **Add Gradient Editor to Palette Lab tab** *(Medium)* — bring the interactive multi-stop gradient editor into `#pane-lab` to edit/save custom gradients
-- [ ] **Palette Tones / Variations without duplicating palettes (TBD / brainstorm)** *(Medium)* — allow per-scene or quick tonal/brightness/color-combination variations on top of an existing palette (e.g. Monolith + Mania palettes) without creating duplicate palettes *(live Hue Shift slider covers quick color rotation for now)*
 - [ ] **Sync Hits toggle & Master Hits control** *(Medium)* — add a Master Hits strip and a per-layout option to tie layout hits to Master Hits
 - [ ] **Energy / Break / Drop / Queue settings** *(Medium)* — configure Break strip-back targets, Drop boost intensity/extras, optional **2s auto-Drop after Break release**, and Scene Queue behavior (Break/Drop/Hit scene mapping & Auto Breakdown/Drop triggers are now in **Live Settings**)
-- [ ] **Improve Vibe / Genre Pack settings** *(Low–Medium)* — add an **Ambient** preset pack and mood presets for selected palettes
-- [ ] **Effects of Macros vs Variants (tbd)** *(Medium)* — define how Vibe Macros layer modifications on top of Variants
+- [ ] **Add Ambient Genre Pack & extra mood presets** *(Low–Medium)* — add an **Ambient** preset pack and additional mood presets in Live Settings
 - [ ] **Support for APC40 controller (WebMIDI)** *(Medium–High)* — map Akai APC40 pads, faders, and knobs via browser WebMIDI (`navigator.requestMIDIAccess()`)
 - [ ] **Transparent Overlay Effects (persistent `Virtual._oneshots` layers)** *(Medium–High)* — extend `Virtual._oneshots` into persistent toggleable/momentary composited overlay layers (Sparkles, Strobe/Blackout Gate, Build Riser, Dim/Tint) that blend additively or alpha-blended on top of any active scene without restarting it, optionally replacing or augmenting Break/Build-up scenes
 - [ ] **Separate Palette / Speed / Brightness controls per layer (Main, Background, Flash)** *(High)* — independent controls for Main elements, Background (`background_color`, `background_brightness`, `bg_reactive_*`), and Flash/Beat (`beat_flash`, `flash_color`, `strobe_color`, `sparks_color`, `hit_color`)
 
 ## Scenes, Layouts & Setups
 - [ ] **Finish Tubes tab redesign (WIP)** *(Medium)* — Graphical Stage Grid physical layout view polish and tube/segment order indicators
-- [ ] **Scene Images / Icons** *(Low–Medium)* — optional icons or thumbnails on scene tiles
-- [ ] **Improve Layouts tab** *(Medium)* — remaining polish beyond Edit-mode delete & all-tubes selection
 - [ ] **DMX Stage Positioning in Layout Editor** *(Medium–High)* — visual 2D stage placement for DMX PARs, washers, strobes, and smoke machines inside the Layout Editor (feeding into the live DMX preview)
 - [ ] **Rank Variants by Energy (`I → II → III` = Chill → Groove → Peak)** *(Medium)* — order scene variants from lowest to highest energy with an optional Master Energy toggle that auto-selects the matching variant when Energy crosses Chill/Groove/Peak thresholds
 - [ ] **Combine similar `Libelle` `tube_beat_flash` scenes** *(Low)* — consolidate redundant Libelle `tube_beat_flash` variations into cleaner energy-ranked `I / II / III` variants
@@ -37,21 +32,17 @@
 
 ## Audio, BPM & Effects
 - [ ] **Audio source profile / input filter (Mic vs. Mixer Booth / Line-In) (TBD)** *(Low–Medium)* — selectable input source profile (e.g. `Booth / Line-In` vs. `Room Mic` vs. `System Loopback`) that adjusts pre-filtering (sub-rumble high-pass / crowd-noise handling), noise floor / AGC behavior, and Breakdown Gate & beat transient sensitivity for live room mics vs. clean direct mixer feeds
-- [ ] **Energy/bass strength effect on effect speed** *(Medium)*
-- [ ] **Energy effect on colors** *(Medium)*
-- [ ] **Audio Auto-Gain (AGC) tuning** *(Medium · needs live audio testing)* — live AGC scale / `mel_gain` / `volume` readouts (`#agcReadout`) and `_breakdown_hold` freeze implemented; tuning during live transitions remains open
-- [ ] **Check sound-to-light algorithm** *(Medium · needs live audio testing)*
+- [ ] **Audio-reactive & energy-driven color / hue shift** *(Medium)* — optionally rotate effect/palette hue or shift color intensity subtly in response to mid/high band energy or Master Energy without manual slider moves
+- [ ] **Live hardware verification (AGC transitions, sound-to-light, Target & Hit pads)** *(Low–Medium · needs live rig testing)* — verify AGC tuning during live transitions, sound-to-light feel, and Hold-to-FX Target/Hit controls on physical hardware
 - [ ] **Fix effects that struggle with fast music** *(Medium)*
-- [ ] **Review effects/scene code & better mirroring settings** *(Medium)* — audit tube vs. 1D effect mirroring (`self.mirror` vs. `config.mirror`, `span` vs. `copy` virtuals) and expose clearer symmetry/mirroring controls per scene/effect
+- [ ] **Better per-scene / effect mirroring controls in UI** *(Low–Medium)* — expose clearer symmetry/mirroring controls per scene/effect (backend `TubeEffectBase.mirror_tube_sides()` & `span`/`copy` audit complete)
 - [ ] **Speed (movement) vs. Decay (duration) semantics audit (TBD / brainstorm)** *(Medium)* — define a clear, consistent rule where `speed` controls element movement on a layout/virtual and `decay` controls element duration/trail length, then audit and adjust effects & saved scenes to match
 - [ ] **Improve BPM detection (onset-envelope autocorrelation / comb-filter BPM tracker)** *(High)* — replace/augment `aubio.tempo` (which reads ~40 BPM too high on live tracks) with an onset-envelope autocorrelation / comb-filter BPM tracker biased toward `110–180 BPM` electronic tempos (plus optional Ableton Link / MIDI Clock); Tap is default in `/control` (`#autoBpmBtn`)
-- [ ] **Refine Beat Gate & Beat Detection (TBD / brainstorm)** *(Medium)* — brainstorm further refinements to gate thresholds/modes, beat detection accuracy, and visual feedback on the EQ & Spectrum tab
 - [ ] **Configurable Beat Gate per scene/effect** *(Medium)* — allow individual scenes or effects to override or bypass the global Beat/Bass Gate
 - [ ] **Improve BPM Lockout & tighter BPM-grid beat detection limiter** *(Medium)* — improve existing `beat_lockout_pct` behavior and add a tighter BPM-expected-beat window / phase-locked gate to inhibit overtriggering
-- [ ] **Audio-reactive hue rotation (subtle band-driven color shift)** *(Medium)* — optionally rotate effect/palette hue subtly in response to mid/high band energy (e.g. hi-hat/synth shimmer) without manual slider moves
 - [ ] **Auto beat frequencies & range detection + long-term beat prediction** *(High)* — automatically detect optimal kick/beat frequency bounds and eventually predict beats ahead of time to cancel audio/processing latency
 - [ ] **Add sparkles to `concentric`** *(Low)*
-- [ ] **Restructure effect settings for all used tube & classic effects** *(Medium)* — add `tube_beat_flash`-style grouped `EFFECT_FIELD_LAYOUTS` sections, clean labels, conditional toggles, and unused-key hiding for the remaining used `tube_*` effects (`tube_beat_pulse`, `tube_helix`, `tube_lighthouse`, `tube_kick_strobe`, `tube_strobe_helix`, `tube_piston`, `tube_ring_beat`, `tube_solid_beat`, `tube_gate`, `tube_split_vu`, `tube_wave`, `tube_tiktok`), top used classics (`strobe`, `scan`, `real_strobe`, `bar`, `rain`, `fade`, `scan_multi`, `power`, `gradient`, `plasma2d`, `concentric`, `energy`, `blade_power_plus`, `scroll_plus`, `lava_lamp`, `digitalrain2d`), and missing keys like `base_decay`/`energy_count_scale` in `tube_beat_flash`
+- [ ] **Restructure effect settings for all used tube & classic effects** *(Medium)* — add `tube_beat_flash`-style grouped `EFFECT_FIELD_LAYOUTS` sections, clean labels, conditional toggles, and unused-key hiding for the remaining used `tube_*` effects (`tube_beat_pulse`, `tube_helix`, `tube_lighthouse`, `tube_kick_strobe`, `tube_strobe_helix`, `tube_piston`, `tube_ring_beat`, `tube_solid_beat`, `tube_gate`, `tube_split_vu`, `tube_wave`, `tube_tiktok`), top used classics (`strobe`, `scan`, `real_strobe`, `bar`, `rain`, `fade`, `power`, `gradient`, `plasma2d`, `concentric`, `energy`, `blade_power_plus`, `scroll_plus`, `lava_lamp`, `digitalrain2d`), and missing keys like `base_decay`/`energy_count_scale` in `tube_beat_flash`
 - [ ] **RGBW support** *(High)*
 
 ## Packaging, Performance & Long Term
