@@ -242,3 +242,50 @@ def test_inf_pcm_does_not_poison_iir_filters() -> None:
     )
     src._update_iir_kick_and_bass(now=t + 0.03)
     assert src._iir_kick_rms > 0.01
+
+
+def test_low_energy_dnb_breakdown_closes_gate_and_resists_false_beats() -> None:
+    """After a loud drop, quiet breakdown transients stay below beat_threshold and close the gate."""
+    src = _make_stub_analysis(
+        beat_bass_gate=True,
+        beat_gate_mode="hybrid",
+        beat_gate_threshold=0.65,
+        beat_gate_delay=2.0,
+        beat_threshold=0.55,
+    )
+    hop = MIC_RATE // 60
+    tt = np.arange(hop, dtype=np.float32) / float(MIC_RATE)
+
+    # Simulate loud drop kick setting _iir_kick_peak high
+    t_now = 50.0
+    src._iir_last_ts = t_now - (1.0 / 60.0)
+    loud_kick = (0.6 * np.sin(2.0 * np.pi * 100.0 * tt)).astype(np.float32)
+    for _ in range(10):
+        src._raw_audio_sample = loud_kick
+        src._update_iir_kick_and_bass(now=t_now)
+        t_now += 1.0 / 60.0
+    assert src._iir_kick_norm > 0.8
+
+    # Now drop into a quiet 3-second low-energy breakdown (~18% kick bleed)
+    quiet_bleed = (0.10 * np.sin(2.0 * np.pi * 100.0 * tt)).astype(np.float32)
+    for _ in range(180):
+        src._raw_audio_sample = quiet_bleed
+        src._update_iir_kick_and_bass(now=t_now)
+        t_now += 1.0 / 60.0
+    # With 10s peak decay, quiet bleed must stay well below beat_threshold (0.55)
+    assert src._iir_kick_norm < 0.45, (
+        f"Quiet breakdown bleed normalized too high: {src._iir_kick_norm:.3f}"
+    )
+
+    # Even if a stray beat was recent, collapsed bass ratio (< 0.48) must close the gate
+    src._energy_long = 0.25
+    src._bass_ratio = 0.42
+    src._bass_share = 0.55
+    src._last_beat_ts = t_now - 0.5
+    src._gate_is_open = True
+    with src._get_energy_lock():
+        src._update_gate_state_locked(t_now)
+        src._update_gate_state_locked(t_now + 2.2)
+    assert not src.bass_present(), (
+        "Low-energy breakdown (ratio < 0.48) must close Groove gate after Gate Delay"
+    )

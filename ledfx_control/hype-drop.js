@@ -305,7 +305,7 @@ function syncHypeUI(syncSliders){
 }
 
 let hypeApplyTimer = null;
-async function applyHypeToDevices(zoneOverride){
+async function applyHypeToDevices(zoneOverride, virtualIds){
   if(typeof guardLock === 'function' && guardLock()) return;
   const { briPct, spdPct, snsPct, decVal, elemVal } = getHypeMappedPcts(hypeState.hype);
   const z = zoneOverride !== undefined
@@ -317,6 +317,21 @@ async function applyHypeToDevices(zoneOverride){
     (typeof blackoutOn !== 'undefined' && blackoutOn) ||
     (typeof whiteoutOn !== 'undefined' && whiteoutOn) ||
     (z && typeof deckOutMode !== 'undefined' && (deckOutMode[z] === 'black' || deckOutMode[z] === 'white'));
+  if(typeof applyHypeBatch === 'function'){
+    await applyHypeBatch({
+      zoneOverride: z,
+      virtualIds: Array.isArray(virtualIds) && virtualIds.length ? virtualIds : undefined,
+      bri: !outBlocked ? (briPct / 100) : undefined,
+      spd: hypeState.scaleSpeed ? (spdPct / 100) : undefined,
+      sns: hypeState.scaleSens ? (snsPct / 100) : undefined,
+      dec: hypeState.scaleDecay ? decVal : undefined,
+      elem: hypeState.scaleElements ? elemVal : undefined,
+      beatSkipEnergy: hypeState.scaleBeatSkip ? (hypeState.hype / 100) : undefined,
+      ambienceEnergy: hypeState.scaleAmbience ? (hypeState.hype / 100) : undefined,
+      ambienceOpts: hypeState.scaleAmbience ? getAmbienceOpts() : undefined,
+    });
+    return;
+  }
   const tasks = [];
   if(!outBlocked && typeof setZoneBrightness === 'function'){
     tasks.push(setZoneBrightness(briPct / 100, z));

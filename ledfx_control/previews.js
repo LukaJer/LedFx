@@ -135,10 +135,25 @@ if($('#previewLiveBtn')) $('#previewLiveBtn').addEventListener('click', ()=>{
   else if($('#previewMeta')) $('#previewMeta').textContent = 'paused';
 });
 
+let _lastPreviewDrawAt = 0;
+let _previewThrottleT = 0;
 function scheduleTubePreview(){
   if(previewRaf || document.hidden || !isPreviewVisible()) return;
+  if(window.innerWidth <= 680){
+    const elapsed = performance.now() - _lastPreviewDrawAt;
+    if(elapsed < 45){
+      if(!_previewThrottleT){
+        _previewThrottleT = setTimeout(()=>{
+          _previewThrottleT = 0;
+          scheduleTubePreview();
+        }, Math.max(4, 45 - elapsed));
+      }
+      return;
+    }
+  }
   previewRaf = requestAnimationFrame(()=>{
     previewRaf = 0;
+    _lastPreviewDrawAt = performance.now();
     drawTubePreview();
   });
 }
@@ -667,7 +682,8 @@ function drawTubePreview(){
       if(typeof syncVariantBars === 'function') syncVariantBars();
     }
     const meta = $('#previewMeta');
-    if(meta) meta.textContent = `${enabledLayouts.length} layout(s) · click a preview to open tab`;
+    const metaTxt = `${enabledLayouts.length} layout(s) · click a preview to open tab`;
+    if(meta && meta.textContent !== metaTxt) meta.textContent = metaTxt;
     enabledLayouts.forEach(([id, p]) => {
       const ref = multiCardRefs[id];
       if(!ref) return;
@@ -686,6 +702,7 @@ function drawTubePreview(){
 // Single source of truth for mapping a virtual frame onto a physical device's pixel buffer.
 // Mirrors ledfx/virtuals.py (_flush_simple_segments): handles span, copy, split-device copy,
 // 2D matrix rows, and per-segment inversion.
+const _devPxScratch = new Map();
 function mapVirtualFrameToDevicePixels(virt, vFrame, vShape, devId, pixelCount){
   const vCount = vFrame ? Math.floor(vFrame.length / 3) : 0;
   if(!vCount || !Array.isArray(virt?.segments) || !virt.segments.length) return null;
@@ -712,8 +729,13 @@ function mapVirtualFrameToDevicePixels(virt, vFrame, vShape, devId, pixelCount){
   const fRows = Array.isArray(vShape) ? (Number(vShape[0]) || 1) : 1;
   const fCols = Array.isArray(vShape) ? (Number(vShape[1]) || vCount) : vCount;
   const use2D = virtRows > 1 && fRows > 1 && fRows * fCols === vCount && totalPhys % virtRows === 0;
-  const out = new Uint8Array(pixelCount * 3);
-  for(let p = 0; p < out.length; p += 3){ out[p] = 20; out[p + 1] = 20; out[p + 2] = 32; }
+  const needLen = pixelCount * 3;
+  let out = _devPxScratch.get(devId);
+  if(!(out instanceof Uint8Array) || out.length !== needLen){
+    out = new Uint8Array(needLen);
+    _devPxScratch.set(devId, out);
+  }
+  for(let p = 0; p < needLen; p += 3){ out[p] = 20; out[p + 1] = 20; out[p + 2] = 32; }
   let offset = 0;
   let devOffset = 0;
   for(const seg of virt.segments){
@@ -929,14 +951,14 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
   const prefRank = Array.isArray(preferredVids) && preferredVids.length
     ? new Map(preferredVids.map((id, i) => [id, i]))
     : null;
-  const virtSource = virtualOverrides
-    ? Object.entries(virtualsCache).map(([id, v]) => [id, virtualOverrides[id] || v])
-    : Object.entries(virtualsCache);
+  const virtSource = [];
+  for(const [id, rawV] of Object.entries(virtualsCache)){
+    const v = virtualOverrides ? (virtualOverrides[id] || rawV) : rawV;
+    if(!v?.active || !virtualFrames[id] || (now - (virtualFrameAt[id] || 0) > 2000)) continue;
+    virtSource.push([id, v]);
+  }
   const forceSimOverride = !!virtualOverrides;
   const orderedVirtuals = (viewMode === 'real' && !forceSimOverride) ? null : virtSource.sort((a, b) => {
-    const aAct = a[1]?.active ? 1 : 0;
-    const bAct = b[1]?.active ? 1 : 0;
-    if(aAct !== bAct) return bAct - aAct;
     if(prefRank){
       const aPref = prefRank.has(a[0]) ? prefRank.get(a[0]) : 9999;
       const bPref = prefRank.has(b[0]) ? prefRank.get(b[0]) : 9999;
@@ -948,9 +970,6 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
     const aDeck = deckVirtSet ? (deckVirtSet.has(a[0]) ? 1 : 0) : 0;
     const bDeck = deckVirtSet ? (deckVirtSet.has(b[0]) ? 1 : 0) : 0;
     if(aDeck !== bDeck) return bDeck - aDeck;
-    const aFresh = (now - (virtualFrameAt[a[0]] || 0) <= 2000) ? 1 : 0;
-    const bFresh = (now - (virtualFrameAt[b[0]] || 0) <= 2000) ? 1 : 0;
-    if(aFresh !== bFresh) return bFresh - aFresh;
     return a[0].localeCompare(b[0]);
   });
 
@@ -997,10 +1016,12 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
     }
   }
   if(meta){
-    if(!previewLive) meta.textContent = 'paused';
-    else if(streaming) meta.textContent = `${streaming}/${devs.length} streaming`;
-    else if(viaVirt) meta.textContent = `${viaVirt}/${devs.length} simulated (${simVid || 'offline'})`;
-    else meta.textContent = `0/${devs.length} streaming`;
+    const mTxt = !previewLive
+      ? 'paused'
+      : (streaming ? `${streaming}/${devs.length} streaming`
+        : (viaVirt ? `${viaVirt}/${devs.length} simulated (${simVid || 'offline'})`
+          : `0/${devs.length} streaming`));
+    if(meta.textContent !== mTxt) meta.textContent = mTxt;
   }
 
   // Build physical layout items from active deck's Stage Grid (or global gridCells) if placed

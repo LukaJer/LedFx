@@ -1165,11 +1165,40 @@ function captureSceneBaseCfg(vid, eff){
     config: JSON.parse(JSON.stringify(eff.config || {})),
   };
 }
+function findSavedSceneEffectForVirtual(id, effType){
+  if(!id || !effType || typeof scenesCache !== 'object' || !scenesCache) return null;
+  const preferred = [];
+  if(typeof lastDeckScene === 'object' && lastDeckScene){
+    for(const sid of Object.values(lastDeckScene)){
+      if(sid && !preferred.includes(sid)) preferred.push(sid);
+    }
+  }
+  if(typeof lastScene === 'string' && lastScene && lastScene !== '—' && !preferred.includes(lastScene)){
+    preferred.push(lastScene);
+  }
+  for(const sid of preferred){
+    const scEff = scenesCache[sid]?.virtuals?.[id];
+    if(scEff && scEff.type === effType && scEff.config && typeof scEff.config === 'object'){
+      return scEff.config;
+    }
+  }
+  for(const sc of Object.values(scenesCache)){
+    const scEff = sc?.virtuals?.[id];
+    if(scEff && scEff.type === effType && scEff.config && typeof scEff.config === 'object'){
+      return scEff.config;
+    }
+  }
+  return null;
+}
 function ensureBaseCfgForVirtual(id, v){
   const eff = v?.effect;
   if(!eff?.type) return null;
   if(!sceneBaseEffectCfg[id] || sceneBaseEffectCfg[id].type !== eff.type){
-    captureSceneBaseCfg(id, eff);
+    const savedCfg = findSavedSceneEffectForVirtual(id, eff.type);
+    const baseEff = savedCfg
+      ? { type: eff.type, config: { ...(eff.config || {}), ...savedCfg } }
+      : eff;
+    captureSceneBaseCfg(id, baseEff);
   }
   return sceneBaseEffectCfg[id]?.config || eff.config || {};
 }
@@ -1346,14 +1375,17 @@ async function setZoneBrightness(val, zoneOverride){
   const z = zoneOverride || activeDeckId || '';
   if(z) getDeckCardCtl(z).bri = Math.round(val * 100);
   const patch = {brightness:val};
+  const jobs = [];
   for(const id of targets(zoneOverride)){
     const v = virtualsCache[id];
     if(!v?.effect?.type) continue;
-    try{
-      await api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:patch})});
-      patchVirtualConfigCache(id, patch);
-    }catch(e){}
+    jobs.push(
+      api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:patch})})
+        .then(()=>{ patchVirtualConfigCache(id, patch); })
+        .catch(()=>{})
+    );
   }
+  await Promise.all(jobs);
 }
 async function setSensitivity(val, zoneOverride, _skipRecord){
   const z = zoneOverride || activeDeckId || '';
@@ -1369,6 +1401,39 @@ async function setSensitivity(val, zoneOverride, _skipRecord){
     }
   }
   await Promise.all(jobs);
+}
+async function applyHypeBatch(opts){
+  if(!opts || typeof opts !== 'object') return;
+  const { zoneOverride, virtualIds, bri, spd, sns, dec, elem, beatSkipEnergy, ambienceEnergy, ambienceOpts } = opts;
+  const z = zoneOverride || activeDeckId || '';
+  if(z){
+    const dc = getDeckCardCtl(z);
+    if(typeof bri === 'number') dc.bri = Math.round(bri * 100);
+    if(typeof spd === 'number') dc.spd = Math.round(spd * 100);
+    if(typeof sns === 'number') dc.sns = Math.round(sns * 100);
+  }
+  const vids = (Array.isArray(virtualIds) && virtualIds.length) ? virtualIds : targets(zoneOverride);
+  const jobs = [];
+  for(const id of vids){
+    const v = virtualsCache[id];
+    if(!v?.effect?.type) continue;
+    const baseCfg = ensureBaseCfgForVirtual(id, v);
+    const merged = {};
+    if(typeof bri === 'number') merged.brightness = bri;
+    if(typeof spd === 'number') Object.assign(merged, buildSpeedPatch(v.effect.type, spd, baseCfg));
+    if(typeof sns === 'number') Object.assign(merged, buildSensPatch(v.effect.type, sns, baseCfg));
+    if(typeof dec === 'number') Object.assign(merged, buildDecayPatch(v.effect.type, dec, baseCfg));
+    if(typeof elem === 'number') Object.assign(merged, buildElementsPatch(v.effect.type, elem, baseCfg));
+    if(typeof beatSkipEnergy === 'number') Object.assign(merged, buildBeatSkipPatch(v.effect.type, beatSkipEnergy, baseCfg));
+    if(typeof ambienceEnergy === 'number') Object.assign(merged, buildAmbiencePatch(v.effect.type, ambienceEnergy, baseCfg, ambienceOpts));
+    if(!Object.keys(merged).length) continue;
+    jobs.push(
+      api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:merged})})
+        .then(()=>{ patchVirtualConfigCache(id, merged); })
+        .catch(()=>{})
+    );
+  }
+  if(jobs.length) await Promise.all(jobs);
 }
 
 // ---- Hits (momentary Hold-to-FX pads via /api/virtuals_tools oneshot overlays & safe effect ramps) ----
@@ -2057,12 +2122,12 @@ $('#viewModeBtn')?.addEventListener('click', ()=>{
   if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
   if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview();
 });
-function decodeVisPixels(px){
+function decodeVisPixels(px, targetBuf){
   if(typeof px === 'string'){
     try{
       const bin = atob(px);
       const n3 = Math.floor(bin.length / 3) * 3;
-      const out = new Uint8Array(n3);
+      const out = (targetBuf instanceof Uint8Array && targetBuf.length === n3) ? targetBuf : new Uint8Array(n3);
       for(let i = 0; i < n3; i++) out[i] = bin.charCodeAt(i);
       return out;
     }catch(e){ return null; }
@@ -2070,7 +2135,8 @@ function decodeVisPixels(px){
   if(Array.isArray(px)){
     if(px.length === 3 && Array.isArray(px[0]) && px[0].length !== 3){
       const n = px[0].length;
-      const out = new Uint8Array(n * 3);
+      const n3 = n * 3;
+      const out = (targetBuf instanceof Uint8Array && targetBuf.length === n3) ? targetBuf : new Uint8Array(n3);
       for(let i = 0; i < n; i++){
         const o = i * 3;
         out[o] = px[0][i]; out[o + 1] = px[1][i]; out[o + 2] = px[2][i];
@@ -2078,7 +2144,8 @@ function decodeVisPixels(px){
       return out;
     }
     const n = px.length;
-    const out = new Uint8Array(n * 3);
+    const n3 = n * 3;
+    const out = (targetBuf instanceof Uint8Array && targetBuf.length === n3) ? targetBuf : new Uint8Array(n3);
     for(let i = 0; i < n; i++){
       const p = px[i], o = i * 3;
       if(p){ out[o] = p[0] || 0; out[o + 1] = p[1] || 0; out[o + 2] = p[2] || 0; }
@@ -2151,7 +2218,8 @@ function connectWS(){
       const visId = m.vis_id ?? m.data?.vis_id;
       const isDev = m.is_device ?? m.data?.is_device;
       const rawPx = m.pixels ?? m.data?.pixels;
-      const px = decodeVisPixels(rawPx);
+      const existingBuf = visId ? (isDev === false ? virtualFrames[visId] : visFrames[visId]) : null;
+      const px = decodeVisPixels(rawPx, existingBuf);
       if(visId && px){
         const now = performance.now();
         if(isDev === false){
@@ -2172,9 +2240,19 @@ function connectWS(){
       ? m.melbank
       : (Array.isArray(m.data?.melbank) ? m.data.melbank : findArr(m));
     if(!arr || !arr.length) return;
-    runMax=Math.max(runMax*0.994,...arr,0.0001);
-    levels=Array.from({length:48},(_,i)=>{ const a=arr[Math.floor(i/48*arr.length)]; return Math.min(1,a/runMax); });
-    energy=arr.reduce((x,y)=>x+y,0)/arr.length/runMax; lastAudio=Date.now();
+    let maxV = 0.0001, sumV = 0;
+    for(let i = 0; i < arr.length; i++){
+      const v = arr[i];
+      if(v > maxV) maxV = v;
+      sumV += v;
+    }
+    runMax = Math.max(runMax * 0.994, maxV);
+    if(!Array.isArray(levels) || levels.length !== 48) levels = new Array(48).fill(0);
+    for(let i = 0; i < 48; i++){
+      const a = arr[Math.floor((i / 48) * arr.length)];
+      levels[i] = Math.min(1, a / runMax);
+    }
+    energy = sumV / arr.length / runMax; lastAudio = Date.now();
     if(typeof checkAudioPeakCycler === 'function') checkAudioPeakCycler(levels);
     const freqs = Array.isArray(m.frequencies) ? m.frequencies : (Array.isArray(m.data?.frequencies) ? m.data.frequencies : null);
     const detBpm = m.bpm ?? m.data?.bpm;

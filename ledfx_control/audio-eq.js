@@ -901,17 +901,28 @@ if(typeof ResizeObserver === 'function'){
 }
 
 let _lastHdrSpecDraw = 0;
+let _hdrSpecThrottleT = 0;
 function scheduleHeaderSpectrumDraw(){
   if(hdrSpecRaf || document.hidden) return;
-  const minMs = (window.innerWidth <= 680) ? 50 : 33;
-  const now = performance.now();
-  if(now - _lastHdrSpecDraw < minMs) return;
+  if(window.innerWidth <= 680){
+    const elapsed = performance.now() - _lastHdrSpecDraw;
+    if(elapsed < 33){
+      if(!_hdrSpecThrottleT){
+        _hdrSpecThrottleT = setTimeout(()=>{
+          _hdrSpecThrottleT = 0;
+          scheduleHeaderSpectrumDraw();
+        }, Math.max(4, 33 - elapsed));
+      }
+      return;
+    }
+  }
   hdrSpecRaf = requestAnimationFrame(()=>{
     hdrSpecRaf = 0;
     _lastHdrSpecDraw = performance.now();
     drawHeaderSpectrum();
   });
 }
+let _hdrSpecVals = new Float32Array(72);
 function drawHeaderSpectrum(){
   const canvas = $('#hdrSpecCanvas');
   if(!canvas || document.hidden) return;
@@ -929,7 +940,8 @@ function drawHeaderSpectrum(){
   ctx.clearRect(0, 0, cw, ch);
   if(!specMel || !specMel.length) return;
   const pts = Math.max(36, Math.min(72, Math.floor(cw / 6)));
-  const vals = new Array(pts);
+  if(_hdrSpecVals.length < pts) _hdrSpecVals = new Float32Array(pts);
+  const vals = _hdrSpecVals;
   for(let i = 0; i < pts; i++){
     const idx = Math.min(specMel.length - 1, Math.floor((i / (pts - 1)) * (specMel.length - 1)));
     vals[i] = Math.min(1, Math.max(0, specMel[idx] / runMax));

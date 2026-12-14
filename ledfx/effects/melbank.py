@@ -434,7 +434,11 @@ class Melbanks:
 
     DEFAULT_MELBANK_CONFIG = MelbankConfig().model_dump()
 
-    GRAPH_BROADCAST_MIN_INTERVAL = 1.0 / 30.0
+    # Broadcast every audio hop (60 Hz) when a UI listener is attached;
+    # WebSocketConnection coalesces GRAPH_UPDATE via a latest-value-wins mailbox
+    # so slow clients never build a backlog, and has_listeners() skips all work
+    # when no UI is connected.
+    GRAPH_BROADCAST_MIN_INTERVAL = 0.0
 
     def __init__(self, ledfx, audio, config):
         self._ledfx = ledfx
@@ -606,12 +610,16 @@ class Melbanks:
 
         drop_now_fn = getattr(self._audio, "drop_now", None)
         drop_now = bool(drop_now_fn()) if callable(drop_now_fn) else False
-        now = time.monotonic()
-        if not drop_now:
-            last_emit = self._last_graph_emit.get(i, 0.0)
-            if (now - last_emit) < self.GRAPH_BROADCAST_MIN_INTERVAL:
-                return
-        self._last_graph_emit[i] = now
+        min_dt = self.GRAPH_BROADCAST_MIN_INTERVAL
+        if min_dt > 0.0:
+            now = time.monotonic()
+            if not drop_now:
+                due = self._last_graph_emit.get(i, now)
+                if now < due:
+                    return
+                self._last_graph_emit[i] = now + min_dt - (now - due) % min_dt
+            else:
+                self._last_graph_emit[i] = now + min_dt
 
         with self._lock:
             if procs is None:

@@ -1748,9 +1748,11 @@ class AudioAnalysisSource(AudioInputSource):
             target_len = int(self._config.sample_rate * 0.2)
 
         with self._get_energy_lock():
-            # Adaptive peak follower for normalized kick level (0..1)
+            # Adaptive peak follower for normalized kick level (0..1).
+            # Slow decay (10s) prevents quiet DnB/techno breakdown transients
+            # from re-normalizing back up to 1.0 and firing false beats.
             prev_peak = float(getattr(self, "_iir_kick_peak", 0.02))
-            peak_tau = 0.008 if kick_rms > prev_peak else 1.2
+            peak_tau = 0.008 if kick_rms > prev_peak else 10.0
             peak_alpha = 1.0 - math.exp(-dt / peak_tau)
             new_peak = max(
                 0.015, prev_peak + peak_alpha * (kick_rms - prev_peak)
@@ -1974,17 +1976,15 @@ class AudioAnalysisSource(AudioInputSource):
                 getattr(self._config, "beat_gate_target", "beat_and_bass")
             )
             with self._get_energy_lock():
-                energy_state = str(getattr(self, "_energy_state", "normal"))
                 energy_long = float(getattr(self, "_energy_long", 0.0))
                 bass_raw = float(getattr(self, "_bass_energy_raw", 0.0))
                 bass_share = float(getattr(self, "_bass_share", 0.5))
                 real_drop_hit = bass_raw >= max(0.02, energy_long * 0.85)
                 # Reject AGC-amplified low-end bleed during breakdowns or
-                # mid/high-dominated sections so it cannot spuriously refresh
-                # _last_beat_ts and re-open the gate.
+                # low-energy sections so it cannot spuriously refresh
+                # _last_beat_ts and keep resetting the gate delay timer.
                 if (
-                    energy_state == "breakdown"
-                    and energy_long >= 0.005
+                    energy_long >= 0.005
                     and bass_raw < energy_long * 0.45
                 ):
                     return False
@@ -2091,7 +2091,16 @@ class AudioAnalysisSource(AudioInputSource):
             alpha_short = 1.0 - math.exp(-dt / 1.0)
             alpha_long = 1.0 - math.exp(-dt / 12.0)
             self._energy_short += alpha_short * (bass - self._energy_short)
-            if self._energy_state != "breakdown":
+            provisional_ratio = min(
+                4.0, max(0.0, self._energy_short / max(1e-4, self._energy_long))
+            )
+            # Pause long-term bass decay during breakdowns & low-energy dips
+            # so _energy_long remembers the real drop level instead of drifting
+            # down and falsely reopening the gate mid-breakdown.
+            if (
+                self._energy_state != "breakdown"
+                and (self._energy_long < 0.005 or provisional_ratio >= 0.55)
+            ):
                 self._energy_long += alpha_long * (bass - self._energy_long)
 
             ratio = min(
@@ -2100,7 +2109,7 @@ class AudioAnalysisSource(AudioInputSource):
             self._bass_ratio = ratio
 
             reopen_thresh = min(0.95, gate_thresh + 0.05)
-            ratio_collapsed = self._energy_long >= 0.005 and ratio < 0.35
+            ratio_collapsed = self._energy_long >= 0.005 and ratio < 0.48
             if self._low_bass_since == 0.0:
                 if self._bass_share < gate_thresh or ratio_collapsed:
                     self._low_bass_since = cur_now
@@ -2174,7 +2183,7 @@ class AudioAnalysisSource(AudioInputSource):
         bass_punch = float(getattr(self, "_bass_punch", 0.5))
         has_groove = beat_recent or bass_punch >= 0.20
         ratio_collapsed = (
-            self._energy_long >= 0.005 and self._bass_ratio < 0.35
+            self._energy_long >= 0.005 and self._bass_ratio < 0.48
         )
         in_breakdown = self._energy_state == "breakdown"
 
@@ -2207,13 +2216,12 @@ class AudioAnalysisSource(AudioInputSource):
             # Hybrid (Groove): keep open while Bass Share >= Gate TRH AND
             # rhythmic groove/punch is present (so sustained DnB/techno sub
             # or Reese drone pads without drums close cleanly after Gate Delay).
-            keep_open = not in_breakdown and (
+            keep_open = not in_breakdown and not ratio_collapsed and (
                 (
-                    not ratio_collapsed
-                    and self._bass_share >= gate_thresh
+                    self._bass_share >= gate_thresh
                     and has_groove
                 )
-                or (beat_recent and self._bass_share >= gate_thresh * 0.60)
+                or (beat_recent and self._bass_share >= gate_thresh * 0.80)
             )
             can_reopen = (
                 self._energy_state == "drop"

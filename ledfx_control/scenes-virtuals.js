@@ -561,7 +561,10 @@ async function activateScene(id, deckId, opts){
     const ambOffsetActive = hypeState?.scaleAmbience && Number(hypeState?.ambBaseline || 0) !== 0;
     if(typeof hypeState !== 'undefined' && (hypeState.hype !== 55 || packActive || ambOffsetActive) && typeof applyHypeToDevices === 'function'){
       if(typeof syncHypeUI === 'function') syncHypeUI(true);
-      await applyHypeToDevices(targetDeck);
+      const sceneVids = resolvedEntries
+        .filter(e => e.eff && e.eff.type && e.eff.action !== 'stop' && e.eff.action !== 'ignore')
+        .map(e => e.targetVid);
+      await applyHypeToDevices(targetDeck, sceneVids);
       if(sceneActivateTokens[scopeKey] !== tok) return;
     }
     if(keptPal && typeof applyPalette === 'function'){
