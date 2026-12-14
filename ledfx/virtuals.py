@@ -785,6 +785,19 @@ class Virtual:
             self._fire_update_event()
 
     def _fire_update_event(self, frame=None):
+        events = self._ledfx.events
+        has_listeners = getattr(events, "has_listeners", None)
+        has_other = getattr(events, "has_other_listeners", None)
+        vis_cb = getattr(self._ledfx, "visualisation_update_listener", None)
+        if (
+            callable(has_listeners)
+            and not has_listeners(Event.VISUALISATION_UPDATE)
+            and vis_cb is not None
+            and callable(has_other)
+            and not has_other(Event.VIRTUAL_UPDATE, vis_cb)
+        ):
+            return
+
         if frame is None:
             frame = self.assembled_frame
 

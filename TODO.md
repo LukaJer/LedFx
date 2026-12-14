@@ -1,12 +1,9 @@
 # TODO
 
 ## Next Up
-- [ ] **Consistent look (align Live Settings) & better Settings tab** *(Low–Medium)* — bring **Live Settings** styling in line with the rest of `/control` and clean up the **Settings** tab layout
-- [ ] **Palette Tones / Variations without duplicating palettes (TBD / brainstorm)** *(Medium)* — allow per-scene or quick tonal/brightness/color-combination variations on top of an existing palette (e.g. Monolith + Mania palettes) without creating duplicate palettes
 - [ ] **Better Scene Cards & Hover Preview** *(Low for cached snapshot thumbnails · Low–Medium for simulated JS mini-canvas · Medium–High for true backend-rendered preview)* — make scene cards visually distinct while staying minimalist, plus a floating mini-preview popover on hover without disturbing live LEDs
 
 ## Bugs & Quick Fixes
-- [ ] **Black (`#000000`) sparks / overlay elements should render as black (alpha-blend, not additive)** *(Low)* — currently additive blending (`pixels += color * intensity`) causes black sparks/elements to become invisible over bright BG/base layers; alpha-blend dark/black overlay colors (`pixels = pixels * (1 - alpha) + color * alpha`) so black elements visibly carve/punch through backgrounds
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
 
 ## DJ Controller & Live Performance
@@ -15,6 +12,7 @@
 - [ ] **Improve Vibe Macros** *(Low)*
 - [ ] **Check Target & Hit controls** *(Low · needs hardware verification)* — Hold-to-FX pads & active-virtual filtering implemented; hardware verification still open
 - [ ] **Add Gradient Editor to Palette Lab tab** *(Medium)* — bring the interactive multi-stop gradient editor into `#pane-lab` to edit/save custom gradients
+- [ ] **Palette Tones / Variations without duplicating palettes (TBD / brainstorm)** *(Medium)* — allow per-scene or quick tonal/brightness/color-combination variations on top of an existing palette (e.g. Monolith + Mania palettes) without creating duplicate palettes *(live Hue Shift slider covers quick color rotation for now)*
 - [ ] **Sync Hits toggle & Master Hits control** *(Medium)* — add a Master Hits strip and a per-layout option to tie layout hits to Master Hits
 - [ ] **Energy / Break / Drop / Queue settings** *(Medium)* — configure Break strip-back targets, Drop boost intensity/extras, optional **2s auto-Drop after Break release**, and Scene Queue behavior (Break/Drop/Hit scene mapping & Auto Breakdown/Drop triggers are now in **Live Settings**)
 - [ ] **Improve Vibe / Genre Pack settings** *(Low–Medium)* — add an **Ambient** preset pack and mood presets for selected palettes
@@ -53,13 +51,13 @@
 - [ ] **Audio-reactive hue rotation (subtle band-driven color shift)** *(Medium)* — optionally rotate effect/palette hue subtly in response to mid/high band energy (e.g. hi-hat/synth shimmer) without manual slider moves
 - [ ] **Auto beat frequencies & range detection + long-term beat prediction** *(High)* — automatically detect optimal kick/beat frequency bounds and eventually predict beats ahead of time to cancel audio/processing latency
 - [ ] **Add sparkles to `concentric`** *(Low)*
+- [ ] **More options & better settings structure for `scan_multi`** *(Low–Medium)* — expand `scan_multi` controls/options and organize its fields cleanly into grouped `EFFECT_FIELD_LAYOUTS` sections in Scene Designer
 - [ ] **Restructure effect settings for all used tube & classic effects** *(Medium)* — add `tube_beat_flash`-style grouped `EFFECT_FIELD_LAYOUTS` sections, clean labels, conditional toggles, and unused-key hiding for the remaining used `tube_*` effects (`tube_beat_pulse`, `tube_helix`, `tube_lighthouse`, `tube_kick_strobe`, `tube_strobe_helix`, `tube_piston`, `tube_ring_beat`, `tube_solid_beat`, `tube_gate`, `tube_split_vu`, `tube_wave`, `tube_tiktok`), top used classics (`strobe`, `scan`, `real_strobe`, `bar`, `rain`, `fade`, `scan_multi`, `power`, `gradient`, `plasma2d`, `concentric`, `energy`, `blade_power_plus`, `scroll_plus`, `lava_lamp`, `digitalrain2d`), and missing keys like `base_decay`/`energy_count_scale` in `tube_beat_flash`
 - [ ] **RGBW support** *(High)*
 
 ## Packaging, Performance & Long Term
 - [ ] **Config merger tool** *(Medium)* — CLI or UI tool to diff and selectively merge two `config.json` files (e.g. syncing scenes, palettes, layouts, genre packs, live settings, and DMX fixtures between Linux & Mac rigs without clobbering machine-specific audio/device settings)
 - [ ] **Further refactoring? (TBD)** *(Medium–High)* — audit growing frontend (`ledfx_control/*.js`) and backend (`audio.py`, `tube_*.py`, custom APIs) modules for cleanup, deduplication, and maintainability
-- [ ] **Performance improvements** *(Low for UI/API batching · High for deep render/network profiling)*
 - [ ] **Executable / AppImage creator** *(High)*
 - [ ] **Long term: support for different WLED devices** *(High)* — support mixed WLED hardware beyond the 4×9px 36-segment RGBW tubes (arbitrary LED strips, matrices, pixel counts, and non-tube geometries in layouts, previews, and effects)
 - [ ] **Long term: True Live Mode (MIDI-board oriented, build-your-own-effect live) (TBD)** *(Extreme)* — very few predefined elements, modular live building/layering driven from a MIDI board (pairs with APC40 WebMIDI & Transparent Overlay Effects)
@@ -118,3 +116,6 @@
 - [x] **Live Palette Hue Shift bar (Main & Layout Decks)** (`performance.js` `shiftPaletteByHue()` / `applyLivePaletteHueShift()` / `buildPaletteHueTrackGradient()`, `ledfx-control.html`, `previews.js`, `control.css`: non-destructive `-180°..+180°` hue rotation across all bands/accents/BG/gradients with dynamic palette-relative colorbar, `↺`/double-click reset, and auto-reset on picking a new palette)
 - [x] **Live `1024 / 2048` FFT switching, smooth sub-bass filterbank equalization, fractional zone boundary weighting & `Band Power` (`Mean | RMS | Punch`) mode** (`audio.py`, `melbank.py`, `models.py`, `api/utils.py`, `ledfx-control.html`, `audio-eq.js`: race-free live `fft_size` toggle with auto-tuned `mel_smoothing`/`mel_gain` for `<=1024`, low-end bin interpolation + area equalization fixing the bar-1 gap on `log_bass`/`matt_mel`, precomputed fractional `5×N` zone weight matrix in `freq_power()`, and live `mean`/`rms`/`punch` band power mode)
 - [x] **Split config file (Option A — portable domain files)** (`ledfx/configuration/store.py`, `ledfx/api/config.py`: splits monolithic `config.json` into machine-local `config.json` + portable `scenes.json`, `palettes.json`, `layouts.json`, `virtuals.json`, `devices.json`, `genre_packs.json`, `live_settings.json`, and `dmx.json` (patch only; DMX transport/COM port stay in `config.json`), with auto-splitting of stock/monolithic `config.json`, dirty-only domain writes, single-file full snapshot backups/restore, and safe-mode protection for corrupt domain files)
+- [x] **Black (`#000000`) sparks & overlay alpha-blending** (`tube_piston.py`, `power.py`, `tube_beat_flash.py`: alpha-blend sparkles and near-black flash overlays so `#000000` visibly carves through bright base/BG layers)
+- [x] **Frontend & backend performance optimizations** (see [PERFORMANCE.md](PERFORMANCE.md): smart `visualisation_update` WS subscribe/unsubscribe, `ResizeObserver` canvas size cache + mobile DPR=1 cap + throttled header spectrum, backend `Virtual._fire_update_event()` & 30 Hz `GraphUpdateEvent` listener gating, DMX Address Map in-place DOM updates, and background timer gating)
+- [x] **Consistent Live Settings & Settings tab hybrid layout** (`ledfx-control.html`, `ledfx_control/control.css`: unified 2-column `.live-set-grid` + horizontal `.live-set-row` cards with subtle muted 3 px left accents and no glowing dots across both Live Settings and Settings, keeping Main/live decks monochrome)

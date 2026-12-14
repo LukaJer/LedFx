@@ -1,7 +1,6 @@
 import logging
 import threading
-
-# import time
+import time
 from collections import namedtuple
 from math import exp, log
 
@@ -17,7 +16,7 @@ from ledfx.configuration.models import (
 )
 from ledfx.effects import fast_blur_array, mel
 from ledfx.effects.math import ExpFilter
-from ledfx.events import GraphUpdateEvent
+from ledfx.events import Event, GraphUpdateEvent
 from ledfx.utils import generate_id
 
 # Since fft size and mic rate are tightly linked to melbank resolution,
@@ -435,10 +434,13 @@ class Melbanks:
 
     DEFAULT_MELBANK_CONFIG = MelbankConfig().model_dump()
 
+    GRAPH_BROADCAST_MIN_INTERVAL = 1.0 / 30.0
+
     def __init__(self, ledfx, audio, config):
         self._ledfx = ledfx
         self._audio = audio
         self._lock = threading.RLock()
+        self._last_graph_emit: dict[int, float] = {}
         self.update_config(config)
         self.dev_enabled = self._ledfx.dev_enabled()
 
@@ -598,6 +600,19 @@ class Melbanks:
         procs: list[Melbank] | tuple[Melbank, ...] | None = None,
         mels_filtered: tuple[np.ndarray, ...] | None = None,
     ) -> None:
+        has_listeners = getattr(self._ledfx.events, "has_listeners", None)
+        if callable(has_listeners) and not has_listeners(Event.GRAPH_UPDATE):
+            return
+
+        drop_now_fn = getattr(self._audio, "drop_now", None)
+        drop_now = bool(drop_now_fn()) if callable(drop_now_fn) else False
+        now = time.monotonic()
+        if not drop_now:
+            last_emit = self._last_graph_emit.get(i, 0.0)
+            if (now - last_emit) < self.GRAPH_BROADCAST_MIN_INTERVAL:
+                return
+        self._last_graph_emit[i] = now
+
         with self._lock:
             if procs is None:
                 procs = self.melbank_processors
@@ -640,8 +655,6 @@ class Melbanks:
             raw_state = energy_state_fn()
             if raw_state is not None:
                 energy_state = str(raw_state)
-        drop_now_fn = getattr(self._audio, "drop_now", None)
-        drop_now = bool(drop_now_fn()) if callable(drop_now_fn) else False
         bass_ratio_fn = getattr(self._audio, "bass_ratio", None)
         bass_ratio: float | None = None
         if callable(bass_ratio_fn):

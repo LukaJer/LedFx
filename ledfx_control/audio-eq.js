@@ -900,14 +900,22 @@ if(typeof ResizeObserver === 'function'){
   if(sc) ro.observe(sc);
 }
 
+let _lastHdrSpecDraw = 0;
 function scheduleHeaderSpectrumDraw(){
   if(hdrSpecRaf || document.hidden) return;
-  hdrSpecRaf = requestAnimationFrame(()=>{ hdrSpecRaf = 0; drawHeaderSpectrum(); });
+  const minMs = (window.innerWidth <= 680) ? 50 : 33;
+  const now = performance.now();
+  if(now - _lastHdrSpecDraw < minMs) return;
+  hdrSpecRaf = requestAnimationFrame(()=>{
+    hdrSpecRaf = 0;
+    _lastHdrSpecDraw = performance.now();
+    drawHeaderSpectrum();
+  });
 }
 function drawHeaderSpectrum(){
   const canvas = $('#hdrSpecCanvas');
   if(!canvas || document.hidden) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = (window.innerWidth <= 680) ? 1 : Math.min(window.devicePixelRatio || 1, 2);
   if(!hdrCssW || !hdrCssH){
     hdrCssW = canvas.clientWidth || 320;
     hdrCssH = canvas.clientHeight || 40;
@@ -1104,7 +1112,7 @@ function eqGainAtFreq(hz){
 function drawSpectrum(){
   const canvas = $('#specCanvas');
   if(!canvas) return;
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = (window.innerWidth <= 680) ? 1 : Math.min(window.devicePixelRatio || 1, 2);
   if(!specCssW || !specCssH){
     const rect = canvas.getBoundingClientRect();
     specCssW = rect.width;

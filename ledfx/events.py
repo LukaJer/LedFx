@@ -692,6 +692,16 @@ class Events:
         with self._lock:
             return bool(self._listeners.get(event_type))
 
+    def has_other_listeners(
+        self, event_type: str, exclude: Callable[..., object]
+    ) -> bool:
+        """Whether an event has any listener other than `exclude`."""
+        with self._lock:
+            return any(
+                listener.callback is not exclude
+                for listener in self._listeners.get(event_type, ())
+            )
+
     def fire_event(self, event: Event) -> None:
         event._automated = _EVENT_AUTOMATED.get()
         with self._lock:

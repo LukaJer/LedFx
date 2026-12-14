@@ -924,5 +924,73 @@
         "role_map": "normal",
         "roll": null,
         "variant_label": ""
+    },
+    {
+        "alt": {
+            "high_mid": "#fde68a",
+            "low_mid": "#7c2d12"
+        },
+        "bg": "#0a2614",
+        "builtin": false,
+        "group": "Xmas",
+        "high": "#fff3c4",
+        "high_mid": "#f0a830",
+        "low": "#4a1c0a",
+        "low_mid": "#b84a14",
+        "name": "Xmas Candlelight",
+        "role_map": "normal",
+        "roll": null,
+        "variant_label": "II"
+    },
+    {
+        "alt": {
+            "high_mid": "#fcd34d",
+            "low_mid": "#7f1d1d"
+        },
+        "bg": "#072b14",
+        "builtin": false,
+        "group": "Xmas",
+        "high": "#ffe8a3",
+        "high_mid": "#e08e24",
+        "low": "#5c0b16",
+        "low_mid": "#b91c1c",
+        "name": "Xmas Cranberry",
+        "role_map": "normal",
+        "roll": null,
+        "variant_label": "IV"
+    },
+    {
+        "alt": {
+            "high_mid": "#fef08a",
+            "low_mid": "#38bdf8"
+        },
+        "bg": "#05241b",
+        "builtin": false,
+        "group": "Xmas",
+        "high": "#fff8dc",
+        "high_mid": "#bae6fd",
+        "low": "#0e4d3e",
+        "low_mid": "#1e607a",
+        "name": "Xmas Frost & Pine",
+        "role_map": "normal",
+        "roll": null,
+        "variant_label": "III"
+    },
+    {
+        "alt": {
+            "high_mid": "#ffd166",
+            "low_mid": "#991b1b"
+        },
+        "bg": "#063b18",
+        "builtin": false,
+        "group": "Xmas",
+        "high": "#ffe58f",
+        "high_mid": "#f59e0b",
+        "low": "#0b5924",
+        "low_mid": "#ff0000",
+        "name": "Xmas Pine & Gold",
+        "role_map": "normal",
+        "roll": null,
+        "variant_label": "I"
     }
 ]

@@ -757,20 +757,58 @@ function mapVirtualFrameToDevicePixels(virt, vFrame, vShape, devId, pixelCount){
   return out;
 }
 
+const _canvasSizeCache = new WeakMap();
+const _canvasRO = (typeof ResizeObserver !== 'undefined')
+  ? new ResizeObserver(entries => {
+      for(const entry of entries){
+        const r = entry.contentRect;
+        if(r && r.width > 0 && r.height > 0){
+          _canvasSizeCache.set(entry.target, { w: r.width, h: r.height });
+        }
+      }
+    })
+  : null;
+function getCanvasCssSize(canvas, fallbackW, fallbackH){
+  let sz = _canvasSizeCache.get(canvas);
+  if(!sz){
+    const w = canvas.clientWidth || fallbackW;
+    const h = canvas.clientHeight || fallbackH;
+    sz = { w, h };
+    if(canvas.clientWidth > 0 && canvas.clientHeight > 0){
+      _canvasSizeCache.set(canvas, sz);
+      if(_canvasRO) _canvasRO.observe(canvas);
+    }
+  }
+  return sz;
+}
+function getPreviewDpr(){
+  return (window.innerWidth <= 680) ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+}
+
+let _tubeDevsCache = null;
+let _tubeDevsCacheAt = 0;
+function getTubeDevicesCached(){
+  const now = performance.now();
+  if(_tubeDevsCache && (now - _tubeDevsCacheAt) < 500) return _tubeDevsCache;
+  _tubeDevsCache = getTubeDevices();
+  _tubeDevsCacheAt = now;
+  return _tubeDevsCache;
+}
+
 function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtualOverrides){
   if(!canvas) return;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = canvas.clientWidth || 640;
-  const h = canvas.clientHeight || 180;
-  if(canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)){
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
+  const dpr = getPreviewDpr();
+  const { w, h } = getCanvasCssSize(canvas, 640, 180);
+  const tw = Math.round(w * dpr), th = Math.round(h * dpr);
+  if(canvas.width !== tw || canvas.height !== th){
+    canvas.width = tw;
+    canvas.height = th;
   }
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
-  let devs = getTubeDevices();
+  let devs = getTubeDevicesCached();
   if(deckLayout){
     const allowedList = getLayoutDevices(deckLayout);
     const allowed = new Set(allowedList);
@@ -816,14 +854,15 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
             b = Math.max(0, Math.min(255, Math.round(vFrame[fi * 3 + 2] || 0)));
           }
           const bri = Math.max(r, g, b) / 255;
-          // Ambient glow halo
+          // Ambient glow halo (fast concentric alpha fills — avoids per-fixture CanvasGradient allocations)
           if(bri > 0.02){
-            const grad = ctx.createRadialGradient(cx, cy, rad * 0.2, cx, cy, rad * 2.1);
-            grad.addColorStop(0, `rgba(${r},${g},${b},${(0.55 * bri).toFixed(2)})`);
-            grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
-            ctx.fillStyle = grad;
+            ctx.fillStyle = `rgba(${r},${g},${b},${(0.16 * bri).toFixed(2)})`;
             ctx.beginPath();
-            ctx.arc(cx, cy, rad * 2.1, 0, Math.PI * 2);
+            ctx.arc(cx, cy, rad * 2.05, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = `rgba(${r},${g},${b},${(0.32 * bri).toFixed(2)})`;
+            ctx.beginPath();
+            ctx.arc(cx, cy, rad * 1.4, 0, Math.PI * 2);
             ctx.fill();
           }
           // Fixture bezel
@@ -1089,12 +1128,12 @@ function drawLayoutPreview(){
     renderTubeCanvas(canvas, meta, previewLayout);
     return;
   }
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = canvas.clientWidth || 640;
-  const h = canvas.clientHeight || 190;
-  if(canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)){
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
+  const dpr = getPreviewDpr();
+  const { w, h } = getCanvasCssSize(canvas, 640, 190);
+  const tw = Math.round(w * dpr), th = Math.round(h * dpr);
+  if(canvas.width !== tw || canvas.height !== th){
+    canvas.width = tw;
+    canvas.height = th;
   }
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

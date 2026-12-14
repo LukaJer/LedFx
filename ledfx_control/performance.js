@@ -456,7 +456,7 @@ function pickAltColor(pal, trigger, roleMap){
 const BASE_COLOR_TUBE_EFFECTS = new Set([
   'tube_beat_flash', 'tube_tide', 'tube_echo', 'tube_halo',
   'tube_fluorescent', 'tube_amp_glow', 'tube_reese_swell',
-  'tube_break_relay', 'tube_band_play',
+  'tube_break_relay', 'tube_band_play', 'tube_twinkle',
 ]);
 const NO_BG_EFFECTS = new Set([
   'tube_monolith_shadow', 'singleColor', 'filter',
@@ -590,6 +590,12 @@ function buildColorPatch(effType, effConfig, colors, opts){
     const band = effConfig?.band || 'lows';
     if(applyBg) patch.base_color = cBg;
     patch.color = pickBandColor(pal, band, roleMap);
+  }else if(effType === 'tube_twinkle'){
+    if(applyBg) patch.base_color = cBg;
+    patch.ring_color = cLowMid;
+    patch.ring_alt_color = cHighMid;
+    patch.twinkle_color = cHigh;
+    patch.twinkle_alt_color = pickAltColor(pal, 'high', roleMap);
   }else if(effType === 'tube_monolith_shadow'){
     if(applyBg) patch.base_color = cBg;
     patch.accent_color = pickBandColor(pal, effConfig?.spark_trigger || 'highs', roleMap);
@@ -2063,14 +2069,36 @@ function decodeVisPixels(px){
   }
   return null;
 }
-function syncVisSubscription(){
-  if(!ws || ws.readyState !== 1) return;
-  if(previewLive){
+let _visSubscribed = false;
+function needsVisSubscription(){
+  if(!previewLive || document.hidden) return false;
+  if(typeof isPreviewVisible === 'function' && isPreviewVisible()) return true;
+  if(typeof isLayoutPreviewVisible === 'function' && isLayoutPreviewVisible()) return true;
+  if(typeof isVirtualsPreviewVisible === 'function' && isVirtualsPreviewVisible()) return true;
+  if(typeof isDesignerPreviewVisible === 'function' && isDesignerPreviewVisible()) return true;
+  return false;
+}
+function syncVisSubscription(force = false){
+  if(!ws || ws.readyState !== 1){ _visSubscribed = false; return; }
+  const want = needsVisSubscription();
+  if(!force && want === _visSubscribed) return;
+  _visSubscribed = want;
+  if(want){
     ws.send(JSON.stringify({id:2,type:'subscribe_event',event_type:'visualisation_update',event_filter:{}}));
   }else{
     ws.send(JSON.stringify({id:2,type:'unsubscribe_event',event_type:'visualisation_update'}));
   }
 }
+document.addEventListener('visibilitychange', () => {
+  syncVisSubscription();
+  if(!document.hidden){
+    if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+    if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview();
+    if(typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview();
+    if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview();
+    if(typeof scheduleHeaderSpectrumDraw === 'function') scheduleHeaderSpectrumDraw();
+  }
+});
 function findArr(o,d=0){
   if(Array.isArray(o)&&o.length>3&&typeof o[0]==='number') return o;
   if(o&&typeof o==='object'&&d<4) for(const k in o){ const r=findArr(o[k],d+1); if(r) return r; }
@@ -2087,7 +2115,8 @@ function connectWS(){
     setConnected(true);
     sock.send(JSON.stringify({id:1,type:'subscribe_event',event_type:'graph_update',event_filter:{}}));
     logCall('subscribe graph_update','WS','sent',0);
-    if(previewLive) syncVisSubscription();
+    _visSubscribed = false;
+    if(needsVisSubscription()) syncVisSubscription(true);
     if(wsWasDropped){
       wsWasDropped=false;
       loadSchema()
@@ -3644,7 +3673,8 @@ $('#tabs').addEventListener('click',e=>{ const b=e.target.closest('button'); if(
   if(b.dataset.t==='designer'){ if(typeof renderSceneDesigner === 'function') renderSceneDesigner({ syncActive: true }); if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview(); }
   if(b.dataset.t==='virtuals'){ if(typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview(); }
   if(b.dataset.t==='lab'){ if(typeof renderLabFromActivePills === 'function') renderLabFromActivePills(); }
-  if(b.dataset.t==='layout'){ if(typeof renderLayoutEditorBoxes === 'function') renderLayoutEditorBoxes(); if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview(); } });
+  if(b.dataset.t==='layout'){ if(typeof renderLayoutEditorBoxes === 'function') renderLayoutEditorBoxes(); if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview(); }
+  syncVisSubscription(); });
 $('#resync').addEventListener('click',()=>connect());
 // status + scene cycler countdown
 function updateStatus(){
@@ -3656,6 +3686,7 @@ function updateStatus(){
   if($('#diagInfo')) $('#diagInfo').textContent=HOST?`host ${HOST} · ${Object.keys(virtualsCache).length} virtuals`:'not connected';
 }
 setInterval(()=>{
+  if(document.hidden) return;
   updateStatus();
   if(sceneCycleOn || (activeDeckId && getDeckSceneCycle(activeDeckId).on)) syncSceneCycleUI();
 },1000);

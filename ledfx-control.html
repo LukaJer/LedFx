@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LedFx Control</title>
-<link rel="stylesheet" href="ledfx_control/control.css?v=sd52">
+<link rel="stylesheet" href="ledfx_control/control.css?v=sd54">
 </head>
 <body>
 <div class="top-energy" title="Input Signal Amplitude (VU Meter — green: good, amber: hot, red: clipping)"><i id="eFill"></i></div>
@@ -1151,63 +1151,63 @@
 
 <div id="pane-live-settings" class="pane" hidden>
   <div class="live-set-grid">
-    <div class="section live-set-card" style="border-left:4px solid #a855f7;margin:0">
+    <div class="section live-set-card accent-purple">
       <div class="live-set-hdr">
         <div>
-          <div class="live-set-title-row"><span class="live-set-dot" style="background:#a855f7;box-shadow:0 0 8px #a855f7"></span><h2 style="margin:0">Smoke Machine</h2></div>
+          <div class="live-set-title-row"><h2 style="margin:0">Smoke Machine</h2></div>
           <span class="status" style="font-size:11px">Header SMOKE &amp; Auto-Puff behavior</span>
         </div>
       </div>
       <div class="live-set-rows">
         <label class="live-set-row">
           <span class="live-set-lbl">Auto-Puff Interval</span>
-          <input type="range" id="liveSmokeInterval" min="15" max="300" step="5" value="90" style="accent-color:#a855f7">
+          <input type="range" id="liveSmokeInterval" min="15" max="300" step="5" value="90">
           <span class="live-set-val" id="liveSmokeIntervalVal">90s</span>
         </label>
         <label class="live-set-row">
           <span class="live-set-lbl">Puff Duration</span>
-          <input type="range" id="liveSmokeDuration" min="1" max="15" step="0.5" value="3" style="accent-color:#a855f7">
+          <input type="range" id="liveSmokeDuration" min="1" max="15" step="0.5" value="3">
           <span class="live-set-val" id="liveSmokeDurationVal">3.0s</span>
         </label>
         <label class="live-set-row">
           <span class="live-set-lbl">Output Power</span>
-          <input type="range" id="liveSmokePower" min="10" max="100" step="5" value="100" style="accent-color:#a855f7">
+          <input type="range" id="liveSmokePower" min="10" max="100" step="5" value="100">
           <span class="live-set-val" id="liveSmokePowerVal">100%</span>
         </label>
       </div>
     </div>
 
-    <div class="section live-set-card" style="border-left:4px solid #eab308;margin:0">
+    <div class="section live-set-card accent-amber">
       <div class="live-set-hdr">
         <div>
-          <div class="live-set-title-row"><span class="live-set-dot" style="background:#eab308;box-shadow:0 0 8px #eab308"></span><h2 style="margin:0">Strobe</h2></div>
+          <div class="live-set-title-row"><h2 style="margin:0">Strobe</h2></div>
           <span class="status" style="font-size:11px">Header STROBE target &amp; intensity</span>
         </div>
       </div>
       <div class="live-set-rows">
-        <div class="live-set-row">
+        <div class="live-set-row is-controls">
           <span class="live-set-lbl">Strobe Target</span>
-          <div style="grid-column:2/-1;display:flex;gap:8px;flex-wrap:wrap">
+          <div class="live-set-row-ctrl">
             <button type="button" class="tgl on" id="liveStrobeTgtDmx" style="padding:5px 12px;font-size:12px" title="Fire DMX Strobe fixtures when STROBE is held">DMX</button>
             <button type="button" class="tgl" id="liveStrobeTgtTubes" style="padding:5px 12px;font-size:12px" title="Also fire Tube Hold Strobe when STROBE is held">Tubes</button>
           </div>
         </div>
         <label class="live-set-row">
           <span class="live-set-lbl">Strobe Rate</span>
-          <input type="range" id="liveStrobeRate" min="1" max="255" step="1" value="220" style="accent-color:#eab308">
+          <input type="range" id="liveStrobeRate" min="1" max="255" step="1" value="220">
           <span class="live-set-val" id="liveStrobeRateVal">220</span>
         </label>
         <label class="live-set-row">
           <span class="live-set-lbl">Dimmer Level</span>
-          <input type="range" id="liveStrobeDimmer" min="10" max="100" step="5" value="100" style="accent-color:#eab308">
+          <input type="range" id="liveStrobeDimmer" min="10" max="100" step="5" value="100">
           <span class="live-set-val" id="liveStrobeDimmerVal">100%</span>
         </label>
       </div>
     </div>
-    <div class="section live-set-card" style="border-left:4px solid #6366f1;margin:0;grid-column:1/-1">
+    <div class="section live-set-card is-full accent-indigo">
       <div class="live-set-hdr">
         <div>
-          <div class="live-set-title-row"><span class="live-set-dot" style="background:#6366f1;box-shadow:0 0 8px #6366f1"></span><h2 style="margin:0">Break, Drop &amp; Hit Scenes</h2></div>
+          <div class="live-set-title-row"><h2 style="margin:0">Break, Drop &amp; Hit Scenes</h2></div>
           <span class="status" style="font-size:11px">Tag scenes with <b>break</b>, <b>drop</b>, or <b>hit</b> in Scene Designer to list them here</span>
         </div>
         <div class="row2" style="margin:0;gap:10px;flex-wrap:wrap">
@@ -1234,11 +1234,11 @@
         </div>
       </div>
     </div>
-    <div class="section live-set-card" style="border-left:4px solid #10b981;margin:0;grid-column:1/-1" id="liveGenrePacksCard">
+    <div class="section live-set-card is-full accent-emerald" id="liveGenrePacksCard">
       <div class="live-set-hdr">
         <div>
-          <div class="live-set-title-row"><span class="live-set-dot" style="background:#10b981;box-shadow:0 0 8px #10b981"></span><h2 style="margin:0">Genre / Vibe Packs</h2></div>
-          <span class="status" style="font-size:11px">Select the active genre pack, tune its Master Energy range, and pick its mood palettes (saved in config.json)</span>
+          <div class="live-set-title-row"><h2 style="margin:0">Genre / Vibe Packs</h2></div>
+          <span class="status" style="font-size:11px">Select the active genre pack, tune its Master Energy range, and pick its mood palettes (saved in config/genre_packs.json)</span>
         </div>
         <div class="row2" style="margin:0;gap:8px;flex-wrap:wrap">
           <button type="button" class="tgl on" id="packDriveEnergyBtn" title="Apply active Genre Pack's Master Energy curve">Energy Range</button>
@@ -1280,65 +1280,100 @@
 </div>
 
 <div id="pane-diag" class="pane" hidden>
-  <div class="section">
-    <div class="cfg-sec-hdr">
-      <div>
-        <h2>Connection &amp; Interface</h2>
-        <span class="status" id="statusText">disconnected</span>
-      </div>
-      <div class="cfg-sec-actions">
-        <div class="stc" style="padding:4px 10px"><small>Audio</small><span class="status" id="stAudio">no stream</span></div>
-        <button class="tgl on" id="viewModeBtn" title="Toggle between Real device view and Simulated virtual view">Sim View</button>
-        <button class="tgl on" id="easterEggsBtn" title="Toggle Palette Party UI themes &amp; weather effects when all active layouts match a palette vibe">Palette Party: ON</button>
+  <div class="live-set-grid">
+    <div class="section live-set-card accent-indigo">
+      <div class="live-set-hdr">
+        <div>
+          <div class="live-set-title-row"><h2 style="margin:0">Connection</h2></div>
+          <span class="status" id="statusText" style="font-size:11px">disconnected</span>
+        </div>
         <button class="btn" id="openLedfxUiBtn" title="Open the full LedFx web UI">LedFx UI</button>
       </div>
+      <div class="live-set-rows">
+        <div class="live-set-row is-controls">
+          <span class="live-set-lbl">LedFx Host</span>
+          <div class="live-set-row-ctrl">
+            <input id="host" placeholder="192.168.1.50:8888" />
+            <button class="btn primary" id="connectBtn">Connect</button>
+            <button class="btn" id="resync">Re-sync</button>
+          </div>
+        </div>
+        <div class="live-set-row is-controls">
+          <span class="live-set-lbl">Audio Stream</span>
+          <div class="live-set-row-ctrl">
+            <span class="status" id="stAudio">no stream</span>
+          </div>
+        </div>
+      </div>
     </div>
-    <div class="row2" style="flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px">
-      <input id="host" placeholder="192.168.1.50:8888" style="min-width:190px;max-width:260px" />
-      <button class="btn primary" id="connectBtn">Connect</button>
-      <button class="btn" id="resync">Re-sync UI</button>
-    </div>
-  </div>
 
-  <div class="section">
-    <div class="cfg-sec-hdr">
-      <div>
-        <h2>Config Files</h2>
-        <span class="cfg-dir-pill" id="cfgDirPath">—</span>
-        <span class="cfg-safe-badge" id="cfgSafeBadge" hidden>Safe Mode (read-only)</span>
+    <div class="section live-set-card accent-sky">
+      <div class="live-set-hdr">
+        <div>
+          <div class="live-set-title-row"><h2 style="margin:0">Interface &amp; Previews</h2></div>
+          <span class="status" style="font-size:11px">Local controller display &amp; visual options</span>
+        </div>
       </div>
-      <div class="cfg-sec-actions">
-        <button class="btn primary" id="reloadConfigBtn" title="Hot-reload all split config files from disk">↻ Reload All</button>
-        <button class="btn" id="cfgExportFullBtn" title="Download complete merged config.json (portable single-file snapshot)">Export Full</button>
-        <button class="btn" id="cfgImportFullBtn" title="Load a full merged or stock LedFx config.json (auto-splits on save)">Load Full…</button>
-        <button class="btn" id="cfgFilesRefreshBtn" title="Refresh file sizes &amp; timestamps">Refresh</button>
+      <div class="live-set-rows">
+        <div class="live-set-row is-controls">
+          <span class="live-set-lbl">Preview Mode</span>
+          <div class="live-set-row-ctrl">
+            <button class="tgl on" id="viewModeBtn" title="Toggle between Real device view and Simulated virtual view">Sim View</button>
+          </div>
+        </div>
+        <div class="live-set-row is-controls">
+          <span class="live-set-lbl">Palette Themes</span>
+          <div class="live-set-row-ctrl">
+            <button class="tgl on" id="easterEggsBtn" title="Toggle Palette Party UI themes &amp; weather effects when all active layouts match a palette vibe">Palette Party: ON</button>
+          </div>
+        </div>
       </div>
     </div>
-    <div id="cfgFilesList" class="cfg-files-wrap"><div class="status">Connect to LedFx to inspect config files.</div></div>
-    <input type="file" id="cfgFilePicker" accept=".json,application/json" hidden />
-  </div>
 
-  <div class="section">
-    <div class="cfg-sec-hdr">
-      <div>
-        <h2>Full Snapshots</h2>
-        <span class="status">Single-file backups saved in <code>config/backups/</code></span>
+    <div class="section live-set-card is-full accent-emerald">
+      <div class="live-set-hdr">
+        <div>
+          <div class="live-set-title-row"><h2 style="margin:0">Config Files</h2></div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:3px">
+            <span class="cfg-dir-pill" id="cfgDirPath">—</span>
+            <span class="cfg-safe-badge" id="cfgSafeBadge" hidden>Safe Mode (read-only)</span>
+          </div>
+        </div>
+        <div class="cfg-sec-actions">
+          <button class="btn primary" id="reloadConfigBtn" title="Hot-reload all split config files from disk">↻ Reload All</button>
+          <button class="btn" id="cfgExportFullBtn" title="Download complete merged config.json (portable single-file snapshot)">Export Full</button>
+          <button class="btn" id="cfgImportFullBtn" title="Load a full merged or stock LedFx config.json (auto-splits on save)">Load Full…</button>
+          <button class="btn" id="cfgFilesRefreshBtn" title="Refresh file sizes &amp; timestamps">Refresh</button>
+        </div>
       </div>
-      <div class="cfg-sec-actions">
-        <input id="cfgBackupLabel" placeholder="Optional label (e.g. pre-gig)" style="min-width:170px;max-width:230px" />
-        <button class="btn primary" id="cfgBackupCreateBtn">+ Save Snapshot</button>
-        <button class="btn" id="cfgBackupRefreshBtn">Refresh</button>
-      </div>
+      <div id="cfgFilesList" class="cfg-files-wrap"><div class="status">Connect to LedFx to inspect config files.</div></div>
+      <input type="file" id="cfgFilePicker" accept=".json,application/json" hidden />
     </div>
-    <div id="cfgBackupList" class="status" style="margin-top:10px">Connect to LedFx to manage snapshots.</div>
-  </div>
 
-  <div class="section">
-    <div class="cfg-sec-hdr">
-      <h2>Diagnostics</h2>
-      <span class="status" id="diagInfo">—</span>
+    <div class="section live-set-card is-full accent-amber">
+      <div class="live-set-hdr">
+        <div>
+          <div class="live-set-title-row"><h2 style="margin:0">Full Snapshots</h2></div>
+          <span class="status" style="font-size:11px">Single-file backups saved in <code>config/backups/</code></span>
+        </div>
+        <div class="cfg-sec-actions">
+          <input id="cfgBackupLabel" placeholder="Optional label (e.g. pre-gig)" style="min-width:170px;max-width:230px" />
+          <button class="btn primary" id="cfgBackupCreateBtn">+ Save Snapshot</button>
+          <button class="btn" id="cfgBackupRefreshBtn">Refresh</button>
+        </div>
+      </div>
+      <div id="cfgBackupList" class="status">Connect to LedFx to manage snapshots.</div>
     </div>
-    <pre id="log" style="margin-top:8px">no calls yet</pre>
+
+    <div class="section live-set-card is-full accent-slate">
+      <div class="live-set-hdr">
+        <div>
+          <div class="live-set-title-row"><h2 style="margin:0">Diagnostics</h2></div>
+          <span class="status" id="diagInfo" style="font-size:11px">—</span>
+        </div>
+      </div>
+      <pre id="log">no calls yet</pre>
+    </div>
   </div>
 </div>
 </main>
@@ -1358,12 +1393,12 @@
 </div>
 
 <script defer src="ledfx_control/core.js?v=sd68"></script>
-<script defer src="ledfx_control/scenes-virtuals.js?v=sd48"></script>
-<script defer src="ledfx_control/performance.js?v=sd65"></script>
-<script defer src="ledfx_control/audio-eq.js?v=sd53"></script>
-<script defer src="ledfx_control/previews.js?v=sd47"></script>
+<script defer src="ledfx_control/scenes-virtuals.js?v=sd49"></script>
+<script defer src="ledfx_control/performance.js?v=sd68"></script>
+<script defer src="ledfx_control/audio-eq.js?v=sd54"></script>
+<script defer src="ledfx_control/previews.js?v=sd48"></script>
 <script defer src="ledfx_control/hype-drop.js?v=sd54"></script>
 <script defer src="ledfx_control/scene-designer.js?v=sd58"></script>
-<script defer src="ledfx_control/dmx.js?v=sd50"></script>
+<script defer src="ledfx_control/dmx.js?v=sd51"></script>
 </body>
 </html>

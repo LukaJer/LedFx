@@ -91,21 +91,83 @@
     return best;
   }
 
-  function fixtureTopBarHtml(f, tpl, chValues){
+  function fixtureTopBarHtml(fid, f, tpl, chValues){
+    const attr = `data-dmx-bar-fix="${escHtml(fid)}"`;
     if(tpl.kind === 'color'){
-      return `<div class="dmx-swatch-bar"><div style="width:100%;height:100%;background:${fixtureLiveRgb(f, tpl, chValues)}"></div></div>`;
+      return `<div class="dmx-swatch-bar" ${attr}><div style="width:100%;height:100%;background:${fixtureLiveRgb(f, tpl, chValues)}"></div></div>`;
     }
     if(tpl.kind === 'smoke'){
       const pct = Math.round((fixtureChannelLevel(f, tpl, chValues, 'smoke') / 255) * 100);
-      return `<div class="dmx-swatch-bar" title="Smoke output: ${pct}%"><div style="width:${pct}%;height:100%;background:linear-gradient(90deg,#9333ea,#d8b4fe);transition:width .1s"></div></div>`;
+      return `<div class="dmx-swatch-bar" ${attr} title="Smoke output: ${pct}%"><div style="width:${pct}%;height:100%;background:linear-gradient(90deg,#9333ea,#d8b4fe);transition:width .1s"></div></div>`;
     }
     if(tpl.kind === 'strobe'){
       const sVal = fixtureChannelLevel(f, tpl, chValues, 'strobe');
       const dVal = fixtureChannelLevel(f, tpl, chValues, 'dimmer');
       const pct = Math.round((Math.max(sVal, dVal) / 255) * 100);
-      return `<div class="dmx-swatch-bar" title="Strobe level: ${pct}%"><div style="width:${pct}%;height:100%;background:linear-gradient(90deg,#eab308,#fef08a);transition:width .1s"></div></div>`;
+      return `<div class="dmx-swatch-bar" ${attr} title="Strobe level: ${pct}%"><div style="width:${pct}%;height:100%;background:linear-gradient(90deg,#eab308,#fef08a);transition:width .1s"></div></div>`;
     }
-    return `<div class="dmx-swatch-bar"><div style="width:100%;height:100%;background:${KIND_COLORS[tpl.kind] || '#64748b'};opacity:.5"></div></div>`;
+    return `<div class="dmx-swatch-bar" ${attr}><div style="width:100%;height:100%;background:${KIND_COLORS[tpl.kind] || '#64748b'};opacity:.5"></div></div>`;
+  }
+
+  let lastDmxStructKey = '';
+  let dmxCellCache = [];
+  let dmxBarCache = [];
+
+  function updateDmxLiveValues(fixtures, templates, chValues){
+    for(const item of dmxCellCache){
+      const v = chValues[item.chStr] || 0;
+      if(v !== item.lastV){
+        item.lastV = v;
+        item.valEl.textContent = String(v);
+        item.fillEl.style.height = Math.round((v / 255) * 100) + '%';
+      }
+    }
+    for(const item of dmxBarCache){
+      const f = fixtures[item.fid];
+      if(!f) continue;
+      const tpl = templates[f.template_id];
+      if(!tpl) continue;
+      if(tpl.kind === 'color'){
+        const rgb = fixtureLiveRgb(f, tpl, chValues);
+        if(rgb !== item.lastVal){
+          item.lastVal = rgb;
+          item.innerEl.style.background = rgb;
+        }
+      }else if(tpl.kind === 'smoke'){
+        const pct = Math.round((fixtureChannelLevel(f, tpl, chValues, 'smoke') / 255) * 100);
+        if(pct !== item.lastVal){
+          item.lastVal = pct;
+          item.innerEl.style.width = pct + '%';
+          item.barEl.title = `Smoke output: ${pct}%`;
+        }
+      }else if(tpl.kind === 'strobe'){
+        const sVal = fixtureChannelLevel(f, tpl, chValues, 'strobe');
+        const dVal = fixtureChannelLevel(f, tpl, chValues, 'dimmer');
+        const pct = Math.round((Math.max(sVal, dVal) / 255) * 100);
+        if(pct !== item.lastVal){
+          item.lastVal = pct;
+          item.innerEl.style.width = pct + '%';
+          item.barEl.title = `Strobe level: ${pct}%`;
+        }
+      }
+    }
+    const inspDot = $('#dmxFixturesList [data-dmx-insp-dot]');
+    if(inspDot && selectedFixtureId && fixtures[selectedFixtureId]){
+      const f = fixtures[selectedFixtureId];
+      const tpl = templates[f.template_id];
+      if(tpl && tpl.kind === 'color'){
+        inspDot.style.background = fixtureLiveRgb(f, tpl, chValues);
+      }
+    }
+    if(!isDraggingFader){
+      document.querySelectorAll('#dmxFixturesList [data-dmx-ch-fader]').forEach(inp => {
+        const v = String(chValues[inp.dataset.dmxChFader] || 0);
+        if(inp.value !== v){
+          inp.value = v;
+          if(inp.nextElementSibling) inp.nextElementSibling.textContent = v;
+        }
+      });
+    }
   }
 
   function nextAutoNameForTemplate(tid){
@@ -263,6 +325,37 @@
       }
     }
 
+    // Keep selectedFixtureId valid before building structural signature
+    const sortedFixtures = Object.entries(fixtures).sort((a,b) => (a[1].start_address||1) - (b[1].start_address||1));
+    if(!sortedFixtures.length){
+      selectedFixtureId = '';
+    }else if(selectedFixtureId && !fixtures[selectedFixtureId]){
+      selectedFixtureId = userCollapsedInspector ? '' : sortedFixtures[0][0];
+    }else if(!selectedFixtureId && !userCollapsedInspector){
+      selectedFixtureId = sortedFixtures[0][0];
+    }
+
+    // Fast path: if only live channel values changed (routine 600 ms poll),
+    // update cell readouts, bar heights, and faders in-place with zero DOM rebuild.
+    const structKey = JSON.stringify([
+      cfg.transport || 'sim',
+      cfg.com_port || '',
+      cfg.refresh_rate || 40,
+      ports,
+      overlaps,
+      templates,
+      fixtures,
+      selectedFixtureId,
+      editingFixtureId,
+      editingTemplateId,
+      [...expandedFixtures].sort(),
+    ]);
+    if(structKey === lastDmxStructKey && dmxCellCache.length){
+      updateDmxLiveValues(fixtures, templates, chValues);
+      return;
+    }
+    lastDmxStructKey = structKey;
+
     // Universe drawer inputs
     if($('#dmxTransportSel')) $('#dmxTransportSel').value = cfg.transport || 'sim';
     if($('#dmxRateSlider')) $('#dmxRateSlider').value = cfg.refresh_rate || 40;
@@ -302,7 +395,6 @@
     }
 
     // Auto-open Add Device drawer if 0 devices exist and user didn't dismiss it
-    const sortedFixtures = Object.entries(fixtures).sort((a,b) => (a[1].start_address||1) - (b[1].start_address||1));
     if(!sortedFixtures.length && !userClosedAddDrawer && $('#dmxAddFixDrawer')?.hidden){
       openAddFixDrawer();
     }
@@ -324,15 +416,6 @@
           }
         }
       }
-    }
-
-    // Keep selectedFixtureId valid (respect user collapsing it)
-    if(!sortedFixtures.length){
-      selectedFixtureId = '';
-    }else if(selectedFixtureId && !fixtures[selectedFixtureId]){
-      selectedFixtureId = userCollapsedInspector ? '' : sortedFixtures[0][0];
-    }else if(!selectedFixtureId && !userCollapsedInspector){
-      selectedFixtureId = sortedFixtures[0][0];
     }
 
     // Overlap warning
@@ -368,7 +451,7 @@
             const first = curOwners[0];
             const col = hasOverlap && curOwners.length > 1 ? '#ef4444' : chColor(first.role);
             const roleTxt = curOwners.length > 1 ? 'OVLP' : first.role.slice(0,5);
-            subCells.push(`<div class="dmx-ch-cell" style="border-color:${col}66">
+            subCells.push(`<div class="dmx-ch-cell" data-dmx-ch="${ch}" style="border-color:${col}66">
               <div class="dmx-ch-cell-fill" style="height:${pct}%;background:${col}40"></div>
               <span class="dmx-ch-num">${ch}</span>
               <span class="dmx-ch-val">${v}</span>
@@ -379,7 +462,7 @@
           const endCh = ch - 1;
           const isSel = primaryFid === selectedFixtureId;
           const isEd = primaryFid === editingFixtureId;
-          const swatchHtml = fixtureTopBarHtml(f, tpl, chValues);
+          const swatchHtml = fixtureTopBarHtml(primaryFid, f, tpl, chValues);
           blocks.push(`<div class="dmx-dev-box ${isSel?'is-selected':''} ${isEd?'is-editing':''} ${hasOverlap?'is-overlap':''}" data-dmx-select-fix="${escHtml(primaryFid)}">
             ${swatchHtml}
             <div class="dmx-dev-box-hdr">
@@ -405,6 +488,23 @@
         <span style="font-size:10px;opacity:.75;font-family:ui-monospace,monospace">Next: Ch ${nextFree}</span>
       </button>`);
       grid.innerHTML = blocks.join('');
+      dmxCellCache = [];
+      grid.querySelectorAll('[data-dmx-ch]').forEach(el => {
+        const chStr = el.dataset.dmxCh;
+        const valEl = el.querySelector('.dmx-ch-val');
+        const fillEl = el.querySelector('.dmx-ch-cell-fill');
+        if(chStr && valEl && fillEl){
+          dmxCellCache.push({ chStr, valEl, fillEl, lastV: chValues[chStr] || 0 });
+        }
+      });
+      dmxBarCache = [];
+      grid.querySelectorAll('[data-dmx-bar-fix]').forEach(barEl => {
+        const fid = barEl.dataset.dmxBarFix;
+        const innerEl = barEl.firstElementChild;
+        if(fid && innerEl){
+          dmxBarCache.push({ fid, barEl, innerEl, lastVal: null });
+        }
+      });
     }
 
     // Single Selected Device Inspector (right below the Address Map)
@@ -422,7 +522,7 @@
         const col = KIND_COLORS[tpl.kind] || KIND_COLORS.generic;
         const isOpen = expandedFixtures.has(fid);
         const swatchDot = tpl.kind === 'color'
-          ? `<span class="dmx-swatch-dot" style="background:${fixtureLiveRgb(f, tpl, chValues)}"></span>`
+          ? `<span class="dmx-swatch-dot" data-dmx-insp-dot style="background:${fixtureLiveRgb(f, tpl, chValues)}"></span>`
           : '';
         const testBtn = (tpl.kind === 'smoke' || tpl.kind === 'strobe')
           ? `<button class="btn sm" data-dmx-hold="${escHtml(fid)}" data-dmx-ch="${escHtml(tpl.kind)}" style="padding:5px 12px;font-size:12px">Hold ${escHtml(tpl.kind)}</button>`
@@ -1227,7 +1327,7 @@
       loadDmxState(false);
       renderDmxVirtuals();
       if(!dmxPollTimer){
-        dmxPollTimer = setInterval(() => { if(isDmxVisible() && !isDraggingFader) loadDmxState(true); }, 600);
+        dmxPollTimer = setInterval(() => { if(!document.hidden && isDmxVisible() && !isDraggingFader) loadDmxState(true); }, 600);
       }
     }
   });

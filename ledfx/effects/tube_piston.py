@@ -97,8 +97,11 @@ class TubePistonEffect(TubeEffectBase):
         self._render_grid(grid)
 
         if spark_amt > 0.005:
-            spark_flat = self._spark.reshape(-1, 1) * spark_amt
-            if spark_flat.shape[0] == self.pixel_count:
+            spark_alpha = np.clip(self._spark.reshape(-1, 1) * spark_amt, 0.0, 1.0)
+            if spark_alpha.shape[0] == self.pixel_count:
                 self.pixels = np.clip(
-                    self.pixels + spark_flat * self._spark_color, 0.0, 255.0
+                    self.pixels * (1.0 - spark_alpha)
+                    + spark_alpha * self._spark_color,
+                    0.0,
+                    255.0,
                 )

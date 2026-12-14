@@ -743,7 +743,10 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
                     self._flash_rgb[None, None, None, :],
                 )
                 if self.config.flash_blend_mode == "additive":
-                    grid_rgb = np.clip(grid_rgb + target1 * f1_w4, 0.0, 255.0)
+                    is_dark = np.max(target1, axis=-1, keepdims=True) < 12.0
+                    additive = np.clip(grid_rgb + target1 * f1_w4, 0.0, 255.0)
+                    over = grid_rgb * (1.0 - f1_w4) + target1 * f1_w4
+                    grid_rgb = np.where(is_dark, over, additive)
                 else:
                     grid_rgb = grid_rgb * (1.0 - f1_w4) + target1 * f1_w4
 
@@ -753,7 +756,10 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
                 np.where(f2_raw > 0.0, f2_raw**f2_curve, 0.0)[..., None]
                 * flash2_bri
             )
-            if self.config.flash_2_blend_mode == "additive":
+            if (
+                self.config.flash_2_blend_mode == "additive"
+                and float(np.max(self._flash2_rgb)) >= 12.0
+            ):
                 grid_rgb = np.clip(
                     grid_rgb + self._flash2_rgb[None, None, None, :] * f2_w,
                     0.0,
