@@ -310,7 +310,7 @@ function extractLivePaletteForZone(zoneId){
   const bgKeys = ['base_color', 'ember_color', 'background_color'];
   const keyOrder = [
     'color_lows','lows_color','color_low','low_band','edge_color','sub_color','wave_color',
-    'tide_color','ripple_color','halo_color','filament_color','tube_color','tube_alt_color','element_2_color','color_mids','mids_color','color_mid','mid_band','flash_alt_color',
+    'tide_color','ripple_color','halo_color','filament_color','tube_color','tube_alt_color','element_2_color','color_mids','mids_color','color_mid','color_high_mid','mid_band','flash_alt_color',
     'flash_2_color','halo_mid_color','ripple_alt_color','snare_color','hat_color','spark_color','spark_2_color',
     'flash_color','accent_color','bloom_color','shimmer_color','color_high','high_color','high_band','color_peak','peak_color','color_max','center_color','kick_color','color'
   ];
@@ -349,6 +349,19 @@ function extractLivePaletteForZone(zoneId){
         const t2 = t2Raw === 'continuous' ? 'high_mids' : t2Raw;
         setSlot(t2, normHex(cfg.element_2_color));
       }
+      if(cols.length >= 2) break;
+      continue;
+    }
+    if(effType === 'scan_multi'){
+      const setSlot = (slot, hex) => {
+        if(!hex) return;
+        if(!bandSlots[slot]) bandSlots[slot] = hex;
+        pushHex(hex);
+      };
+      if(cfg.enable_low !== false) setSlot('low', normHex(cfg.color_low));
+      if(cfg.enable_mid !== false) setSlot('low_mid', normHex(cfg.color_mid));
+      if(cfg.enable_high_mid) setSlot('high_mid', normHex(cfg.color_high_mid));
+      if(cfg.enable_high !== false) setSlot('high', normHex(cfg.color_high));
       if(cols.length >= 2) break;
       continue;
     }
@@ -507,7 +520,12 @@ function buildColorPatch(effType, effConfig, colors, opts){
   if(has('mids_color')) patch.mids_color = cHighMid;
   if(has('high_color')) patch.high_color = cHigh;
   if(has('color_low')) patch.color_low = cLow;
-  if(has('color_mid')) patch.color_mid = cHighMid;
+  if(has('color_high_mid')){
+    if(has('color_mid')) patch.color_mid = cLowMid;
+    patch.color_high_mid = cHighMid;
+  }else if(has('color_mid')){
+    patch.color_mid = cHighMid;
+  }
   if(has('color_min')) patch.color_min = cLow;
   if(has('color_max')) patch.color_max = cHigh;
   if(has('color_peak')) patch.color_peak = cHigh;
@@ -2113,7 +2131,7 @@ function connectWS(){
   sock.onopen=()=>{
     lastWsMsg = Date.now();
     setConnected(true);
-    sock.send(JSON.stringify({id:1,type:'subscribe_event',event_type:'graph_update',event_filter:{}}));
+    sock.send(JSON.stringify({id:1,type:'subscribe_event',event_type:'graph_update',event_filter:{},ack:true}));
     logCall('subscribe graph_update','WS','sent',0);
     _visSubscribed = false;
     if(needsVisSubscription()) syncVisSubscription(true);
@@ -2184,7 +2202,7 @@ function connectWS(){
     if(ws===sock){
       setConnected(false);
       wsWasDropped=true;
-      if(HOST){ logCall('websocket closed, reconnecting','WS','close',0); wsReconnectT=setTimeout(connectWS, 2500); }
+      if(HOST){ logCall('websocket closed, reconnecting','WS','close',0); wsReconnectT=setTimeout(connectWS, 1000); }
     }
   };
 }
@@ -2199,14 +2217,10 @@ setInterval(()=>{
   if(inputAmpSmooth < 0.002) inputAmpSmooth = 0;
   const wStr = Math.min(100, Math.round(inputAmpSmooth*1000)/10)+'%';
   if(eFillEl && wStr !== lastEnergyWidth){ lastEnergyWidth = wStr; eFillEl.style.width = wStr; }
-  const aTxt = on ? 'live from LedFx' : (ws&&ws.readyState===1 ? 'connected, no data' : 'no stream');
+  const aTxt = on
+    ? 'live from LedFx'
+    : (ws && ws.readyState === 1 ? 'connected, idle' : (ws && ws.readyState === 0 ? 'connecting…' : 'no stream'));
   if(stAudioEl && aTxt !== lastAudioText){ lastAudioText = aTxt; stAudioEl.textContent = aTxt; }
-  if(HOST && ws && ws.readyState === 1 && lastWsMsg > 0 && (Date.now() - lastWsMsg) > 8000){
-    wsWasDropped = true;
-    lastWsMsg = Date.now();
-    logCall('websocket silent >8s, reconnecting','WS','warn',0);
-    connectWS();
-  }
 },60);
 document.addEventListener('visibilitychange', () => {
   if(!document.hidden && HOST && (!ws || ws.readyState !== 1)){

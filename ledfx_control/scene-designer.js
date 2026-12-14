@@ -1505,16 +1505,25 @@ function refreshSceneDesignerIfVisible(){
 }
 
 $('#sdNewBtn')?.addEventListener('click', () => {
+  const prevName = (sdSceneId && scenesCache[sdSceneId]?.name) || $('#sdNameIn')?.value?.trim() || '';
+  const suggested = (prevName && typeof suggestNextSceneVariantName === 'function')
+    ? suggestNextSceneVariantName(prevName, sdLayoutId)
+    : '';
   sdSuppressAutoOpen = true;
   sdSceneId = '';
   sdDraftVirtuals = {};
   sdPreservedVirtuals = {};
-  if($('#sdNameIn')) $('#sdNameIn').value = '';
+  const nameEl = $('#sdNameIn');
+  if(nameEl) nameEl.value = suggested;
   if($('#sdTagsIn')) $('#sdTagsIn').value = '';
   if(typeof syncDesignerQuickTags === 'function') syncDesignerQuickTags();
   if($('#sdNotesIn')) $('#sdNotesIn').value = '';
   updateDesignerNotesPreview();
   renderSceneDesigner();
+  if(nameEl && suggested){
+    nameEl.focus();
+    nameEl.select();
+  }
 });
 
 $('#sdLiveAutoBtn')?.addEventListener('click', async () => {
@@ -1537,17 +1546,54 @@ $('#sdDelBtn')?.addEventListener('click', async () => {
   }
   const sName = scenesCache[sdSceneId].name || sdSceneId;
   if(!(await uiConfirm(`Delete scene "${sName}"?`, { title: 'Delete Scene', okText: 'Delete', danger: true }))) return;
+  const deletedId = sdSceneId;
+  const renames = [];
+  if(typeof parseSceneVariantName === 'function' && typeof rankToRoman === 'function'){
+    const delParsed = parseSceneVariantName(sName);
+    if(delParsed.key){
+      const scopeIds = (sdLayoutId && typeof sceneIdsForLayout === 'function')
+        ? sceneIdsForLayout(sdLayoutId)
+        : Object.keys(scenesCache || {});
+      const siblings = [];
+      for(const sid of scopeIds){
+        if(sid === deletedId || !scenesCache[sid]) continue;
+        const curName = scenesCache[sid].name || sid;
+        const p = parseSceneVariantName(curName);
+        if(p.key === delParsed.key){
+          siblings.push({ id: sid, curName, base: p.base, rank: p.rank });
+        }
+      }
+      if(siblings.length){
+        siblings.sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id));
+        siblings.forEach((sib, idx) => {
+          const targetRank = idx + 1;
+          if(sib.rank !== targetRank){
+            const newName = `${sib.base} ${rankToRoman(targetRank)}`;
+            if(newName !== sib.curName){
+              renames.push({ id: sib.id, newName });
+            }
+          }
+        });
+      }
+    }
+  }
   try{
-    await api('/scenes', { method: 'DELETE', body: JSON.stringify({ id: sdSceneId }) });
-    toast(`Deleted "${sName}"`);
-    const deletedId = sdSceneId;
+    await api('/scenes', { method: 'DELETE', body: JSON.stringify({ id: deletedId }) });
+    if(renames.length){
+      await Promise.all(renames.map(r =>
+        api('/scenes', { method: 'PUT', body: JSON.stringify({ id: r.id, action: 'rename', name: r.newName }) })
+      ));
+      toast(`Deleted "${sName}" — shifted ${renames.length} variant${renames.length > 1 ? 's' : ''} down`);
+    }else{
+      toast(`Deleted "${sName}"`);
+    }
     sdSceneId = '';
     sdDraftVirtuals = {};
     sdPreservedVirtuals = {};
     setLocalSceneNotes(deletedId, '');
     if($('#sdNameIn')) $('#sdNameIn').value = '';
     if($('#sdTagsIn')) $('#sdTagsIn').value = '';
-  if(typeof syncDesignerQuickTags === 'function') syncDesignerQuickTags();
+    if(typeof syncDesignerQuickTags === 'function') syncDesignerQuickTags();
     if($('#sdNotesIn')) $('#sdNotesIn').value = '';
     updateDesignerNotesPreview();
     await loadScenes();

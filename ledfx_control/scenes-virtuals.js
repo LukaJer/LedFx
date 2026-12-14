@@ -1,12 +1,18 @@
 let backendActiveSceneId = '';
 
-const ROMAN_RANK = { I:1, II:2, III:3, IV:4, V:5, VI:6, VII:7, VIII:8, IX:9, X:10 };
+const ROMAN_RANK = { I:1, II:2, III:3, IV:4, V:5, VI:6, VII:7, VIII:8, IX:9, X:10, XI:11, XII:12, XIII:13, XIV:14, XV:15, XVI:16, XVII:17, XVIII:18, XIX:19, XX:20 };
+const ROMAN_NUMERALS = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX'];
 const lastGroupVariant = {};
 const variantCycleState = {};
 
+function rankToRoman(n){
+  const i = Math.max(1, Math.round(Number(n) || 1));
+  return i < ROMAN_NUMERALS.length ? ROMAN_NUMERALS[i] : String(i);
+}
+
 function parseSceneVariantName(name){
   const trimmed = String(name || '').trim();
-  const m = trimmed.match(/^(.*?)\s+(X|IX|IV|VI{0,3}|I{1,3})$/i);
+  const m = trimmed.match(/^(.*?)\s+(XX|XIX|XVIII|XVII|XVI|XV|XIV|XIII|XII|XI|X|IX|IV|VI{0,3}|I{1,3})$/i);
   if(m){
     const roman = m[2].toUpperCase();
     const rank = ROMAN_RANK[roman];
@@ -16,6 +22,26 @@ function parseSceneVariantName(name){
     }
   }
   return { base: trimmed, key: trimmed.toLowerCase(), roman: 'I', rank: 1 };
+}
+
+function suggestNextSceneVariantName(currentName, layoutId){
+  const trimmed = String(currentName || '').trim();
+  if(!trimmed) return '';
+  const parsed = parseSceneVariantName(trimmed);
+  if(!parsed.base) return '';
+  let maxRank = parsed.rank || 1;
+  const scopeIds = (layoutId && typeof sceneIdsForLayout === 'function')
+    ? sceneIdsForLayout(layoutId)
+    : Object.keys(scenesCache || {});
+  for(const sid of scopeIds){
+    const sc = scenesCache[sid];
+    if(!sc) continue;
+    const p = parseSceneVariantName(sc.name || sid);
+    if(p.key === parsed.key && p.rank > maxRank){
+      maxRank = p.rank;
+    }
+  }
+  return `${parsed.base} ${rankToRoman(maxRank + 1)}`;
 }
 
 function groupScenesByRoman(ids){
@@ -1329,6 +1355,96 @@ const EFFECT_FIELD_LAYOUTS = {
       { title: 'Output', sub: 'virtual post-processing', keys: ['mirror', 'flip', 'blur', 'brightness'] },
     ],
   },
+  scan_multi: {
+    labels: {
+      background_color: 'BG Color',
+      background_brightness: 'BG Bri',
+      speed: 'Base Speed',
+      min_speed: 'Cruise Floor',
+      multiplier: 'Audio Speed Boost',
+      bounce: 'Bounce Edges',
+      direction: 'Direction',
+      beat_reverse: 'Beat Reverse',
+      stagger_start: 'Stagger Start',
+      scan_width: 'Eye Width',
+      width_reactive: 'Audio Width',
+      eye_shape: 'Eye Shape',
+      trail_decay: 'Motion Trails',
+      blend_mode: 'Blend Mode',
+      use_grad: 'Use Gradient',
+      gradient: 'Gradient',
+      color_intensity: 'Audio Brightness',
+      min_brightness: 'Min Eye Bri',
+      enable_low: 'Bass Eye',
+      color_low: 'Bass Color',
+      enable_mid: 'Mid / Low-Mid Eye',
+      color_mid: 'Mid / Low-Mid Color',
+      enable_high_mid: 'High-Mid Eye (4-Band)',
+      color_high_mid: 'High-Mid Color',
+      enable_high: 'Highs Eye',
+      color_high: 'Highs Color',
+      input_source: 'Audio Source',
+      filter: 'Smooth Filter',
+      attack: 'Filter Attack',
+      decay: 'Filter Decay',
+    },
+    hints: {
+      speed: ['Slow Crawl', 'Warp Speed'],
+      min_speed: ['Stop on Silence', 'Steady Cruise'],
+      multiplier: ['Calm', 'Hyper'],
+      scan_width: ['Razor', 'Full Strip'],
+      trail_decay: ['Crisp', 'Long Trails'],
+      min_brightness: ['Fade to Dark', 'Always Lit'],
+      attack: ['Smooth', 'Instant'],
+      decay: ['Lingering', 'Snappy'],
+    },
+    groups: [
+      {
+        title: 'Background',
+        sub: 'steady backdrop behind scanning eyes',
+        keys: ['background_color', 'background_brightness'],
+      },
+      {
+        title: 'Scanner Motion',
+        sub: 'base travel speed, cruise floor, bounce & beat reversal',
+        keys: ['speed', 'min_speed', 'multiplier', 'bounce', 'direction', 'beat_reverse', 'stagger_start'],
+      },
+      {
+        title: 'Eye Shape & Trails',
+        sub: 'width, audio pulse, profile, motion trails & overlap blend',
+        keys: ['scan_width', 'width_reactive', 'eye_shape', 'trail_decay', 'blend_mode'],
+      },
+      {
+        title: 'Band Colors',
+        sub: 'enable 3-band or full 4-band eyes, colors & audio brightness',
+        keys: [
+          'use_grad',
+          { key: 'gradient', cond: 'use_grad' },
+          'color_intensity',
+          { key: 'min_brightness', cond: 'color_intensity' },
+          'enable_low',
+          { key: 'color_low', cond: 'enable_low' },
+          'enable_mid',
+          { key: 'color_mid', cond: 'enable_mid' },
+          'enable_high_mid',
+          { key: 'color_high_mid', cond: 'enable_high_mid' },
+          'enable_high',
+          { key: 'color_high', cond: 'enable_high' },
+        ],
+      },
+      {
+        title: 'Audio & Filtering',
+        sub: 'band power source and optional smoothing envelope',
+        keys: [
+          'input_source',
+          'filter',
+          { key: 'attack', cond: 'filter' },
+          { key: 'decay', cond: 'filter' },
+        ],
+      },
+      { title: 'Output', sub: 'virtual post-processing', keys: ['mirror', 'flip', 'blur', 'brightness'] },
+    ],
+  },
 };
 
 function findMatchingGradientName(raw){
@@ -1397,6 +1513,14 @@ const SE_ENUM_LABELS = {
   anywhere: 'Anywhere',
   in_shadow: 'Inside Shadow',
   rim: 'Shadow Rim',
+  forward: 'Forward',
+  reverse: 'Reverse',
+  alternate: 'Alternate (Crossing)',
+  solid: 'Solid Bar',
+  soft: 'Soft Glow Orb',
+  comet: 'Comet Tail',
+  alpha: 'Alpha Blend',
+  max: 'Peak (Max)',
 };
 function formatSeEnumLabel(ev, isLegacyMids){
   const s = String(ev);
@@ -2401,7 +2525,7 @@ async function saveEditedScene(asNew){
   }
   try{
     if(asNew){
-      const suggested = `${orig.name || editingSceneId} Custom`;
+      const suggested = suggestNextSceneVariantName(orig.name || editingSceneId, activeDeckId);
       const newName = await uiPrompt('Save modified scene as:', suggested, { title: 'Save New Scene', okText: 'Save' });
       if(!newName || !newName.trim()) return;
       const cleanName = newName.trim();

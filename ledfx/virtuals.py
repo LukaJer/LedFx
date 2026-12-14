@@ -1011,6 +1011,11 @@ class Virtual:
             _LOGGER.warning(error)
             raise RuntimeError(error)
 
+        if not self._active_effect.is_active:
+            with self.lock:
+                if self._active_effect and not self._active_effect.is_active:
+                    self._active_effect.activate(self)
+
         if hasattr(self, "_thread"):
             self._thread.join()
 
@@ -1711,6 +1716,14 @@ class Virtuals:
                     )
                     continue
 
+            # Virtuals that are paused or belong exclusively to disabled layout
+            # profiles should not activate audio/render threads at boot only to
+            # be deactivated 2 lines later. Store their configured effect lazily
+            # so Virtual.activate() activates it on first real use.
+            should_pause = (
+                entry.active is False or entry.id in disabled_only_virts
+            )
+
             # Pre-check: skip effect restore if the virtual has no valid
             # device segments.  This prevents a ValueError crash when a
             # poisoned config (e.g. virtual whose device was deleted) is
@@ -1732,7 +1745,11 @@ class Virtuals:
                         lenient_entry=entry.effect,
                     )
                     if effect is not None:
-                        new_virtual.set_effect(effect)
+                        if should_pause:
+                            new_virtual._active_effect = effect
+                            new_virtual._active = False
+                        else:
+                            new_virtual.set_effect(effect)
                 except (RuntimeError, ValueError) as e:
                     _LOGGER.warning(
                         "Virtual %s: failed to restore effect: %s",
@@ -1740,11 +1757,9 @@ class Virtuals:
                         e,
                     )
 
-            # This adds support for configs that are configured as paused
-            # via the active key if it exists, or belong exclusively to
-            # disabled layout profiles. Let the setter deal with it.
-            if entry.active is False or entry.id in disabled_only_virts:
-                new_virtual.active = False
+            if should_pause:
+                if new_virtual.active:
+                    new_virtual.active = False
                 if entry.id in disabled_only_virts:
                     entry.active = False
 

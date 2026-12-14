@@ -694,10 +694,13 @@ window._raveStats = { drops: 0, smoke: 0, strobes: 0, startedAt: Date.now() };
   });
 })();
 
-async function connect(){
+let connectRetryT = null;
+async function connect(silent){
+  clearTimeout(connectRetryT);
+  connectRetryT = null;
   HOST = $('#host').value.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
   $('#host').value = HOST;
-  if(!HOST){ toast('Enter a host:port', true); return; }
+  if(!HOST){ if(!silent) toast('Enter a host:port', true); return; }
   localStorage.setItem('ledfx_host', HOST);
   try{
     const info = await api('/info');
@@ -717,7 +720,10 @@ async function connect(){
     if(typeof refreshSceneDesignerIfVisible === 'function') refreshSceneDesignerIfVisible();
   }catch(e){
     setConnected(false);
-    toast('Could not reach LedFx: ' + e.message, true);
+    if(!silent) toast('Could not reach LedFx (retrying…): ' + e.message, true);
+    if(HOST){
+      connectRetryT = setTimeout(() => connect(true), 1200);
+    }
   }
 }
 

@@ -1,7 +1,6 @@
 # TODO
 
 ## Next Up
-- [ ] **More options & better settings structure for `scan_multi`** *(Low–Medium)* — expand `scan_multi` controls/options and organize its fields cleanly into grouped `EFFECT_FIELD_LAYOUTS` sections in Scene Designer
 - [ ] **Better Scene Cards & Hover Preview** *(Low for cached snapshot thumbnails · Low–Medium for simulated JS mini-canvas · Medium–High for true backend-rendered preview)* — make scene cards visually distinct while staying minimalist, plus a floating mini-preview popover on hover without disturbing live LEDs
 
 ## Bugs & Quick Fixes
@@ -119,3 +118,4 @@
 - [x] **Black (`#000000`) sparks & overlay alpha-blending** (`tube_piston.py`, `power.py`, `tube_beat_flash.py`: alpha-blend sparkles and near-black flash overlays so `#000000` visibly carves through bright base/BG layers)
 - [x] **Frontend & backend performance optimizations** (see [PERFORMANCE.md](PERFORMANCE.md): smart `visualisation_update` WS subscribe/unsubscribe, `ResizeObserver` canvas size cache + mobile DPR=1 cap + throttled header spectrum, backend `Virtual._fire_update_event()` & 30 Hz `GraphUpdateEvent` listener gating, DMX Address Map in-place DOM updates, and background timer gating)
 - [x] **Consistent Live Settings & Settings tab hybrid layout** (`ledfx-control.html`, `ledfx_control/control.css`: unified 2-column `.live-set-grid` + horizontal `.live-set-row` cards with subtle muted 3 px left accents and no glowing dots across both Live Settings and Settings, keeping Main/live decks monochrome)
+- [x] **Expanded `scan_multi` options & grouped Scene Designer settings** (`ledfx/effects/scan_multi.py`, `ledfx_control/scenes-virtuals.js`, `ledfx_control/performance.js`: fixed upstream `step_size` loop-mutation bug so bands move independently, added optional 4th High-Mid band + per-band enable toggles, `min_speed` cruise floor, `direction` (`forward`/`reverse`/`alternate`), `beat_reverse`, `stagger_start`, `width_reactive`, `eye_shape` (`solid`/`soft`/`comet`), `trail_decay`, `blend_mode` (`additive`/`alpha`/`max`) with `#000000` carve, `min_brightness`, grouped `EFFECT_FIELD_LAYOUTS.scan_multi`, and 4-band palette mapping/extraction)
