@@ -787,11 +787,16 @@ function getPreviewDpr(){
 
 let _tubeDevsCache = null;
 let _tubeDevsCacheAt = 0;
+let _tubeDevsCacheDevCount = -1;
 function getTubeDevicesCached(){
   const now = performance.now();
-  if(_tubeDevsCache && (now - _tubeDevsCacheAt) < 500) return _tubeDevsCache;
+  const devCount = Object.keys(devicesCache || {}).length;
+  if(_tubeDevsCache && _tubeDevsCache.length && devCount === _tubeDevsCacheDevCount && (now - _tubeDevsCacheAt) < 500){
+    return _tubeDevsCache;
+  }
   _tubeDevsCache = getTubeDevices();
   _tubeDevsCacheAt = now;
+  _tubeDevsCacheDevCount = devCount;
   return _tubeDevsCache;
 }
 
@@ -815,9 +820,21 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
     devs = devs.filter(([id]) => allowed.has(id));
   }
   if(!devs.length){
+    if(!Object.keys(devicesCache || {}).length){
+      if(meta) meta.textContent = 'Loading devices…';
+      return;
+    }
     // Fallback: Live DMX / generic virtual spotlight preview (e.g. DMX PARs & Washers)
     const layoutVids = deckLayout?.virtuals ? Object.keys(deckLayout.virtuals) : [];
-    const activeVids = layoutVids.filter(vid => virtualsCache[vid]);
+    const activeVids = layoutVids.filter(vid => {
+      const v = virtualsCache[vid];
+      if(!v) return false;
+      // Don't draw hundreds of DMX spotlight circles for tube virtuals
+      const segs = Array.isArray(v.segments) ? v.segments : [];
+      let totalPx = 0;
+      for(const s of segs) totalPx += Math.max(1, (Number(s[2]) || 0) - (Number(s[1]) || 0) + 1);
+      return totalPx <= 32;
+    });
     if(activeVids.length){
       const nowMs = performance.now();
       const rowH = h / activeVids.length;

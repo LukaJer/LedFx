@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LedFx Control</title>
-<link rel="stylesheet" href="ledfx_control/control.css?v=sd54">
+<link rel="stylesheet" href="ledfx_control/control.css?v=sd57">
 </head>
 <body>
 <div class="top-energy" title="Input Signal Amplitude (VU Meter — green: good, amber: hot, red: clipping)"><i id="eFill"></i></div>
@@ -298,7 +298,7 @@
   </div>
 </div>
 <div id="pane-virtuals" class="pane" hidden>
-  <div class="section" id="virtualsSec">
+  <div class="section live-set-card accent-sky" id="virtualsSec">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
       <div class="row2" style="margin:0">
         <h2 style="margin:0">Tubes <span class="fold-count" id="virtCount"></span></h2>
@@ -383,7 +383,7 @@
   </div>
 </div>
 <div id="pane-designer" class="pane" hidden>
-  <div class="section sd-top-sec">
+  <div class="section sd-top-sec live-set-card accent-indigo">
     <div class="sd-head">
       <div class="sd-top-meta">
         <input type="text" id="sdNameIn" placeholder="Scene name…" title="Scene Name" />
@@ -468,7 +468,7 @@
   </div>
 </div>
 <div id="pane-lab" class="pane" hidden>
-  <div class="section">
+  <div class="section live-set-card accent-purple">
     <div style="display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:14px">
       <h2 style="margin:0;white-space:nowrap">All Palettes <span class="fold-count" id="labPalCount"></span> <span style="text-transform:none;font-weight:400">— click a palette to edit</span></h2>
       <div style="position:relative;display:flex;align-items:center;flex:1;min-width:180px">
@@ -479,7 +479,7 @@
     </div>
     <div class="palette" id="labSavedPalettes"></div>
   </div>
-  <div class="section">
+  <div class="section live-set-card accent-amber">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
       <h2 style="margin:0">Palette Lab <span style="text-transform:none;font-weight:400">— tune stops, HSL shift, role mapping &amp; effect overrides</span></h2>
       <div class="row2" style="margin:0;align-items:center;flex-wrap:wrap">
@@ -543,7 +543,7 @@
   </div>
 </div>
 <div id="pane-eq" class="pane" hidden>
-  <div class="section">
+  <div class="section live-set-card accent-sky">
     <div class="spec-head">
       <h2 style="margin:0">Audio Spectrum</h2>
       <div class="row2" style="margin:0">
@@ -623,7 +623,7 @@
     </div>
     <div class="status" id="specZonesHint" style="margin-top:6px;font-size:11px">Drag any vertical dashed line on the spectrum to adjust Min Freq and unified Bass / Low-Mid / High-Mid / High &amp; Beat zone cutoffs.</div>
   </div>
-  <div class="section">
+  <div class="section live-set-card accent-emerald">
     <div class="eq-bar">
       <div class="row2" style="margin:0">
         <h2 style="margin:0">5-Band Audio EQ</h2>
@@ -670,7 +670,7 @@
       </div>
     </div>
   </div>
-  <div class="section" id="beatGateSec">
+  <div class="section live-set-card accent-amber" id="beatGateSec">
     <div class="row2" style="margin:0 0 10px;justify-content:space-between;align-items:center">
       <div style="display:flex;align-items:center;gap:10px">
         <h2 style="margin:0">Beat Gate &amp; Timing</h2>
@@ -823,7 +823,7 @@
       </div>
     </div>
   </div>
-  <div class="section">
+  <div class="section live-set-card accent-indigo">
     <h2>Beat &amp; Audio Detection</h2>
     <div class="audio-strip">
       <div class="audio-ctrl">
@@ -905,7 +905,7 @@
   </div>
 </div>
 <div id="pane-layout" class="pane" hidden>
-  <div class="section">
+  <div class="section live-set-card accent-indigo">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
       <h2 style="margin:0">Saved Layouts Overview <span style="text-transform:none;font-weight:400">— activate/deactivate layouts (tubes cannot belong to two active layouts)</span></h2>
       <button type="button" class="btn primary" id="newLayoutBtn" title="Create a new layout">+ New Layout</button>
@@ -913,7 +913,7 @@
     <div class="layout-cards" id="layoutsOverview"><div class="empty">Connect to LedFx to load layouts.</div></div>
   </div>
   <div id="layoutEditorWrap" hidden>
-    <div class="section">
+    <div class="section live-set-card accent-emerald">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
           <h2 style="margin:0">Stage Layout</h2>
@@ -963,14 +963,14 @@
         <div class="ggrid-palette" id="layoutCopyScenesBox" style="margin:0;max-height:150px;overflow:auto"></div>
       </div>
     </div>
-    <div class="section" id="layoutPreviewSec">
+    <div class="section live-set-card accent-sky" id="layoutPreviewSec">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
         <h2 style="margin:0">Current Layout Preview <span style="text-transform:none;font-weight:400">— active virtual geometry &amp; live pixel mapping</span></h2>
         <span class="status" id="layoutPreviewMeta">—</span>
       </div>
       <div class="preview-wrap"><canvas id="layoutPreviewCanvas" style="width:100%;height:190px;display:block"></canvas></div>
     </div>
-    <div class="section">
+    <div class="section live-set-card accent-amber">
       <h2>Graphical Stage Grid <span style="text-transform:none;font-weight:400">— select a tube, click cells to place, click again to rotate (H/V/flip), right-click to clear</span></h2>
       <div class="arr-grid">
         <label>Cols <input type="number" id="gridCols" min="1" max="12" value="5"></label>
@@ -1038,7 +1038,7 @@
 
   <!-- Subtab 1: Patched Devices (Map on top -> Add Drawer -> Selected Device Inspector below) -->
   <div id="dmxSubDevices">
-    <div class="section" style="margin:0">
+    <div class="section live-set-card accent-purple" style="margin:0">
       <div class="row2" style="margin:0 0 10px;justify-content:space-between;flex-wrap:wrap;gap:8px">
         <div style="display:flex;align-items:baseline;gap:10px">
           <h2 style="margin:0">DMX Address Map</h2>
@@ -1080,7 +1080,7 @@
 
   <!-- Subtab 2: DMX Virtuals -->
   <div id="dmxSubVirtuals" hidden>
-    <div class="section" style="margin:0">
+    <div class="section live-set-card accent-indigo" style="margin:0">
       <div class="row2" style="margin:0 0 12px;justify-content:space-between;flex-wrap:wrap;gap:8px">
         <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
           <h2 style="margin:0">DMX Virtuals</h2>
@@ -1098,7 +1098,7 @@
 
   <!-- Subtab 3: Device Types (List + Collapsible New/Edit Drawer) -->
   <div id="dmxSubTypes" hidden>
-    <div class="section" style="margin:0">
+    <div class="section live-set-card accent-emerald" style="margin:0">
       <div class="row2" style="margin:0 0 10px;justify-content:space-between;flex-wrap:wrap;gap:8px">
         <div style="display:flex;align-items:baseline;gap:10px">
           <h2 style="margin:0">Device Types</h2>
@@ -1396,7 +1396,7 @@
 <script defer src="ledfx_control/scenes-virtuals.js?v=sd49"></script>
 <script defer src="ledfx_control/performance.js?v=sd68"></script>
 <script defer src="ledfx_control/audio-eq.js?v=sd54"></script>
-<script defer src="ledfx_control/previews.js?v=sd48"></script>
+<script defer src="ledfx_control/previews.js?v=sd49"></script>
 <script defer src="ledfx_control/hype-drop.js?v=sd54"></script>
 <script defer src="ledfx_control/scene-designer.js?v=sd58"></script>
 <script defer src="ledfx_control/dmx.js?v=sd51"></script>

@@ -1256,10 +1256,12 @@
 .live-set-card {
   padding: 18px 20px !important;
   background: linear-gradient(180deg, rgba(255,255,255,0.025), rgba(255,255,255,0.008)) !important;
+  border: 1px solid rgba(255,255,255,0.065);
   border-radius: 12px !important;
   border-left: 3px solid rgba(148,163,184,0.35);
-  margin: 0;
+  margin: 0 0 18px 0;
 }
+.live-set-grid > .live-set-card { margin-bottom: 0; }
 .live-set-card.is-full { grid-column: 1 / -1; }
 .live-set-card.accent-purple { border-left-color: rgba(168,85,247,0.52); }
 .live-set-card.accent-amber { border-left-color: rgba(234,179,8,0.52); }

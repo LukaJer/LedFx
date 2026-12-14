@@ -1,6 +1,7 @@
 # TODO
 
 ## Next Up
+- [ ] **More options & better settings structure for `scan_multi`** *(Low–Medium)* — expand `scan_multi` controls/options and organize its fields cleanly into grouped `EFFECT_FIELD_LAYOUTS` sections in Scene Designer
 - [ ] **Better Scene Cards & Hover Preview** *(Low for cached snapshot thumbnails · Low–Medium for simulated JS mini-canvas · Medium–High for true backend-rendered preview)* — make scene cards visually distinct while staying minimalist, plus a floating mini-preview popover on hover without disturbing live LEDs
 
 ## Bugs & Quick Fixes
@@ -51,7 +52,6 @@
 - [ ] **Audio-reactive hue rotation (subtle band-driven color shift)** *(Medium)* — optionally rotate effect/palette hue subtly in response to mid/high band energy (e.g. hi-hat/synth shimmer) without manual slider moves
 - [ ] **Auto beat frequencies & range detection + long-term beat prediction** *(High)* — automatically detect optimal kick/beat frequency bounds and eventually predict beats ahead of time to cancel audio/processing latency
 - [ ] **Add sparkles to `concentric`** *(Low)*
-- [ ] **More options & better settings structure for `scan_multi`** *(Low–Medium)* — expand `scan_multi` controls/options and organize its fields cleanly into grouped `EFFECT_FIELD_LAYOUTS` sections in Scene Designer
 - [ ] **Restructure effect settings for all used tube & classic effects** *(Medium)* — add `tube_beat_flash`-style grouped `EFFECT_FIELD_LAYOUTS` sections, clean labels, conditional toggles, and unused-key hiding for the remaining used `tube_*` effects (`tube_beat_pulse`, `tube_helix`, `tube_lighthouse`, `tube_kick_strobe`, `tube_strobe_helix`, `tube_piston`, `tube_ring_beat`, `tube_solid_beat`, `tube_gate`, `tube_split_vu`, `tube_wave`, `tube_tiktok`), top used classics (`strobe`, `scan`, `real_strobe`, `bar`, `rain`, `fade`, `scan_multi`, `power`, `gradient`, `plasma2d`, `concentric`, `energy`, `blade_power_plus`, `scroll_plus`, `lava_lamp`, `digitalrain2d`), and missing keys like `base_decay`/`energy_count_scale` in `tube_beat_flash`
 - [ ] **RGBW support** *(High)*
 
