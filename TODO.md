@@ -48,7 +48,7 @@
 ## Packaging, Performance & Long Term
 - [ ] **Config merger tool** *(Medium)* — CLI or UI tool to diff and selectively merge two `config.json` files (e.g. syncing scenes, palettes, layouts, genre packs, live settings, and DMX fixtures between Linux & Mac rigs without clobbering machine-specific audio/device settings)
 - [ ] **Further refactoring? (TBD)** *(Medium–High)* — audit growing frontend (`ledfx_control/*.js`) and backend (`audio.py`, `tube_*.py`, custom APIs) modules for cleanup, deduplication, and maintainability
-- [ ] **Executable / AppImage creator** *(High)*
+- [ ] **Executable / AppImage creator (macOS & Linux)** *(Low–Medium)* — reuse upstream `osx-binary.spec` + add `linux-binary.spec` outputting both `tar.gz` and single-file `AppImage` from one build, fix `sys._MEIPASS` asset paths in `http_manager.py`, bundle `ledfx-control.html`, `ledfx_control/`, and seed `config/` (`scenes.json`, `palettes.json`, `genre_packs.json`); start with a local builder script, add GitHub Actions workflow long-term for automated macOS + Linux releases
 - [ ] **Long term: support for different WLED devices** *(High)* — support mixed WLED hardware beyond the 4×9px 36-segment RGBW tubes (arbitrary LED strips, matrices, pixel counts, and non-tube geometries in layouts, previews, and effects)
 - [ ] **Long term: True Live Mode (MIDI-board oriented, build-your-own-effect live) (TBD)** *(Extreme)* — very few predefined elements, modular live building/layering driven from a MIDI board (pairs with APC40 WebMIDI & Transparent Overlay Effects)
 - [ ] **Long term: remove unused features, vastly improve mapping & scene creation** *(Extreme)*
