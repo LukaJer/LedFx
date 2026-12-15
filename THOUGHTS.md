@@ -13,3 +13,11 @@ Open design questions, brainstorming notes, and rough explorations so [TODO.md](
 
 ## Long-Term Vision
 - **True Live Mode**: Very few predefined elements — MIDI-board oriented (e.g. APC40), build-your-own-effect live by layering base, motion, beat accents, and overlays in real time.
+
+## ease of use
+- **Microphone Select**: select microphone directly from the frontend
+- **Layout Export Import**: directly import and export layouts 
+- **2D Representation of layout in Main Window** 
+- **2D layouter drag and drop?** including angles/rotation -> rebuild graphical stage grid? 
+- **2D Representation of layout in Main Window** 
+
