@@ -31,8 +31,16 @@ Quick Start
    # Install runtime, extras & dev dependencies
    uv sync --all-extras --dev
 
-   # Launch LedFx (auto-opens /control; pass --no-open-ui to skip)
+   # Launch LedFx (auto-detects ./config/ and opens /control; pass --no-open-ui to skip)
    uv run ledfx
+
+.. note::
+
+   When run from the repo, LedFx automatically uses ``./config/`` whenever ``config.json``
+   or any of the git-tracked portable domain files (``layouts.json``, ``scenes.json``,
+   ``palettes.json``, ``virtuals.json``, ``devices.json``, ``genre_packs.json``,
+   ``live_settings.json``, ``dmx.json``) are present, creating a machine-local, gitignored
+   ``config/config.json`` on first launch. Pass ``-c <path>`` to override.
 
 Once running, the DJ controller is served directly by LedFx (auto-connects to ``location.host`` with zero CORS setup):
 

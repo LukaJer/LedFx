@@ -154,7 +154,10 @@
             "Sandwell Feed Forward",
             "SHX Static",
             "SHX Oxide",
-            "SHX Void"
+            "SHX Void",
+            "Blue Mono",
+            "Red Mono",
+            "The other Blue Mono"
         ]
     },
     "warehouse": {

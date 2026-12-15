@@ -3355,6 +3355,15 @@ $('#labSave').addEventListener('click', async () => {
   const p = buildLabPaletteObj();
   if(!p || !p.name){ toast('Enter a palette name first', true); return; }
   const prevName = (labSelectedIdx >= 0 && labEditingOrigName) ? labEditingOrigName : '';
+  const nameConflict = PALETTES.find(x => x.name.toLowerCase() === p.name.toLowerCase());
+  if(prevName && p.name.toLowerCase() !== prevName.toLowerCase()){
+    const msg = nameConflict
+      ? `This will rename "${prevName}" and overwrite existing palette "${nameConflict.name}". Continue? (Use "+ Add Variant" to save as a new palette instead.)`
+      : `This will rename & replace "${prevName}" with "${p.name}". Continue? (Use "+ Add Variant" to keep "${prevName}" and save as a new palette.)`;
+    if(!(await uiConfirm(msg, { title: 'Overwrite Palette?', okText: 'Overwrite', danger: true }))) return;
+  }else if(nameConflict){
+    if(!(await uiConfirm(`Overwrite existing palette "${nameConflict.name}"?`, { title: 'Overwrite Palette?', okText: 'Overwrite' }))) return;
+  }
   if(HOST){
     try{
       const res = await api('/palettes', {

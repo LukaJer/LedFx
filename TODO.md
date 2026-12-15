@@ -4,6 +4,8 @@
 - [ ] **Configurable palette slot mapping per effect color** *(Low–Medium · plan in [PALETTE_SLOTS.md](PALETTE_SLOTS.md))* — per-scene inline `[Auto (Slot) ▾]` dropdown + lock toggle (`🔓`/`🔒`) on effect color rows stored in `effect.config.palette_slots` (e.g. mapping `tube_echo` Bloom color to `high` or `high_mid`, or locking a color against palette/hue changes)
 - [ ] **Better Scene Cards & Icons** *(Low–Medium)* — make scene cards visually distinct while staying minimalist (optional icons, badges, or color accents on scene tiles)
 - [ ] **Scene Hover Preview** *(Low for cached snapshot thumbnails · Low–Medium for simulated JS mini-canvas · Medium–High for true backend-rendered preview)* — floating mini-preview popover on hover without disturbing live LEDs
+- [ ] **Parametric Palette Types / Live-Color Mono & Hue-Driven Templates (TBD / brainstorm)** *(Medium)* — define reusable palette *types* by relative hue/sat/lightness progressions between `bg`, `low`, `low_mid`, `high_mid`, and `high` (e.g. `Mono`, `Aqua`, `Cold Steel`, `Mania`, Complementary, Triadic) and pick the base color live via Hue Shift instead of maintaining near-duplicate palettes
+- [ ] **Audit all effects for `beat` trigger bypassing BPM Lockout** *(Low)* — check all `tube_*` and classic effects to ensure `trigger: beat` strictly uses `volume_beat_now()` (respecting BPM Lockout & Beat Threshold) instead of mixing in `aubio.onset` or raw bass-spike fallbacks like `tube_echo` did
 
 ## Bugs & Quick Fixes
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
@@ -16,6 +18,7 @@
 - [ ] **Per-scene "Ignore BG" option (skip background color on palette apply)** *(Low)* — per-scene toggle (e.g. for `Cosmic Eye`) so clicking/cycling palettes updates band/accent colors without overwriting the scene's `background_color` / `base_color` (also pairs with locking `base_color` in `PALETTE_SLOTS.md`)
 - [ ] **Per-scene palettes / preferred palettes per scene (TBD)** *(Low–Medium)* — allow assigning custom palettes or a list of preferred palettes directly to a scene (as an alternative to `Ignore BG` or to highlight/filter matching palettes when that scene is active)
 - [ ] **Sync Hits toggle & Master Hits control** *(Medium)* — add a Master Hits strip and a per-layout option to tie layout hits to Master Hits
+- [ ] **Hits settings & general improvements (TBD / brainstorm)** *(Low–Medium)* — add dedicated settings and general UX/behavior improvements for Hold-to-FX / Hit pads (to be brainstormed)
 - [ ] **Energy / Break / Drop / Queue settings** *(Medium)* — configure Break strip-back targets, Drop boost intensity/extras, optional **2s auto-Drop after Break release**, and Scene Queue behavior (Break/Drop/Hit scene mapping & Auto Breakdown/Drop triggers are now in **Live Settings**)
 - [ ] **Add Ambient Genre Pack & extra mood presets** *(Low–Medium)* — add an **Ambient** preset pack and additional mood presets in Live Settings
 - [ ] **Per-pack `onset_method` in Genre / Vibe Packs** *(Low)* — add an optional `onset_method` field to `GenrePack` (e.g. `hfc` for DnB/Techno, `complex` for House, `mkl` for Warehouse, `wphase` for Ambient) with a selector in Live Settings and an option to auto-apply it to `/api/audio` on pack switch
@@ -47,6 +50,7 @@
 - [ ] **Improve BPM detection (onset-envelope autocorrelation / comb-filter BPM tracker)** *(High)* — replace/augment `aubio.tempo` (which reads ~40 BPM too high on live tracks) with an onset-envelope autocorrelation / comb-filter BPM tracker biased toward `110–180 BPM` electronic tempos (plus optional Ableton Link / MIDI Clock); Tap is default in `/control` (`#autoBpmBtn`)
 - [ ] **Configurable Beat Gate per scene/effect** *(Medium)* — allow individual scenes or effects to override or bypass the global Beat/Bass Gate
 - [ ] **Improve BPM Lockout & tighter BPM-grid beat detection limiter** *(Medium)* — improve existing `beat_lockout_pct` behavior and add a tighter BPM-expected-beat window / phase-locked gate to inhibit overtriggering
+- [ ] **How should BPM Lockout & beat triggers handle double beats? (TBD / brainstorm)** *(Low–Medium)* — brainstorm how beat lockout and beat-triggered visuals should respond to intentional double kicks / half-beat fills (e.g. DnB/techno double kicks) without reopening false double-triggering on normal 4/4 beats
 - [ ] **Auto beat frequencies & range detection + long-term beat prediction** *(High)* — automatically detect optimal kick/beat frequency bounds and eventually predict beats ahead of time to cancel audio/processing latency
 - [ ] **Add sparkles to `concentric`** *(Low)*
 - [ ] **More options for `real_strobe`** *(Low–Medium)* — expand `real_strobe` with additional controls (e.g. strobe patterns/bursts, duty cycle, color/alt modes, or trigger options)
@@ -56,9 +60,13 @@
 
 ## Packaging, Performance & Long Term
 - [ ] **Config merger tool** *(Medium)* — CLI or UI tool to diff and selectively merge two `config.json` files (e.g. syncing scenes, palettes, layouts, genre packs, live settings, and DMX fixtures between Linux & Mac rigs without clobbering machine-specific audio/device settings)
+- [ ] **Move `config/` into a Git submodule + add `git pull` button in Settings** *(Low–Medium)* — keep portable rig configs (`scenes.json`, `layouts.json`, `palettes.json`, etc.) in their own repo/submodule and expose a one-click **Git Pull** (plus hot-reload) button in the **Settings** tab
+- [ ] **Show app / build version number in UI** *(Low)* — display a version/commit badge (e.g. LedFx version + short git commit hash / config commit) in **Settings** (or header/footer) so it's easy to see which build is running on each machine
+- [ ] **Git repo housekeeping** *(Low)* — clean up branches, stale files, `.gitignore` rules, and commit/docs hygiene
 - [ ] **Further refactoring? (TBD)** *(Medium–High)* — audit growing frontend (`ledfx_control/*.js`) and backend (`audio.py`, `tube_*.py`, custom APIs) modules for cleanup, deduplication, and maintainability
 - [ ] **Executable / AppImage creator (macOS & Linux)** *(Low–Medium)* — reuse upstream `osx-binary.spec` + add `linux-binary.spec` outputting both `tar.gz` and single-file `AppImage` from one build, fix `sys._MEIPASS` asset paths in `http_manager.py`, bundle `ledfx-control.html`, `ledfx_control/`, and seed `config/` (`scenes.json`, `palettes.json`, `genre_packs.json`); start with a local builder script, add GitHub Actions workflow long-term for automated macOS + Linux releases
 - [ ] **Long term: support for different WLED devices** *(High)* — support mixed WLED hardware beyond the 4×9px 36-segment RGBW tubes (arbitrary LED strips, matrices, pixel counts, and non-tube geometries in layouts, previews, and effects)
+- [ ] **Long term: Tubes vs. generic Devices tab (rename Tubes → Devices with device-type subtabs)** *(Medium–High)* — generalize the **Tubes** tab into a **Devices** tab with subtabs per device type (e.g. Tubes, Generic WLED / Strips, Matrices, DMX, etc.) to pair with multi-device hardware support
 - [ ] **Long term: True Live Mode (MIDI-board oriented, build-your-own-effect live) (TBD)** *(Extreme)* — very few predefined elements, modular live building/layering driven from a MIDI board (pairs with APC40 WebMIDI & Transparent Overlay Effects)
 - [ ] **Long term: remove unused features, vastly improve mapping & scene creation** *(Extreme)*
 
