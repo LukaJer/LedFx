@@ -834,6 +834,30 @@
                     ]
                 ]
             },
+            "li-2": {
+                "grouping": 1,
+                "rows": 2,
+                "segments": [
+                    [
+                        "wledbb00",
+                        0,
+                        35,
+                        false
+                    ],
+                    [
+                        "wledbb04",
+                        0,
+                        35,
+                        false
+                    ],
+                    [
+                        "wledbb02",
+                        0,
+                        35,
+                        false
+                    ]
+                ]
+            },
             "libelle-bottom": {
                 "grouping": 1,
                 "rows": 1,

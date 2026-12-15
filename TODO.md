@@ -29,6 +29,7 @@
 - [ ] **Rank Variants by Energy (`I → II → III` = Chill → Groove → Peak)** *(Medium)* — order scene variants from lowest to highest energy with an optional Master Energy toggle that auto-selects the matching variant when Energy crosses Chill/Groove/Peak thresholds
 - [ ] **Combine similar `Libelle` `tube_beat_flash` scenes** *(Low)* — consolidate redundant Libelle `tube_beat_flash` variations into cleaner energy-ranked `I / II / III` variants
 - [ ] **"Port / Adapt Scene to Layout" in Scene Designer** *(Medium)* — pick any existing scene (e.g. from `Libelle` or `Pair`) and auto-map its virtuals/effects onto another layout's virtuals with smart role/geometry matching
+- [ ] **Copy & paste effect settings in Scene Designer** *(Low)* — copy a virtual's effect type + config (or just matching config keys) and paste it onto another virtual/scene/layout without rebuilding settings by hand
 - [ ] **Rework scene energies vs. tags (TBD)** *(Low–Medium)* — explore separate energy/mood boxes or a mood-palette-style selection (matching energy/mood scenes on top + collapsible Other Scenes)
 - [ ] **New scenes for `LeRi` and `top, mid, bottom`** *(Low)* — create dedicated scenes targeting `LeRi` and `top`/`mid`/`bottom` tube zones
 - [ ] **Genre Pack Phase 2: `tube_beat_flash` feel overrides** *(Medium)* — populate `GenrePack.effect_feel` for `tube_beat_flash` (`decay_curve`, `attack_hold`, `base_decay`, `base_pulse`, `min_beat_gap`) while preserving active elements, `pick_mode`, `flash_style`, and triggers

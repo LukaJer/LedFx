@@ -386,9 +386,9 @@ function extractLivePaletteForZone(zoneId){
         pushHex(hex);
       };
       setSlot('low', normHex(cfg.wave_a_color));
-      if(cfg.pulse_enabled !== false) setSlot(bandSlotForTrigger(cfg.pulse_trigger || 'beat'), normHex(cfg.pulse_color));
-      setSlot(bandSlotForTrigger(cfg.phase_band || 'high_mids'), normHex(cfg.wave_b_color));
-      if(cfg.grain_enabled !== false) setSlot(bandSlotForTrigger(cfg.grain_trigger || 'highs'), normHex(cfg.grain_color));
+      setSlot('low_mid', normHex(cfg.pulse_color));
+      setSlot('high_mid', normHex(cfg.wave_b_color));
+      setSlot('high', normHex(cfg.grain_color));
       if(cols.length >= 2) break;
       continue;
     }
@@ -653,13 +653,9 @@ function buildColorPatch(effType, effConfig, colors, opts){
   }else if(effType === 'tube_interference'){
     if(applyBg) patch.base_color = cBg;
     patch.wave_a_color = cLow;
-    patch.wave_b_color = pickBandColor(pal, effConfig?.phase_band || 'high_mids', roleMap);
-    if(effConfig?.pulse_enabled !== false){
-      patch.pulse_color = pickBandColor(pal, effConfig?.pulse_trigger || 'beat', roleMap);
-    }
-    if(effConfig?.grain_enabled !== false){
-      patch.grain_color = pickBandColor(pal, effConfig?.grain_trigger || 'highs', roleMap);
-    }
+    patch.wave_b_color = cHighMid;
+    patch.pulse_color = cLowMid;
+    patch.grain_color = cHigh;
   }
   return patch;
 }
