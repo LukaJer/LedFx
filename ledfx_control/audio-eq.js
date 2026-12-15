@@ -312,7 +312,7 @@ async function loadAudioConfig(){
 $('#audioDevSel').addEventListener('change', async ()=>{
   if(!HOST) return;
   try{
-    await api('/audio/devices', {method:'PUT', body:JSON.stringify({index:Number($('#audioDevSel').value)})});
+    await api('/audio/devices', {method:'PUT', body:JSON.stringify({audio_device:Number($('#audioDevSel').value)})});
     toast('Audio input updated');
   }catch(e){
     toast('Audio device change failed: '+e.message, true);
