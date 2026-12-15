@@ -71,6 +71,20 @@
     },
     {
         "alt": {},
+        "bg": "#ffffff",
+        "builtin": false,
+        "group": "Mono",
+        "high": "#c9e4ff",
+        "high_mid": "#0000ff",
+        "low": "#c9e4ff",
+        "low_mid": "#0000ff",
+        "name": "Blue Mono",
+        "role_map": "normal",
+        "roll": null,
+        "variant_label": "I"
+    },
+    {
+        "alt": {},
         "bg": "#000000",
         "builtin": false,
         "group": "",
@@ -532,6 +546,20 @@
         "variant_label": ""
     },
     {
+        "alt": {},
+        "bg": "#ffffff",
+        "builtin": false,
+        "group": "Mono",
+        "high": "#ff0000",
+        "high_mid": "#ff0000",
+        "low": "#c9e4ff",
+        "low_mid": "#c9e4ff",
+        "name": "Red Mono",
+        "role_map": "normal",
+        "roll": null,
+        "variant_label": "II"
+    },
+    {
         "alt": {
             "high_mid": "#94a3b8",
             "low_mid": "#9a3412"
@@ -798,6 +826,20 @@
         "role_map": "normal",
         "roll": null,
         "variant_label": ""
+    },
+    {
+        "alt": {},
+        "bg": "#ffffff",
+        "builtin": false,
+        "group": "Mono",
+        "high": "#0000ff",
+        "high_mid": "#c9e4ff",
+        "low": "#c9e4ff",
+        "low_mid": "#0000ff",
+        "name": "The other Blue Mono",
+        "role_map": "normal",
+        "roll": null,
+        "variant_label": "III"
     },
     {
         "alt": {},

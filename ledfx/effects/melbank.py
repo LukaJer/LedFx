@@ -413,9 +413,17 @@ class Melbank:
             out=filter_banks,
         )
 
-        self.mel_gain.update(np.max(fast_blur_array(filter_banks, sigma=1.0)))
-        gain = max(float(self.mel_gain.value), 1e-6)
-        filter_banks /= gain
+        # Avoid decaying mel_gain on null/all-zero frames (e.g. during silence
+        # or min_volume transitions), which would otherwise amplify the next
+        # faint noise blip to full scale.
+        peak = float(np.max(fast_blur_array(filter_banks, sigma=1.0)))
+        if peak > 1e-12:
+            self.mel_gain.update(peak)
+            mg_val = self.mel_gain.value
+            gain = max(float(mg_val), 1e-6) if mg_val is not None else 1e-6
+            filter_banks /= gain
+        else:
+            filter_banks[:] = 0.0
         filter_banks[:] = self.mel_smoothing.update(filter_banks)
 
         self.common_filter.update(filter_banks)
@@ -567,11 +575,22 @@ class Melbanks:
                 return
             mels = self.melbanks
             mels_filtered = self.melbanks_filtered
-            min_vol = self.minimum_volume
+            # Read audio.min_volume live so slider changes take effect
+            # immediately and stay in lockstep with AudioInputSource.
+            audio_cfg = getattr(self._audio, "_config", None)
+            min_vol = float(
+                getattr(audio_cfg, "min_volume", self.minimum_volume)
+            )
+            self.minimum_volume = min_vol
 
             frequency_domain = self._audio._frequency_domain
+            null_fd = getattr(self._audio, "_frequency_domain_null", None)
             # Only do the melbank processing if the volume is above the threshold
-            volume_threshold = self._audio.volume(filtered=True) > min_vol
+            # and the FFT frame is non-null.
+            volume_threshold = (
+                self._audio.volume(filtered=True) > min_vol
+                and frequency_domain is not null_fd
+            )
 
             if volume_threshold:
                 for i, proc in enumerate(procs):

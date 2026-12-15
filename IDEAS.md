@@ -42,8 +42,16 @@ Ideas tailored to the current **10× WLED 36-segment RGBW tube rig** (`wledbb00`
   - Plays an underlying effect punctuated by crisp rhythmic blackout cuts (similar to `warnblinker III`); also a strong candidate for a Transparent Overlay layer.
 - [ ] **`tube_bass_cannon` — Bass Cannon** *(High impact · Low–Medium effort)*
   - Fires three rings from the tube sides that fly toward the middle on each beat.
-- [ ] **`tube_sub_pressure` — Slow Sub Swell & Static Shear** *(Medium-High impact · Low effort)*
-  - Ignores fast transients; tracks only `< 80 Hz` sub-envelope to push a heavy dark amber/crimson wave outward while `> 6 kHz` static adds subtle grainy edge sparkle.
+- [ ] **`tube_sub_pressure` — Bunker Compression & Slow Sub Swell** *(Medium-High impact · Low effort)*
+  - Ignores fast transients; holds a heavy, low-brightness smoldering floor (`10–25%`) that physically compresses inward/downward under `< 80 Hz` bass pressure and slowly decompresses back out, while `> 6 kHz` static adds faint metallic edge shimmer.
+- [ ] **`tube_eclipse` — Rotating Shadow Pillar** *(High impact · Low–Medium effort · `4-side`)*
+  - Uses all 4 sides of each tube: 1–2 sides hold a dim moody glow (cold concrete, sodium orange, or slate) while opposite sides stay pitch black; the lit face slowly revolves around the tube like a bunker beacon in fog, with sub-bass widening/tightening the arc and rare high-mid vertical rim flashes.
+- [x] **`tube_interference` — Standing Waves / Detuned Drone** *(Implemented in `ledfx/effects/tube_interference.py`)*
+  - Two slow, slightly detuned sine waves travel in opposite directions across the tubes, creating hypnotic moving dark nodes and glowing antinodes; low-mids/high-mids nudge the beat phase and highs inject faint static grain inside the dark nodes.
+- [ ] **`tube_furnace` — Smoldering Grate + Rare Arc** *(Medium-High impact · Low–Medium effort)*
+  - Tubes stay near-dark 90% of the time with slow-breathing deep crimson/amber embers concentrated at the bottom 2–3 rings, punctuated by rare asymmetric 1-side cold-white welding arcs on sharp percussive hits that fade into a dark-red afterimage.
+- [ ] **`tube_bunker_scan` — Ultra-Slow Phosphor Sweep** *(Medium impact · Low effort)*
+  - A single razor-thin horizontal ring or 1-side vertical blade crawls slowly across the entire rig in near-darkness with a long phosphor decay trail, subtly stuttering/twitching on kick hits.
 
 ---
 

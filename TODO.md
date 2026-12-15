@@ -1,6 +1,7 @@
 # TODO
 
 ## Next Up
+- [ ] **Configurable palette slot mapping per effect color** *(Low–Medium · plan in [PALETTE_SLOTS.md](PALETTE_SLOTS.md))* — per-scene inline `[Auto (Slot) ▾]` dropdown + lock toggle (`🔓`/`🔒`) on effect color rows stored in `effect.config.palette_slots` (e.g. mapping `tube_echo` Bloom color to `high` or `high_mid`, or locking a color against palette/hue changes)
 - [ ] **Better Scene Cards & Icons** *(Low–Medium)* — make scene cards visually distinct while staying minimalist (optional icons, badges, or color accents on scene tiles)
 - [ ] **Scene Hover Preview** *(Low for cached snapshot thumbnails · Low–Medium for simulated JS mini-canvas · Medium–High for true backend-rendered preview)* — floating mini-preview popover on hover without disturbing live LEDs
 
@@ -11,9 +12,13 @@
 - [ ] **Live Mode toggle (hide setup/design tabs during a gig) (tbd)** *(Low)* — one-click Live Mode toggle that hides setup tabs (`Scene Designer`, `Palette Lab`, `Layouts`, `Tubes`, `DMX`, `Settings`) and keeps only `Main`, active layout decks, `Live Settings`, and `EQ & Spectrum`
 - [ ] **Improve Vibe Macros & how they layer on Variants (tbd)** *(Low–Medium)* — polish Vibe Macros and define how they layer modifications on top of Variants
 - [ ] **Add Gradient Editor to Palette Lab tab** *(Medium)* — bring the interactive multi-stop gradient editor into `#pane-lab` to edit/save custom gradients
+- [ ] **Per-scene "Keep Palette" override (use scene's own default palette on load)** *(Low)* — per-scene toggle (e.g. in Scene Designer) that bypasses global/layout `Keep Palette` on activation so the scene always opens with its saved default colors/palette, while still allowing manual palette changes afterwards
+- [ ] **Per-scene "Ignore BG" option (skip background color on palette apply)** *(Low)* — per-scene toggle (e.g. for `Cosmic Eye`) so clicking/cycling palettes updates band/accent colors without overwriting the scene's `background_color` / `base_color` (also pairs with locking `base_color` in `PALETTE_SLOTS.md`)
+- [ ] **Per-scene palettes / preferred palettes per scene (TBD)** *(Low–Medium)* — allow assigning custom palettes or a list of preferred palettes directly to a scene (as an alternative to `Ignore BG` or to highlight/filter matching palettes when that scene is active)
 - [ ] **Sync Hits toggle & Master Hits control** *(Medium)* — add a Master Hits strip and a per-layout option to tie layout hits to Master Hits
 - [ ] **Energy / Break / Drop / Queue settings** *(Medium)* — configure Break strip-back targets, Drop boost intensity/extras, optional **2s auto-Drop after Break release**, and Scene Queue behavior (Break/Drop/Hit scene mapping & Auto Breakdown/Drop triggers are now in **Live Settings**)
 - [ ] **Add Ambient Genre Pack & extra mood presets** *(Low–Medium)* — add an **Ambient** preset pack and additional mood presets in Live Settings
+- [ ] **Per-pack `onset_method` in Genre / Vibe Packs** *(Low)* — add an optional `onset_method` field to `GenrePack` (e.g. `hfc` for DnB/Techno, `complex` for House, `mkl` for Warehouse, `wphase` for Ambient) with a selector in Live Settings and an option to auto-apply it to `/api/audio` on pack switch
 - [ ] **Support for APC40 controller (WebMIDI)** *(Medium–High)* — map Akai APC40 pads, faders, and knobs via browser WebMIDI (`navigator.requestMIDIAccess()`)
 - [ ] **Transparent Overlay Effects (persistent `Virtual._oneshots` layers)** *(Medium–High)* — extend `Virtual._oneshots` into persistent toggleable/momentary composited overlay layers (Sparkles, Strobe/Blackout Gate, Build Riser, Dim/Tint) that blend additively or alpha-blended on top of any active scene without restarting it, optionally replacing or augmenting Break/Build-up scenes
 - [ ] **Separate Palette / Speed / Brightness controls per layer (Main, Background, Flash)** *(High)* — independent controls for Main elements, Background (`background_color`, `background_brightness`, `bg_reactive_*`), and Flash/Beat (`beat_flash`, `flash_color`, `strobe_color`, `sparks_color`, `hit_color`)
@@ -42,6 +47,8 @@
 - [ ] **Improve BPM Lockout & tighter BPM-grid beat detection limiter** *(Medium)* — improve existing `beat_lockout_pct` behavior and add a tighter BPM-expected-beat window / phase-locked gate to inhibit overtriggering
 - [ ] **Auto beat frequencies & range detection + long-term beat prediction** *(High)* — automatically detect optimal kick/beat frequency bounds and eventually predict beats ahead of time to cancel audio/processing latency
 - [ ] **Add sparkles to `concentric`** *(Low)*
+- [ ] **More options for `real_strobe`** *(Low–Medium)* — expand `real_strobe` with additional controls (e.g. strobe patterns/bursts, duty cycle, color/alt modes, or trigger options)
+- [ ] **Base pulse settings for `tube_beat_flash`** *(Low)* — add finer controls for the base pulse layer (e.g. minimum time between pulses, sensitivity, or trigger options)
 - [ ] **Restructure effect settings for all used tube & classic effects** *(Medium)* — add `tube_beat_flash`-style grouped `EFFECT_FIELD_LAYOUTS` sections, clean labels, conditional toggles, and unused-key hiding for the remaining used `tube_*` effects (`tube_beat_pulse`, `tube_helix`, `tube_lighthouse`, `tube_kick_strobe`, `tube_strobe_helix`, `tube_piston`, `tube_ring_beat`, `tube_solid_beat`, `tube_gate`, `tube_split_vu`, `tube_wave`, `tube_tiktok`), top used classics (`strobe`, `scan`, `real_strobe`, `bar`, `rain`, `fade`, `power`, `gradient`, `plasma2d`, `concentric`, `energy`, `blade_power_plus`, `scroll_plus`, `lava_lamp`, `digitalrain2d`), and missing keys like `base_decay`/`energy_count_scale` in `tube_beat_flash`
 - [ ] **RGBW support** *(High)*
 

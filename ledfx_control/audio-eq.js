@@ -944,7 +944,7 @@ function drawHeaderSpectrum(){
   const vals = _hdrSpecVals;
   for(let i = 0; i < pts; i++){
     const idx = Math.min(specMel.length - 1, Math.floor((i / (pts - 1)) * (specMel.length - 1)));
-    vals[i] = Math.min(1, Math.max(0, specMel[idx] / runMax));
+    vals[i] = Math.min(1, Math.max(0, specMel[idx]));
   }
   const baseY = ch - 2;
   const maxH = ch - 5;

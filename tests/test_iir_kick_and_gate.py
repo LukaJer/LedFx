@@ -289,3 +289,140 @@ def test_low_energy_dnb_breakdown_closes_gate_and_resists_false_beats() -> None:
     assert not src.bass_present(), (
         "Low-energy breakdown (ratio < 0.48) must close Groove gate after Gate Delay"
     )
+
+
+def test_noise_floor_does_not_open_gate_or_fire_fft_beats() -> None:
+    """Tiny mel_gain-boosted room noise / hum must not fire beats or hold the gate open."""
+    from types import SimpleNamespace
+
+    from ledfx.effects.math import ExpFilter
+
+    src = _make_stub_analysis(
+        beat_bass_gate=True,
+        beat_gate_mode="hybrid",
+        beat_gate_threshold=0.50,
+        beat_gate_delay=1.0,
+        beat_threshold=0.50,
+        min_volume=0.20,
+    )
+    # Simulate mel_gain-boosted noise floor (melbank normalized to 1.0, but tiny raw energy)
+    mb_bass = np.full(16, 0.95, dtype=np.float32)
+    mb_full = np.concatenate(
+        [np.full(8, 0.90, dtype=np.float32), np.full(8, 0.05, dtype=np.float32)]
+    )
+    src.__dict__["melbanks"] = SimpleNamespace(
+        melbanks=(mb_bass, mb_full),
+        melbank_processors=(
+            SimpleNamespace(mel_gain=SimpleNamespace(value=0.0005)),
+            SimpleNamespace(mel_gain=SimpleNamespace(value=0.0001)),
+        ),
+    )
+    src.beat_min_mel_index = 0
+    src.beat_max_mel_index = 8
+    src.freq_mel_indexes = [8, 10, 12, 16]
+    src.__dict__["_volume"] = 0.45
+    vol_filter = ExpFilter(0.45, alpha_decay=0.5, alpha_rise=0.5)
+    src._volume_filter = vol_filter
+    src._bass_env_fast = 0.001
+    src._iir_kick_rms = 0.0008
+    src._bass_energy_raw = 0.0005
+    src._energy_long = 0.0005
+    src._energy_short = 0.0005
+    src._bass_share = 0.0
+    src._gate_is_open = False
+    src.beat_power_history.extend([0.05] * 5)
+
+    # FFT beat must NOT fire on mel_gain-boosted noise floor
+    assert src.volume_beat_now() is False
+
+    # _update_energy_envelope must keep raw_share=0 and gate closed
+    t0 = 300.0
+    src._energy_last_ts = t0 - 0.02
+    src._update_energy_envelope(now=t0)
+    src._update_energy_envelope(now=t0 + 1.5)
+    assert src.bass_share() < 0.05
+    assert not src.bass_present()
+
+    # Even in energy mode, noise floor must not reopen the gate
+    src._config = AudioConfig(
+        beat_bass_gate=True,
+        beat_gate_mode="energy",
+        beat_gate_threshold=0.50,
+        beat_gate_delay=1.0,
+        min_volume=0.20,
+    )
+    src._bass_share = 0.90
+    with src._get_energy_lock():
+        src._update_gate_state_locked(t0 + 2.0)
+    assert not src.bass_present()
+
+
+def test_melbank_respects_live_min_volume_and_preserves_mel_gain_on_null_frames() -> None:
+    """Raising audio._config.min_volume immediately gates Melbanks and null frames preserve mel_gain."""
+    from types import SimpleNamespace
+
+    import aubio
+
+    from ledfx.effects.melbank import Melbank, Melbanks
+
+    cvec_ctor = aubio.cvec  # type: ignore[attr-defined]
+
+    class StubAudio:
+        def __init__(self) -> None:
+            self._config = AudioConfig(fft_size=1024, min_volume=0.20)
+            self._frequency_domain_null = cvec_ctor(1024)
+            self._frequency_domain = self._frequency_domain_null
+            self._vol = 0.35
+
+        def volume(self, filtered: bool = True) -> float:
+            return self._vol
+
+    audio = StubAudio()
+    proc = Melbank(
+        audio,
+        {
+            "name": "m0",
+            "min_frequency": 20,
+            "max_frequency": 199,
+            "samples": 16,
+            "peak_isolation": 0.21,
+            "coeffs_type": "log_bass",
+        },
+    )
+    proc.mel_gain.update(1.5)
+    fb = np.zeros(16, dtype=np.float64)
+    fbf = np.zeros(16, dtype=np.float64)
+
+    # Calling proc directly with all-zero cvec must NOT decay mel_gain
+    for _ in range(30):
+        proc(audio._frequency_domain_null, fb, fbf)
+    assert proc.mel_gain.value is not None
+    assert float(proc.mel_gain.value) == 1.5
+    assert float(np.max(fb)) == 0.0
+
+    # Melbanks.__call__ must read audio._config.min_volume live
+    def _no_listeners(_event: object) -> bool:
+        return False
+
+    mbs = object.__new__(Melbanks)
+    mbs._lock = threading.RLock()
+    mbs._audio = audio
+    mbs._ledfx = SimpleNamespace(events=SimpleNamespace(has_listeners=_no_listeners))
+    mbs.dev_enabled = False
+    mbs.minimum_volume = 0.20
+    mbs.melbank_processors = [proc]
+    mbs.melbanks = (np.ones(16, dtype=np.float64),)
+    mbs.melbanks_filtered = (np.ones(16, dtype=np.float64),)
+    mbs._last_graph_emit = {}
+
+    # Raise min_volume live above current volume (0.35) without rebuilding Melbanks
+    audio._config = AudioConfig(fft_size=1024, min_volume=0.50)
+    non_null = cvec_ctor(1024)
+    non_null.norm[:] = 1.0
+    audio._frequency_domain = non_null
+    mbs()
+    assert mbs.minimum_volume == 0.50
+    assert float(np.max(mbs.melbanks[0])) == 0.0
+    assert proc.mel_gain.value is not None
+    assert float(proc.mel_gain.value) == 1.5
+

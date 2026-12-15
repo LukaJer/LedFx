@@ -1957,13 +1957,21 @@ class AudioAnalysisSource(AudioInputSource):
         iir_rms = float(getattr(self, "_iir_kick_rms", 0.0))
         iir_norm = float(getattr(self, "_iir_kick_norm", 0.0))
         iir_diff = float(getattr(self, "_iir_kick_diff", 0.0))
+        bass_env_fast = float(getattr(self, "_bass_env_fast", 0.0))
+        bass_raw_now = float(getattr(self, "_bass_energy_raw", 0.0))
+        has_raw_low = (
+            iir_rms >= 0.004
+            or bass_env_fast >= 0.004
+            or bass_raw_now >= 0.003
+        )
         iir_beat_hit = (
             iir_rms >= 0.008
             and iir_diff >= self.beat_min_percent_diff * 1.1
             and iir_norm >= beat_thresh
         )
         fft_beat_hit = (
-            difference >= self.beat_min_percent_diff
+            has_raw_low
+            and difference >= self.beat_min_percent_diff
             and melbank_max >= beat_thresh
         )
 
@@ -2040,8 +2048,12 @@ class AudioAnalysisSource(AudioInputSource):
 
             # Compute AGC-invariant Bass Share (0.0..1.0) on full-spectrum
             # melbank: mel_gain cancels out in bass / (bass + mids_highs).
+            # Require a minimal raw low-end floor so mel_gain-boosted room/hum
+            # noise when no music is playing cannot report high Bass Share.
+            bass_env_fast = float(getattr(self, "_bass_env_fast", 0.0))
+            has_raw_bass = bass_env_fast >= 0.004 or bass >= 0.003
             raw_share = 0.0
-            if mels and len(self.freq_mel_indexes) >= 4:
+            if has_raw_bass and mels and len(self.freq_mel_indexes) >= 4:
                 full_mb = mels[-1]
                 bass_end = self.freq_mel_indexes[0]
                 high_end = self.freq_mel_indexes[3]
@@ -2056,7 +2068,7 @@ class AudioAnalysisSource(AudioInputSource):
                 denom = b_mean + r_mean
                 if denom > 1e-6:
                     raw_share = max(0.0, min(1.0, b_mean / denom))
-            elif len(melbank) > 0:
+            elif has_raw_bass and len(melbank) > 0:
                 raw_share = max(0.0, min(1.0, mel_mean))
 
             gate_thresh = float(
@@ -2181,6 +2193,10 @@ class AudioAnalysisSource(AudioInputSource):
             and (cur_now - self._last_beat_ts) <= max(1.5, gate_delay)
         )
         bass_punch = float(getattr(self, "_bass_punch", 0.5))
+        bass_env_fast = float(getattr(self, "_bass_env_fast", 0.0))
+        has_bass_signal = (
+            bass_env_fast >= 0.004 or self._bass_energy_raw >= 0.003
+        )
         has_groove = beat_recent or bass_punch >= 0.20
         ratio_collapsed = (
             self._energy_long >= 0.005 and self._bass_ratio < 0.48
@@ -2191,7 +2207,7 @@ class AudioAnalysisSource(AudioInputSource):
             keep_open = (
                 beat_timer_recent
                 if gate_delay > 0.0
-                else (self._bass_share >= gate_thresh)
+                else (has_bass_signal and self._bass_share >= gate_thresh)
             )
             can_reopen = (
                 (
@@ -2199,16 +2215,18 @@ class AudioAnalysisSource(AudioInputSource):
                     and (cur_now - self._last_beat_ts) <= 1.0
                 )
                 if gate_delay > 0.0
-                else (self._bass_share >= reopen_thresh)
+                else (has_bass_signal and self._bass_share >= reopen_thresh)
             )
         elif mode == "energy":
             keep_open = (
-                not in_breakdown
+                has_bass_signal
+                and not in_breakdown
                 and not ratio_collapsed
                 and self._bass_share >= gate_thresh
             )
             can_reopen = self._energy_state == "drop" or (
-                not in_breakdown
+                has_bass_signal
+                and not in_breakdown
                 and not ratio_collapsed
                 and self._bass_share >= reopen_thresh
             )
@@ -2216,23 +2234,27 @@ class AudioAnalysisSource(AudioInputSource):
             # Hybrid (Groove): keep open while Bass Share >= Gate TRH AND
             # rhythmic groove/punch is present (so sustained DnB/techno sub
             # or Reese drone pads without drums close cleanly after Gate Delay).
-            keep_open = not in_breakdown and not ratio_collapsed and (
-                (
-                    self._bass_share >= gate_thresh
-                    and has_groove
+            keep_open = (
+                has_bass_signal
+                and not in_breakdown
+                and not ratio_collapsed
+                and (
+                    (self._bass_share >= gate_thresh and has_groove)
+                    or (beat_recent and self._bass_share >= gate_thresh * 0.80)
                 )
-                or (beat_recent and self._bass_share >= gate_thresh * 0.80)
             )
             can_reopen = (
                 self._energy_state == "drop"
                 or (
-                    not in_breakdown
+                    has_bass_signal
+                    and not in_breakdown
                     and not ratio_collapsed
                     and self._bass_share >= reopen_thresh
                     and has_groove
                 )
                 or (
-                    not in_breakdown
+                    has_bass_signal
+                    and not in_breakdown
                     and self._last_beat_ts > 0.0
                     and (cur_now - self._last_beat_ts) <= 1.2
                     and self._bass_share >= gate_thresh * 0.72

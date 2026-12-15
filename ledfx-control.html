@@ -782,23 +782,23 @@
             <button type="button" class="btn beat-lock-pre" data-pct="68" style="padding:3px 9px;font-size:11px">4/4 68%</button>
           </div>
         </div>
-        <div class="gate-mode-desc">Watches the red BEAT zone for spikes above <strong style="color:#fda4af">Beat Thresh</strong> to trigger flashes &amp; pulses, then locks out briefly after each hit so kicks don't double-trigger.</div>
+        <div class="gate-mode-desc">Watches the red BEAT zone for spikes above <strong style="color:#fda4af">Effect Beat Thresh</strong> to trigger effect flashes &amp; pulses (does not affect Auto BPM), then locks out briefly after each hit so kicks don't double-trigger.</div>
         <div class="gate-sliders">
           <div class="audio-ctrl">
-            <span class="ac-lbl">Beat Thresh</span>
-            <input type="range" id="audioBeatThreshSlider" min="0.05" max="1.0" step="0.05" value="0.5" title="Minimum beat amplitude/contrast threshold (higher = stricter)">
+            <span class="ac-lbl" title="Effect beat trigger threshold only (does not affect Auto BPM)">Effect Beat Thresh</span>
+            <input type="range" id="audioBeatThreshSlider" min="0.05" max="1.0" step="0.05" value="0.5" title="Minimum beat amplitude/contrast threshold for effect beat triggers (higher = stricter; does not affect Auto BPM)">
             <span class="ac-val" id="audioBeatThreshVal">50%</span>
           </div>
           <div class="audio-ctrl">
             <span class="ac-lbl">BPM Lockout</span>
-            <input type="range" id="audioBeatLockoutSlider" min="0" max="85" step="1" value="65" title="Minimum refractory cooldown after each beat as % of 1 beat (0 = off, 38% = DnB/loose, 68% = 4/4 tight)">
+            <input type="range" id="audioBeatLockoutSlider" min="0" max="85" step="1" value="65" title="Minimum refractory cooldown after each effect beat as % of 1 beat (0 = off, 38% = DnB/loose, 68% = 4/4 tight; does not affect Auto BPM)">
             <span class="ac-val" id="audioBeatLockoutVal">65%</span>
           </div>
         </div>
-        <div class="lockout-viz" title="Live Beat Level vs Threshold (click/drag bar to adjust Beat Thresh) + live BPM Lockout phase">
+        <div class="lockout-viz" title="Live Effect Beat Level vs Threshold (click/drag bar to adjust Effect Beat Thresh; does not affect Auto BPM) + live BPM Lockout phase">
           <div class="vu-row">
             <div class="lockout-viz-hdr">
-              <span>Beat Level</span>
+              <span>Effect Beat Level</span>
               <span id="beatLevelLbl">0% · THR 50%</span>
               <span class="vu-pill-txt is-open" id="beatVuState">READY</span>
             </div>
@@ -1393,9 +1393,9 @@
 </div>
 
 <script defer src="ledfx_control/core.js?v=sd69"></script>
-<script defer src="ledfx_control/scenes-virtuals.js?v=sd52"></script>
-<script defer src="ledfx_control/performance.js?v=sd71"></script>
-<script defer src="ledfx_control/audio-eq.js?v=sd56"></script>
+<script defer src="ledfx_control/scenes-virtuals.js?v=sd55"></script>
+<script defer src="ledfx_control/performance.js?v=sd75"></script>
+<script defer src="ledfx_control/audio-eq.js?v=sd57"></script>
 <script defer src="ledfx_control/previews.js?v=sd51"></script>
 <script defer src="ledfx_control/hype-drop.js?v=sd55"></script>
 <script defer src="ledfx_control/scene-designer.js?v=sd60"></script>

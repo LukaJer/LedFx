@@ -163,19 +163,19 @@
         "effect_feel": {},
         "energy_range": {
             "bri_max": 0.92,
-            "bri_mid": null,
+            "bri_mid": 0.62,
             "bri_min": 0.32,
             "decay_max": 0.78,
-            "decay_mid": null,
+            "decay_mid": 0.49,
             "decay_min": 0.2,
             "elements_max": 0.85,
-            "elements_mid": null,
+            "elements_mid": 0.5,
             "elements_min": 0.15,
             "sens_max": 0.82,
-            "sens_mid": null,
+            "sens_mid": 0.55,
             "sens_min": 0.28,
             "speed_max": 0.76,
-            "speed_mid": null,
+            "speed_mid": 0.47,
             "speed_min": 0.18
         },
         "name": "Warehouse",
@@ -195,7 +195,10 @@
             "Sandwell Feed Forward",
             "SHX Static",
             "SHX Oxide",
-            "SHX Void"
+            "SHX Void",
+            "Blue Mono",
+            "Red Mono",
+            "The other Blue Mono"
         ]
     }
 }

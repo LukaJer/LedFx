@@ -365,6 +365,33 @@ function extractLivePaletteForZone(zoneId){
       if(cols.length >= 2) break;
       continue;
     }
+    if(effType === 'tube_monolith_shadow'){
+      const setSlot = (trig, hex) => {
+        if(!hex) return;
+        const slot = bandSlotForTrigger(trig);
+        if(!bandSlots[slot]) bandSlots[slot] = hex;
+        pushHex(hex);
+      };
+      const sh = normHex(cfg.shadow_color);
+      if(sh && sh !== '#000000') setSlot(cfg.carve_trigger || 'lows', sh);
+      if(cfg.spark_enabled !== false) setSlot(cfg.spark_trigger || 'highs', normHex(cfg.accent_color));
+      if(cfg.spark_2_enabled) setSlot(cfg.spark_2_trigger || 'high_mids', normHex(cfg.spark_2_color));
+      if(cols.length >= 2) break;
+      continue;
+    }
+    if(effType === 'tube_interference'){
+      const setSlot = (slot, hex) => {
+        if(!hex) return;
+        if(!bandSlots[slot]) bandSlots[slot] = hex;
+        pushHex(hex);
+      };
+      setSlot('low', normHex(cfg.wave_a_color));
+      if(cfg.pulse_enabled !== false) setSlot(bandSlotForTrigger(cfg.pulse_trigger || 'beat'), normHex(cfg.pulse_color));
+      setSlot(bandSlotForTrigger(cfg.phase_band || 'high_mids'), normHex(cfg.wave_b_color));
+      if(cfg.grain_enabled !== false) setSlot(bandSlotForTrigger(cfg.grain_trigger || 'highs'), normHex(cfg.grain_color));
+      if(cols.length >= 2) break;
+      continue;
+    }
     for(const k of keyOrder){
       if(k in cfg) pushHex(cfg[k]);
       if(cols.length >= 4) break;
@@ -469,7 +496,7 @@ function pickAltColor(pal, trigger, roleMap){
 const BASE_COLOR_TUBE_EFFECTS = new Set([
   'tube_beat_flash', 'tube_tide', 'tube_echo', 'tube_halo',
   'tube_fluorescent', 'tube_amp_glow', 'tube_reese_swell',
-  'tube_break_relay', 'tube_band_play', 'tube_twinkle',
+  'tube_break_relay', 'tube_band_play', 'tube_twinkle', 'tube_interference',
 ]);
 const NO_BG_EFFECTS = new Set([
   'tube_monolith_shadow', 'singleColor', 'filter',
@@ -622,6 +649,16 @@ function buildColorPatch(effType, effConfig, colors, opts){
     }
     if(effConfig?.shadow_color && String(effConfig.shadow_color).toLowerCase() !== '#000000'){
       patch.shadow_color = pickBandColor(pal, effConfig?.carve_trigger || 'lows', roleMap);
+    }
+  }else if(effType === 'tube_interference'){
+    if(applyBg) patch.base_color = cBg;
+    patch.wave_a_color = cLow;
+    patch.wave_b_color = pickBandColor(pal, effConfig?.phase_band || 'high_mids', roleMap);
+    if(effConfig?.pulse_enabled !== false){
+      patch.pulse_color = pickBandColor(pal, effConfig?.pulse_trigger || 'beat', roleMap);
+    }
+    if(effConfig?.grain_enabled !== false){
+      patch.grain_color = pickBandColor(pal, effConfig?.grain_trigger || 'highs', roleMap);
     }
   }
   return patch;
@@ -2246,7 +2283,7 @@ function connectWS(){
       if(v > maxV) maxV = v;
       sumV += v;
     }
-    runMax = Math.max(runMax * 0.994, maxV);
+    runMax = Math.max(0.25, Math.min(1.0, Math.max(runMax * 0.994, maxV)));
     if(!Array.isArray(levels) || levels.length !== 48) levels = new Array(48).fill(0);
     for(let i = 0; i < 48; i++){
       const a = arr[Math.floor((i / 48) * arr.length)];
