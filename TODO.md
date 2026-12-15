@@ -32,6 +32,7 @@
 - [ ] **Copy & paste effect settings in Scene Designer** *(Low)* — copy a virtual's effect type + config (or just matching config keys) and paste it onto another virtual/scene/layout without rebuilding settings by hand
 - [ ] **Rework scene energies vs. tags (TBD)** *(Low–Medium)* — explore separate energy/mood boxes or a mood-palette-style selection (matching energy/mood scenes on top + collapsible Other Scenes)
 - [ ] **New scenes for `LeRi` and `top, mid, bottom`** *(Low)* — create dedicated scenes targeting `LeRi` and `top`/`mid`/`bottom` tube zones
+- [ ] **Beat-focused scenes (derivatives of Symmetric, Interference, Monolith & Beat Flash)** *(Low)* — create punchy beat-driven scene variants derived from `Symmetric`, `tube_interference`, `tube_monolith_shadow`, and `tube_beat_flash`
 - [ ] **Genre Pack Phase 2: `tube_beat_flash` feel overrides** *(Medium)* — populate `GenrePack.effect_feel` for `tube_beat_flash` (`decay_curve`, `attack_hold`, `base_decay`, `base_pulse`, `min_beat_gap`) while preserving active elements, `pick_mode`, `flash_style`, and triggers
 - [ ] **Mirror from Pair / Cross-Layout Sync** *(High · alongside Setups)* — mirror frames or effects pixel-identically from another pair/zone, sync palettes across layouts, and combine with whole-rig effects
 - [ ] **Setups (Multi-Zone Choreography)** *(Extreme)* — combine multiple Layouts with whole-rig effects spanning all tubes

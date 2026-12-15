@@ -330,6 +330,9 @@ class WLEDDevice(NetworkedDevice):
                 self._destination,
                 err,
             )
+            with self.device_lock:
+                self._destination = None
+                self._online = False
         finally:
             self.setup_subdevice()
         # self.wled.enable_realtime_gamma()
