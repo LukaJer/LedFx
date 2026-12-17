@@ -88,14 +88,17 @@
         "alt": {},
         "bg": "#1a1252",
         "builtin": false,
+        "default_hue": 210.0,
         "group": "",
         "high": "#ff3700",
         "high_mid": "#ff3700",
+        "kind": "color",
         "low": "#3700ff",
         "low_mid": "#ff3700",
         "name": "Buley",
         "role_map": "normal",
         "roll": null,
+        "slots": {},
         "variant_label": ""
     },
     {

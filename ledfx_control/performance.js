@@ -170,7 +170,11 @@ function normalizePaletteObj(raw){
     slots,
     colors: [low, low_mid, high_mid, high],
   };
-  return kind === 'parametric' ? resolveParametricPalette(obj, default_hue) : obj;
+  if(kind === 'parametric'){
+    const h = typeof raw.resolved_hue === 'number' ? normHue360(raw.resolved_hue) : default_hue;
+    return resolveParametricPalette(obj, h);
+  }
+  return obj;
 }
 
 const DEFAULT_PALETTE_ROWS = [
