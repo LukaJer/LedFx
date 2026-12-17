@@ -317,7 +317,31 @@
   .section.collapsed .preview-wrap{display:none}
   #tubePreviewCanvas{display:block;width:100%;height:300px;border-radius:8px}
   .pal-cyc{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
-  .pal-hue-bar{display:flex;align-items:center;gap:8px;margin-top:10px;padding:6px 10px;background:var(--panel2);border:1px solid var(--line);border-radius:8px}
+  .pal-hue-bar{display:flex;align-items:center;gap:8px;margin-top:10px;padding:6px 10px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;transition:opacity .15s}
+  .pal-hue-bar.is-disabled{opacity:.42}
+  .pal-hue-bar.is-disabled .pal-hue-slider{cursor:not-allowed}
+  .pal-split-boxes{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:12px;align-items:start}
+  .pal-box{background:rgba(12,14,19,.55);border:1px solid var(--line);border-radius:12px;padding:10px;min-width:0}
+  .pal-box-hdr{font-size:10px;font-weight:700;letter-spacing:.7px;text-transform:uppercase;color:var(--muted);margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:6px}
+  .lprev-pal-split{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:8px;align-items:start}
+  .lprev-pal-split .pal-box{padding:8px;border-radius:10px}
+  .lprev-pal-split .pal-box-hdr{margin-bottom:6px}
+  @media (max-width:920px){.pal-split-boxes,.lprev-pal-split{grid-template-columns:1fr}}
+  .lab-subtabs{margin-bottom:14px;display:flex;align-items:center;gap:10px}
+  .plab-slots{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+  .plab-slot-row{display:grid;grid-template-columns:108px 98px minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+  .plab-slot-head{display:flex;align-items:center;gap:8px;min-width:0}
+  .plab-slot-chip{width:22px;height:22px;border-radius:6px;border:1px solid rgba(255,255,255,.16);flex:none}
+  .plab-slot-lbl{font-size:12px;font-weight:650;color:var(--text);white-space:nowrap}
+  .plab-slot-hex{font-size:10px;color:var(--muted);font-family:ui-monospace,monospace}
+  .plab-slot-mode{background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:5px 7px;border-radius:7px;font-size:11px}
+  .plab-ctrl{display:flex;flex-direction:column;gap:3px;min-width:0}
+  .plab-ctrl label{display:flex;justify-content:space-between;font-size:10px;color:var(--muted)}
+  .plab-ctrl input[type=range]{width:100%;accent-color:var(--amber);margin:0}
+  .plab-ctrl.is-muted{opacity:.32;pointer-events:none}
+  .plab-fixed-wrap{grid-column:3 / -1;display:flex;align-items:center;gap:10px}
+  .plab-fixed-wrap input[type=color]{width:42px;height:30px;border:0;background:none;padding:0;cursor:pointer}
+  @media (max-width:820px){.plab-slot-row{grid-template-columns:1fr 1fr;gap:8px}.plab-fixed-wrap{grid-column:1 / -1}}
   .pal-hue-lbl{font-size:11px;color:var(--muted);font-weight:600;white-space:nowrap}
   .pal-hue-slider{flex:1;min-width:90px;height:6px;-webkit-appearance:none;appearance:none;border-radius:999px;cursor:pointer;outline:none;background:linear-gradient(90deg,hsl(180,70%,48%),hsl(240,70%,52%),hsl(300,70%,52%),hsl(0,72%,52%),hsl(60,72%,50%),hsl(120,68%,48%),hsl(180,70%,48%))}
   .pal-hue-slider::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:14px;height:14px;border-radius:50%;background:#f3f5f8;border:2px solid #141821;box-shadow:0 1px 4px rgba(0,0,0,.55);cursor:pointer}
@@ -401,7 +425,7 @@
   .fold:hover{color:var(--text)}
   .fold .tri{display:inline-block;font-size:11px;line-height:1;transition:transform .15s ease;color:var(--amber)}
   .section.collapsed .fold .tri{transform:rotate(-90deg)}
-  .section.collapsed .scenes,.section.collapsed .palette,.section.collapsed .pal-hue-bar,.section.collapsed .pal-cyc,.section.collapsed .pal-help{display:none}
+  .section.collapsed .scenes,.section.collapsed .palette,.section.collapsed .pal-split-boxes,.section.collapsed .pal-hue-bar,.section.collapsed .pal-cyc,.section.collapsed .pal-help{display:none}
   .section h2.fold{font-size:14px;color:var(--text)}
   .lprev-fold{cursor:pointer;user-select:none;display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:var(--text)}
   .lprev-fold .tri{display:inline-block;font-size:12px;line-height:1;color:var(--amber);transition:transform .15s ease}

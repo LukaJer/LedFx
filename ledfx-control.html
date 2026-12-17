@@ -216,12 +216,21 @@
           </div>
           <span class="status" id="palCycleInfo">manual</span>
         </div>
-        <div class="palette" id="palette"></div>
-        <div class="pal-hue-bar" title="Rotate active palette hue (-180° to +180°). Double-click slider or press ↺ to reset. Resets automatically when picking a new palette.">
-          <span class="pal-hue-lbl">Hue Shift</span>
-          <input type="range" class="pal-hue-slider" id="palHueSlider" aria-label="Hue Shift" min="-180" max="180" step="1" value="0">
-          <span class="pal-hue-val" id="palHueVal">0°</span>
-          <button type="button" class="btn pal-hue-rst" id="palHueReset" title="Reset Hue Shift to 0°" disabled>&#8634;</button>
+        <div class="pal-split-boxes" id="mainPalSplitBoxes">
+          <div class="pal-box pal-box-color">
+            <div class="pal-box-hdr">Color Palettes</div>
+            <div class="palette" id="palette"></div>
+          </div>
+          <div class="pal-box pal-box-param">
+            <div class="pal-box-hdr">Parametric</div>
+            <div class="palette" id="paletteParam"></div>
+          </div>
+        </div>
+        <div class="pal-hue-bar is-disabled" id="palHueBar" title="Base Hue (0°–360°) for the active Parametric palette. Double-click or press ↺ to reset to the recipe default.">
+          <span class="pal-hue-lbl">Base Hue</span>
+          <input type="range" class="pal-hue-slider" id="palHueSlider" aria-label="Base Hue" min="0" max="360" step="1" value="210" disabled>
+          <span class="pal-hue-val" id="palHueVal">210°</span>
+          <button type="button" class="btn pal-hue-rst" id="palHueReset" title="Reset Base Hue to recipe default" disabled>&#8634;</button>
         </div>
         <div class="pal-cyc">
           <button class="tgl" id="palCycleBtn">Cycle OFF</button>
@@ -468,6 +477,13 @@
   </div>
 </div>
 <div id="pane-lab" class="pane" hidden>
+  <div class="lab-subtabs">
+    <div class="seg" id="labSubtabSeg" role="tablist" aria-label="Palette Lab Mode">
+      <button type="button" class="on" data-lab-tab="color" role="tab" aria-selected="true">Color Palettes</button>
+      <button type="button" data-lab-tab="parametric" role="tab" aria-selected="false">Parametric Palettes</button>
+    </div>
+  </div>
+  <div id="labColorView">
   <div class="section live-set-card accent-purple">
     <div style="display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:14px">
       <h2 style="margin:0;white-space:nowrap">All Palettes <span class="fold-count" id="labPalCount"></span> <span style="text-transform:none;font-weight:400">— click a palette to edit</span></h2>
@@ -539,6 +555,58 @@
       <button class="btn" id="labResetHslBtn">Reset HSL</button>
       <button class="btn" id="labApply">Apply Now</button>
       <button class="btn primary" id="labSave">Save Palette</button>
+    </div>
+  </div>
+  </div>
+  <div id="labParamView" hidden>
+    <div class="section live-set-card accent-purple">
+      <div style="display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:14px">
+        <h2 style="margin:0;white-space:nowrap">Parametric Palettes <span class="fold-count" id="plabCount"></span> <span style="text-transform:none;font-weight:400">— click a recipe to edit</span></h2>
+        <div style="flex:1"></div>
+        <button class="btn" id="plabNewBtn" title="Create a fresh parametric recipe">+ New Recipe</button>
+        <button class="btn" id="plabRestoreDefaultsBtn" title="Restore any deleted built-in palettes">Restore Built-ins</button>
+      </div>
+      <div class="palette" id="plabSavedList"></div>
+    </div>
+    <div class="section live-set-card accent-amber">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
+        <h2 style="margin:0">Parametric Recipe Editor <span style="text-transform:none;font-weight:400">— relative Hue / Saturation / Lightness rules (OKLCH)</span></h2>
+        <div class="row2" style="margin:0;align-items:center;flex-wrap:wrap">
+          <button class="btn" id="plabDelBtn" style="color:var(--bad)" title="Delete the selected parametric palette">Delete</button>
+        </div>
+      </div>
+      <div class="lab-strip" id="plabPreviewStrip"></div>
+      <div class="lab-bg-bar" id="plabBgPreviewBar" title="Background preview"></div>
+      <div class="pal-hue-bar plab-test-hue" style="margin-top:0;margin-bottom:14px">
+        <span class="pal-hue-lbl">Test Base Hue</span>
+        <input type="range" class="pal-hue-slider" id="plabTestHue" aria-label="Test Base Hue" min="0" max="360" step="1" value="215">
+        <span class="pal-hue-val is-shifted" id="plabTestHueVal">215°</span>
+        <button type="button" class="btn pal-hue-rst" id="plabSetDefHueBtn" title="Set current Test Hue as this recipe's Default Hue">Set Default</button>
+      </div>
+      <div class="plab-slots" id="plabSlots"></div>
+      <div class="lab-group-row">
+        <label class="status" style="display:flex;align-items:center;gap:6px">Default Hue
+          <input type="number" id="plabDefaultHue" min="0" max="360" step="1" value="215" style="width:74px;background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:6px 8px;border-radius:8px;font-size:12px">
+        </label>
+        <label class="status" style="display:flex;align-items:center;gap:6px">Group
+          <input type="text" id="plabGroup" placeholder="Optional group" style="width:170px">
+        </label>
+        <label class="status" style="display:flex;align-items:center;gap:6px">Variant
+          <input type="text" id="plabVariantLabel" placeholder="I / II / III" style="width:84px">
+        </label>
+        <label class="status" style="display:flex;align-items:center;gap:6px">Band Order
+          <select id="plabRoleMap" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:7px 10px;border-radius:8px;font-size:12px">
+            <option value="normal">Low → High (Normal)</option>
+            <option value="reverse">High → Low (Reversed)</option>
+            <option value="accent">High-First (Inverted)</option>
+          </select>
+        </label>
+      </div>
+      <div class="lab" style="margin:0">
+        <input type="text" id="plabName" placeholder="Recipe name" value="My Recipe">
+        <button class="btn" id="plabApplyBtn">Apply Now</button>
+        <button class="btn primary" id="plabSaveBtn">Save Recipe</button>
+      </div>
     </div>
   </div>
 </div>

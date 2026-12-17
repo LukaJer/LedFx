@@ -1,5 +1,6 @@
 // ---- Palette ----
 const BAND_KEYS = ['low', 'low_mid', 'high_mid', 'high'];
+const ALL_SLOT_KEYS = ['bg', 'low', 'low_mid', 'high_mid', 'high'];
 const AUTO_ALT_MAP = { low: 'high_mid', low_mid: 'high', high_mid: 'low', high: 'low_mid' };
 const HEX6_RE = /^#[0-9a-f]{6}$/i;
 
@@ -11,8 +12,128 @@ function normHex(v, fallback){
   return fallback;
 }
 
+// ---- OKLCH Parametric Color Engine ----
+function normHue360(deg){
+  const n = Number(deg);
+  if(!Number.isFinite(n)) return 0;
+  return ((Math.round(n) % 360) + 360) % 360;
+}
+
+function oklchToLinRgb(L, C, hDeg){
+  const hRad = (hDeg * Math.PI) / 180;
+  const a = C * Math.cos(hRad);
+  const b = C * Math.sin(hRad);
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+  const l = l_ * l_ * l_;
+  const m = m_ * m_ * m_;
+  const s = s_ * s_ * s_;
+  return [
+    +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+  ];
+}
+
+function oklchMaxChroma(L, hDeg){
+  if(L <= 0.001 || L >= 0.999) return 0;
+  let lo = 0, hi = 0.34;
+  for(let i = 0; i < 8; i++){
+    const mid = (lo + hi) * 0.5;
+    const [r, g, b] = oklchToLinRgb(L, mid, hDeg);
+    if(r >= -1e-4 && r <= 1.0001 && g >= -1e-4 && g <= 1.0001 && b >= -1e-4 && b <= 1.0001){
+      lo = mid;
+    }else{
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
+function linToSrgbByte(c){
+  const clamped = Math.max(0, Math.min(1, c));
+  const gamma = clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * Math.pow(clamped, 1 / 2.4) - 0.055;
+  return Math.max(0, Math.min(255, Math.round(gamma * 255)));
+}
+
+function oklchToHex(lPct, sPct, hDeg){
+  const L = Math.max(0, Math.min(1, (Number(lPct) || 0) / 100));
+  const sFrac = Math.max(0, Math.min(1, (Number(sPct) || 0) / 100));
+  const h = ((Number(hDeg) || 0) % 360 + 360) % 360;
+  const C = sFrac > 0.001 ? oklchMaxChroma(L, h) * sFrac : 0;
+  const [rLin, gLin, bLin] = oklchToLinRgb(L, C, h);
+  const toHex2 = n => linToSrgbByte(n).toString(16).padStart(2, '0');
+  return `#${toHex2(rLin)}${toHex2(gLin)}${toHex2(bLin)}`;
+}
+
+let _cachedParamHueTrack = '';
+function buildParametricHueTrackGradient(){
+  if(_cachedParamHueTrack) return _cachedParamHueTrack;
+  const stops = [];
+  for(let h = 0; h <= 360; h += 30){
+    stops.push(oklchToHex(68, 92, h));
+  }
+  _cachedParamHueTrack = `linear-gradient(90deg, ${stops.join(', ')})`;
+  return _cachedParamHueTrack;
+}
+window.buildParametricHueTrackGradient = buildParametricHueTrackGradient;
+
+function normalizeParamSlots(rawSlots){
+  const out = {};
+  const defaults = {
+    bg: { mode: 'hue', dh: 0, s: 65, l: 14, hex: '' },
+    low: { mode: 'hue', dh: 0, s: 75, l: 34, hex: '' },
+    low_mid: { mode: 'hue', dh: 0, s: 82, l: 48, hex: '' },
+    high_mid: { mode: 'hue', dh: 8, s: 82, l: 66, hex: '' },
+    high: { mode: 'hue', dh: 12, s: 60, l: 84, hex: '' },
+  };
+  for(const k of ALL_SLOT_KEYS){
+    const src = (rawSlots && typeof rawSlots === 'object' && rawSlots[k] && typeof rawSlots[k] === 'object') ? rawSlots[k] : defaults[k];
+    const mode = ['hue', 'neutral', 'fixed'].includes(src.mode) ? src.mode : 'hue';
+    const dh = Math.max(-180, Math.min(180, Number.isFinite(Number(src.dh)) ? Number(src.dh) : defaults[k].dh));
+    const s = Math.max(0, Math.min(100, Number.isFinite(Number(src.s)) ? Number(src.s) : defaults[k].s));
+    const l = Math.max(0, Math.min(100, Number.isFinite(Number(src.l)) ? Number(src.l) : defaults[k].l));
+    const hex = normHex(src.hex, '');
+    out[k] = { mode, dh, s, l, hex };
+  }
+  return out;
+}
+
+function resolveParametricSlotHex(slot, baseHue){
+  if(!slot) return '#ffffff';
+  if(slot.mode === 'fixed') return normHex(slot.hex, '#ffffff');
+  if(slot.mode === 'neutral') return oklchToHex(slot.l ?? 50, 0, 0);
+  return oklchToHex(slot.l ?? 50, slot.s ?? 75, (Number(baseHue) || 0) + (Number(slot.dh) || 0));
+}
+
+function resolveParametricPalette(pal, baseHue){
+  if(!pal || pal.kind !== 'parametric') return pal;
+  const h = normHue360(baseHue !== undefined && baseHue !== null ? baseHue : (pal.default_hue ?? 210));
+  const slots = normalizeParamSlots(pal.slots);
+  const bg = resolveParametricSlotHex(slots.bg, h);
+  const low = resolveParametricSlotHex(slots.low, h);
+  const low_mid = resolveParametricSlotHex(slots.low_mid, h);
+  const high_mid = resolveParametricSlotHex(slots.high_mid, h);
+  const high = resolveParametricSlotHex(slots.high, h);
+  return {
+    ...pal,
+    kind: 'parametric',
+    slots,
+    resolved_hue: h,
+    bg,
+    low,
+    low_mid,
+    high_mid,
+    high,
+    colors: [low, low_mid, high_mid, high],
+  };
+}
+window.resolveParametricPalette = resolveParametricPalette;
+
 function normalizePaletteObj(raw){
   if(!raw || typeof raw !== 'object') return null;
+  const kind = raw.kind === 'parametric' ? 'parametric' : 'color';
   const legacy = Array.isArray(raw.colors) ? raw.colors.filter(c => typeof c === 'string' && HEX6_RE.test(c.trim())).map(c => c.trim().toLowerCase()) : [];
   const pick = (i, fb) => legacy.length ? legacy[Math.min(i, legacy.length - 1)] : fb;
   const bg = normHex(raw.bg || raw.bgColor, pick(0, '#090b10'));
@@ -29,8 +150,11 @@ function normalizePaletteObj(raw){
     }
   }
   const roll = (typeof raw.roll === 'number' && !Number.isNaN(raw.roll)) ? raw.roll : undefined;
-  return {
+  const default_hue = normHue360(raw.default_hue !== undefined ? raw.default_hue : 210);
+  const slots = kind === 'parametric' ? normalizeParamSlots(raw.slots) : {};
+  const obj = {
     name: String(raw.name || 'Custom').trim() || 'Custom',
+    kind,
     bg,
     low,
     low_mid,
@@ -42,8 +166,11 @@ function normalizePaletteObj(raw){
     role_map: String(raw.role_map || raw.roleMap || 'normal').trim() || 'normal',
     roll,
     builtin: !!raw.builtin,
+    default_hue,
+    slots,
     colors: [low, low_mid, high_mid, high],
   };
+  return kind === 'parametric' ? resolveParametricPalette(obj, default_hue) : obj;
 }
 
 const DEFAULT_PALETTE_ROWS = [
@@ -92,9 +219,25 @@ const DEFAULT_PALETTE_ROWS = [
   ['Midnight Surface', '#050816', '#162c6b', '#245294', '#3a7ca5', '#d6eeff'],
 ];
 
-const PALETTES = DEFAULT_PALETTE_ROWS.map(([name, bg, low, low_mid, high_mid, high]) =>
-  normalizePaletteObj({ name, bg, low, low_mid, high_mid, high, builtin: true })
-);
+const DEFAULT_PARAMETRIC_PALETTES = [
+  { name: 'Steel', default_hue: 215, slots: { bg: { mode: 'hue', dh: 0, s: 65, l: 14 }, low: { mode: 'hue', dh: 0, s: 72, l: 34 }, low_mid: { mode: 'hue', dh: 0, s: 80, l: 48 }, high_mid: { mode: 'hue', dh: 4, s: 78, l: 68 }, high: { mode: 'hue', dh: 6, s: 48, l: 88 } } },
+  { name: 'Drift', default_hue: 185, slots: { bg: { mode: 'hue', dh: -14, s: 72, l: 13 }, low: { mode: 'hue', dh: -8, s: 82, l: 34 }, low_mid: { mode: 'hue', dh: 0, s: 88, l: 48 }, high_mid: { mode: 'hue', dh: 24, s: 88, l: 64 }, high: { mode: 'hue', dh: 44, s: 82, l: 82 } } },
+  { name: 'Split', default_hue: 18, slots: { bg: { mode: 'hue', dh: 0, s: 58, l: 12 }, low: { mode: 'hue', dh: 0, s: 92, l: 46 }, low_mid: { mode: 'hue', dh: 20, s: 96, l: 56 }, high_mid: { mode: 'hue', dh: 180, s: 92, l: 54 }, high: { mode: 'hue', dh: -162, s: 92, l: 72 } } },
+  { name: 'Triadic', default_hue: 275, slots: { bg: { mode: 'hue', dh: 0, s: 62, l: 14 }, low: { mode: 'hue', dh: 0, s: 88, l: 46 }, low_mid: { mode: 'hue', dh: 45, s: 92, l: 56 }, high_mid: { mode: 'hue', dh: 130, s: 92, l: 62 }, high: { mode: 'hue', dh: -135, s: 90, l: 74 } } },
+  { name: 'Concrete', default_hue: 25, slots: { bg: { mode: 'neutral', dh: 0, s: 0, l: 14 }, low: { mode: 'neutral', dh: 0, s: 0, l: 34 }, low_mid: { mode: 'neutral', dh: 0, s: 0, l: 52 }, high_mid: { mode: 'hue', dh: 0, s: 94, l: 56 }, high: { mode: 'hue', dh: 12, s: 86, l: 78 } } },
+  { name: 'Mania White', default_hue: 275, slots: { bg: { mode: 'hue', dh: 0, s: 85, l: 28 }, low: { mode: 'neutral', dh: 0, s: 0, l: 100 }, low_mid: { mode: 'neutral', dh: 0, s: 0, l: 100 }, high_mid: { mode: 'neutral', dh: 0, s: 0, l: 100 }, high: { mode: 'neutral', dh: 0, s: 0, l: 100 } } },
+  { name: 'Mania Slate', default_hue: 310, slots: { bg: { mode: 'neutral', dh: 0, s: 0, l: 62 }, low: { mode: 'hue', dh: 0, s: 96, l: 56 }, low_mid: { mode: 'hue', dh: 0, s: 96, l: 56 }, high_mid: { mode: 'hue', dh: -42, s: 96, l: 52 }, high: { mode: 'hue', dh: -42, s: 96, l: 52 } } },
+  { name: 'Ember', default_hue: 16, slots: { bg: { mode: 'hue', dh: -8, s: 86, l: 13 }, low: { mode: 'hue', dh: 0, s: 94, l: 28 }, low_mid: { mode: 'hue', dh: 10, s: 96, l: 42 }, high_mid: { mode: 'hue', dh: 22, s: 98, l: 54 }, high: { mode: 'hue', dh: 34, s: 96, l: 66 } } },
+];
+
+const PALETTES = [
+  ...DEFAULT_PALETTE_ROWS.map(([name, bg, low, low_mid, high_mid, high]) =>
+    normalizePaletteObj({ name, kind: 'color', bg, low, low_mid, high_mid, high, builtin: true })
+  ),
+  ...DEFAULT_PARAMETRIC_PALETTES.map(r =>
+    normalizePaletteObj({ ...r, kind: 'parametric', builtin: true })
+  ),
+];
 
 let applyBgEnabled = localStorage.getItem('ledfx_apply_bg') !== '0';
 function syncApplyBgButtons(){
@@ -123,11 +266,12 @@ syncApplyBgButtons();
 function getPaletteGroupKey(p){
   return (p?.group && p.group.trim()) ? p.group.trim() : (p?.name || '');
 }
-function getPaletteGroups(){
+function getPaletteGroups(kindFilter){
   const map = new Map();
   for(const p of PALETTES){
+    if(kindFilter && (p.kind || 'color') !== kindFilter) continue;
     const key = getPaletteGroupKey(p);
-    if(!map.has(key)) map.set(key, { key, displayName: key, items: [] });
+    if(!map.has(key)) map.set(key, { key, displayName: key, kind: p.kind || 'color', items: [] });
     map.get(key).items.push(p);
   }
   const groups = [...map.values()];
@@ -142,6 +286,29 @@ function getPaletteGroups(){
   return groups;
 }
 window.getPaletteGroups = getPaletteGroups;
+
+const paramBaseHueByZone = {};
+const paramHueTimers = {};
+function getZoneActivePalette(zoneKey){
+  const z = zoneKey || '';
+  if(z) return getDeckCycle(z).pal || null;
+  return curPalette || null;
+}
+function isZoneParametricActive(zoneKey){
+  return getZoneActivePalette(zoneKey)?.kind === 'parametric';
+}
+function getParamBaseHue(zoneKey, fallbackHue){
+  const z = zoneKey || '';
+  if(z in paramBaseHueByZone) return paramBaseHueByZone[z];
+  const active = getZoneActivePalette(z);
+  if(active?.kind === 'parametric'){
+    if(typeof active.resolved_hue === 'number') return normHue360(active.resolved_hue);
+    return normHue360(active.default_hue ?? 210);
+  }
+  return normHue360(fallbackHue !== undefined ? fallbackHue : 210);
+}
+window.isZoneParametricActive = isZoneParametricActive;
+window.getParamBaseHue = getParamBaseHue;
 
 const palGroupActiveVariant = {};
 function getActiveVariantForGroup(group, zoneKey){
@@ -196,14 +363,14 @@ function renderPaletteBarsHtml(p){
 function syncPaletteDisplay(){
   const mainPal = activeDeckId ? (getDeckCycle(activeDeckId).pal || null) : (curPalette || null);
   const mainGroup = mainPal ? getPaletteGroupKey(mainPal) : '';
-  document.querySelectorAll('#palette .swatch').forEach(el => {
+  document.querySelectorAll('#palette .swatch, #paletteParam .swatch').forEach(el => {
     el.classList.toggle('cur', !!mainGroup && el.dataset.pgroup === mainGroup);
   });
   document.querySelectorAll('.lprev-card').forEach(card => {
     const did = card.dataset.deck;
     const deckPal = did ? (getDeckCycle(did).pal || null) : null;
     const deckGroup = deckPal ? getPaletteGroupKey(deckPal) : '';
-    card.querySelectorAll('.lprev-pal .swatch').forEach(sw => {
+    card.querySelectorAll('.lprev-pal .swatch, .lprev-pal-param .swatch').forEach(sw => {
       sw.classList.toggle('cur', !!deckGroup && sw.dataset.pgroup === deckGroup);
     });
   });
@@ -218,25 +385,31 @@ document.addEventListener('toggle', e => {
   }
 }, true);
 
-function renderPaletteGridHtml(pool, activeName, idxAttr, zoneId){
+function renderPaletteGridHtml(pool, activeName, idxAttr, zoneId, kindFilter){
   const moodSet = typeof getActiveMoodPaletteSet === 'function' ? getActiveMoodPaletteSet() : null;
   const pack = typeof getActiveGenrePack === 'function' ? getActiveGenrePack() : null;
-  const groups = getPaletteGroups();
+  const groups = getPaletteGroups(kindFilter);
   const activePal = activeName ? PALETTES.find(p => p.name === activeName) : null;
   const activeGroupKey = activePal ? getPaletteGroupKey(activePal) : '';
+  const zKey = zoneId || (activeDeckId || '');
+  const hasZoneHue = zKey in paramBaseHueByZone;
+  const zoneHue = hasZoneHue ? paramBaseHueByZone[zKey] : null;
   const swatchHtml = g => {
     const inPool = isGroupInPool(g, pool);
     const isCur = !!activeGroupKey && g.key === activeGroupKey;
-    const displayPal = isCur && activePal ? activePal : getActiveVariantForGroup(g, zoneId || (activeDeckId || ''));
-    const pIdx = PALETTES.indexOf(displayPal);
+    const rawPal = isCur && activePal ? activePal : getActiveVariantForGroup(g, zKey);
+    const displayPal = rawPal?.kind === 'parametric'
+      ? resolveParametricPalette(rawPal, zoneHue !== null ? zoneHue : rawPal.default_hue)
+      : rawPal;
+    const pIdx = PALETTES.indexOf(rawPal);
     const varLines = g.items.length > 1
-      ? `<div class="pal-var-lines">${g.items.map(v => `<span class="pal-var-line ${v.name===displayPal.name?'on':''}" title="${escHtml(v.variant_label || v.name)}"></span>`).join('')}</div>`
+      ? `<div class="pal-var-lines">${g.items.map(v => `<span class="pal-var-line ${v.name===rawPal.name?'on':''}" title="${escHtml(v.variant_label || v.name)}"></span>`).join('')}</div>`
       : '';
     const tip = g.items.length > 1
-      ? `${g.displayName} (${displayPal.variant_label || displayPal.name}) — click active tile to cycle variants`
-      : g.displayName;
+      ? `${g.displayName} (${rawPal.variant_label || rawPal.name}) — click active tile to cycle variants`
+      : (rawPal?.kind === 'parametric' ? `${g.displayName} — Parametric recipe (Base Hue ${displayPal.resolved_hue}°)` : g.displayName);
     return `
-    <div class="swatch ${isCur?'cur':''}" data-${idxAttr}="${pIdx}" data-pgroup="${escHtml(g.key)}" role="button" tabindex="0" title="${escHtml(tip)}">
+    <div class="swatch ${isCur?'cur':''}" data-${idxAttr}="${pIdx}" data-pgroup="${escHtml(g.key)}" data-pkind="${escHtml(rawPal?.kind || 'color')}" role="button" tabindex="0" title="${escHtml(tip)}">
       <span class="cyc-pick ${inPool?'on':''}" data-cyc="${pIdx}" data-cyc-group="${escHtml(g.key)}" title="Include in palette cycle">${inPool?'✓':''}</span>
       ${renderPaletteBarsHtml(displayPal)}
       <div class="name">${escHtml(g.displayName)}</div>
@@ -261,11 +434,11 @@ function renderPaletteGridHtml(pool, activeName, idxAttr, zoneId){
     return groups.map(swatchHtml).join('');
   }
   const packName = pack?.name || 'Pack';
-  const hdrHtml = `<div class="pal-mood-hdr"><span>${escHtml(packName)} Mood Palettes (${moodItems.length})</span></div>`;
-  const otherKey = `${zoneId || '__main__'}:${idxAttr || 'i'}`;
+  const hdrHtml = `<div class="pal-mood-hdr"><span>${escHtml(packName)} Mood (${moodItems.length})</span></div>`;
+  const otherKey = `${zoneId || '__main__'}:${idxAttr || 'i'}:${kindFilter || 'all'}`;
   const isOtherOpen = (otherKey in palOtherOpenByZone) ? !!palOtherOpenByZone[otherKey] : activeInOther;
   const otherHtml = otherItems.length
-    ? `<details class="pal-other-details" data-other-key="${escHtml(otherKey)}"${isOtherOpen ? ' open' : ''}><summary>Other Palettes (${otherItems.length})</summary><div class="pal-other-grid">${otherItems.join('')}</div></details>`
+    ? `<details class="pal-other-details" data-other-key="${escHtml(otherKey)}"${isOtherOpen ? ' open' : ''}><summary>Other (${otherItems.length})</summary><div class="pal-other-grid">${otherItems.join('')}</div></details>`
     : '';
   return hdrHtml + moodItems.join('') + otherHtml;
 }
@@ -285,15 +458,62 @@ function clickPaletteGroupTile(groupKey, zoneOverride){
     nextPal = getActiveVariantForGroup(group, targetZone);
   }
   rememberGroupVariant(nextPal, targetZone);
-  if(targetZone) getDeckCycle(targetZone).pal = nextPal;
-  applyPalette(nextPal, false, zoneOverride, { userClick: true });
+  let palToApply = nextPal;
+  if(nextPal.kind === 'parametric'){
+    const liveHue = (targetZone in paramBaseHueByZone)
+      ? paramBaseHueByZone[targetZone]
+      : normHue360(nextPal.default_hue ?? 210);
+    paramBaseHueByZone[targetZone] = liveHue;
+    if(!targetZone){
+      for(const id of Object.keys(layoutsCache || {})){
+        if(layoutsCache[id]?.enabled !== false) paramBaseHueByZone[id] = liveHue;
+      }
+    }
+    palToApply = resolveParametricPalette(nextPal, liveHue);
+  }
+  if(targetZone) getDeckCycle(targetZone).pal = palToApply;
+  applyPalette(palToApply, false, zoneOverride, { userClick: true });
   renderPalettes();
+  updateParametricSwatchPreviews(targetZone);
+  if(typeof syncPalCycleUI === 'function') syncPalCycleUI();
   if(group.items.length > 1){
     multiPreviewKey = '';
     if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
   }
 }
 window.clickPaletteGroupTile = clickPaletteGroupTile;
+
+function updateParametricSwatchPreviews(zoneKey){
+  const z = zoneKey || '';
+  const updateContainer = (root, hueZone) => {
+    if(!root) return;
+    const hasHue = hueZone in paramBaseHueByZone;
+    const hVal = hasHue ? paramBaseHueByZone[hueZone] : null;
+    root.querySelectorAll('.swatch[data-pkind="parametric"]').forEach(sw => {
+      const idx = Number(sw.dataset.i ?? sw.dataset.pi);
+      const raw = PALETTES[idx];
+      if(!raw || raw.kind !== 'parametric') return;
+      const resolved = resolveParametricPalette(raw, hVal !== null ? hVal : raw.default_hue);
+      const spans = sw.querySelectorAll('.strip2 span');
+      BAND_KEYS.forEach((k, bi) => {
+        if(spans[bi]) spans[bi].style.background = resolved[k];
+      });
+      const bgBar = sw.querySelector('.bg-bar');
+      if(bgBar) bgBar.style.background = resolved.bg;
+    });
+  };
+  const mainZone = activeDeckId || '';
+  if(!z || z === mainZone){
+    updateContainer($('#paletteParam'), mainZone);
+  }
+  document.querySelectorAll('.lprev-card').forEach(card => {
+    const did = card.dataset.deck || '';
+    if(!z || z === did){
+      updateContainer(card.querySelector('.lprev-pal-param'), did);
+    }
+  });
+}
+window.updateParametricSwatchPreviews = updateParametricSwatchPreviews;
 
 function extractLivePaletteForZone(zoneId){
   const ids = typeof targets === 'function' ? targets(zoneId || undefined) : Object.keys(virtualsCache || {});
@@ -420,13 +640,16 @@ function renderPalettes(){
   const dc = activeDeckId ? getDeckCycle(activeDeckId) : null;
   const activeName = dc ? (dc.pal?.name || '') : (curPalette?.name || '');
   const pool = dc ? dc.pool : palCycleSelected;
-  $('#palette').innerHTML = renderPaletteGridHtml(pool, activeName, 'i', activeDeckId || '');
-  document.querySelectorAll('#palette .swatch').forEach(el=>el.addEventListener('click', e => {
+  const colorBox = $('#palette');
+  const paramBox = $('#paletteParam');
+  if(colorBox) colorBox.innerHTML = renderPaletteGridHtml(pool, activeName, 'i', activeDeckId || '', 'color');
+  if(paramBox) paramBox.innerHTML = renderPaletteGridHtml(pool, activeName, 'i', activeDeckId || '', 'parametric');
+  document.querySelectorAll('#palette .swatch, #paletteParam .swatch').forEach(el=>el.addEventListener('click', e => {
     if(e.target.closest('.cyc-pick')) return;
     const gk = el.dataset.pgroup;
     if(gk) clickPaletteGroupTile(gk, undefined);
   }));
-  document.querySelectorAll('#palette .cyc-pick').forEach(el=>el.addEventListener('click', e => {
+  document.querySelectorAll('#palette .cyc-pick, #paletteParam .cyc-pick').forEach(el=>el.addEventListener('click', e => {
     e.stopPropagation();
     const gk = el.dataset.cycGroup;
     if(!gk) return;
@@ -755,58 +978,64 @@ function resetPaletteHueState(zoneKey){
 }
 
 function syncPaletteHueUI(){
-  const mainZone = activeDeckId || (typeof mainTargetZone === 'string' ? mainTargetZone : '') || '';
-  const mainDeg = getPaletteHueShift(mainZone);
-  const mainSl = $('#palHueSlider');
-  const mainVal = $('#palHueVal');
-  const mainRst = $('#palHueReset');
-  if(mainSl){
-    if(Number(mainSl.value) !== mainDeg) mainSl.value = String(mainDeg);
-    mainSl.style.background = buildPaletteHueTrackGradient(getZoneBasePaletteForHue(mainZone));
-  }
-  if(mainVal){
-    mainVal.textContent = formatHueDeg(mainDeg);
-    mainVal.classList.toggle('is-shifted', mainDeg !== 0);
-  }
-  if(mainRst) mainRst.disabled = mainDeg === 0;
-  document.querySelectorAll('[data-pal-hue-bar]').forEach(bar => {
-    const z = bar.dataset.palHueBar || '';
-    const d = getPaletteHueShift(z);
-    const sl = bar.querySelector('[data-pal-hue-slider]');
-    const val = bar.querySelector('[data-pal-hue-val]');
-    const rst = bar.querySelector('[data-pal-hue-reset]');
+  const trackGrad = buildParametricHueTrackGradient();
+  const applyBar = (bar, sl, val, rst, zoneKey) => {
+    const active = getZoneActivePalette(zoneKey);
+    const isParam = active?.kind === 'parametric';
+    const defHue = normHue360(active?.default_hue ?? 210);
+    const liveHue = isParam ? getParamBaseHue(zoneKey, defHue) : defHue;
+    if(bar) bar.classList.toggle('is-disabled', !isParam);
     if(sl){
-      if(Number(sl.value) !== d) sl.value = String(d);
-      sl.style.background = buildPaletteHueTrackGradient(getZoneBasePaletteForHue(z));
+      sl.disabled = !isParam;
+      sl.style.background = trackGrad;
+      if(Number(sl.value) !== liveHue) sl.value = String(liveHue);
     }
     if(val){
-      val.textContent = formatHueDeg(d);
-      val.classList.toggle('is-shifted', d !== 0);
+      val.textContent = isParam ? `${liveHue}°` : '—';
+      val.classList.toggle('is-shifted', isParam);
     }
-    if(rst) rst.disabled = d === 0;
+    if(rst) rst.disabled = !isParam || liveHue === defHue;
+  };
+  const mainZone = activeDeckId || (typeof mainTargetZone === 'string' ? mainTargetZone : '') || '';
+  applyBar($('#palHueBar'), $('#palHueSlider'), $('#palHueVal'), $('#palHueReset'), mainZone);
+  document.querySelectorAll('[data-pal-hue-bar]').forEach(bar => {
+    const z = bar.dataset.palHueBar || '';
+    applyBar(
+      bar,
+      bar.querySelector('[data-pal-hue-slider]'),
+      bar.querySelector('[data-pal-hue-val]'),
+      bar.querySelector('[data-pal-hue-reset]'),
+      z
+    );
   });
 }
 
 function applyLivePaletteHueShift(zoneOverride, deg, immediate){
   if(guardLock()){ syncPaletteHueUI(); return; }
   const z = zoneOverride !== undefined ? zoneOverride : (activeDeckId || (typeof mainTargetZone === 'string' ? mainTargetZone : '') || '');
-  const d = Math.max(-180, Math.min(180, Math.round(Number(deg) || 0)));
-  paletteHueShiftByZone[z] = d;
-  if(!paletteHueBaseByZone[z]){
-    const dc = z ? getDeckCycle(z) : null;
-    const live = typeof extractLivePaletteForZone === 'function' ? extractLivePaletteForZone(z) : null;
-    paletteHueBaseByZone[z] = (dc && dc.pal) || live || curPalette || PALETTES[0];
+  const active = getZoneActivePalette(z);
+  if(!active || active.kind !== 'parametric'){
+    syncPaletteHueUI();
+    return;
+  }
+  const nextHue = (deg === null || deg === undefined)
+    ? normHue360(active.default_hue ?? 210)
+    : normHue360(deg);
+  paramBaseHueByZone[z] = nextHue;
+  if(!z){
+    for(const id of Object.keys(layoutsCache || {})){
+      if(layoutsCache[id]?.enabled !== false) paramBaseHueByZone[id] = nextHue;
+    }
   }
   syncPaletteHueUI();
-  const base = paletteHueBaseByZone[z];
-  if(!base) return;
+  updateParametricSwatchPreviews(z);
   const run = () => {
-    const shifted = d === 0 ? base : shiftPaletteByHue(base, d);
-    applyPalette(shifted, true, z, { fromHueShift: true });
+    const resolved = resolveParametricPalette(active, nextHue);
+    applyPalette(resolved, true, z, { fromParamHue: true });
   };
-  clearTimeout(paletteHueTimers[z]);
+  clearTimeout(paramHueTimers[z]);
   if(immediate) run();
-  else paletteHueTimers[z] = setTimeout(run, 70);
+  else paramHueTimers[z] = setTimeout(run, 70);
 }
 
 async function applyPalette(p, quiet, zoneOverride, opts){
@@ -815,28 +1044,27 @@ async function applyPalette(p, quiet, zoneOverride, opts){
   const targetZone = zoneOverride !== undefined ? zoneOverride : (activeDeckId || (typeof mainTargetZone === 'string' ? mainTargetZone : '') || '');
   const tokKey = targetZone || '__global__';
   const tok = (paletteApplyTokens[tokKey] = (paletteApplyTokens[tokKey] || 0) + 1);
-  if(!opts?.fromHueShift){
+  if(p?.kind === 'parametric' && !opts?.fromParamHue){
+    const h = typeof p.resolved_hue === 'number'
+      ? normHue360(p.resolved_hue)
+      : getParamBaseHue(targetZone, p.default_hue);
+    paramBaseHueByZone[targetZone] = h;
+    if(typeof p.resolved_hue !== 'number'){
+      p = resolveParametricPalette(p, h);
+    }
+  }
+  if(!opts?.fromHueShift && !opts?.fromParamHue){
+    clearTimeout(paramHueTimers[targetZone]);
+    delete paramHueTimers[targetZone];
     clearTimeout(paletteHueTimers[targetZone]);
     delete paletteHueTimers[targetZone];
     paletteHueShiftByZone[targetZone] = 0;
     paletteHueBaseByZone[targetZone] = p;
-    if(!targetZone){
-      for(const id of Object.keys(paletteHueTimers)){
-        clearTimeout(paletteHueTimers[id]);
-        delete paletteHueTimers[id];
-      }
-      for(const id of Object.keys(paletteHueShiftByZone)){
-        if(id) paletteHueShiftByZone[id] = 0;
-      }
-      for(const id of Object.keys(layoutsCache || {})){
-        if(layoutsCache[id]?.enabled !== false) paletteHueBaseByZone[id] = p;
-      }
-    }
-    syncPaletteHueUI();
   }
   if(targetZone) getDeckCycle(targetZone).pal = p;
   curPalette=p; if($('#stPal')) $('#stPal').textContent=p.name;
   syncPaletteDisplay();
+  if(!opts?.fromParamHue && typeof syncPalCycleUI === 'function') syncPalCycleUI();
   if(!quiet && p?.name){
     const pn = p.name.toLowerCase();
     if(opts?.userClick && Math.random() < 0.2){
@@ -2580,6 +2808,7 @@ function replacePalettesList(rawList){
   renderPalettes();
   if(typeof renderMacros === 'function') renderMacros();
   if(typeof renderLabSavedPalettes === 'function') renderLabSavedPalettes();
+  if(typeof renderParamLabSavedList === 'function') renderParamLabSavedList();
   if(typeof syncPalCycleUI === 'function') syncPalCycleUI();
   if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
 }
@@ -3225,7 +3454,8 @@ function renderLabSavedPalettes(){
   const q = ($('#labSearch')?.value || '').trim().toLowerCase();
   const clr = $('#labSearchClear');
   if(clr) clr.hidden = !q;
-  const groups = getPaletteGroups();
+  const colorPals = PALETTES.filter(p => (p.kind || 'color') === 'color');
+  const groups = getPaletteGroups('color');
   const matchedGroups = [];
   let matchedPalCount = 0;
   for(const g of groups){
@@ -3238,10 +3468,10 @@ function renderLabSavedPalettes(){
       matchedPalCount += items.length;
     }
   }
-  if(cnt) cnt.textContent = q ? `(${matchedPalCount} / ${PALETTES.length})` : `(${PALETTES.length})`;
+  if(cnt) cnt.textContent = q ? `(${matchedPalCount} / ${colorPals.length})` : `(${colorPals.length})`;
   if(!box) return;
-  if(!PALETTES.length){
-    box.innerHTML = '<div class="empty">No palettes left. Create one below or click Restore Built-in Palettes.</div>';
+  if(!colorPals.length){
+    box.innerHTML = '<div class="empty">No color palettes left. Create one below or click Restore Built-in Palettes.</div>';
     return;
   }
   if(!matchedGroups.length){
@@ -3400,13 +3630,339 @@ $('#labSave').addEventListener('click', async () => {
 });
 renderLabSavedPalettes();
 
+// ---- Palette Lab Subtabs & Parametric Palette Editor ----
+let labActiveSubtab = 'color';
+let plabSelectedIdx = -1;
+let plabEditingOrigName = '';
+let plabTestHue = 215;
+let plabDraftSlots = normalizeParamSlots(DEFAULT_PARAMETRIC_PALETTES[0]?.slots);
+
+const PLAB_SLOT_META = [
+  ['low', 'Low (Bass)'],
+  ['low_mid', 'Low-Mid (Beat)'],
+  ['high_mid', 'High-Mid'],
+  ['high', 'High (Sparks)'],
+  ['bg', 'Background'],
+];
+
+function setLabSubtab(tab){
+  labActiveSubtab = tab === 'parametric' ? 'parametric' : 'color';
+  document.querySelectorAll('#labSubtabSeg button').forEach(b => {
+    const on = b.dataset.labTab === labActiveSubtab;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  const cv = $('#labColorView'), pv = $('#labParamView');
+  if(cv) cv.hidden = labActiveSubtab !== 'color';
+  if(pv) pv.hidden = labActiveSubtab !== 'parametric';
+  if(labActiveSubtab === 'parametric'){
+    renderParamLabSavedList();
+    if(plabSelectedIdx < 0){
+      const firstIdx = PALETTES.findIndex(p => p.kind === 'parametric');
+      if(firstIdx >= 0) loadParamIntoLab(firstIdx);
+      else renderParamLabSlots();
+    }else{
+      updateParamLabPreview();
+    }
+  }
+}
+$('#labSubtabSeg')?.addEventListener('click', e => {
+  const b = e.target.closest('button[data-lab-tab]');
+  if(b) setLabSubtab(b.dataset.labTab);
+});
+
+function buildParamLabObj(){
+  const name = ($('#plabName')?.value || '').trim() || 'My Recipe';
+  const defHue = normHue360($('#plabDefaultHue')?.value ?? plabTestHue);
+  const group = ($('#plabGroup')?.value || '').trim();
+  const variant_label = ($('#plabVariantLabel')?.value || '').trim();
+  const role_map = ($('#plabRoleMap')?.value || 'normal').trim() || 'normal';
+  const slots = normalizeParamSlots(plabDraftSlots);
+  return normalizePaletteObj({
+    name,
+    kind: 'parametric',
+    default_hue: defHue,
+    slots,
+    group,
+    variant_label,
+    role_map,
+    builtin: false,
+  });
+}
+
+function updateParamLabPreview(){
+  const previewPal = resolveParametricPalette({ kind: 'parametric', slots: plabDraftSlots, default_hue: plabTestHue }, plabTestHue);
+  const strip = $('#plabPreviewStrip');
+  if(strip){
+    strip.innerHTML = BAND_KEYS.map(k => `<span style="background:${previewPal[k]}"></span>`).join('');
+  }
+  const bgBar = $('#plabBgPreviewBar');
+  if(bgBar) bgBar.style.background = previewPal.bg;
+  const th = $('#plabTestHue');
+  if(th){
+    th.style.background = buildParametricHueTrackGradient();
+    if(Number(th.value) !== plabTestHue) th.value = String(plabTestHue);
+  }
+  const thVal = $('#plabTestHueVal');
+  if(thVal) thVal.textContent = `${plabTestHue}°`;
+  for(const [k] of PLAB_SLOT_META){
+    const row = document.querySelector(`#plabSlots .plab-slot-row[data-slot="${k}"]`);
+    if(!row) continue;
+    const chip = row.querySelector('.plab-slot-chip');
+    const hexEl = row.querySelector('.plab-slot-hex');
+    if(chip) chip.style.background = previewPal[k];
+    if(hexEl) hexEl.textContent = previewPal[k];
+  }
+}
+
+function renderParamLabSlots(){
+  const box = $('#plabSlots');
+  if(!box) return;
+  const previewPal = resolveParametricPalette({ kind: 'parametric', slots: plabDraftSlots, default_hue: plabTestHue }, plabTestHue);
+  box.innerHTML = PLAB_SLOT_META.map(([k, lbl]) => {
+    const sl = plabDraftSlots[k] || { mode: 'hue', dh: 0, s: 75, l: 50, hex: '' };
+    const isFixed = sl.mode === 'fixed';
+    const isNeutral = sl.mode === 'neutral';
+    const fixedHex = normHex(sl.hex, previewPal[k] || '#ffffff');
+    return `
+    <div class="plab-slot-row" data-slot="${k}">
+      <div class="plab-slot-head">
+        <span class="plab-slot-chip" style="background:${previewPal[k]}"></span>
+        <div>
+          <div class="plab-slot-lbl">${lbl}</div>
+          <div class="plab-slot-hex">${previewPal[k]}</div>
+        </div>
+      </div>
+      <select class="plab-slot-mode" data-plab-mode="${k}">
+        <option value="hue" ${sl.mode==='hue'?'selected':''}>Follow Hue</option>
+        <option value="neutral" ${sl.mode==='neutral'?'selected':''}>Neutral</option>
+        <option value="fixed" ${sl.mode==='fixed'?'selected':''}>Fixed Hex</option>
+      </select>
+      ${isFixed ? `
+        <div class="plab-fixed-wrap">
+          <input type="color" data-plab-hex="${k}" value="${fixedHex}">
+          <span class="status">Pinned hex color (ignores Base Hue)</span>
+        </div>
+      ` : `
+        <div class="plab-ctrl ${isNeutral?'is-muted':''}">
+          <label><span>Hue Offset</span><span data-plab-val="${k}:dh">${sl.dh > 0 ? '+' : ''}${Math.round(sl.dh)}°</span></label>
+          <input type="range" data-plab-r="${k}:dh" min="-180" max="180" step="1" value="${Math.round(sl.dh)}">
+        </div>
+        <div class="plab-ctrl ${isNeutral?'is-muted':''}">
+          <label><span>Saturation</span><span data-plab-val="${k}:s">${Math.round(sl.s)}%</span></label>
+          <input type="range" data-plab-r="${k}:s" min="0" max="100" step="1" value="${Math.round(sl.s)}">
+        </div>
+        <div class="plab-ctrl">
+          <label><span>Lightness</span><span data-plab-val="${k}:l">${Math.round(sl.l)}%</span></label>
+          <input type="range" data-plab-r="${k}:l" min="0" max="100" step="1" value="${Math.round(sl.l)}">
+        </div>
+      `}
+    </div>`;
+  }).join('');
+
+  box.querySelectorAll('[data-plab-mode]').forEach(sel => sel.addEventListener('change', () => {
+    const k = sel.dataset.plabMode;
+    const prevHex = resolveParametricSlotHex(plabDraftSlots[k], plabTestHue);
+    plabDraftSlots[k].mode = sel.value;
+    if(sel.value === 'fixed' && !normHex(plabDraftSlots[k].hex, '')){
+      plabDraftSlots[k].hex = prevHex;
+    }
+    renderParamLabSlots();
+    updateParamLabPreview();
+  }));
+  box.querySelectorAll('[data-plab-r]').forEach(inp => inp.addEventListener('input', () => {
+    const [k, field] = inp.dataset.plabR.split(':');
+    const v = Number(inp.value);
+    plabDraftSlots[k][field] = v;
+    const valEl = box.querySelector(`[data-plab-val="${k}:${field}"]`);
+    if(valEl){
+      valEl.textContent = field === 'dh' ? `${v > 0 ? '+' : ''}${Math.round(v)}°` : `${Math.round(v)}%`;
+    }
+    updateParamLabPreview();
+  }));
+  box.querySelectorAll('[data-plab-hex]').forEach(inp => inp.addEventListener('input', () => {
+    const k = inp.dataset.plabHex;
+    plabDraftSlots[k].hex = inp.value.toLowerCase();
+    updateParamLabPreview();
+  }));
+  updateParamLabPreview();
+}
+
+function loadParamIntoLab(idx){
+  const p = PALETTES[idx];
+  if(!p || p.kind !== 'parametric') return;
+  plabSelectedIdx = idx;
+  plabEditingOrigName = p.name;
+  plabDraftSlots = normalizeParamSlots(p.slots);
+  plabTestHue = normHue360(p.default_hue ?? 215);
+  if($('#plabName')) $('#plabName').value = p.name;
+  if($('#plabDefaultHue')) $('#plabDefaultHue').value = String(plabTestHue);
+  if($('#plabGroup')) $('#plabGroup').value = p.group || '';
+  if($('#plabVariantLabel')) $('#plabVariantLabel').value = p.variant_label || '';
+  if($('#plabRoleMap')) $('#plabRoleMap').value = p.role_map || 'normal';
+  renderParamLabSavedList();
+  renderParamLabSlots();
+}
+
+function newParamInLab(){
+  plabSelectedIdx = -1;
+  plabEditingOrigName = '';
+  plabTestHue = 215;
+  plabDraftSlots = normalizeParamSlots(DEFAULT_PARAMETRIC_PALETTES[0]?.slots);
+  if($('#plabName')) $('#plabName').value = 'New Recipe';
+  if($('#plabDefaultHue')) $('#plabDefaultHue').value = '215';
+  if($('#plabGroup')) $('#plabGroup').value = '';
+  if($('#plabVariantLabel')) $('#plabVariantLabel').value = '';
+  if($('#plabRoleMap')) $('#plabRoleMap').value = 'normal';
+  renderParamLabSavedList();
+  renderParamLabSlots();
+  $('#plabName')?.focus();
+}
+
+function renderParamLabSavedList(){
+  const box = $('#plabSavedList'), cnt = $('#plabCount');
+  const paramPals = PALETTES.filter(p => p.kind === 'parametric');
+  if(cnt) cnt.textContent = `(${paramPals.length})`;
+  if(!box) return;
+  if(!paramPals.length){
+    box.innerHTML = '<div class="empty">No parametric palettes yet. Click + New Recipe or Restore Built-ins.</div>';
+    return;
+  }
+  box.innerHTML = paramPals.map(p => {
+    const i = PALETTES.indexOf(p);
+    const resolved = resolveParametricPalette(p, p.default_hue);
+    return `
+    <div class="swatch ${i===plabSelectedIdx?'cur':''}" data-pick-ppal="${i}" role="button" tabindex="0" style="display:flex;flex-direction:column;gap:5px">
+      ${renderPaletteBarsHtml(resolved)}
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+        <span class="name" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(p.name)}</span>
+        <button type="button" class="btn" data-del-ppal="${i}" style="padding:2px 7px;font-size:11px;color:var(--bad)" title="Delete ${escHtml(p.name)}">&times;</button>
+      </div>
+    </div>`;
+  }).join('');
+  box.querySelectorAll('[data-pick-ppal]').forEach(sw => sw.addEventListener('click', e => {
+    if(e.target.closest('[data-del-ppal]')) return;
+    loadParamIntoLab(Number(sw.dataset.pickPpal));
+  }));
+  box.querySelectorAll('[data-del-ppal]').forEach(b => b.addEventListener('click', e => {
+    e.stopPropagation();
+    const idx = Number(b.dataset.delPpal);
+    if(idx === plabSelectedIdx){ plabSelectedIdx = -1; plabEditingOrigName = ''; }
+    deletePaletteAt(idx);
+  }));
+}
+window.renderParamLabSavedList = renderParamLabSavedList;
+
+$('#plabTestHue')?.addEventListener('input', e => {
+  plabTestHue = normHue360(e.target.value);
+  updateParamLabPreview();
+});
+$('#plabSetDefHueBtn')?.addEventListener('click', () => {
+  if($('#plabDefaultHue')) $('#plabDefaultHue').value = String(plabTestHue);
+  toast(`Default hue set to ${plabTestHue}°`);
+});
+$('#plabNewBtn')?.addEventListener('click', newParamInLab);
+$('#plabDelBtn')?.addEventListener('click', () => {
+  if(plabSelectedIdx < 0 || !PALETTES[plabSelectedIdx]){ toast('Click a parametric recipe above first', true); return; }
+  const idx = plabSelectedIdx;
+  plabSelectedIdx = -1;
+  plabEditingOrigName = '';
+  deletePaletteAt(idx);
+});
+$('#plabRestoreDefaultsBtn')?.addEventListener('click', () => $('#labRestoreDefaultsBtn')?.click());
+$('#plabApplyBtn')?.addEventListener('click', () => {
+  const p = buildParamLabObj();
+  const resolved = resolveParametricPalette(p, plabTestHue);
+  const z = activeDeckId || '';
+  paramBaseHueByZone[z] = plabTestHue;
+  applyPalette(resolved, false, undefined, { userClick: true });
+  updateParametricSwatchPreviews(z);
+});
+$('#plabSaveBtn')?.addEventListener('click', async () => {
+  const p = buildParamLabObj();
+  if(!p || !p.name){ toast('Enter a recipe name first', true); return; }
+  const prevName = (plabSelectedIdx >= 0 && plabEditingOrigName) ? plabEditingOrigName : '';
+  const nameConflict = PALETTES.find(x => x.name.toLowerCase() === p.name.toLowerCase());
+  if(prevName && p.name.toLowerCase() !== prevName.toLowerCase()){
+    const msg = nameConflict
+      ? `This will rename "${prevName}" and overwrite existing palette "${nameConflict.name}". Continue?`
+      : `This will rename & replace "${prevName}" with "${p.name}". Continue?`;
+    if(!(await uiConfirm(msg, { title: 'Overwrite Recipe?', okText: 'Overwrite', danger: true }))) return;
+  }else if(nameConflict){
+    if(!(await uiConfirm(`Overwrite existing recipe "${nameConflict.name}"?`, { title: 'Overwrite Recipe?', okText: 'Overwrite' }))) return;
+  }
+  if(HOST){
+    try{
+      const res = await api('/palettes', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'upsert', palette: p, prev_name: prevName }),
+      });
+      if(Array.isArray(res?.palettes)){
+        palCycleSelected?.add(getPaletteGroupKey(p));
+        savePalCyclePool();
+        replacePalettesList(res.palettes);
+        plabSelectedIdx = PALETTES.findIndex(x => x.name.toLowerCase() === p.name.toLowerCase());
+        plabEditingOrigName = p.name;
+        renderParamLabSavedList();
+        toast(`Saved parametric recipe "${p.name}"`);
+        return;
+      }
+    }catch(e){
+      toast(`Save failed: ${e.message}`, true);
+      return;
+    }
+  }
+  const existingIdx = PALETTES.findIndex(x => x.name.toLowerCase() === (prevName || p.name).toLowerCase());
+  if(existingIdx >= 0) PALETTES[existingIdx] = p;
+  else PALETTES.push(p);
+  palCycleSelected?.add(getPaletteGroupKey(p));
+  savePalCyclePool();
+  sortPalettes();
+  plabSelectedIdx = PALETTES.findIndex(x => x.name === p.name);
+  plabEditingOrigName = p.name;
+  multiPreviewKey = '';
+  renderPalettes(); renderMacros(); renderLabSavedPalettes(); renderParamLabSavedList(); syncPalCycleUI();
+  if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+  toast(`Saved parametric recipe "${p.name}"`);
+});
+renderParamLabSavedList();
+
 // ---- Palette Color Cycler ----
-let palCycleOn = false, palCycleMode = 'bpm_pal', palCycleDiv = 1, palCycleRand = false, palCycleIdx = 0, palCycleNextAt = 0, palCycleBusy = false, palBassAvg = 0.05, palLastPeakAt = 0;
+const COLOR_CYCLE_MODES = [
+  ['bpm_pal', 'BPM → Next Palette'],
+  ['bpm_var', 'BPM → Next Variant'],
+  ['bpm_rot', 'BPM → Rotate Colors'],
+  ['audio_pal', 'Audio Peak → Next Palette'],
+  ['audio_var', 'Audio Peak → Next Variant'],
+  ['audio_rot', 'Audio Peak → Rotate Colors'],
+];
+const PARAM_CYCLE_MODES = [
+  ['param_smooth', 'Smooth Hue Drift'],
+  ['bpm_jump45', 'BPM → Hue Jump (+45°)'],
+  ['bpm_jump90', 'BPM → Hue Jump (+90°)'],
+  ['bpm_jump137', 'BPM → Hue Jump (Golden)'],
+  ['bpm_param_rec', 'BPM → Next Recipe'],
+  ['audio_jump90', 'Audio Peak → Hue Jump'],
+  ['audio_param_rec', 'Audio Peak → Next Recipe'],
+];
+function coercePalCycleMode(isParam, mode){
+  const list = isParam ? PARAM_CYCLE_MODES : COLOR_CYCLE_MODES;
+  if(list.some(([v]) => v === mode)) return mode;
+  return list[0][0];
+}
+function renderPalCycleModeOptionsHtml(isParam, currentMode){
+  const list = isParam ? PARAM_CYCLE_MODES : COLOR_CYCLE_MODES;
+  const eff = coercePalCycleMode(isParam, currentMode);
+  return list.map(([val, lbl]) => `<option value="${val}" ${val === eff ? 'selected' : ''}>${lbl}</option>`).join('');
+}
+window.renderPalCycleModeOptionsHtml = renderPalCycleModeOptionsHtml;
+
+let palCycleOn = false, palCycleMode = 'bpm_pal', palCycleDiv = 1, palCycleRand = false, palCycleIdx = 0, palCycleNextAt = 0, palCycleSmoothAt = 0, palCycleBusy = false, palBassAvg = 0.05, palLastPeakAt = 0;
 const deckCycleState = {};
 function getDeckCycle(deckId){
   if(!deckCycleState[deckId]){
     deckCycleState[deckId] = {
-      on: false, mode: 'bpm_pal', div: 1, rand: false, idx: 0, nextAt: 0, busy: false, lastPeakAt: 0,
+      on: false, mode: 'bpm_pal', div: 1, rand: false, idx: 0, nextAt: 0, smoothAt: 0, busy: false, lastPeakAt: 0,
       pal: null, pool: new Set(palCycleSelected ? [...palCycleSelected] : getPaletteGroups().map(g => g.key))
     };
   }
@@ -3463,12 +4019,71 @@ function shiftPaletteColors(zoneOverride){
 $('#shiftPaletteBtn')?.addEventListener('click', () => shiftPaletteColors());
 $('#palHueSlider')?.addEventListener('input', e => applyLivePaletteHueShift(undefined, Number(e.target.value), false));
 $('#palHueSlider')?.addEventListener('change', e => applyLivePaletteHueShift(undefined, Number(e.target.value), true));
-$('#palHueSlider')?.addEventListener('dblclick', () => applyLivePaletteHueShift(undefined, 0, true));
-$('#palHueReset')?.addEventListener('click', () => applyLivePaletteHueShift(undefined, 0, true));
+$('#palHueSlider')?.addEventListener('dblclick', () => applyLivePaletteHueShift(undefined, null, true));
+$('#palHueReset')?.addEventListener('click', () => applyLivePaletteHueShift(undefined, null, true));
+
+function resolveParamStepForZone(mode, rand, zoneKey, pool, curIdxRef){
+  const z = zoneKey || '';
+  const active = getZoneActivePalette(z);
+  const firstParam = PALETTES.find(p => p.kind === 'parametric') || null;
+  if(mode === 'bpm_jump45' || mode === 'bpm_jump90' || mode === 'bpm_jump137' || mode === 'audio_jump90'){
+    const base = active?.kind === 'parametric' ? active : firstParam;
+    if(!base) return null;
+    const baseStep = mode === 'bpm_jump45' ? 45 : (mode === 'bpm_jump137' ? 137 : 90);
+    const step = rand ? (35 + Math.floor(Math.random() * 145)) : baseStep;
+    const nextHue = normHue360(getParamBaseHue(z, base.default_hue) + step);
+    paramBaseHueByZone[z] = nextHue;
+    if(!z){
+      for(const id of Object.keys(layoutsCache || {})){
+        if(layoutsCache[id]?.enabled !== false) paramBaseHueByZone[id] = nextHue;
+      }
+    }
+    updateParametricSwatchPreviews(z);
+    return { pal: resolveParametricPalette(base, nextHue), fromParamHue: true };
+  }
+  if(mode === 'bpm_param_rec' || mode === 'audio_param_rec'){
+    let groups = getPaletteGroups('parametric').filter(g => isGroupInPool(g, pool));
+    if(!groups.length) groups = getPaletteGroups('parametric');
+    if(!groups.length) return null;
+    curIdxRef.idx = pickNextIdx(groups.length, curIdxRef.idx, rand);
+    const raw = getActiveVariantForGroup(groups[curIdxRef.idx], z);
+    const h = getParamBaseHue(z, raw.default_hue);
+    paramBaseHueByZone[z] = h;
+    return { pal: resolveParametricPalette(raw, h), fromParamHue: false };
+  }
+  return null;
+}
+
+function stepSmoothParamHue(zoneKey, div, dtMs, onDone){
+  const z = zoneKey || '';
+  const active = getZoneActivePalette(z);
+  if(!active || active.kind !== 'parametric'){ onDone(); return; }
+  const effBpm = bpm || 120;
+  const dtBeats = dtMs / (60000 / effBpm);
+  const degPerBeat = 30 / Math.max(0.5, Number(div) || 1);
+  const delta = Math.max(1, Math.round(dtBeats * degPerBeat));
+  const nextHue = normHue360(getParamBaseHue(z, active.default_hue) + delta);
+  paramBaseHueByZone[z] = nextHue;
+  if(!z){
+    for(const id of Object.keys(layoutsCache || {})){
+      if(layoutsCache[id]?.enabled !== false) paramBaseHueByZone[id] = nextHue;
+    }
+  }
+  updateParametricSwatchPreviews(z);
+  const resolved = resolveParametricPalette(active, nextHue);
+  applyPalette(resolved, true, z, { fromParamHue: true }).finally(onDone);
+}
 
 function stepDeckPalCycler(deckId){
   const dc = getDeckCycle(deckId);
   if(dc.busy || !dc.on || S.lock || !HOST) return;
+  const paramRes = resolveParamStepForZone(dc.mode, dc.rand, deckId, dc.pool, dc);
+  if(paramRes){
+    dc.pal = paramRes.pal;
+    dc.busy = true;
+    applyPalette(paramRes.pal, true, deckId, { fromParamHue: paramRes.fromParamHue }).finally(() => { dc.busy = false; });
+    return;
+  }
   let nextPal;
   if(dc.mode.endsWith('_rot')){
     const deckSid = lastDeckScene[deckId];
@@ -3482,7 +4097,7 @@ function stepDeckPalCycler(deckId){
     if(!nextPal) return;
     dc.pal = nextPal;
   }else{
-    const groups = getPaletteGroups().filter(g => isGroupInPool(g, dc.pool));
+    const groups = getPaletteGroups('color').filter(g => isGroupInPool(g, dc.pool));
     if(!groups.length) return;
     dc.idx = pickNextIdx(groups.length, dc.idx, dc.rand);
     nextPal = getActiveVariantForGroup(groups[dc.idx], deckId);
@@ -3518,37 +4133,82 @@ function checkAudioPeakCycler(lvls){
 }
 function syncPalCycleUI(){
   const btn = $('#palCycleBtn');
-  if(!btn) return;
-  const dc = activeDeckId ? getDeckCycle(activeDeckId) : null;
-  const on = dc ? dc.on : palCycleOn;
-  const mode = dc ? dc.mode : palCycleMode;
-  const div = dc ? dc.div : palCycleDiv;
-  const rand = dc ? !!dc.rand : palCycleRand;
-  const pool = dc ? dc.pool : palCycleSelected;
-  if($('#palCycleMode')) $('#palCycleMode').value = mode;
-  if($('#palCycleDiv')) $('#palCycleDiv').value = String(div);
-  if($('#palCycleRand')) $('#palCycleRand').checked = rand;
-  btn.classList.toggle('on', on);
-  btn.textContent = on ? 'Cycle ON' : 'Cycle OFF';
-  const info = $('#palCycleInfo');
-  const poolCount = getPaletteGroups().filter(g => isGroupInPool(g, pool)).length;
-  if(info){
-    if(!on) info.textContent = `manual · ${poolCount} selected`;
-    else if(mode.endsWith('_var')){
-      const effBpm = bpm || 120;
-      const active = dc ? dc.pal : curPalette;
-      const grp = active ? getPaletteGroups().find(g => g.key === getPaletteGroupKey(active)) : null;
-      const vCnt = grp ? grp.items.length : 0;
-      info.textContent = mode.startsWith('bpm') ? `${effBpm} BPM · ÷${div} (${vCnt} var)` : `audio peak (${vCnt} var)`;
-    }else{
-      const effBpm = bpm || 120;
-      info.textContent = mode.startsWith('bpm') ? `${effBpm} BPM · ÷${div} (${poolCount})` : `audio peak (${poolCount})`;
+  if(btn){
+    const dc = activeDeckId ? getDeckCycle(activeDeckId) : null;
+    const isParam = isZoneParametricActive(activeDeckId || '');
+    const on = dc ? dc.on : palCycleOn;
+    const rawMode = dc ? dc.mode : palCycleMode;
+    const mode = coercePalCycleMode(isParam, rawMode);
+    if(dc) dc.mode = mode;
+    else palCycleMode = mode;
+    const div = dc ? dc.div : palCycleDiv;
+    const rand = dc ? !!dc.rand : palCycleRand;
+    const pool = dc ? dc.pool : palCycleSelected;
+    const modeSel = $('#palCycleMode');
+    if(modeSel){
+      const nextKind = isParam ? 'parametric' : 'color';
+      if(modeSel.dataset.palKind !== nextKind){
+        modeSel.innerHTML = renderPalCycleModeOptionsHtml(isParam, mode);
+        modeSel.dataset.palKind = nextKind;
+      }
+      modeSel.value = mode;
+    }
+    if($('#palCycleDiv')) $('#palCycleDiv').value = String(div);
+    if($('#palCycleRand')) $('#palCycleRand').checked = rand;
+    btn.classList.toggle('on', on);
+    btn.textContent = on ? 'Cycle ON' : 'Cycle OFF';
+    const info = $('#palCycleInfo');
+    const poolCount = getPaletteGroups(isParam ? 'parametric' : 'color').filter(g => isGroupInPool(g, pool)).length;
+    if(info){
+      if(!on) info.textContent = `manual · ${poolCount} selected`;
+      else if(mode === 'param_smooth'){
+        info.textContent = `smooth drift · ${getParamBaseHue(activeDeckId || '')}°`;
+      }else if(mode.includes('_jump')){
+        const effBpm = bpm || 120;
+        info.textContent = mode.startsWith('bpm') ? `${effBpm} BPM · hue jump` : 'audio peak · hue jump';
+      }else if(mode.endsWith('_param_rec')){
+        const effBpm = bpm || 120;
+        info.textContent = mode.startsWith('bpm') ? `${effBpm} BPM · ÷${div} (${poolCount} rec)` : `audio peak (${poolCount} rec)`;
+      }else if(mode.endsWith('_var')){
+        const effBpm = bpm || 120;
+        const active = dc ? dc.pal : curPalette;
+        const grp = active ? getPaletteGroups().find(g => g.key === getPaletteGroupKey(active)) : null;
+        const vCnt = grp ? grp.items.length : 0;
+        info.textContent = mode.startsWith('bpm') ? `${effBpm} BPM · ÷${div} (${vCnt} var)` : `audio peak (${vCnt} var)`;
+      }else{
+        const effBpm = bpm || 120;
+        info.textContent = mode.startsWith('bpm') ? `${effBpm} BPM · ÷${div} (${poolCount})` : `audio peak (${poolCount})`;
+      }
     }
   }
+  document.querySelectorAll('.lprev-card').forEach(card => {
+    const did = card.dataset.deck;
+    if(!did) return;
+    const sel = card.querySelector('[data-cyc-mode]');
+    if(!sel) return;
+    const dc = getDeckCycle(did);
+    const isParam = isZoneParametricActive(did);
+    const coerced = coercePalCycleMode(isParam, dc.mode);
+    dc.mode = coerced;
+    const nextKind = isParam ? 'parametric' : 'color';
+    if(sel.dataset.palKind !== nextKind){
+      sel.innerHTML = renderPalCycleModeOptionsHtml(isParam, coerced);
+      sel.dataset.palKind = nextKind;
+    }
+    if(sel.value !== coerced) sel.value = coerced;
+  });
 }
 function stepPalCycler(){
   if(palCycleBusy || !palCycleOn || S.lock || !HOST) return;
   const mode = palCycleMode;
+  const ref = { idx: palCycleIdx };
+  const paramRes = resolveParamStepForZone(mode, palCycleRand, '', palCycleSelected, ref);
+  if(paramRes){
+    palCycleIdx = ref.idx;
+    palCycleBusy = true;
+    applyPalette(paramRes.pal, true, '', { fromParamHue: paramRes.fromParamHue }).finally(() => { palCycleBusy = false; });
+    return;
+  }
   let nextPal;
   if(mode.endsWith('_rot')){
     nextPal = rotatePaletteBands(curPalette || PALETTES[0]);
@@ -3557,7 +4217,7 @@ function stepPalCycler(){
     nextPal = nextVariantInGroup(curPalette, palCycleRand, '');
     if(!nextPal) return;
   }else{
-    const groups = getPaletteGroups().filter(g => isGroupInPool(g, palCycleSelected));
+    const groups = getPaletteGroups('color').filter(g => isGroupInPool(g, palCycleSelected));
     if(!groups.length) return;
     palCycleIdx = pickNextIdx(groups.length, palCycleIdx, palCycleRand);
     nextPal = getActiveVariantForGroup(groups[palCycleIdx], '');
@@ -3759,7 +4419,14 @@ setInterval(() => {
   const now = Date.now();
   if(palCycleOn){
     const mode = palCycleMode;
-    if(mode.startsWith('bpm')){
+    if(mode === 'param_smooth'){
+      if(!palCycleBusy && !S.lock && now - palCycleSmoothAt >= 150){
+        const dt = palCycleSmoothAt ? Math.min(500, now - palCycleSmoothAt) : 150;
+        palCycleSmoothAt = now;
+        palCycleBusy = true;
+        stepSmoothParamHue('', palCycleDiv, dt, () => { palCycleBusy = false; });
+      }
+    }else if(mode.startsWith('bpm')){
       const effBpm = bpm || 120;
       const div = Number(palCycleDiv) || 1;
       const intervalMs = (60000 / effBpm) * div;
@@ -3770,7 +4437,17 @@ setInterval(() => {
     }
   }
   for(const [did, dc] of Object.entries(deckCycleState)){
-    if(!dc.on || !dc.mode.startsWith('bpm')) continue;
+    if(!dc.on) continue;
+    if(dc.mode === 'param_smooth'){
+      if(!dc.busy && !S.lock && now - (dc.smoothAt || 0) >= 150){
+        const dt = dc.smoothAt ? Math.min(500, now - dc.smoothAt) : 150;
+        dc.smoothAt = now;
+        dc.busy = true;
+        stepSmoothParamHue(did, dc.div, dt, () => { dc.busy = false; });
+      }
+      continue;
+    }
+    if(!dc.mode.startsWith('bpm')) continue;
     const effBpm = bpm || 120;
     const intervalMs = (60000 / effBpm) * (dc.div || 1);
     if(now >= dc.nextAt){
@@ -3806,7 +4483,10 @@ $('#tabs').addEventListener('click',e=>{ const b=e.target.closest('button'); if(
   if(b.dataset.t==='main'){ renderDeckTabs(); renderScenes(); renderPalettes(); syncPalCycleUI(); syncSceneCycleUI(); syncFullColorUI(); syncMainCtlSliders(); syncPaletteHueUI(); if(typeof syncKeepPaletteUI === 'function') syncKeepPaletteUI(); if(typeof renderDeckFxSettings === 'function') renderDeckFxSettings(); if(typeof scheduleTubePreview === 'function') scheduleTubePreview(); }
   if(b.dataset.t==='designer'){ if(typeof renderSceneDesigner === 'function') renderSceneDesigner({ syncActive: true }); if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview(); }
   if(b.dataset.t==='virtuals'){ if(typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview(); }
-  if(b.dataset.t==='lab'){ if(typeof renderLabFromActivePills === 'function') renderLabFromActivePills(); }
+  if(b.dataset.t==='lab'){
+    if(typeof renderLabFromActivePills === 'function') renderLabFromActivePills();
+    if(typeof renderParamLabSavedList === 'function') renderParamLabSavedList();
+  }
   if(b.dataset.t==='layout'){ if(typeof renderLayoutEditorBoxes === 'function') renderLayoutEditorBoxes(); if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview(); }
   syncVisSubscription(); });
 $('#resync').addEventListener('click',()=>connect());

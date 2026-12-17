@@ -1508,10 +1508,13 @@ function renderLivePackEditor(){
       const on = g.items.some(p => packDraft.palettes.has(p.name));
       const rep = g.items[0] || {};
       const isGrp = g.items.length > 1;
+      const isParam = rep.kind === 'parametric';
       const tip = isGrp
         ? `${g.displayName} (${g.items.length} variants: ${g.items.map(p => p.variant_label || p.name).join(', ')})`
-        : g.displayName;
-      const badge = isGrp ? `<span style="opacity:.65;font-size:10px;margin-left:2px">&times;${g.items.length}</span>` : '';
+        : (isParam ? `${g.displayName} (Parametric recipe)` : g.displayName);
+      const badge = isGrp
+        ? `<span style="opacity:.65;font-size:10px;margin-left:2px">&times;${g.items.length}</span>`
+        : (isParam ? `<span style="opacity:.65;font-size:10px;margin-left:3px" title="Parametric">&#8734;</span>` : '');
       return `<button type="button" class="pack-pal-chip ${on ? 'on' : ''}" data-pack-grp="${gi}" title="${escHtml(tip)}">
         <span class="pack-pal-strip">${(rep.colors || []).map(c => `<span style="background:${c}"></span>`).join('')}</span>
         <span>${escHtml(g.displayName)}${badge}</span>

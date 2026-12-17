@@ -606,10 +606,21 @@ class GenrePack(LedFxModel):
     effect_feel: dict[str, dict[str, object]] = Field(default_factory=dict)
 
 
+class ParametricSlot(LedFxModel):
+    """Relative color rule for one slot of a parametric palette."""
+
+    mode: Literal["hue", "neutral", "fixed"] = "hue"
+    dh: float = Field(default=0.0, ge=-180.0, le=180.0)
+    s: float = Field(default=75.0, ge=0.0, le=100.0)
+    l: float = Field(default=50.0, ge=0.0, le=100.0)
+    hex: str = ""
+
+
 class ColorPalette(LedFxModel):
-    """Semantic 4-band + background color palette with optional per-band alt splits and variant grouping."""
+    """Semantic 4-band + background color palette (static color or parametric recipe)."""
 
     name: str
+    kind: Literal["color", "parametric"] = "color"
     bg: str = "#090b10"
     low: str = "#c2410c"
     low_mid: str = "#ea580c"
@@ -621,6 +632,8 @@ class ColorPalette(LedFxModel):
     role_map: str = "normal"
     roll: float | None = None
     builtin: bool = False
+    default_hue: float = Field(default=210.0, ge=0.0, le=360.0)
+    slots: dict[str, ParametricSlot] = Field(default_factory=dict)
 
 
 @dataclass(frozen=True)
