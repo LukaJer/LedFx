@@ -291,7 +291,7 @@ class TubeEchoEffect(AudioReactiveEffect):
         self._energy_state = cur_state
         is_drop = cur_state == "drop" and prev_state != "drop"
 
-        if onset or vol_beat or is_drop:
+        if vol_beat or is_drop:
             self._base_beat_env = 1.0
 
         ripple_src = str(self.config.ripple_trigger)

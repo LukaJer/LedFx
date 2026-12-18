@@ -236,7 +236,7 @@ class TubeBreakRelayEffect(AudioReactiveEffect):
         onset = bool(data.onset())  # type: ignore[attr-defined]
         beat_fn = getattr(data, "volume_beat_now", None)
         vol_beat = bool(beat_fn()) if callable(beat_fn) else False
-        if onset or vol_beat:
+        if vol_beat:
             self._base_beat_env = 1.0
 
         es_fn = getattr(data, "energy_state", None)

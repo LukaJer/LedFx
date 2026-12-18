@@ -611,7 +611,7 @@ class ParametricSlot(LedFxModel):
 
     mode: Literal["hue", "neutral", "fixed"] = "hue"
     dh: float = Field(default=0.0, ge=-180.0, le=180.0)
-    s: float = Field(default=75.0, ge=0.0, le=100.0)
+    s: float = Field(default=100.0, ge=0.0, le=100.0)
     l: float = Field(default=50.0, ge=0.0, le=100.0)
     hex: str = ""
 

@@ -67,12 +67,81 @@ function oklchToHex(lPct, sPct, hDeg){
   return `#${toHex2(rLin)}${toHex2(gLin)}${toHex2(bLin)}`;
 }
 
+function hexToOklch(hex){
+  const h = normHex(hex, '#000000');
+  const srgbToLin = v => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  };
+  const r = srgbToLin(parseInt(h.slice(1, 3), 16));
+  const g = srgbToLin(parseInt(h.slice(3, 5), 16));
+  const b = srgbToLin(parseInt(h.slice(5, 7), 16));
+  const l_ = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m_ = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s_ = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const L = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_;
+  const a = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_;
+  const bVal = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_;
+  const C = Math.sqrt(a * a + bVal * bVal);
+  const hDeg = C > 1e-5 ? ((Math.atan2(bVal, a) * 180 / Math.PI) % 360 + 360) % 360 : 0;
+  const maxC = C > 1e-5 ? oklchMaxChroma(L, hDeg) : 0;
+  const lPct = Math.max(0, Math.min(100, Math.round(L * 100)));
+  const sPct = maxC > 1e-4 ? Math.max(0, Math.min(100, Math.round((C / maxC) * 100))) : 0;
+  return { l: lPct, s: sPct, h: Math.round(hDeg), C };
+}
+
+function convertColorPaletteToParametric(pal){
+  const keys = ['bg', 'low', 'low_mid', 'high_mid', 'high'];
+  const parsed = {};
+  for(const k of keys) parsed[k] = hexToOklch(pal[k]);
+  // Pick anchor hue from the first clearly chromatic band
+  let anchorHue = 210;
+  for(const k of ['low_mid', 'low', 'high_mid', 'high', 'bg']){
+    if(parsed[k].s >= 10 && parsed[k].l > 3 && parsed[k].l < 97){
+      anchorHue = parsed[k].h;
+      break;
+    }
+  }
+  const slots = {};
+  for(const k of keys){
+    const o = parsed[k];
+    const isNeutral = o.s < 8 || o.l <= 2 || o.l >= 98;
+    let dh = ((o.h - anchorHue + 540) % 360) - 180;
+    if(Math.abs(dh) < 2) dh = 0;
+    slots[k] = isNeutral
+      ? { mode: 'fixed', dh: 0, s: 0, l: o.l, hex: normHex(pal[k], '#ffffff') }
+      : { mode: 'hue', dh: Math.round(dh), s: o.s, l: o.l, hex: '' };
+  }
+  const raw = {
+    name: pal.name || 'Custom',
+    kind: 'parametric',
+    bg: pal.bg,
+    low: pal.low,
+    low_mid: pal.low_mid,
+    high_mid: pal.high_mid,
+    high: pal.high,
+    alt: {},
+    group: pal.group || '',
+    variant_label: pal.variant_label || '',
+    role_map: pal.role_map || 'normal',
+    builtin: false,
+    default_hue: anchorHue,
+    slots,
+  };
+  return resolveParametricPalette(raw, anchorHue);
+}
+
 let _cachedParamHueTrack = '';
 function buildParametricHueTrackGradient(){
   if(_cachedParamHueTrack) return _cachedParamHueTrack;
   const stops = [];
-  for(let h = 0; h <= 360; h += 30){
-    stops.push(oklchToHex(68, 92, h));
+  for(let h = 0; h <= 360; h += 15){
+    let bestL = 0.62, bestC = 0;
+    for(let l = 0.42; l <= 0.90; l += 0.04){
+      const c = oklchMaxChroma(l, h);
+      if(c > bestC){ bestC = c; bestL = l; }
+    }
+    stops.push(oklchToHex(bestL * 100, 100, h));
   }
   _cachedParamHueTrack = `linear-gradient(90deg, ${stops.join(', ')})`;
   return _cachedParamHueTrack;
@@ -82,11 +151,11 @@ window.buildParametricHueTrackGradient = buildParametricHueTrackGradient;
 function normalizeParamSlots(rawSlots){
   const out = {};
   const defaults = {
-    bg: { mode: 'hue', dh: 0, s: 65, l: 14, hex: '' },
-    low: { mode: 'hue', dh: 0, s: 75, l: 34, hex: '' },
-    low_mid: { mode: 'hue', dh: 0, s: 82, l: 48, hex: '' },
-    high_mid: { mode: 'hue', dh: 8, s: 82, l: 66, hex: '' },
-    high: { mode: 'hue', dh: 12, s: 60, l: 84, hex: '' },
+    bg: { mode: 'hue', dh: 0, s: 100, l: 14, hex: '' },
+    low: { mode: 'hue', dh: 0, s: 100, l: 34, hex: '' },
+    low_mid: { mode: 'hue', dh: 0, s: 100, l: 48, hex: '' },
+    high_mid: { mode: 'hue', dh: 8, s: 100, l: 66, hex: '' },
+    high: { mode: 'hue', dh: 12, s: 100, l: 84, hex: '' },
   };
   for(const k of ALL_SLOT_KEYS){
     const src = (rawSlots && typeof rawSlots === 'object' && rawSlots[k] && typeof rawSlots[k] === 'object') ? rawSlots[k] : defaults[k];
@@ -1174,32 +1243,36 @@ async function applyPalette(p, quiet, zoneOverride, opts){
   }
 }
 
-// ---- Global speed / sensitivity ----
+// ---- Global speed / sensitivity (sliders removed; driven by Master Energy) ----
 let speedT, sensT;
-$('#speedSlider').addEventListener('input', e=>{
-  $('#speedVal').textContent = e.target.value+'%';
-  clearTimeout(speedT); speedT = setTimeout(()=>setSpeed(e.target.value/100), 150);
-});
-$('#speedSlider').addEventListener('dblclick', ()=>{
-  clearTimeout(speedT);
-  const sid = activeDeckId && lastDeckScene[activeDeckId] ? lastDeckScene[activeDeckId] : lastScene;
-  if(sid && sceneCtlMemory[sid]){ delete sceneCtlMemory[sid].spd; saveSceneCtlMemory(); }
-  const { spd } = inferSceneCtlPct(sid);
-  $('#speedSlider').value = spd; $('#speedVal').textContent = spd + '%';
-  setSpeed(spd / 100, undefined, true);
-});
-$('#sensSlider').addEventListener('input', e=>{
-  $('#sensVal').textContent = e.target.value+'%';
-  clearTimeout(sensT); sensT = setTimeout(()=>setSensitivity(e.target.value/100), 150);
-});
-$('#sensSlider').addEventListener('dblclick', ()=>{
-  clearTimeout(sensT);
-  const sid = activeDeckId && lastDeckScene[activeDeckId] ? lastDeckScene[activeDeckId] : lastScene;
-  if(sid && sceneCtlMemory[sid]){ delete sceneCtlMemory[sid].sns; saveSceneCtlMemory(); }
-  const { sns } = inferSceneCtlPct(sid);
-  $('#sensSlider').value = sns; $('#sensVal').textContent = sns + '%';
-  setSensitivity(sns / 100, undefined, true);
-});
+if($('#speedSlider')){
+  $('#speedSlider').addEventListener('input', e=>{
+    if($('#speedVal')) $('#speedVal').textContent = e.target.value+'%';
+    clearTimeout(speedT); speedT = setTimeout(()=>setSpeed(e.target.value/100), 150);
+  });
+  $('#speedSlider').addEventListener('dblclick', ()=>{
+    clearTimeout(speedT);
+    const sid = activeDeckId && lastDeckScene[activeDeckId] ? lastDeckScene[activeDeckId] : lastScene;
+    if(sid && sceneCtlMemory[sid]){ delete sceneCtlMemory[sid].spd; saveSceneCtlMemory(); }
+    const { spd } = inferSceneCtlPct(sid);
+    $('#speedSlider').value = spd; if($('#speedVal')) $('#speedVal').textContent = spd + '%';
+    setSpeed(spd / 100, undefined, true);
+  });
+}
+if($('#sensSlider')){
+  $('#sensSlider').addEventListener('input', e=>{
+    if($('#sensVal')) $('#sensVal').textContent = e.target.value+'%';
+    clearTimeout(sensT); sensT = setTimeout(()=>setSensitivity(e.target.value/100), 150);
+  });
+  $('#sensSlider').addEventListener('dblclick', ()=>{
+    clearTimeout(sensT);
+    const sid = activeDeckId && lastDeckScene[activeDeckId] ? lastDeckScene[activeDeckId] : lastScene;
+    if(sid && sceneCtlMemory[sid]){ delete sceneCtlMemory[sid].sns; saveSceneCtlMemory(); }
+    const { sns } = inferSceneCtlPct(sid);
+    $('#sensSlider').value = sns; if($('#sensVal')) $('#sensVal').textContent = sns + '%';
+    setSensitivity(sns / 100, undefined, true);
+  });
+}
 function scaleAroundDefault(prop, val, inv){
   if(!prop || typeof prop !== 'object') return null;
   const min = typeof prop.minimum === 'number' ? prop.minimum : 0;
@@ -2579,7 +2652,7 @@ document.querySelectorAll('.seg').forEach(g=>g.addEventListener('click',e=>{
 // toggles
 $('#guardBtn').addEventListener('click',e=>{ S.guard=!S.guard; e.target.classList.toggle('on',S.guard); e.target.textContent='Strobe Guard '+(S.guard?'ON':'OFF'); updateStatus(); });
 $('#lockBtn').addEventListener('click',e=>{ S.lock=!S.lock; e.target.classList.toggle('on',S.lock); e.target.textContent='Perform-Lock '+(S.lock?'ON':'OFF'); document.body.classList.toggle('locked',S.lock); updateStatus(); });
-$('#apBtn').addEventListener('click',()=>{ toggleSceneCycle(); });
+$('#apBtn')?.addEventListener('click',()=>{ toggleSceneCycle(); });
 // tap & auto tempo
 let autoBpm = false;
 let _bpmSyncT = null, _lastSyncedBpm = -1;
@@ -2659,7 +2732,7 @@ $('#stBpmInput')?.addEventListener('keydown', e => {
     if(lbl) lbl.hidden = false;
   }
 });
-$('#tapBtn').addEventListener('click', tapBpm);
+$('#tapBtn')?.addEventListener('click', tapBpm);
 $('#stBpmBox')?.addEventListener('click', tapBpm);
 $('#stBpmBox')?.addEventListener('keydown', e => {
   if(e.target !== e.currentTarget) return;
@@ -2694,8 +2767,8 @@ $('#tapBtn')?.addEventListener('click', () => {
     }
   }
 });
-$('#bpmDn').addEventListener('click',()=>{ autoBpm=false; syncBpmModeUI(); bpm = Math.max(30, (bpm || 120) - 1); updateStatus(); syncActiveBpmToBackend(); checkBpmMilestone(bpm); });
-$('#bpmUp').addEventListener('click',()=>{ autoBpm=false; syncBpmModeUI(); bpm = Math.min(240, (bpm || 120) + 1); updateStatus(); syncActiveBpmToBackend(); checkBpmMilestone(bpm); });
+$('#bpmDn')?.addEventListener('click',()=>{ autoBpm=false; syncBpmModeUI(); bpm = Math.max(30, (bpm || 120) - 1); updateStatus(); syncActiveBpmToBackend(); checkBpmMilestone(bpm); });
+$('#bpmUp')?.addEventListener('click',()=>{ autoBpm=false; syncBpmModeUI(); bpm = Math.min(240, (bpm || 120) + 1); updateStatus(); syncActiveBpmToBackend(); checkBpmMilestone(bpm); });
 // brightness
 let briT; $('#briSlider').addEventListener('input',e=>{ $('#briVal').textContent=e.target.value+'%'; clearTimeout(briT); briT=setTimeout(async()=>{
   const patch = {brightness:e.target.value/100};
@@ -2741,8 +2814,10 @@ function renderMacros(){
     if(!m) return;
     const pal = macroPalette(m);
     await quantWait(S.qnt);
-    $('#speedSlider').value = m.sp * 100; $('#speedVal').textContent = Math.round(m.sp * 100) + '%';
-    $('#sensSlider').value = m.se * 100; $('#sensVal').textContent = Math.round(m.se * 100) + '%';
+    if($('#speedSlider')) $('#speedSlider').value = m.sp * 100;
+    if($('#speedVal')) $('#speedVal').textContent = Math.round(m.sp * 100) + '%';
+    if($('#sensSlider')) $('#sensSlider').value = m.se * 100;
+    if($('#sensVal')) $('#sensVal').textContent = Math.round(m.se * 100) + '%';
     const z = activeDeckId || mainTargetZone || undefined;
     applyPalette(pal, false, z);
     setSpeed(m.sp, z);
@@ -2759,8 +2834,9 @@ function renderMacros(){
 }
 $('#macroSaveBtn')?.addEventListener('click', async () => {
   const palName = curPalette?.name || PALETTES[0]?.name || 'Warm Amber';
-  const sp = Number($('#speedSlider').value) / 100;
-  const se = Number($('#sensSlider').value) / 100;
+  const curEnergy = (typeof hypeLevel === 'number' ? hypeLevel / 100 : 0.5);
+  const sp = $('#speedSlider') ? Number($('#speedSlider').value) / 100 : curEnergy;
+  const se = $('#sensSlider') ? Number($('#sensSlider').value) / 100 : curEnergy;
   const name = await uiPrompt('Name for this Vibe Macro:', `${palName} ${Math.round(sp*100)}%`, { title: 'Save Vibe Macro', okText: 'Save' });
   if(!name || !name.trim()) return;
   MACROS.push({ n: name.trim(), pal: palName, sp, se });
@@ -3724,10 +3800,11 @@ function renderParamLabSlots(){
   if(!box) return;
   const previewPal = resolveParametricPalette({ kind: 'parametric', slots: plabDraftSlots, default_hue: plabTestHue }, plabTestHue);
   box.innerHTML = PLAB_SLOT_META.map(([k, lbl]) => {
-    const sl = plabDraftSlots[k] || { mode: 'hue', dh: 0, s: 75, l: 50, hex: '' };
-    const isFixed = sl.mode === 'fixed';
-    const isNeutral = sl.mode === 'neutral';
-    const fixedHex = normHex(sl.hex, previewPal[k] || '#ffffff');
+    const sl = plabDraftSlots[k] || { mode: 'hue', dh: 0, s: 100, l: 50, hex: '' };
+    const isFixed = sl.mode === 'fixed' || sl.mode === 'neutral';
+    const fixedHex = sl.mode === 'neutral'
+      ? resolveParametricSlotHex(sl, plabTestHue)
+      : normHex(sl.hex, previewPal[k] || '#ffffff');
     return `
     <div class="plab-slot-row" data-slot="${k}">
       <div class="plab-slot-head">
@@ -3738,21 +3815,21 @@ function renderParamLabSlots(){
         </div>
       </div>
       <select class="plab-slot-mode" data-plab-mode="${k}">
-        <option value="hue" ${sl.mode==='hue'?'selected':''}>Follow Hue</option>
-        <option value="neutral" ${sl.mode==='neutral'?'selected':''}>Neutral</option>
-        <option value="fixed" ${sl.mode==='fixed'?'selected':''}>Fixed Hex</option>
+        <option value="hue" ${!isFixed?'selected':''}>Follow Hue</option>
+        <option value="fixed" ${isFixed?'selected':''}>Fixed Color</option>
       </select>
       ${isFixed ? `
-        <div class="plab-fixed-wrap">
-          <input type="color" data-plab-hex="${k}" value="${fixedHex}">
-          <span class="status">Pinned hex color (ignores Base Hue)</span>
+        <div class="plab-fixed-wrap se-color-row">
+          <button type="button" class="se-color-btn" data-plab-color-btn="${k}" style="background:${fixedHex}" title="Open Color Picker"></button>
+          <span class="se-color-hex" data-plab-hex-lbl="${k}">${fixedHex}</span>
+          <span class="status">Pinned color (ignores Base Hue)</span>
         </div>
       ` : `
-        <div class="plab-ctrl ${isNeutral?'is-muted':''}">
+        <div class="plab-ctrl">
           <label><span>Hue Offset</span><span data-plab-val="${k}:dh">${sl.dh > 0 ? '+' : ''}${Math.round(sl.dh)}°</span></label>
           <input type="range" data-plab-r="${k}:dh" min="-180" max="180" step="1" value="${Math.round(sl.dh)}">
         </div>
-        <div class="plab-ctrl ${isNeutral?'is-muted':''}">
+        <div class="plab-ctrl">
           <label><span>Saturation</span><span data-plab-val="${k}:s">${Math.round(sl.s)}%</span></label>
           <input type="range" data-plab-r="${k}:s" min="0" max="100" step="1" value="${Math.round(sl.s)}">
         </div>
@@ -3784,10 +3861,19 @@ function renderParamLabSlots(){
     }
     updateParamLabPreview();
   }));
-  box.querySelectorAll('[data-plab-hex]').forEach(inp => inp.addEventListener('input', () => {
-    const k = inp.dataset.plabHex;
-    plabDraftSlots[k].hex = inp.value.toLowerCase();
-    updateParamLabPreview();
+  box.querySelectorAll('[data-plab-color-btn]').forEach(btn => btn.addEventListener('click', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    const k = btn.dataset.plabColorBtn;
+    const curHex = resolveParametricSlotHex(plabDraftSlots[k], plabTestHue);
+    openPureColorPopover(btn, curHex, hex => {
+      plabDraftSlots[k].mode = 'fixed';
+      plabDraftSlots[k].hex = hex.toLowerCase();
+      btn.style.background = hex;
+      const lbl = box.querySelector(`[data-plab-hex-lbl="${k}"]`);
+      if(lbl) lbl.textContent = hex.toLowerCase();
+      updateParamLabPreview();
+    });
   }));
   updateParamLabPreview();
 }
@@ -3812,7 +3898,7 @@ function newParamInLab(){
   plabSelectedIdx = -1;
   plabEditingOrigName = '';
   plabTestHue = 215;
-  plabDraftSlots = normalizeParamSlots(DEFAULT_PARAMETRIC_PALETTES[0]?.slots);
+  plabDraftSlots = normalizeParamSlots({});
   if($('#plabName')) $('#plabName').value = 'New Recipe';
   if($('#plabDefaultHue')) $('#plabDefaultHue').value = '215';
   if($('#plabGroup')) $('#plabGroup').value = '';
@@ -3928,6 +4014,156 @@ $('#plabSaveBtn')?.addEventListener('click', async () => {
   renderPalettes(); renderMacros(); renderLabSavedPalettes(); renderParamLabSavedList(); syncPalCycleUI();
   if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
   toast(`Saved parametric recipe "${p.name}"`);
+});
+
+$('#labToParamBtn')?.addEventListener('click', async () => {
+  const cur = buildLabPaletteObj();
+  if(!cur || !cur.name){ toast('Enter a palette name first', true); return; }
+  const paramPal = convertColorPaletteToParametric(cur);
+  const wasSaved = labSelectedIdx >= 0 && PALETTES[labSelectedIdx];
+  const prevName = wasSaved ? (labEditingOrigName || PALETTES[labSelectedIdx].name) : '';
+  if(wasSaved){
+    if(HOST){
+      try{
+        const res = await api('/palettes', {
+          method: 'POST',
+          body: JSON.stringify({ action: 'upsert', palette: paramPal, prev_name: prevName }),
+        });
+        if(Array.isArray(res?.palettes)){
+          replacePalettesList(res.palettes);
+        }
+      }catch(e){
+        toast(`Move failed: ${e.message}`, true);
+        return;
+      }
+    }else{
+      PALETTES[labSelectedIdx] = paramPal;
+      sortPalettes();
+      multiPreviewKey = '';
+      renderPalettes(); renderMacros(); renderLabSavedPalettes(); syncPalCycleUI();
+    }
+    labSelectedIdx = -1;
+    labEditingOrigName = '';
+    const newIdx = PALETTES.findIndex(x => x.name.toLowerCase() === paramPal.name.toLowerCase());
+    setLabSubtab('param');
+    renderParamLabSavedList();
+    if(newIdx >= 0) loadParamIntoLab(newIdx);
+    toast(`Moved "${paramPal.name}" to Parametric Palettes`);
+  }else{
+    setLabSubtab('param');
+    plabSelectedIdx = -1;
+    plabEditingOrigName = '';
+    plabDraftSlots = normalizeParamSlots(paramPal.slots);
+    plabTestHue = normHue360(paramPal.default_hue ?? 210);
+    if($('#plabName')) $('#plabName').value = paramPal.name;
+    if($('#plabGroup')) $('#plabGroup').value = paramPal.group || '';
+    if($('#plabVariantLabel')) $('#plabVariantLabel').value = paramPal.variant_label || '';
+    if($('#plabRoleMap')) $('#plabRoleMap').value = paramPal.role_map || 'normal';
+    if($('#plabDefaultHue')) $('#plabDefaultHue').value = String(plabTestHue);
+    if($('#plabTestHue')) $('#plabTestHue').value = String(plabTestHue);
+    renderParamLabSlots();
+    toast(`Converted "${paramPal.name}" to Parametric — click Save Recipe to keep`);
+  }
+});
+
+$('#plabToColorBtn')?.addEventListener('click', async () => {
+  const cur = buildParamLabObj();
+  if(!cur || !cur.name){ toast('Enter a recipe name first', true); return; }
+  const resolved = resolveParametricPalette(cur, plabTestHue);
+  const colorPal = normalizePaletteObj({
+    name: resolved.name,
+    kind: 'color',
+    bg: resolved.bg,
+    low: resolved.low,
+    low_mid: resolved.low_mid,
+    high_mid: resolved.high_mid,
+    high: resolved.high,
+    alt: {},
+    group: resolved.group || '',
+    variant_label: resolved.variant_label || '',
+    role_map: resolved.role_map || 'normal',
+    builtin: false,
+  });
+  const wasSaved = plabSelectedIdx >= 0 && PALETTES[plabSelectedIdx];
+  const prevName = wasSaved ? (plabEditingOrigName || PALETTES[plabSelectedIdx].name) : '';
+  if(wasSaved){
+    if(HOST){
+      try{
+        const res = await api('/palettes', {
+          method: 'POST',
+          body: JSON.stringify({ action: 'upsert', palette: colorPal, prev_name: prevName }),
+        });
+        if(Array.isArray(res?.palettes)){
+          replacePalettesList(res.palettes);
+        }
+      }catch(e){
+        toast(`Move failed: ${e.message}`, true);
+        return;
+      }
+    }else{
+      PALETTES[plabSelectedIdx] = colorPal;
+      sortPalettes();
+      multiPreviewKey = '';
+      renderPalettes(); renderMacros(); renderLabSavedPalettes(); renderParamLabSavedList(); syncPalCycleUI();
+    }
+    plabSelectedIdx = -1;
+    plabEditingOrigName = '';
+    const newIdx = PALETTES.findIndex(x => x.name.toLowerCase() === colorPal.name.toLowerCase());
+    setLabSubtab('color');
+    renderLabSavedPalettes();
+    if(newIdx >= 0) loadPaletteIntoLab(newIdx);
+    toast(`Moved "${colorPal.name}" to Color Palettes (at ${plabTestHue}°)`);
+  }else{
+    setLabSubtab('color');
+    labSelectedIdx = -1;
+    labEditingOrigName = '';
+    if(typeof setLabStops === 'function'){
+      setLabStops([colorPal.low, colorPal.low_mid, colorPal.high_mid, colorPal.high], colorPal.bg, {});
+    }
+    if($('#labName')) $('#labName').value = colorPal.name;
+    if($('#labGroup')) $('#labGroup').value = colorPal.group || '';
+    if($('#labVariantLabel')) $('#labVariantLabel').value = colorPal.variant_label || '';
+    if($('#labRoleMap')) $('#labRoleMap').value = colorPal.role_map || 'normal';
+    toast(`Converted "${colorPal.name}" to Color Palette — click Save Palette to keep`);
+  }
+});
+
+$('#labCloneToParamBtn')?.addEventListener('click', () => {
+  const cur = buildLabPaletteObj();
+  if(!cur || !cur.name){ toast('Enter a palette name first', true); return; }
+  const paramPal = convertColorPaletteToParametric(cur);
+  const cloneName = `${cur.name} (Param)`;
+  setLabSubtab('param');
+  plabSelectedIdx = -1;
+  plabEditingOrigName = '';
+  plabDraftSlots = normalizeParamSlots(paramPal.slots);
+  plabTestHue = normHue360(paramPal.default_hue ?? 210);
+  if($('#plabName')) $('#plabName').value = cloneName;
+  if($('#plabGroup')) $('#plabGroup').value = paramPal.group || '';
+  if($('#plabVariantLabel')) $('#plabVariantLabel').value = paramPal.variant_label || '';
+  if($('#plabRoleMap')) $('#plabRoleMap').value = paramPal.role_map || 'normal';
+  if($('#plabDefaultHue')) $('#plabDefaultHue').value = String(plabTestHue);
+  if($('#plabTestHue')) $('#plabTestHue').value = String(plabTestHue);
+  renderParamLabSlots();
+  toast(`Cloned "${cur.name}" to Parametric draft — click Save Recipe to keep`);
+});
+
+$('#plabCloneToColorBtn')?.addEventListener('click', () => {
+  const cur = buildParamLabObj();
+  if(!cur || !cur.name){ toast('Enter a recipe name first', true); return; }
+  const resolved = resolveParametricPalette(cur, plabTestHue);
+  const cloneName = `${cur.name} (${plabTestHue}°)`;
+  setLabSubtab('color');
+  labSelectedIdx = -1;
+  labEditingOrigName = '';
+  if(typeof setLabStops === 'function'){
+    setLabStops([resolved.low, resolved.low_mid, resolved.high_mid, resolved.high], resolved.bg, {});
+  }
+  if($('#labName')) $('#labName').value = cloneName;
+  if($('#labGroup')) $('#labGroup').value = resolved.group || '';
+  if($('#labVariantLabel')) $('#labVariantLabel').value = resolved.variant_label || '';
+  if($('#labRoleMap')) $('#labRoleMap').value = resolved.role_map || 'normal';
+  toast(`Cloned "${cur.name}" at ${plabTestHue}° to Color draft — click Save Palette to keep`);
 });
 renderParamLabSavedList();
 

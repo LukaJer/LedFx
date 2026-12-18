@@ -1517,7 +1517,7 @@ document.addEventListener('keydown', e => {
   }else if(e.key === 'b' || e.key === 'B'){
     toggleBlackout();
   }else if(e.key === 't' || e.key === 'T'){
-    $('#tapBtn').click();
+    if(typeof tapBpm === 'function') tapBpm();
   }else if(e.key === 'e' || e.key === 'E'){
     document.querySelector('#tabs button[data-t="eq"]')?.click();
   }else if(e.key === 'm' || e.key === 'M'){

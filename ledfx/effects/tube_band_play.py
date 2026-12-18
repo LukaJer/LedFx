@@ -196,10 +196,10 @@ class TubeBandPlayEffect(TubeEffectBase):
             ),
         )
         beat_fn = getattr(data, "volume_beat_now", None)
-        beat_hit = self._onset or (callable(beat_fn) and bool(beat_fn()))
+        beat_hit = callable(beat_fn) and bool(beat_fn())
         if beat_hit:
             self._beat_env = 1.0
-            self._onset = False
+        self._onset = False
 
         prev_avg = self._band_avg
         cur_raw = self._selected_band_raw()

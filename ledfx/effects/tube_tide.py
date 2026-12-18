@@ -215,10 +215,8 @@ class TubeTideEffect(AudioReactiveEffect):
             thresh = max(0.16 / sens, prev_high_avg * (1.45 / (sens**0.35)))
             hit = high > thresh
         else:
-            if onset or vol_beat:
-                hit = (low * sens >= 0.12) or (sens >= 1.0)
-            elif sens > 1.05 and (low - prev_low_avg) > (0.28 / sens):
-                hit = True
+            # Strict beat trigger: respect AudioAnalysisSource's beat_threshold & BPM Lockout
+            hit = vol_beat
         return hit or is_drop
 
     @override

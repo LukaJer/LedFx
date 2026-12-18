@@ -352,7 +352,7 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         if src == "any_onset":
             return onset or vol_beat
         if src == "beat":
-            return (onset or vol_beat) and ((low * sens >= 0.12) or sens >= 1.0)
+            return vol_beat
         if src == "bass":
             thresh = max(0.16 / sens, prev_low_avg * (1.35 / (sens**0.35)))
             return low > thresh

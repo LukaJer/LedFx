@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LedFx Control</title>
-<link rel="stylesheet" href="ledfx_control/control.css?v=sd58">
+<link rel="stylesheet" href="ledfx_control/control.css?v=sd61">
 </head>
 <body>
 <div class="top-energy" title="Input Signal Amplitude (VU Meter — green: good, amber: hot, red: clipping)"><i id="eFill"></i></div>
@@ -153,7 +153,7 @@
   </div>
   <div class="deck-grid" id="deckGridMain">
     <div class="deck-col">
-      <div class="section">
+      <div class="section live-set-card accent-purple">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
           <h2 style="margin:0">Vibe Macros <span style="text-transform:none;font-weight:400">— palette + speed + sensitivity</span></h2>
           <div class="row2" style="margin:0">
@@ -166,7 +166,7 @@
           One-click mood presets that apply a palette, speed, and audio sensitivity to the active <b>Control Zone</b> &amp; <b>Target</b> group (quantized when QNT &ne; Now). Hover any macro to remove it, or click <b>+ Save Current</b>.
         </div>
       </div>
-      <div class="section" id="mainScenesSec">
+      <div class="section live-set-card accent-sky" id="mainScenesSec">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px">
           <h2 class="fold" id="toggleMainScenesBtn" role="button" tabindex="0" aria-expanded="true" style="margin:0" title="Collapse or expand scenes"><span class="tri">&#9662;</span> Scenes</h2>
           <div class="row2" style="margin:0">
@@ -193,7 +193,7 @@
           <span class="status" id="sceneCycleInfo" style="margin-left:auto">off</span>
         </div>
       </div>
-      <div class="section" id="sceneEditorSec" hidden>
+      <div class="section live-set-card accent-indigo" id="sceneEditorSec" hidden>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
           <h2 style="margin:0">Scene Effect Settings <span class="fold-count" id="sceneEditorTitle"></span></h2>
           <div class="row2" style="margin:0">
@@ -205,7 +205,12 @@
       </div>
     </div>
     <div class="deck-col">
-      <div class="section" id="mainPaletteSec">
+      <div class="section live-set-card accent-emerald" id="mainGlobalSec" style="padding:14px 18px !important">
+        <div class="globalRow">
+          <div class="gcard"><label><span>Brightness</span><span id="briVal">80%</span></label><input type="range" id="briSlider" min="0" max="100" value="80"></div>
+        </div>
+      </div>
+      <div class="section live-set-card accent-amber" id="mainPaletteSec">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px">
           <div style="display:flex;align-items:center;gap:10px">
             <h2 class="fold" id="toggleMainPaletteBtn" role="button" tabindex="0" aria-expanded="true" style="margin:0" title="Collapse or expand palettes"><span class="tri">&#9662;</span> Palette</h2>
@@ -262,23 +267,7 @@
           <b>Rotate Colors</b>: shifts the 4 band colors by one step.
         </div>
       </div>
-      <div class="section"><h2>Global <span style="text-transform:none;font-weight:400">— applies to the target group</span></h2>
-        <div class="globalRow">
-          <div class="gcard"><label><span>Brightness</span><span id="briVal">80%</span></label><input type="range" id="briSlider" min="0" max="100" value="80"></div>
-          <div class="gcard"><label><span>Speed</span><span id="speedVal">50%</span></label><input type="range" id="speedSlider" min="0" max="100" value="50"></div>
-          <div class="gcard"><label><span>Sensitivity</span><span id="sensVal">50%</span></label><input type="range" id="sensSlider" min="0" max="100" value="50"></div>
-        </div>
-        <div class="row2">
-          <span class="status">TARGET</span><div class="seg" data-k="target"><button class="on">All</button><button>Accent</button><button>Left</button><button>Right</button></div>
-          <button class="btn" id="tapBtn">TAP</button><button class="btn" id="bpmDn">−</button><button class="btn" id="bpmUp">+</button>
-          <button class="tgl" id="apBtn">Auto-pilot OFF</button>
-          <button class="tgl warn" id="blackoutBtn">Blackout OFF</button>
-        </div>
-        <div class="status" style="margin-top:8px;line-height:1.45;font-size:11px">
-          <b>TARGET</b> selects which virtual group receives Brightness, Speed, Sensitivity, Palettes, and Hits (<b>All</b> = entire active zone; <b>Accent / Left / Right</b> = virtuals assigned that group in the <b>Tubes</b> or <b>DMX</b> tab).
-        </div>
-      </div>
-      <div class="section">
+      <div class="section live-set-card accent-slate">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
           <h2 style="margin:0">Hold-to-FX Pads <span style="text-transform:none;font-weight:400">— hold to engage, release to snap back</span></h2>
           <div class="row2" style="margin:0">
@@ -553,6 +542,8 @@
     <div class="lab" style="margin:0">
       <input type="text" id="labName" placeholder="Palette name" value="My Palette">
       <button class="btn" id="labResetHslBtn">Reset HSL</button>
+      <button class="btn" id="labToParamBtn" title="Move this Color Palette into a Parametric recipe (replaces original)">→ Move to Parametric</button>
+      <button class="btn" id="labCloneToParamBtn" title="Clone this Color Palette as a new Parametric recipe draft (keeps original)">Clone → Parametric</button>
       <button class="btn" id="labApply">Apply Now</button>
       <button class="btn primary" id="labSave">Save Palette</button>
     </div>
@@ -604,6 +595,8 @@
       </div>
       <div class="lab" style="margin:0">
         <input type="text" id="plabName" placeholder="Recipe name" value="My Recipe">
+        <button class="btn" id="plabToColorBtn" title="Move this Parametric recipe (at current Test Hue) into a static Color Palette (replaces original)">→ Move to Color</button>
+        <button class="btn" id="plabCloneToColorBtn" title="Clone this Parametric recipe (at current Test Hue) as a new Color Palette draft (keeps original)">Clone → Color</button>
         <button class="btn" id="plabApplyBtn">Apply Now</button>
         <button class="btn primary" id="plabSaveBtn">Save Recipe</button>
       </div>
@@ -1462,9 +1455,9 @@
 
 <script defer src="ledfx_control/core.js?v=sd69"></script>
 <script defer src="ledfx_control/scenes-virtuals.js?v=sd56"></script>
-<script defer src="ledfx_control/performance.js?v=sd78"></script>
-<script defer src="ledfx_control/audio-eq.js?v=sd58"></script>
-<script defer src="ledfx_control/previews.js?v=sd51"></script>
+<script defer src="ledfx_control/performance.js?v=sd84"></script>
+<script defer src="ledfx_control/audio-eq.js?v=sd59"></script>
+<script defer src="ledfx_control/previews.js?v=sd52"></script>
 <script defer src="ledfx_control/hype-drop.js?v=sd55"></script>
 <script defer src="ledfx_control/scene-designer.js?v=sd60"></script>
 <script defer src="ledfx_control/dmx.js?v=sd51"></script>

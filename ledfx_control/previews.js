@@ -379,11 +379,6 @@ function drawTubePreview(){
             <b>BPM</b>: steady beat timer &middot; <b>Audio Peak</b>: bass spike trigger &middot; <b>Next Palette</b>: next pooled palette &middot; <b>Rotate Colors</b>: shifts current palette stops.
           </div>
           </div>
-          <div class="lprev-sub">Controls</div>
-          <div class="lprev-sliders">
-            <div class="gcard"><label><span>Speed</span><span data-val="spd">${ctl.spd}%</span></label><input type="range" data-ctl="spd" min="0" max="100" value="${ctl.spd}"></div>
-            <div class="gcard"><label><span>Sens</span><span data-val="sns">${ctl.sns}%</span></label><input type="range" data-ctl="sns" min="0" max="100" value="${ctl.sns}"></div>
-          </div>
           <div class="lprev-sub lprev-sub-row"><span>Hits</span><button type="button" class="btn lprev-fx-gear ${deckFxOpen[id]?'on':''}" data-open-fx-settings title="Configure Strobe, Palette Punch, and Build Up for this layout">FX Settings</button></div>
           <div class="fx-settings-bar lprev-fx-bar" data-fx-box="${escHtml(id)}" ${deckFxOpen[id]?'':'hidden'}>${typeof renderFxSettingsHtml === 'function' ? renderFxSettingsHtml() : ''}</div>
           <div class="lprev-hits">${hitsHtml}</div>
