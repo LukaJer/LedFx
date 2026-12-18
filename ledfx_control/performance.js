@@ -1156,7 +1156,10 @@ async function applyPalette(p, quiet, zoneOverride, opts){
       if(lp?.enabled !== false) getDeckCycle(id).pal = p;
     }
   }
-  curPalette=p; if($('#stPal')) $('#stPal').textContent=p.name;
+  if(!targetZone || targetZone === activeDeckId){
+    curPalette=p;
+    if($('#stPal')) $('#stPal').textContent=p.name;
+  }
   syncPaletteDisplay();
   if(!opts?.fromParamHue && typeof syncPalCycleUI === 'function') syncPalCycleUI();
   if(!quiet && p?.name){
@@ -1729,7 +1732,17 @@ async function setAmbience(energy, opts, zoneOverride, restore){
 }
 async function setZoneBrightness(val, zoneOverride){
   const z = zoneOverride || activeDeckId || '';
-  if(z) getDeckCardCtl(z).bri = Math.round(val * 100);
+  const briPct = Math.round(val * 100);
+  if(z){
+    getDeckCardCtl(z).bri = briPct;
+    const card = document.querySelector(`.lprev-card[data-deck="${CSS.escape(z)}"]`);
+    if(card){
+      const brEl = card.querySelector('[data-ctl="bri"]');
+      const brVal = card.querySelector('[data-val="bri"]');
+      if(brEl) brEl.value = briPct;
+      if(brVal) brVal.textContent = briPct + '%';
+    }
+  }
   const patch = {brightness:val};
   const jobs = [];
   for(const id of targets(zoneOverride)){
@@ -1769,13 +1782,21 @@ async function applyHypeBatch(opts){
     if(typeof sns === 'number') dc.sns = Math.round(sns * 100);
   }
   const vids = (Array.isArray(virtualIds) && virtualIds.length) ? virtualIds : targets(zoneOverride);
+  const outBlockedVids = new Set();
+  if(!zoneOverride && typeof deckOutMode !== 'undefined' && typeof layoutsCache !== 'undefined'){
+    for(const [did, mode] of Object.entries(deckOutMode)){
+      if(mode === 'black' || mode === 'white'){
+        for(const vid of Object.keys(layoutsCache[did]?.virtuals || {})) outBlockedVids.add(vid);
+      }
+    }
+  }
   const jobs = [];
   for(const id of vids){
     const v = virtualsCache[id];
     if(!v?.effect?.type) continue;
     const baseCfg = ensureBaseCfgForVirtual(id, v);
     const merged = {};
-    if(typeof bri === 'number') merged.brightness = bri;
+    if(typeof bri === 'number' && !outBlockedVids.has(id)) merged.brightness = bri;
     if(typeof spd === 'number') Object.assign(merged, buildSpeedPatch(v.effect.type, spd, baseCfg));
     if(typeof sns === 'number') Object.assign(merged, buildSensPatch(v.effect.type, sns, baseCfg));
     if(typeof dec === 'number') Object.assign(merged, buildDecayPatch(v.effect.type, dec, baseCfg));
@@ -2920,16 +2941,18 @@ document.addEventListener('visibilitychange', () => { if(document.hidden) cancel
 document.addEventListener('keydown', e => {
   if(e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   const tag = (e.target?.tagName || '').toUpperCase();
-  if(['INPUT','SELECT','TEXTAREA'].includes(tag)) return;
+  if(['INPUT','SELECT','TEXTAREA'].includes(tag) || e.target?.isContentEditable) return;
+  if($('#pane-main')?.hidden) return;
   const k = (e.key || '').toLowerCase();
   const idx = HITS.findIndex(h => h.kbd && h.kbd.toLowerCase() === k);
   if(idx < 0) return;
   const h = HITS[idx];
-  const onMain = !activeDeckId && !$('#pane-main')?.hidden;
+  const onMain = !activeDeckId;
   if(onMain){
     const mBtn = document.querySelector(`#masterHitsBar .hit-btn[data-hit-id="${h.id}"]`);
     if(mBtn){ hitDown(h, mBtn, '__master__'); return; }
   }
+  if($('#deckGridMain')?.hidden) return;
   const btn = document.querySelector(`#hits .hit-btn[data-hit-id="${h.id}"]`);
   if(btn) hitDown(h, btn);
 });
@@ -4941,6 +4964,10 @@ function stepSmoothParamHue(zoneKey, div, dtMs, onDone){
 
 function stepDeckPalCycler(deckId){
   const dc = getDeckCycle(deckId);
+  if(!layoutsCache[deckId] || layoutsCache[deckId].enabled === false){
+    dc.on = false;
+    return;
+  }
   if(dc.busy || !dc.on || S.lock || !HOST) return;
   const paramRes = resolveParamStepForZone(dc.mode, dc.rand, deckId, dc.pool, dc);
   if(paramRes){
@@ -5230,6 +5257,10 @@ function stepSceneCycler(){
 }
 function stepDeckSceneCycler(deckId){
   const scyc = getDeckSceneCycle(deckId);
+  if(!layoutsCache[deckId] || layoutsCache[deckId].enabled === false){
+    scyc.on = false;
+    return;
+  }
   if(S.lock || scyc.busy || !scyc.on) return;
   let ids = getSceneCycleTargetIds(deckId);
   if(scyc.pool) ids = ids.filter(id => scyc.pool.has(id));
@@ -5303,6 +5334,10 @@ setInterval(() => {
   }
   for(const [did, dc] of Object.entries(deckCycleState)){
     if(!dc.on) continue;
+    if(!layoutsCache[did] || layoutsCache[did].enabled === false){
+      dc.on = false;
+      continue;
+    }
     if(dc.mode === 'param_smooth'){
       if(!dc.busy && !S.lock && now - (dc.smoothAt || 0) >= 150){
         const dt = dc.smoothAt ? Math.min(500, now - dc.smoothAt) : 150;
@@ -5327,6 +5362,10 @@ setInterval(() => {
   }
   for(const [did, scyc] of Object.entries(deckSceneCycleState)){
     if(!scyc.on) continue;
+    if(!layoutsCache[did] || layoutsCache[did].enabled === false){
+      scyc.on = false;
+      continue;
+    }
     if(now >= scyc.nextAt){
       scyc.nextAt = now + sceneIntervalMs(scyc.div);
       stepDeckSceneCycler(did);

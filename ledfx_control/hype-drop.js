@@ -249,7 +249,7 @@ function syncHypeUI(syncSliders){
   document.querySelectorAll('.hype-snap').forEach(btn => {
     btn.classList.toggle('on', Number(btn.dataset.hype) === tier.snap);
   });
-  if(typeof S !== 'undefined'){
+  if(syncSliders && typeof S !== 'undefined'){
     S.int = tier.intMode;
     document.querySelectorAll('.seg[data-k="int"] button').forEach(b => {
       b.classList.toggle('on', b.textContent === tier.intMode);
@@ -346,6 +346,10 @@ async function applyHypeToDevices(zoneOverride, virtualIds){
 }
 
 $('#hypeSlider')?.addEventListener('input', e => {
+  if(typeof guardLock === 'function' && guardLock()){
+    syncHypeUI(false);
+    return;
+  }
   const val = Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0)));
   hypeState.hype = val;
   saveHypeState();
@@ -356,6 +360,7 @@ $('#hypeSlider')?.addEventListener('input', e => {
 
 document.querySelectorAll('.hype-snap').forEach(btn => {
   btn.addEventListener('click', () => {
+    if(typeof guardLock === 'function' && guardLock()) return;
     const val = Math.max(0, Math.min(100, Math.round(Number(btn.dataset.hype) || 0)));
     hypeState.hype = val;
     saveHypeState();
@@ -1169,7 +1174,27 @@ function handleEnergyTelemetry(telemetry){
       }
     }
     if(hypeState.autoDropFlash && typeof S !== 'undefined' && !S.lock && typeof tool === 'function'){
-      tool({ tool: 'oneshot', color: 'white', ramp: 5, hold: S.guard ? 90 : 160, fade: S.guard ? 220 : 380 }).catch(() => {});
+      const zFlash = getEnergyTargetZone();
+      const globalBlackout = typeof blackoutOn !== 'undefined' && blackoutOn;
+      const deckBlackout = zFlash && typeof deckOutMode !== 'undefined' && deckOutMode[zFlash] === 'black';
+      const hasOverlayHold = typeof activeOverlayHolds !== 'undefined' && Object.values(activeOverlayHolds).some(s => s && s.size > 0);
+      if(!globalBlackout && !deckBlackout && !hasOverlayHold){
+        let flashIds = undefined;
+        if(!zFlash && typeof deckOutMode !== 'undefined' && typeof layoutsCache !== 'undefined' && typeof targets === 'function'){
+          const blackVids = new Set();
+          for(const [did, mode] of Object.entries(deckOutMode)){
+            if(mode === 'black'){
+              for(const vid of Object.keys(layoutsCache[did]?.virtuals || {})) blackVids.add(vid);
+            }
+          }
+          if(blackVids.size){
+            flashIds = targets(undefined).filter(id => virtualsCache[id]?.active && !blackVids.has(id));
+          }
+        }
+        if(flashIds === undefined || flashIds.length){
+          tool({ tool: 'oneshot', color: 'white', ramp: 5, hold: S.guard ? 90 : 160, fade: S.guard ? 220 : 380 }, 'POST', zFlash, flashIds).catch(() => {});
+        }
+      }
     }
   }
   lastDropActive = isDrop;

@@ -23,20 +23,10 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
 - **Problem:** `lows_power()` averages `beat_power` (`beat_min_freq..beat_max_freq`) + `bass_power` (`100..250 Hz`), so moving beat cutoff above `100 Hz` loses `<100 Hz` sub-bass; under `bark` (`24` bins), `beat_slice` and `low_slice` collapse to the same `[0:1]` bin (`113 Hz`); `.astype(int)` truncates `melbank_frequencies` with duplicate integer Hz labels at high sample counts.
 - **Fix:** Decouple `lows_power()` sub-bass from `beat_*_freq` and keep fractional/unique bin frequencies for display/slicing.
 
-### M30. Tube effects `NaN`/`Inf` audio envelopes and `patch_effect` lock
-- **Where:** `ledfx/effects/tube_tide.py`, `tube_echo.py`, `tube_halo.py`, `tube_beat_flash.py`, `ledfx/virtuals.py:2119-2127`.
-- **Problem:** Custom/mock non-finite audio values (`NaN`/`Inf`) can poison EMA averages until reactivation; `Virtuals.patch_effect()` in-place branch updates/persists config outside `virtual.lock`. *(Note: `self.mirror = False` 1D decimation bypass is now fixed across `TubeEffectBase`, `tube_tide`, `tube_echo`, `tube_halo`, `tube_beat_flash`, and `tube_monolith_shadow`.)*
-- **Fix:** Sanitize `low`/`mid`/`high` with `np.nan_to_num`, and hold `with virtual.lock:` in `patch_effect()`.
-
 ### M31. `AudioAnalysisSource` stale `pre_emphasis`/`minimum_volume` and `volume_beat_now()` bin scaling
 - **Where:** `ledfx/effects/audio.py:777-786, 1385-1397, 1520-1548`, `ledfx/effects/melbank.py:462`.
 - **Problem:** Live `coeffs_type`/`min_volume` edits don't refresh `AudioInputSource.pre_emphasis` or `Melbanks.minimum_volume`; `volume_beat_now()` sums bins (scaling with `samples`) and divides by `beat_power_history_len` during warmup. *(Live `fft_size` restart ordering was fixed in `H23`.)*
 - **Fix:** Refresh `pre_emphasis`/`minimum_volume` on live updates, average `volume_beat_now()` bins over `len(beat_power_history)`, and hold/decay `_auto_scale` smoothly during brief silence.
-
-### M32. DJ Controller background deck/cycler isolation, gradient DOM sync, and debounced dirty keys
-- **Where:** `ledfx_control/scenes-virtuals.js:435`, `ledfx_control/performance.js:233, 278-299, 907, 1012, 1129-1134`, `ledfx_control/audio-eq.js:206-223, 261-276`.
-- **Problem:** Background deck Scene/Palette cyclers can overwrite the active deck's Scene Editor (`activateScene`) or global `curPalette` (`applyPalette`); deleting/disabling a layout leaves deck/variant cyclers targeting all virtuals; `applyPalette` and gradient text input redraw the canvas without re-rendering `[data-se-grad-stops]`; `scheduleEqSave`/`scheduleMelbanksSave` clear dirty flags before `PUT` resolves.
-- **Fix:** Guard `activateScene`/`applyPalette` HUD updates on active deck, disable cyclers on layout delete/deactivate, extract `refreshGradientFieldDOM()`, and clear `dirty*Keys` after `api('/config')` resolves.
 
 ### M11. `Bleep` reactive background clashes with `Effect.get_pixels()` additive background and overwrites `draw_test()`
 - **Where:** `ledfx/effects/bleep.py:336-353`, `ledfx/effects/__init__.py:468-469`.
@@ -61,44 +51,6 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
   - `saveStudioScene()` (`:1107-1108`) omits `renderSceneStudio()` before `loadStudioScene(savedId)`, leaving `#stSceneSel` stale on `(New Scene)`.
   - `loadEffectSliders()` (`:1223, 1231`) uses float step `(max - min) / 100 || 0.01` on `integer` fields and does not update `virtualsCache[id].effect.config[key]`.
 - **Fix:** Support 3-digit hex / CSS color names in `parseGradientStops()`, guard `Number.isFinite` in `readStopsFromDOM()`, redraw `.se-grad-canvas` when shown/resized, preserve dirty Studio drafts on tab switch, refresh `#stSceneSel` in `saveStudioScene()`, and use `step=1` for `integer` sliders.
-
-### M22. `Flash.apply()` fails on integer pixel arrays (`force_frame` dtype)
-- **Where:** `ledfx/effects/oneshots/oneshot.py:87-90`, `ledfx/virtuals.py:778`.
-- **Problem:** `Flash.apply()` executes `np.multiply(seg, 1 - self._weight, seg)`, which raises `numpy._core._exceptions._UFuncOutputCastingError` when `seg` has an integer dtype (such as `Virtual.force_frame()` creating `np.full(..., color)` with `dtype=int64`) and `self._weight` is a float.
-- **Fix:** Guard non-floating `seg` dtypes in `Flash.apply()` (and use `dtype=np.float64` in `Virtual.force_frame()`).
-
-### M24. Multi-deck card `Palette Punch` and `Hold Strobe` (Palette ON) ignore deck palette
-- **Where:** `ledfx_control/performance.js:770, 865`.
-- **Problem:** Both `.lprev-card` `Palette Punch` and `Hold Strobe` (when `Palette` is enabled) read the global `curPalette` instead of `getDeckCycle(zoneOverride)?.pal`, flashing the wrong deck's palette whenever another deck was edited last.
-- **Fix:** Resolve `(zoneOverride && getDeckCycle(zoneOverride)?.pal) || (activeDeckId && getDeckCycle(activeDeckId)?.pal) || curPalette`.
-
-### M25. Master Hype bypasses per-deck Blackout/Whiteout in All Zones, ignores Perform-Lock, clobbers manual `INT`, and Drop Flash fires over Blackout
-- **Where:** `ledfx_control/hype-drop.js:91-97, 147-182, 315-317`.
-- **Problem:**
-  - In All Zones (`z === undefined`), `applyHypeToDevices()` skips `deckOutMode` checks and dims decks in `Whiteout`.
-  - `#hypeSlider` and `.hype-snap` mutate `hypeState`, `S.int`, and sliders even when `S.lock` is ON, and `syncHypeUI(false)` on tab switch (`renderDeckTabs()`) overwrites manual `S.int` selections.
-  - `autoDropFlash` fires `tool({tool:'oneshot', color:'white', ...})` whenever `autoDropFlash && !S.lock`, overriding `blackoutOn`, `deckOutMode === 'black'`, and active `Hold Blackout` overlays.
-- **Fix:** Check `guardLock()` before mutating Hype UI state, skip virtuals belonging to decks in `deckOutMode` during global Hype apply, only sync `S.int` when the Hype value changes, and gate `autoDropFlash` against `blackoutOn`, blacked-out decks, and active hold overlays.
-
-### M26. `Cue on Drop` / `activateScene()` deck-scope race, optimistic state before API success, and missing `renderSceneEditor`/`syncDropQueueUI` resets
-- **Where:** `ledfx_control/scenes-virtuals.js:5-10, 29-32, 84, 110-152`, `ledfx_control/hype-drop.js:250-263, 309-313`, `ledfx_control/previews.js:174-305`.
-- **Problem:**
-  - Calling `activateScene(id)` from `#scenes` or hotkeys on a deck tab passes `deckId === undefined`, so `tryQueueDropScene` stores `deckId: ''`; switching decks before Drop / `Fire Now` resolves `targetDeck` against the new deck and corrupts `lastDeckScene[targetDeck]`.
-  - Across `await quantWait`, `await api('/scenes')`, and `await loadVirtuals()`, `activateScene()` checks `activeDeckId` instead of `targetDeck === activeDeckId`, rendering a prior deck's scene into the new deck's editor/HUD, and updates `lastDeckScene`, `#stScene`, and `.cur` before `api('/scenes')` succeeds.
-  - `renderScenes()` early-returns on empty/no-match without calling `renderSceneEditor('')` and `syncDropQueueUI()`, and `drawTubePreview()` rebuilds `.lprev-card .lprev-scenes` without syncing `.drop-queued` state.
-- **Fix:** Capture `targetDeck = deckId || activeDeckId || ''` before `tryQueueDropScene`, guard post-`await` HUD/editor updates on `targetDeck === activeDeckId`, defer active UI/state updates until `api('/scenes')` succeeds, and call `renderSceneEditor('')` / `syncDropQueueUI()` on `renderScenes()` early returns and `multiGrid` rebuilds.
-
-### M27. Stale `multiPreviewKey` on `loadLayouts()`, Main/Deck slider desync, and sticky `deckOutMode`
-- **Where:** `ledfx_control/previews.js:120-159, 170-173`, `ledfx_control/performance.js:204-227, 474, 1194-1195`, `ledfx_control/hype-drop.js:68-70`, `ledfx_control/core.js:267`.
-- **Problem:**
-  - `multiPreviewKey` omits layout `devices`/`virtuals`/`grid_cells` (`loadLayouts()` never resets it), keeping stale multi-deck card layouts after layout edits.
-  - Deck-tab slider and Macro updates do not sync `.lprev-card` `[data-ctl]` DOM inputs, and `activateScene()` never clears `deckOutMode[targetDeck]`, leaving Blackout/Whiteout buttons `.on` after loading a new scene. *(Unreachable `#mainZoneBar` was fixed in `M33`.)*
-- **Fix:** Reset `multiPreviewKey = ''` in `loadLayouts()`, sync `.lprev-card` sliders from slider/Macro handlers, and clear `deckOutMode[targetDeck]` in `activateScene()`.
-
-### M28. `Z`/`X`/`C`/`V` and `1`–`9` hotkeys fire when target panes/grids are hidden or target is `contenteditable`
-- **Where:** `ledfx_control/performance.js:931-947`, `ledfx_control/audio-eq.js:917-920`, `ledfx-control.html:66, 184`.
-- **Problem:** `Z`/`X`/`C`/`V` `keydown`/`keyup` trigger `#hits .hit-btn` even when `#deckGridMain` (multi-layout Main view) or `#pane-main` (non-Main tabs) is hidden and do not check `e.target?.isContentEditable`; similarly, `1`–`9` hotkeys in `audio-eq.js` activate `#scenes .scene` buttons when `#pane-main` or `#mainScenesSec` is hidden.
-- **Fix:** Gate `Z`/`X`/`C`/`V` on visible `#pane-main` and `#deckGridMain` plus `!e.target?.isContentEditable`, and gate `1`–`9` on `!$('#pane-main')?.hidden && !$('#mainScenesSec')?.hidden`.
 
 ### M29. Minimal / Deep House Pack `scene_tags`/virtual conflicts and test validation gaps
 - **Where:** `config/config.json:3870-3888, 4399-4435, 4997-5015`, `tests/test_house_pack_scenes.py:96-133`.
@@ -236,6 +188,10 @@ Remaining open findings from the full-codebase review (`28ad9d51`, excluding ite
 - **`MQTT` / `MQTT_HASS` call `username_pw_set("", "")` when `username` defaults to `""`** — `ledfx/integrations/mqtt.py:117-118`, `mqtt_hass.py:764-765`.
 
 ## Fixed
+- **Live-Critical Medium Bug Fixes (`M22`, `M24`–`M28`, `M30`, `M32`):**
+  - **`ledfx/effects/oneshots/oneshot.py`, `ledfx/effects/tube_base.py`, `ledfx/virtuals.py`:** Guarded non-floating `seg` dtypes in `Flash.apply()` (`M22`); sanitized `NaN`/`Inf` in `TubeEffectBase._read_band_power()` & `audio_data_updated()` and held `virtual.lock` in `Virtuals.patch_effect()` in-place updates (`M30`).
+  - **`ledfx_control/hype-drop.js`, `ledfx_control/performance.js`:** Guarded `#hypeSlider`/`.hype-snap` with `guardLock()`, stopped `syncHypeUI(false)` from overwriting manual `S.int`, skipped brightness overrides for `deckOutMode` virtuals during All-Zones `applyHypeBatch()`, and gated `autoDropFlash` against `blackoutOn`, blacked-out decks, and active Hold overlays (`M25`); confirmed `Palette Punch`/`Hold Strobe` resolve per-deck palettes via `resolveZoneResolvedPalette()` (`M24`); synced `.lprev-card` brightness slider in `setZoneBrightness()` (`M27`); guarded `curPalette`/`#stPal` updates and stopped disabled/deleted layout deck cyclers (`M32`); gated `Z`/`X`/`C`/`V` hotkeys on visible `#pane-main`/`#deckGridMain` and `!isContentEditable` (`M28`).
+  - **`ledfx_control/scenes-virtuals.js`, `ledfx_control/previews.js`, `ledfx_control/audio-eq.js`, `ledfx-control.html`:** Captured `targetDeck` before `tryQueueDropScene()`, deferred active scene state/DOM updates until `PUT /api/scenes` succeeds, guarded HUD/Scene Editor updates on `targetDeck === activeDeckId`, cleared `deckOutMode` on scene load, and synced `renderSceneEditor('')`/`syncDropQueueUI()` on empty `renderScenes()` and `multiGrid` rebuilds (`M26`, `M27`); deferred `dirtyEqKeys`/`dirtyMelbanksKeys` clearing until `PUT /api/config` succeeds (`M32`); gated `1`–`9` hotkeys on visible `#pane-main`/`#deckGridMain`/`#mainScenesSec` and `!isContentEditable` (`M28`); bumped `?v=` cache-busters.
 - **Code Review Fixes (`0989d72a..8a998616`, High & Medium):**
   - **`ledfx/configuration/store.py`, `ledfx/api/config.py`:** Extended `backup_config_file()` / `ConfigStore.backup()` to preserve split portable domain files in `backups/safety_*` and back up corrupt domain files directly; fixed `_sync_virtual_segments()` to compare against `live_v.segments`; added strict `TypeAdapter`/`DmxConfig` validation, SafeMode `read_only` checks, and `save_now()` rollback to domain `file_import`; added `ConfigStore.cancel_pending_saves()` and `save_on_repair=False` for `_hot_reload_from_disk()`, plus DMX universe runtime reconfiguration on full import/reload.
   - **`ledfx/configuration/models.py`, `ledfx/api/palettes.py`, `ledfx/api/live_settings.py`:** Rejected `NaN`/`Infinity` via `allow_inf_nan=False` and `math.isfinite()` in `ParametricSlot`, `ColorPalette`, `PalettesEndpoint`, and `LiveSettingsEndpoint.hitSettings`, and required strict booleans in `hitSync`.

@@ -2227,13 +2227,14 @@ class Virtuals:
                 virtual, self._create_effect(effect.type, merged), keep_active=True
             )
         else:
-            try:
-                effect.update_config(patch.as_dict())
-            except ValidationError as err:
-                raise _invalid_config(err) from err
-            except (ValueError, RuntimeError) as err:
-                raise Invalid(str(err), loc=("body", "config")) from err
-            virtual.update_effect_config(effect)
+            with virtual.lock:
+                try:
+                    effect.update_config(patch.as_dict())
+                except ValidationError as err:
+                    raise _invalid_config(err) from err
+                except (ValueError, RuntimeError) as err:
+                    raise Invalid(str(err), loc=("body", "config")) from err
+                virtual.update_effect_config(effect)
         self._ledfx.config_store.request_save()
         return virtual
 

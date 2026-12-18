@@ -86,5 +86,10 @@ class Flash(Oneshot):
 
     def apply(self, seg, start, stop):
         blend = np.multiply(self._color, self._weight)
-        np.multiply(seg, 1 - self._weight, seg)
-        np.add(seg, blend, seg)
+        if np.issubdtype(seg.dtype, np.floating):
+            np.multiply(seg, 1 - self._weight, seg)
+            np.add(seg, blend, seg)
+        else:
+            out = seg.astype(np.float64) * (1.0 - self._weight) + blend
+            info = np.iinfo(seg.dtype)
+            seg[:] = np.clip(out, info.min, info.max).astype(seg.dtype)

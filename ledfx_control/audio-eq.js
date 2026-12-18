@@ -326,12 +326,12 @@ function scheduleEqSave(...keys){
     if(!HOST) return;
     const patch = {};
     const sendKeys = dirtyEqKeys.size ? [...dirtyEqKeys] : Object.keys(eqState);
-    for(const k of sendKeys){
-      patch[k] = eqState[k];
-      dirtyEqKeys.delete(k);
-    }
+    for(const k of sendKeys) patch[k] = eqState[k];
     try{
       await api('/config', {method:'PUT', body:JSON.stringify({audio:patch})});
+      for(const k of sendKeys){
+        if(eqState[k] === patch[k]) dirtyEqKeys.delete(k);
+      }
     }catch(e){
       toast('EQ update failed: '+e.message, true);
     }
@@ -669,12 +669,12 @@ function scheduleMelbanksSave(...keys){
     if(!HOST) return;
     const patch = {};
     const sendKeys = dirtyMelbanksKeys.size ? [...dirtyMelbanksKeys] : Object.keys(melbanksState);
-    for(const k of sendKeys){
-      patch[k] = melbanksState[k];
-      dirtyMelbanksKeys.delete(k);
-    }
+    for(const k of sendKeys) patch[k] = melbanksState[k];
     try{
       await api('/config', {method:'PUT', body:JSON.stringify({melbanks:patch})});
+      for(const k of sendKeys){
+        if(melbanksState[k] === patch[k]) dirtyMelbanksKeys.delete(k);
+      }
     }catch(e){ toast('Melbanks update failed: ' + e.message, true); }
   }, 80);
 }
@@ -1509,8 +1509,9 @@ $('#stWhiteoutBtn')?.addEventListener('click', toggleWhiteout);
 document.addEventListener('keydown', e => {
   if(e.ctrlKey || e.metaKey || e.altKey) return;
   const tag = (e.target.tagName || '').toUpperCase();
-  if(['INPUT','SELECT','TEXTAREA'].includes(tag)) return;
+  if(['INPUT','SELECT','TEXTAREA'].includes(tag) || e.target?.isContentEditable) return;
   if(e.key >= '1' && e.key <= '9'){
+    if($('#pane-main')?.hidden || $('#deckGridMain')?.hidden || $('#mainScenesSec')?.hidden) return;
     const btns = document.querySelectorAll('#scenes .scene');
     const targetBtn = btns[Number(e.key) - 1];
     if(targetBtn) activateScene(targetBtn.dataset.id);

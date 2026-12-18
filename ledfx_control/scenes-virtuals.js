@@ -292,12 +292,16 @@ function renderScenes(){
   const allIds = Object.keys(scenesCache);
   if(!allIds.length){
     el.innerHTML = '<div class="empty">No scenes saved in LedFx yet.</div>';
+    if(typeof renderSceneEditor === 'function' && !cloningVirtualInEditor) renderSceneEditor('');
+    if(typeof syncDropQueueUI === 'function') syncDropQueueUI();
     if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
     return;
   }
   const ids = allIds.filter(id => !isSceneHidden(id) && sceneMatchesLayout(scenesCache[id]));
   if(!ids.length){
     el.innerHTML = '<div class="empty">No scenes match this layout tag. Click "All Scenes" to show everything.</div>';
+    if(typeof renderSceneEditor === 'function' && !cloningVirtualInEditor) renderSceneEditor('');
+    if(typeof syncDropQueueUI === 'function') syncDropQueueUI();
     if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
     return;
   }
@@ -441,13 +445,13 @@ const sceneActivateTokens = {};
 let cloningVirtualInEditor = false;
 async function activateScene(id, deckId, opts){
   if(guardLock()) return;
-  if(!opts?.forceNow && typeof tryQueueDropScene === 'function' && tryQueueDropScene(id, deckId)) return;
+  const targetDeck = opts?.globalScope ? '' : (deckId || activeDeckId || '');
+  if(!opts?.forceNow && typeof tryQueueDropScene === 'function' && tryQueueDropScene(id, targetDeck)) return;
   if(typeof whiteoutOn !== 'undefined' && whiteoutOn){
     whiteoutOn = false;
     whiteoutSnap = null;
     if(typeof syncWhiteoutUI === 'function') syncWhiteoutUI();
   }
-  const targetDeck = opts?.globalScope ? '' : (deckId || activeDeckId || '');
   const scopeKey = targetDeck || '__global__';
   const tok = (sceneActivateTokens[scopeKey] = (sceneActivateTokens[scopeKey] || 0) + 1);
   const sc = scenesCache[id];
@@ -468,43 +472,6 @@ async function activateScene(id, deckId, opts){
   for(const { targetVid } of resolvedEntries) delete activePalettePatch[targetVid];
   await quantWait(S.trans==='Quantize'?(S.qnt==='Now'?'Bar':S.qnt):'Now');
   if(sceneActivateTokens[scopeKey] !== tok) return;
-  if(targetDeck){
-    lastDeckScene[targetDeck] = id;
-    if(typeof getDeckCycle === 'function') getDeckCycle(targetDeck).pal = keptPal || null;
-    if(!keepOn && typeof resetPaletteHueState === 'function') resetPaletteHueState(targetDeck);
-  }else if(!keepOn && typeof resetPaletteHueState === 'function'){
-    resetPaletteHueState('');
-  }
-  const actParsed = parseSceneVariantName(scenesCache[id]?.name || id);
-  lastGroupVariant[`${targetDeck || '__main__'}::${actParsed.key}`] = id;
-  if(!deckId || deckId === activeDeckId) syncSceneDisplay(id);
-  const btnMatchesSid = b => b.dataset.id === id || (b.dataset.groupIds || '').split(',').includes(id);
-  const syncBtnActive = b => {
-    b.classList.toggle('cur', btnMatchesSid(b));
-    b.querySelectorAll('.scene-pip[data-var-id]').forEach(p => p.classList.toggle('on', p.dataset.varId === id));
-  };
-  document.querySelectorAll('#scenes .scene').forEach(syncBtnActive);
-  document.querySelectorAll('.lprev-card').forEach(card=>{
-    const cid = card.dataset.deck;
-    const cardBtns = [...card.querySelectorAll('.lprev-scenes .scene')];
-    const hasScene = cardBtns.some(btnMatchesSid);
-    if(targetDeck ? cid === targetDeck : hasScene){
-      cardBtns.forEach(syncBtnActive);
-      if(!targetDeck && cid){
-        lastDeckScene[cid] = id;
-        lastGroupVariant[`${cid}::${actParsed.key}`] = id;
-        if(typeof getDeckCycle === 'function'){
-          const keepCid = typeof isKeepPalette === 'function' && isKeepPalette(cid);
-          if(!keepCid){
-            getDeckCycle(cid).pal = null;
-            if(typeof resetPaletteHueState === 'function') resetPaletteHueState(cid);
-          }
-        }
-      }
-    }
-  });
-  syncVariantBars();
-  if(typeof syncPaletteDisplay === 'function') syncPaletteDisplay();
   try{
     const sceneActiveVids = new Set(
       resolvedEntries
@@ -537,6 +504,50 @@ async function activateScene(id, deckId, opts){
     if(rm && targetDeck) activateBody.layout_id = targetDeck;
     await api('/scenes', {method:'PUT', body: JSON.stringify(activateBody)});
     if(sceneActivateTokens[scopeKey] !== tok) return;
+
+    if(targetDeck){
+      lastDeckScene[targetDeck] = id;
+      if(typeof deckOutMode !== 'undefined') deckOutMode[targetDeck] = '';
+      if(typeof deckOutSnapshot !== 'undefined') delete deckOutSnapshot[targetDeck];
+      if(typeof getDeckCycle === 'function') getDeckCycle(targetDeck).pal = keptPal || null;
+      if(!keepOn && typeof resetPaletteHueState === 'function') resetPaletteHueState(targetDeck);
+    }else if(!keepOn && typeof resetPaletteHueState === 'function'){
+      resetPaletteHueState('');
+    }
+    const actParsed = parseSceneVariantName(scenesCache[id]?.name || id);
+    lastGroupVariant[`${targetDeck || '__main__'}::${actParsed.key}`] = id;
+    if(targetDeck === activeDeckId || (!targetDeck && !activeDeckId)) syncSceneDisplay(id);
+    const btnMatchesSid = b => b.dataset.id === id || (b.dataset.groupIds || '').split(',').includes(id);
+    const syncBtnActive = b => {
+      b.classList.toggle('cur', btnMatchesSid(b));
+      b.querySelectorAll('.scene-pip[data-var-id]').forEach(p => p.classList.toggle('on', p.dataset.varId === id));
+    };
+    if(targetDeck === activeDeckId || (!targetDeck && !activeDeckId)){
+      document.querySelectorAll('#scenes .scene').forEach(syncBtnActive);
+    }
+    document.querySelectorAll('.lprev-card').forEach(card=>{
+      const cid = card.dataset.deck;
+      const cardBtns = [...card.querySelectorAll('.lprev-scenes .scene')];
+      const hasScene = cardBtns.some(btnMatchesSid);
+      if(targetDeck ? cid === targetDeck : hasScene){
+        cardBtns.forEach(syncBtnActive);
+        if(!targetDeck && cid){
+          lastDeckScene[cid] = id;
+          if(typeof deckOutMode !== 'undefined') deckOutMode[cid] = '';
+          if(typeof deckOutSnapshot !== 'undefined') delete deckOutSnapshot[cid];
+          lastGroupVariant[`${cid}::${actParsed.key}`] = id;
+          if(typeof getDeckCycle === 'function'){
+            const keepCid = typeof isKeepPalette === 'function' && isKeepPalette(cid);
+            if(!keepCid){
+              getDeckCycle(cid).pal = null;
+              if(typeof resetPaletteHueState === 'function') resetPaletteHueState(cid);
+            }
+          }
+        }
+      }
+    });
+    syncVariantBars();
+    if(typeof syncPaletteDisplay === 'function') syncPaletteDisplay();
     for(const { targetVid, eff } of resolvedEntries){
       if(eff?.action === 'stop'){
         if(virtualsCache[targetVid]) virtualsCache[targetVid].active = false;
@@ -590,7 +601,7 @@ async function activateScene(id, deckId, opts){
       await applyBlackoutToVirtuals(resolvedEntries.map(e => e.targetVid));
     }
     if(sceneActivateTokens[scopeKey] !== tok) return;
-    if(typeof renderSceneEditor === 'function' && activeDeckId) renderSceneEditor(id);
+    if(typeof renderSceneEditor === 'function' && activeDeckId && targetDeck === activeDeckId) renderSceneEditor(id);
   }catch(e){ toast('Scene failed: ' + e.message, true); }
 }
 

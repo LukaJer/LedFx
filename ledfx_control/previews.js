@@ -677,6 +677,7 @@ function drawTubePreview(){
         if(typeof bindHitStripBurstPicker === 'function') bindHitStripBurstPicker(card.querySelector('.lprev-hits'), deckId);
       });
       if(typeof syncVariantBars === 'function') syncVariantBars();
+      if(typeof syncDropQueueUI === 'function') syncDropQueueUI();
     }
     const meta = $('#previewMeta');
     const metaTxt = `${enabledLayouts.length} layout(s) · click a preview to open tab`;
