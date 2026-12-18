@@ -1,3 +1,4 @@
+import math
 import random
 import time
 from typing import ClassVar, Literal, override
@@ -675,25 +676,33 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         if pulse > 0.0:
             pulse_src = str(self.config.base_pulse_source)
             if pulse_src == "beat":
-                pulse_lvl = self._base_beat_env
+                target_lvl = self._base_beat_env
+                attack_tau = 0.025
             else:
                 if pulse_src == "low_mids":
-                    raw_lvl = self._low_mid
+                    target_lvl = self._low_mid
                 elif pulse_src == "high_mids":
-                    raw_lvl = self._high_mid
+                    target_lvl = self._high_mid
                 elif pulse_src == "mids":
-                    raw_lvl = self._mid
+                    target_lvl = self._mid
                 elif pulse_src == "highs":
-                    raw_lvl = self._high
+                    target_lvl = self._high
                 else:
-                    raw_lvl = self._low
-                self._base_pulse_env = max(
-                    raw_lvl, self._base_pulse_env * base_decay_factor
+                    target_lvl = self._low
+                attack_tau = 0.055
+            if target_lvl > self._base_pulse_env:
+                attack_alpha = 1.0 - math.exp(-dt / attack_tau)
+                self._base_pulse_env += (
+                    target_lvl - self._base_pulse_env
+                ) * attack_alpha
+            else:
+                self._base_pulse_env = (
+                    self._base_pulse_env * base_decay_factor
+                    + target_lvl * (1.0 - base_decay_factor)
                 )
-                if self._base_pulse_env < 1e-3:
-                    self._base_pulse_env = 0.0
-                pulse_lvl = self._base_pulse_env
-            base_bri = min(1.0, base_bri + pulse * pulse_lvl)
+            if self._base_pulse_env < 1e-3:
+                self._base_pulse_env = 0.0
+            base_bri = min(1.0, base_bri + pulse * self._base_pulse_env)
         else:
             self._base_pulse_env = 0.0
         self._base_beat_env *= base_decay_factor

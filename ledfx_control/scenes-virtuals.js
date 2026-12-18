@@ -812,6 +812,7 @@ const EFFECT_FIELD_LAYOUTS = {
       base_brightness: 'Base Brightness',
       base_pulse: 'Base Pulse',
       base_pulse_source: 'Pulse Frequency',
+      base_decay: 'Pulse Decay',
       flash_color: 'Flash Color',
       alt_flash_color: 'Alternate Color',
       flash_alt_color: 'Alt Color',
@@ -838,7 +839,7 @@ const EFFECT_FIELD_LAYOUTS = {
       decay_curve: ['Linear', 'Snappy Punch'],
     },
     groups: [
-      { title: 'Base Layer', sub: 'resting glow across all tubes', keys: ['base_color', 'base_brightness', 'base_pulse', { key: 'base_pulse_source', cond: 'base_pulse' }] },
+      { title: 'Base Layer', sub: 'resting glow across all tubes', keys: ['base_color', 'base_brightness', 'base_pulse', { key: 'base_pulse_source', cond: 'base_pulse' }, { key: 'base_decay', cond: 'base_pulse' }] },
       {
         title: 'Flash 1 · Primary',
         sub: 'main beat / band flash',
@@ -935,6 +936,7 @@ const EFFECT_FIELD_LAYOUTS = {
       base_brightness: 'Base Brightness',
       base_pulse: 'Base Pulse',
       base_pulse_source: 'Pulse Frequency',
+      base_decay: 'Pulse Decay',
       ripple_mode: 'Path',
       ripple_color: 'Ripple Color',
       alt_ripple_color: 'Alternate Color',
@@ -1221,6 +1223,7 @@ const EFFECT_FIELD_LAYOUTS = {
       hum_speed: 'Hum Speed',
       base_pulse: 'Base Pulse',
       base_pulse_source: 'Pulse Frequency',
+      base_decay: 'Pulse Decay',
       carve_mode: 'Carve Mode',
       carve_trigger: 'Carve Trigger',
       shadow_color: 'Shadow Color',

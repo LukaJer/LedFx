@@ -51,7 +51,7 @@
     "sceneTriggers": {
         "libelle": {
             "breakScene": "",
-            "dropScene": "aggro",
+            "dropScene": "",
             "hitScene": ""
         },
         "pair-i": {
