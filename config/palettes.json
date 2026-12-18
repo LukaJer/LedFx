@@ -86,6 +86,23 @@
     },
     {
         "alt": {},
+        "bg": "#ff6600",
+        "builtin": false,
+        "default_hue": 210.0,
+        "group": "DnB",
+        "high": "#ff6600",
+        "high_mid": "#ff7800",
+        "kind": "color",
+        "low": "#00ffff",
+        "low_mid": "#00ff94",
+        "name": "BnD",
+        "role_map": "normal",
+        "roll": null,
+        "slots": {},
+        "variant_label": "II"
+    },
+    {
+        "alt": {},
         "bg": "#1a1252",
         "builtin": false,
         "default_hue": 210.0,
@@ -276,7 +293,7 @@
         "bg": "#ff6600",
         "builtin": false,
         "default_hue": 210.0,
-        "group": "",
+        "group": "DnB",
         "high": "#00ffff",
         "high_mid": "#00ff94",
         "kind": "color",
@@ -286,7 +303,7 @@
         "role_map": "normal",
         "roll": null,
         "slots": {},
-        "variant_label": ""
+        "variant_label": "II"
     },
     {
         "alt": {},
@@ -426,6 +443,59 @@
     },
     {
         "alt": {},
+        "bg": "#06101f",
+        "builtin": false,
+        "default_hue": 215.0,
+        "group": "",
+        "high": "#b8e0ff",
+        "high_mid": "#3898ff",
+        "kind": "parametric",
+        "low": "#0b3878",
+        "low_mid": "#1058b8",
+        "name": "Hue Shift",
+        "role_map": "normal",
+        "roll": null,
+        "slots": {
+            "bg": {
+                "dh": 0.0,
+                "hex": "",
+                "l": 14.0,
+                "mode": "hue",
+                "s": 100.0
+            },
+            "high": {
+                "dh": 12.0,
+                "hex": "",
+                "l": 84.0,
+                "mode": "hue",
+                "s": 100.0
+            },
+            "high_mid": {
+                "dh": 8.0,
+                "hex": "",
+                "l": 66.0,
+                "mode": "hue",
+                "s": 100.0
+            },
+            "low": {
+                "dh": 0.0,
+                "hex": "",
+                "l": 34.0,
+                "mode": "hue",
+                "s": 100.0
+            },
+            "low_mid": {
+                "dh": 0.0,
+                "hex": "",
+                "l": 48.0,
+                "mode": "hue",
+                "s": 100.0
+            }
+        },
+        "variant_label": ""
+    },
+    {
+        "alt": {},
         "bg": "#051d2e",
         "builtin": true,
         "default_hue": 210.0,
@@ -562,6 +632,165 @@
     },
     {
         "alt": {},
+        "bg": "#ffffff",
+        "builtin": false,
+        "default_hue": 260.0,
+        "group": "Mono",
+        "high": "#0000ff",
+        "high_mid": "#0000ff",
+        "kind": "parametric",
+        "low": "#c9e4ff",
+        "low_mid": "#c9e4ff",
+        "name": "Mono End",
+        "role_map": "normal",
+        "roll": null,
+        "slots": {
+            "bg": {
+                "dh": 0.0,
+                "hex": "",
+                "l": 100.0,
+                "mode": "neutral",
+                "s": 0.0
+            },
+            "high": {
+                "dh": 0.0,
+                "hex": "",
+                "l": 52.0,
+                "mode": "hue",
+                "s": 95.0
+            },
+            "high_mid": {
+                "dh": 0.0,
+                "hex": "",
+                "l": 52.0,
+                "mode": "hue",
+                "s": 95.0
+            },
+            "low": {
+                "dh": -8.0,
+                "hex": "",
+                "l": 88.0,
+                "mode": "hue",
+                "s": 45.0
+            },
+            "low_mid": {
+                "dh": -8.0,
+                "hex": "",
+                "l": 88.0,
+                "mode": "hue",
+                "s": 45.0
+            }
+        },
+        "variant_label": "II"
+    },
+    {
+        "alt": {},
+        "bg": "#ffffff",
+        "builtin": false,
+        "default_hue": 260.0,
+        "group": "Mono",
+        "high": "#c9e4ff",
+        "high_mid": "#0000ff",
+        "kind": "parametric",
+        "low": "#c9e4ff",
+        "low_mid": "#0000ff",
+        "name": "Mono Middle",
+        "role_map": "normal",
+        "roll": null,
+        "slots": {
+            "bg": {
+                "dh": 0.0,
+                "hex": "",
+                "l": 100.0,
+                "mode": "neutral",
+                "s": 0.0
+            },
+            "high": {
+                "dh": -8.0,
+                "hex": "",
+                "l": 88.0,
+                "mode": "hue",
+                "s": 45.0
+            },
+            "high_mid": {
+                "dh": 0.0,
+                "hex": "",
+                "l": 52.0,
+                "mode": "hue",
+                "s": 95.0
+            },
+            "low": {
+                "dh": -8.0,
+                "hex": "",
+                "l": 88.0,
+                "mode": "hue",
+                "s": 45.0
+            },
+            "low_mid": {
+                "dh": 0.0,
+                "hex": "",
+                "l": 52.0,
+                "mode": "hue",
+                "s": 95.0
+            }
+        },
+        "variant_label": "I"
+    },
+    {
+        "alt": {},
+        "bg": "#ffffff",
+        "builtin": false,
+        "default_hue": 260.0,
+        "group": "Mono",
+        "high": "#0000ff",
+        "high_mid": "#c9e4ff",
+        "kind": "parametric",
+        "low": "#c9e4ff",
+        "low_mid": "#0000ff",
+        "name": "Mono Switch",
+        "role_map": "normal",
+        "roll": null,
+        "slots": {
+            "bg": {
+                "dh": 0.0,
+                "hex": "",
+                "l": 100.0,
+                "mode": "neutral",
+                "s": 0.0
+            },
+            "high": {
+                "dh": 0.0,
+                "hex": "",
+                "l": 52.0,
+                "mode": "hue",
+                "s": 95.0
+            },
+            "high_mid": {
+                "dh": -8.0,
+                "hex": "",
+                "l": 88.0,
+                "mode": "hue",
+                "s": 45.0
+            },
+            "low": {
+                "dh": -8.0,
+                "hex": "",
+                "l": 88.0,
+                "mode": "hue",
+                "s": 45.0
+            },
+            "low_mid": {
+                "dh": 0.0,
+                "hex": "",
+                "l": 52.0,
+                "mode": "hue",
+                "s": 95.0
+            }
+        },
+        "variant_label": "III"
+    },
+    {
+        "alt": {},
         "bg": "#1c051a",
         "builtin": true,
         "default_hue": 210.0,
@@ -613,6 +842,59 @@
     },
     {
         "alt": {},
+        "bg": "#94a3b8",
+        "builtin": false,
+        "default_hue": 328.0,
+        "group": "Mania",
+        "high": "#8b00ff",
+        "high_mid": "#8b00ff",
+        "kind": "parametric",
+        "low": "#ff00ff",
+        "low_mid": "#ff00ff",
+        "name": "Pink Mania",
+        "role_map": "normal",
+        "roll": null,
+        "slots": {
+            "bg": {
+                "dh": 0.0,
+                "hex": "",
+                "l": 66.0,
+                "mode": "neutral",
+                "s": 0.0
+            },
+            "high": {
+                "dh": -35.0,
+                "hex": "",
+                "l": 52.0,
+                "mode": "hue",
+                "s": 96.0
+            },
+            "high_mid": {
+                "dh": -35.0,
+                "hex": "",
+                "l": 52.0,
+                "mode": "hue",
+                "s": 96.0
+            },
+            "low": {
+                "dh": 0.0,
+                "hex": "",
+                "l": 58.0,
+                "mode": "hue",
+                "s": 96.0
+            },
+            "low_mid": {
+                "dh": 0.0,
+                "hex": "",
+                "l": 58.0,
+                "mode": "hue",
+                "s": 96.0
+            }
+        },
+        "variant_label": "I"
+    },
+    {
+        "alt": {},
         "bg": "#121852",
         "builtin": false,
         "default_hue": 210.0,
@@ -627,6 +909,59 @@
         "roll": null,
         "slots": {},
         "variant_label": ""
+    },
+    {
+        "alt": {},
+        "bg": "#929292",
+        "builtin": false,
+        "default_hue": 355.0,
+        "group": "Mania",
+        "high": "#e02110",
+        "high_mid": "#e02110",
+        "kind": "parametric",
+        "low": "#b9146f",
+        "low_mid": "#ffffff",
+        "name": "Red Mania",
+        "role_map": "normal",
+        "roll": null,
+        "slots": {
+            "bg": {
+                "dh": 0.0,
+                "hex": "#929292",
+                "l": 66.0,
+                "mode": "fixed",
+                "s": 0.0
+            },
+            "high": {
+                "dh": 35.0,
+                "hex": "",
+                "l": 58.0,
+                "mode": "hue",
+                "s": 96.0
+            },
+            "high_mid": {
+                "dh": 35.0,
+                "hex": "",
+                "l": 58.0,
+                "mode": "hue",
+                "s": 96.0
+            },
+            "low": {
+                "dh": 0.0,
+                "hex": "",
+                "l": 52.0,
+                "mode": "hue",
+                "s": 96.0
+            },
+            "low_mid": {
+                "dh": 0.0,
+                "hex": "#ffffff",
+                "l": 100.0,
+                "mode": "fixed",
+                "s": 0.0
+            }
+        },
+        "variant_label": "III"
     },
     {
         "alt": {
@@ -952,6 +1287,59 @@
     },
     {
         "alt": {},
+        "bg": "#3b0764",
+        "builtin": false,
+        "default_hue": 295.0,
+        "group": "Mania",
+        "high": "#ffffff",
+        "high_mid": "#ffffff",
+        "kind": "parametric",
+        "low": "#ffffff",
+        "low_mid": "#ffffff",
+        "name": "Violet Mania",
+        "role_map": "normal",
+        "roll": null,
+        "slots": {
+            "bg": {
+                "dh": 0.0,
+                "hex": "",
+                "l": 26.0,
+                "mode": "hue",
+                "s": 85.0
+            },
+            "high": {
+                "dh": 0.0,
+                "hex": "",
+                "l": 100.0,
+                "mode": "neutral",
+                "s": 0.0
+            },
+            "high_mid": {
+                "dh": 0.0,
+                "hex": "",
+                "l": 100.0,
+                "mode": "neutral",
+                "s": 0.0
+            },
+            "low": {
+                "dh": 0.0,
+                "hex": "",
+                "l": 100.0,
+                "mode": "neutral",
+                "s": 0.0
+            },
+            "low_mid": {
+                "dh": 0.0,
+                "hex": "",
+                "l": 100.0,
+                "mode": "neutral",
+                "s": 0.0
+            }
+        },
+        "variant_label": "II"
+    },
+    {
+        "alt": {},
         "bg": "#240901",
         "builtin": true,
         "default_hue": 210.0,
@@ -966,6 +1354,23 @@
         "roll": null,
         "slots": {},
         "variant_label": ""
+    },
+    {
+        "alt": {},
+        "bg": "#929292",
+        "builtin": false,
+        "default_hue": 210.0,
+        "group": "DnB",
+        "high": "#ff7800",
+        "high_mid": "#ff7800",
+        "kind": "color",
+        "low": "#00ff94",
+        "low_mid": "#00ffff",
+        "name": "White DnB",
+        "role_map": "normal",
+        "roll": null,
+        "slots": {},
+        "variant_label": "III"
     },
     {
         "alt": {},
@@ -1080,323 +1485,5 @@
         "roll": null,
         "slots": {},
         "variant_label": "I"
-    },
-    {
-        "alt": {},
-        "bg": "#06101f",
-        "builtin": false,
-        "default_hue": 215.0,
-        "group": "",
-        "high": "#b8e0ff",
-        "high_mid": "#3898ff",
-        "kind": "parametric",
-        "low": "#0b3878",
-        "low_mid": "#1058b8",
-        "name": "Hue Shift",
-        "role_map": "normal",
-        "roll": null,
-        "slots": {
-            "bg": {
-                "dh": 0.0,
-                "hex": "",
-                "l": 14.0,
-                "mode": "hue",
-                "s": 100.0
-            },
-            "high": {
-                "dh": 12.0,
-                "hex": "",
-                "l": 84.0,
-                "mode": "hue",
-                "s": 100.0
-            },
-            "high_mid": {
-                "dh": 8.0,
-                "hex": "",
-                "l": 66.0,
-                "mode": "hue",
-                "s": 100.0
-            },
-            "low": {
-                "dh": 0.0,
-                "hex": "",
-                "l": 34.0,
-                "mode": "hue",
-                "s": 100.0
-            },
-            "low_mid": {
-                "dh": 0.0,
-                "hex": "",
-                "l": 48.0,
-                "mode": "hue",
-                "s": 100.0
-            }
-        },
-        "variant_label": ""
-    },
-    {
-        "alt": {},
-        "bg": "#ffffff",
-        "builtin": false,
-        "default_hue": 260.0,
-        "group": "Mono",
-        "high": "#0000ff",
-        "high_mid": "#0000ff",
-        "kind": "parametric",
-        "low": "#c9e4ff",
-        "low_mid": "#c9e4ff",
-        "name": "Mono End",
-        "role_map": "normal",
-        "roll": null,
-        "slots": {
-            "bg": {
-                "dh": 0.0,
-                "hex": "",
-                "l": 100.0,
-                "mode": "neutral",
-                "s": 0.0
-            },
-            "high": {
-                "dh": 0.0,
-                "hex": "",
-                "l": 52.0,
-                "mode": "hue",
-                "s": 95.0
-            },
-            "high_mid": {
-                "dh": 0.0,
-                "hex": "",
-                "l": 52.0,
-                "mode": "hue",
-                "s": 95.0
-            },
-            "low": {
-                "dh": -8.0,
-                "hex": "",
-                "l": 88.0,
-                "mode": "hue",
-                "s": 45.0
-            },
-            "low_mid": {
-                "dh": -8.0,
-                "hex": "",
-                "l": 88.0,
-                "mode": "hue",
-                "s": 45.0
-            }
-        },
-        "variant_label": "II"
-    },
-    {
-        "alt": {},
-        "bg": "#ffffff",
-        "builtin": false,
-        "default_hue": 260.0,
-        "group": "Mono",
-        "high": "#c9e4ff",
-        "high_mid": "#0000ff",
-        "kind": "parametric",
-        "low": "#c9e4ff",
-        "low_mid": "#0000ff",
-        "name": "Mono Middle",
-        "role_map": "normal",
-        "roll": null,
-        "slots": {
-            "bg": {
-                "dh": 0.0,
-                "hex": "",
-                "l": 100.0,
-                "mode": "neutral",
-                "s": 0.0
-            },
-            "high": {
-                "dh": -8.0,
-                "hex": "",
-                "l": 88.0,
-                "mode": "hue",
-                "s": 45.0
-            },
-            "high_mid": {
-                "dh": 0.0,
-                "hex": "",
-                "l": 52.0,
-                "mode": "hue",
-                "s": 95.0
-            },
-            "low": {
-                "dh": -8.0,
-                "hex": "",
-                "l": 88.0,
-                "mode": "hue",
-                "s": 45.0
-            },
-            "low_mid": {
-                "dh": 0.0,
-                "hex": "",
-                "l": 52.0,
-                "mode": "hue",
-                "s": 95.0
-            }
-        },
-        "variant_label": "I"
-    },
-    {
-        "alt": {},
-        "bg": "#ffffff",
-        "builtin": false,
-        "default_hue": 260.0,
-        "group": "Mono",
-        "high": "#0000ff",
-        "high_mid": "#c9e4ff",
-        "kind": "parametric",
-        "low": "#c9e4ff",
-        "low_mid": "#0000ff",
-        "name": "Mono Switch",
-        "role_map": "normal",
-        "roll": null,
-        "slots": {
-            "bg": {
-                "dh": 0.0,
-                "hex": "",
-                "l": 100.0,
-                "mode": "neutral",
-                "s": 0.0
-            },
-            "high": {
-                "dh": 0.0,
-                "hex": "",
-                "l": 52.0,
-                "mode": "hue",
-                "s": 95.0
-            },
-            "high_mid": {
-                "dh": -8.0,
-                "hex": "",
-                "l": 88.0,
-                "mode": "hue",
-                "s": 45.0
-            },
-            "low": {
-                "dh": -8.0,
-                "hex": "",
-                "l": 88.0,
-                "mode": "hue",
-                "s": 45.0
-            },
-            "low_mid": {
-                "dh": 0.0,
-                "hex": "",
-                "l": 52.0,
-                "mode": "hue",
-                "s": 95.0
-            }
-        },
-        "variant_label": "III"
-    },
-    {
-        "alt": {},
-        "bg": "#94a3b8",
-        "builtin": false,
-        "default_hue": 328.0,
-        "group": "Mania",
-        "high": "#8b00ff",
-        "high_mid": "#8b00ff",
-        "kind": "parametric",
-        "low": "#ff00ff",
-        "low_mid": "#ff00ff",
-        "name": "Pink Mania",
-        "role_map": "normal",
-        "roll": null,
-        "slots": {
-            "bg": {
-                "dh": 0.0,
-                "hex": "",
-                "l": 66.0,
-                "mode": "neutral",
-                "s": 0.0
-            },
-            "high": {
-                "dh": -35.0,
-                "hex": "",
-                "l": 52.0,
-                "mode": "hue",
-                "s": 96.0
-            },
-            "high_mid": {
-                "dh": -35.0,
-                "hex": "",
-                "l": 52.0,
-                "mode": "hue",
-                "s": 96.0
-            },
-            "low": {
-                "dh": 0.0,
-                "hex": "",
-                "l": 58.0,
-                "mode": "hue",
-                "s": 96.0
-            },
-            "low_mid": {
-                "dh": 0.0,
-                "hex": "",
-                "l": 58.0,
-                "mode": "hue",
-                "s": 96.0
-            }
-        },
-        "variant_label": "I"
-    },
-    {
-        "alt": {},
-        "bg": "#3b0764",
-        "builtin": false,
-        "default_hue": 295.0,
-        "group": "Mania",
-        "high": "#ffffff",
-        "high_mid": "#ffffff",
-        "kind": "parametric",
-        "low": "#ffffff",
-        "low_mid": "#ffffff",
-        "name": "Violet Mania",
-        "role_map": "normal",
-        "roll": null,
-        "slots": {
-            "bg": {
-                "dh": 0.0,
-                "hex": "",
-                "l": 26.0,
-                "mode": "hue",
-                "s": 85.0
-            },
-            "high": {
-                "dh": 0.0,
-                "hex": "",
-                "l": 100.0,
-                "mode": "neutral",
-                "s": 0.0
-            },
-            "high_mid": {
-                "dh": 0.0,
-                "hex": "",
-                "l": 100.0,
-                "mode": "neutral",
-                "s": 0.0
-            },
-            "low": {
-                "dh": 0.0,
-                "hex": "",
-                "l": 100.0,
-                "mode": "neutral",
-                "s": 0.0
-            },
-            "low_mid": {
-                "dh": 0.0,
-                "hex": "",
-                "l": 100.0,
-                "mode": "neutral",
-                "s": 0.0
-            }
-        },
-        "variant_label": "II"
     }
 ]

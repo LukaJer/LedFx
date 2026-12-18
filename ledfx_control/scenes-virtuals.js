@@ -310,7 +310,9 @@ function renderScenes(){
   let chosenActive = null;
   if(deckLast && activeIds.includes(deckLast)){
     chosenActive = deckLast;
-  }else if(!activeDeckId && backendActiveSceneId && activeIds.includes(backendActiveSceneId)){
+  }else if(lastScene && activeIds.includes(lastScene)){
+    chosenActive = lastScene;
+  }else if(backendActiveSceneId && activeIds.includes(backendActiveSceneId)){
     chosenActive = backendActiveSceneId;
   }else if(activeIds.length){
     chosenActive = activeIds.sort((a,b)=>{
@@ -511,8 +513,17 @@ async function activateScene(id, deckId, opts){
       if(typeof deckOutSnapshot !== 'undefined') delete deckOutSnapshot[targetDeck];
       if(typeof getDeckCycle === 'function') getDeckCycle(targetDeck).pal = keptPal || null;
       if(!keepOn && typeof resetPaletteHueState === 'function') resetPaletteHueState(targetDeck);
-    }else if(!keepOn && typeof resetPaletteHueState === 'function'){
-      resetPaletteHueState('');
+    }else{
+      if(!keepOn && typeof resetPaletteHueState === 'function') resetPaletteHueState('');
+      const sObj = scenesCache[id];
+      for(const [lid, lp] of Object.entries(layoutsCache || {})){
+        if(!lp || lp.enabled === false) continue;
+        if(typeof sceneMatchesLayoutFor === 'function' && sceneMatchesLayoutFor(sObj, lid)){
+          lastDeckScene[lid] = id;
+          if(typeof deckOutMode !== 'undefined') deckOutMode[lid] = '';
+          if(typeof deckOutSnapshot !== 'undefined') delete deckOutSnapshot[lid];
+        }
+      }
     }
     const actParsed = parseSceneVariantName(scenesCache[id]?.name || id);
     lastGroupVariant[`${targetDeck || '__main__'}::${actParsed.key}`] = id;

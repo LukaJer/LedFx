@@ -2095,7 +2095,7 @@ function renderHitStripHtml(zoneId, opts){
         i++;
       }
       const btnsHtml = groupItems.map(item => renderHitPadHtml(item.h, item.i, { ...o, zoneId, burstColor })).join('');
-      const pickerHtml = `<input type="color" class="hit-burst-color" data-hit-burst-color value="${escHtml(burstColor)}" title="Shared color for Bloom &amp; Punch (overrides Active Palette)">`;
+      const pickerHtml = `<button type="button" class="hit-burst-color" data-hit-burst-color data-color="${escHtml(burstColor)}" style="background:${escHtml(burstColor)}" title="Shared color for Bloom &amp; Punch (click to pick)"></button>`;
       out.push(`<span class="hit-burst-group" data-burst-group>${btnsHtml}${pickerHtml}</span>`);
       continue;
     }
@@ -2112,16 +2112,19 @@ function bindHitStripBurstPicker(container, zoneOverride){
     const stopOnly = e => { e.stopPropagation(); };
     el.addEventListener('pointerdown', stopOnly);
     el.addEventListener('pointerup', stopOnly);
-    el.addEventListener('click', stopOnly);
-    el.addEventListener('input', e => {
+    el.addEventListener('click', e => {
       e.stopPropagation();
-      const val = e.target.value;
       const scope = (zoneOverride === '__master__' || !zoneOverride) ? '__default__' : zoneOverride;
-      setFxPadSetting(scope, 'punchSlot', 'custom');
-      setFxPadSetting(scope, 'punchColor', val);
-      const grp = el.closest('[data-burst-group]');
-      grp?.querySelectorAll('.hit-burst').forEach(b => b.style.setProperty('--hit-tint', val));
-      if(typeof renderLiveHitSettingsUI === 'function') renderLiveHitSettingsUI();
+      const cur = el.dataset.color || resolveBurstColor(zoneOverride || '__default__');
+      openPureColorPopover(el, cur, val => {
+        el.dataset.color = val;
+        el.style.background = val;
+        setFxPadSetting(scope, 'punchSlot', 'custom');
+        setFxPadSetting(scope, 'punchColor', val);
+        const grp = el.closest('[data-burst-group]');
+        grp?.querySelectorAll('.hit-burst').forEach(b => b.style.setProperty('--hit-tint', val));
+        if(typeof renderLiveHitSettingsUI === 'function') renderLiveHitSettingsUI();
+      });
     });
   });
 }
@@ -2320,7 +2323,7 @@ function syncHitSliders(spd01, bri01, btn, zoneOverride){
   }
 }
 
-async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress){
+async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, burstColorOverride){
   const effTarget = S.target || 'All';
   const holdKey = zoneHoldKey(effZone, effTarget);
   const useGlobalAll = !effZone && effTarget === 'All';
@@ -2332,14 +2335,14 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress){
     const m = INT[S.int] || 1;
     const isBloom = h.id === 'bloom';
     const col = isBloom
-      ? resolveBurstColor(effZone)
+      ? (burstColorOverride || resolveBurstColor(effZone))
       : resolveHitModeColor(fxs.flashColor, fxs.flashCustomColor, effZone);
     const bri = Math.max(0.1, Math.min(1.0, (Number(isBloom ? fxs.bloomBri : fxs.flashBri) || 100) / 100));
     const fade = Math.round((Number(isBloom ? fxs.bloomFadeMs : fxs.flashFadeMs) || h.fade) * m);
     await tool({ tool:'oneshot', color:col, ramp:h.ramp, hold:Math.round(h.hold*m), fade, brightness:bri }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids);
   }
   else if(h.kind === 'punch'){
-    const c = resolveBurstColor(effZone);
+    const c = burstColorOverride || resolveBurstColor(effZone);
     const bri = Math.max(0.1, Math.min(1.0, (Number(fxs.punchBri) || 100) / 100));
     const m = INT[S.int] || 1;
     const fade = Math.round((Number(fxs.punchFadeMs) || 250) * m);
@@ -2605,10 +2608,11 @@ async function hitDown(h, btn, zoneOverride){
         return;
       }
       masterActiveZones[key] = zones;
+      const masterBurstCol = (h.id === 'bloom' || h.id === 'punch') ? resolveBurstColor('__master__') : null;
       await Promise.all(zones.map((zid, idx) => {
         const subKey = `${key}::${zid || 'all'}`;
         hitPressTokens[subKey] = tok;
-        return hitDownSingleZone(h, subKey, tok, btn, zid, idx === 0);
+        return hitDownSingleZone(h, subKey, tok, btn, zid, idx === 0, masterBurstCol);
       }));
       return;
     }

@@ -2,6 +2,10 @@
     "autoBreak": false,
     "autoDrop": false,
     "hitSettings": {
+        "__default__": {
+            "punchColor": "#dec805",
+            "punchSlot": "custom"
+        },
         "back": {
             "buildBars": 4,
             "punchAuto": true,
@@ -52,7 +56,7 @@
         "libelle": {
             "breakScene": "",
             "dropScene": "",
-            "hitScene": ""
+            "hitScene": "peak-industrial"
         },
         "pair-i": {
             "breakScene": "",
