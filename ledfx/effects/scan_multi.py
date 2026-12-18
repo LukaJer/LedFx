@@ -545,14 +545,21 @@ class ScanMultiAudioEffect(AudioReactiveEffect, GradientEffect):
                 )
             else:
                 self._trail_buffer += color * eff_alpha[:, None]
+                np.clip(self._trail_buffer, 0.0, 255.0, out=self._trail_buffer)
                 self._trail_alpha = np.clip(self._trail_alpha + eff_alpha, 0.0, 1.0)
 
         bg = self.background_color * self.config.background_brightness
         if blend_mode == "alpha":
             a = np.clip(self._trail_alpha, 0.0, 1.0)[:, None]
-            self.pixels[0 : self.pixel_count] = bg * (1.0 - a) + self._trail_buffer
+            self.pixels[0 : self.pixel_count] = np.clip(
+                bg * (1.0 - a) + self._trail_buffer, 0.0, 255.0
+            )
         elif blend_mode == "max":
-            self.pixels[0 : self.pixel_count] = np.maximum(bg, self._trail_buffer)
+            self.pixels[0 : self.pixel_count] = np.clip(
+                np.maximum(bg, self._trail_buffer), 0.0, 255.0
+            )
         else:
             carve = np.clip(self._trail_carve, 0.0, 1.0)[:, None]
-            self.pixels[0 : self.pixel_count] = bg * (1.0 - carve) + self._trail_buffer
+            self.pixels[0 : self.pixel_count] = np.clip(
+                bg * (1.0 - carve) + self._trail_buffer, 0.0, 255.0
+            )

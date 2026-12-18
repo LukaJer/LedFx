@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from json import JSONDecodeError
 from typing import TYPE_CHECKING
 
@@ -15,6 +16,16 @@ if TYPE_CHECKING:
     from ledfx.core import LedFxCore
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _contains_non_finite(val: object) -> bool:
+    if isinstance(val, float):
+        return not math.isfinite(val)
+    if isinstance(val, dict):
+        return any(_contains_non_finite(v) for v in val.values())
+    if isinstance(val, list):
+        return any(_contains_non_finite(v) for v in val)
+    return False
 
 
 class LiveSettingsEndpoint(RestEndpoint):
@@ -67,6 +78,10 @@ class LiveSettingsEndpoint(RestEndpoint):
                     }
                 merged["sceneTriggers"] = clean_triggers
             elif k == "hitSettings" and isinstance(v, dict):
+                if _contains_non_finite(v):
+                    return await self.invalid_request(
+                        "hitSettings must not contain NaN or Infinity"
+                    )
                 clean_hits: dict[str, dict[str, object]] = {}
                 for zone_id, entry in v.items():
                     if isinstance(zone_id, str) and isinstance(entry, dict):
@@ -77,11 +92,16 @@ class LiveSettingsEndpoint(RestEndpoint):
                         }
                 merged["hitSettings"] = clean_hits
             elif k == "hitSync" and isinstance(v, dict):
-                merged["hitSync"] = {
-                    str(zone_id): bool(val)
-                    for zone_id, val in v.items()
-                    if isinstance(zone_id, str)
-                }
+                clean_sync: dict[str, bool] = {}
+                for zone_id, val in v.items():
+                    if not isinstance(zone_id, str):
+                        continue
+                    if not isinstance(val, bool):
+                        return await self.invalid_request(
+                            f"hitSync[{zone_id!r}] must be a boolean"
+                        )
+                    clean_sync[zone_id] = val
+                merged["hitSync"] = clean_sync
             elif k in LiveSettingsConfig.model_fields:
                 merged[k] = v
 

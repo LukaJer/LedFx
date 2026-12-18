@@ -2767,7 +2767,7 @@
             "wledbb06",
             "wledbb07"
         ],
-        "enabled": true,
+        "enabled": false,
         "grid_cells": {
             "0,0": {
                 "deviceId": "wledbb07",

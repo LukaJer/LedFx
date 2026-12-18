@@ -24,6 +24,12 @@ function parseSceneVariantName(name){
   return { base: trimmed, key: trimmed.toLowerCase(), roman: 'I', rank: 1 };
 }
 
+function sceneIdsForLayout(layoutId){
+  const all = Object.keys(scenesCache || {});
+  if(!layoutId || typeof sceneMatchesLayoutFor !== 'function') return all;
+  return all.filter(sid => scenesCache[sid] && sceneMatchesLayoutFor(scenesCache[sid], layoutId));
+}
+
 function suggestNextSceneVariantName(currentName, layoutId){
   const trimmed = String(currentName || '').trim();
   if(!trimmed) return '';

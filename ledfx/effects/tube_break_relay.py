@@ -233,7 +233,6 @@ class TubeBreakRelayEffect(AudioReactiveEffect):
         self._high_avg = prev_high * 0.86 + high * 0.14
 
         sens = max(0.2, float(self.config.sensitivity))
-        onset = bool(data.onset())  # type: ignore[attr-defined]
         beat_fn = getattr(data, "volume_beat_now", None)
         vol_beat = bool(beat_fn()) if callable(beat_fn) else False
         if vol_beat:
@@ -246,7 +245,7 @@ class TubeBreakRelayEffect(AudioReactiveEffect):
         is_drop = cur_state == "drop" and prev_state != "drop"
 
         if cur_state != "breakdown" and (
-            ((onset or vol_beat) and low * sens >= 0.14)
+            (vol_beat and low * sens >= 0.14)
             or (low > max(0.18 / sens, prev_low * (1.36 / (sens**0.3))))
         ):
             self._kick_hit = True
@@ -271,7 +270,8 @@ class TubeBreakRelayEffect(AudioReactiveEffect):
         if n <= 1:
             return [0]
         if n == 6:
-            return [0, 2, 3, 5] if self.config.mirror else [step % 6]
+            outer = (0, 2, 3, 5)
+            return list(outer) if self.config.mirror else [outer[step % len(outer)]]
         return [0, n - 1]
 
     def _center_tubes(self, n: int) -> list[int]:

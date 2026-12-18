@@ -690,6 +690,9 @@ async function loadLiveSettings(){
         };
         await api('/live_settings', { method: 'PUT', body: JSON.stringify(migPatch) });
         localStorage.setItem(migKey, '1');
+        if(typeof window.applyLiveHitSettings === 'function'){
+          window.applyLiveHitSettings(srv);
+        }
         return;
       }
       localStorage.setItem(migKey, '1');
@@ -854,14 +857,17 @@ function collectMomentarySceneJobs(z, field){
 let breakInFlight = null;
 let dropInFlight = null;
 let breakDropRestoreInFlight = null;
-let hitSceneInFlight = null;
 let breakFullRestore = null;
 let dropFullRestore = null;
-let hitSceneRestore = null;
-let hitSceneActive = false;
+const hitSceneStates = {}; // scopeKey -> { active, restore, inFlight }
 let autoBreakEngaged = false;
 let lastBreakdownActive = false;
 let lastBreakdownHandledAt = 0;
+
+function hitSceneScopeKey(zoneId){
+  if(Array.isArray(zoneId)) return '__master__';
+  return String(zoneId || '__default__');
+}
 
 async function startHitSceneHold(zoneId){
   if(typeof guardLock === 'function' && guardLock()) return false;
@@ -870,31 +876,37 @@ async function startHitSceneHold(zoneId){
     if(typeof toast === 'function') toast('No Hit Scene assigned — configure in Live Settings', true);
     return false;
   }
-  if(hitSceneActive) return true;
-  hitSceneActive = true;
-  hitSceneRestore = snapshotFullVirtualEffects(Array.isArray(zoneId) ? '' : zoneId, hitJobs.map(j => j.zoneId));
+  const sk = hitSceneScopeKey(zoneId);
+  const st = hitSceneStates[sk] || (hitSceneStates[sk] = { active: false, restore: null, inFlight: null });
+  if(st.active) return true;
+  st.active = true;
+  st.restore = snapshotFullVirtualEffects(Array.isArray(zoneId) ? '' : zoneId, hitJobs.map(j => j.zoneId));
   const p = Promise.all(hitJobs.map(j => activateMomentaryScene(j.sceneId, j.zoneId)));
-  hitSceneInFlight = p;
+  st.inFlight = p;
   try{
     await p;
     return true;
   }catch(e){
-    hitSceneActive = false;
-    hitSceneRestore = null;
+    st.active = false;
+    st.restore = null;
     if(typeof toast === 'function') toast('Hit Scene failed: ' + e.message, true);
     return false;
   }finally{
-    if(hitSceneInFlight === p) hitSceneInFlight = null;
+    if(st.inFlight === p) st.inFlight = null;
   }
 }
 
-async function endHitSceneHold(){
-  if(!hitSceneActive) return;
-  hitSceneActive = false;
-  const snap = hitSceneRestore;
-  hitSceneRestore = null;
-  if(hitSceneInFlight) await hitSceneInFlight.catch(() => {});
-  await restoreFullVirtualEffects(snap);
+async function endHitSceneHold(zoneId){
+  const keys = (zoneId === undefined) ? Object.keys(hitSceneStates) : [hitSceneScopeKey(zoneId)];
+  for(const sk of keys){
+    const st = hitSceneStates[sk];
+    if(!st || !st.active) continue;
+    st.active = false;
+    const snap = st.restore;
+    st.restore = null;
+    if(st.inFlight) await st.inFlight.catch(() => {});
+    await restoreFullVirtualEffects(snap);
+  }
 }
 
 async function startBreak(){
@@ -1072,11 +1084,20 @@ if(dropBtnEl){
   window.addEventListener('blur', releaseDrop);
 }
 
-$('#dropQueueFireBtn')?.addEventListener('click', () => {
-  if(!queuedDropScene) return;
+async function fireQueuedScene(){
+  if(!queuedDropScene) return false;
   const q = queuedDropScene;
   clearDropQueue();
-  if(typeof activateScene === 'function') activateScene(q.id, q.deckId, { forceNow: true });
+  if(typeof activateScene === 'function'){
+    await activateScene(q.id, q.deckId, { forceNow: true });
+    return true;
+  }
+  return false;
+}
+window.fireQueuedScene = fireQueuedScene;
+
+$('#dropQueueFireBtn')?.addEventListener('click', () => {
+  fireQueuedScene().catch(() => {});
 });
 
 $('#dropQueueClearBtn')?.addEventListener('click', () => {

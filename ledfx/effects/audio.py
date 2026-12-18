@@ -2044,16 +2044,17 @@ class AudioAnalysisSource(AudioInputSource):
             bass = mel_mean * mel_gain
             if not math.isfinite(bass):
                 bass = 0.0
-            self._bass_energy_raw = bass
 
             # Compute AGC-invariant Bass Share (0.0..1.0) on full-spectrum
             # melbank: mel_gain cancels out in bass / (bass + mids_highs).
-            # Require a minimal raw low-end floor so mel_gain-boosted room/hum
-            # noise when no music is playing cannot report high Bass Share.
-            bass_env_fast = float(getattr(self, "_bass_env_fast", 0.0))
-            has_raw_bass = bass_env_fast >= 0.004 or bass >= 0.003
-            raw_share = 0.0
-            if has_raw_bass and mels and len(self.freq_mel_indexes) >= 4:
+            # Require a minimal raw low-end floor (from IIR kick, beat-slice
+            # melbank 0, or un-normalized full-band bass) so mel_gain-boosted
+            # room/hum noise when no music is playing cannot report high Share.
+            b_mean = 0.0
+            r_mean = 0.0
+            full_bass_raw = 0.0
+            has_full_mb = bool(mels) and len(self.freq_mel_indexes) >= 4
+            if has_full_mb:
                 full_mb = mels[-1]
                 bass_end = self.freq_mel_indexes[0]
                 high_end = self.freq_mel_indexes[3]
@@ -2065,6 +2066,24 @@ class AudioAnalysisSource(AudioInputSource):
                     b_mean = 0.0
                 if not math.isfinite(r_mean):
                     r_mean = 0.0
+                full_mel_gain = 1.0
+                if procs:
+                    fmg = getattr(
+                        getattr(procs[-1], "mel_gain", None), "value", None
+                    )
+                    if fmg is not None and math.isfinite(float(fmg)):
+                        full_mel_gain = max(1e-6, float(fmg))
+                full_bass_raw = b_mean * full_mel_gain
+                if not math.isfinite(full_bass_raw):
+                    full_bass_raw = 0.0
+
+            self._bass_energy_raw = max(bass, full_bass_raw)
+            bass_env_fast = float(getattr(self, "_bass_env_fast", 0.0))
+            has_raw_bass = (
+                bass_env_fast >= 0.004 or self._bass_energy_raw >= 0.003
+            )
+            raw_share = 0.0
+            if has_raw_bass and has_full_mb:
                 denom = b_mean + r_mean
                 if denom > 1e-6:
                     raw_share = max(0.0, min(1.0, b_mean / denom))
@@ -2106,14 +2125,17 @@ class AudioAnalysisSource(AudioInputSource):
             provisional_ratio = min(
                 4.0, max(0.0, self._energy_short / max(1e-4, self._energy_long))
             )
-            # Pause long-term bass decay during breakdowns & low-energy dips
+            # Pause long-term bass decay during breakdowns & severe dips (< 0.35)
             # so _energy_long remembers the real drop level instead of drifting
-            # down and falsely reopening the gate mid-breakdown.
-            if (
-                self._energy_state != "breakdown"
-                and (self._energy_long < 0.005 or provisional_ratio >= 0.55)
-            ):
-                self._energy_long += alpha_long * (bass - self._energy_long)
+            # down mid-breakdown. In the intermediate zone (0.35..0.55), adapt
+            # slowly so mixing into a steady quieter track cannot lock the gate.
+            if self._energy_state != "breakdown":
+                if self._energy_long < 0.005 or provisional_ratio >= 0.55:
+                    self._energy_long += alpha_long * (bass - self._energy_long)
+                elif provisional_ratio >= 0.35:
+                    self._energy_long += (alpha_long * 0.25) * (
+                        bass - self._energy_long
+                    )
 
             ratio = min(
                 4.0, max(0.0, self._energy_short / max(1e-4, self._energy_long))

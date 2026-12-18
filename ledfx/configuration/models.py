@@ -610,9 +610,9 @@ class ParametricSlot(LedFxModel):
     """Relative color rule for one slot of a parametric palette."""
 
     mode: Literal["hue", "neutral", "fixed"] = "hue"
-    dh: float = Field(default=0.0, ge=-180.0, le=180.0)
-    s: float = Field(default=100.0, ge=0.0, le=100.0)
-    l: float = Field(default=50.0, ge=0.0, le=100.0)
+    dh: float = Field(default=0.0, ge=-180.0, le=180.0, allow_inf_nan=False)
+    s: float = Field(default=100.0, ge=0.0, le=100.0, allow_inf_nan=False)
+    l: float = Field(default=50.0, ge=0.0, le=100.0, allow_inf_nan=False)
     hex: str = ""
 
 
@@ -630,9 +630,11 @@ class ColorPalette(LedFxModel):
     group: str = ""
     variant_label: str = ""
     role_map: str = "normal"
-    roll: float | None = None
+    roll: float | None = Field(default=None, allow_inf_nan=False)
     builtin: bool = False
-    default_hue: float = Field(default=210.0, ge=0.0, le=360.0)
+    default_hue: float = Field(
+        default=210.0, ge=0.0, le=360.0, allow_inf_nan=False
+    )
     slots: dict[str, ParametricSlot] = Field(default_factory=dict)
 
 

@@ -11,6 +11,8 @@
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
 
 ## DJ Controller & Live Performance
+- [ ] **Remove border around Bloom & Punch color picker** *(Low)* — remove the outer border/ring around the square Bloom/Punch color picker button in `.hit-burst-group` so the color swatch sits cleanly
+- [ ] **Hide duplicate Hit controls when only one layout is active** *(Low)* — when only a single layout is enabled, hide one of the two redundant Hit control bars (Master Hits vs. Layout Hits) to avoid duplicate controls on screen
 - [ ] **Live Mode toggle (hide setup/design tabs during a gig) (tbd)** *(Low)* — one-click Live Mode toggle that hides setup tabs (`Scene Designer`, `Palette Lab`, `Layouts`, `Tubes`, `DMX`, `Settings`) and keeps only `Main`, active layout decks, `Live Settings`, and `EQ & Spectrum`
 - [ ] **Improve Vibe Macros & how they layer on Variants (tbd)** *(Low–Medium)* — polish Vibe Macros and define how they layer modifications on top of Variants
 - [ ] **Add Gradient Editor to Palette Lab tab** *(Medium)* — bring the interactive multi-stop gradient editor into `#pane-lab` to edit/save custom gradients

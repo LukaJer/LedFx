@@ -49,7 +49,7 @@ async function api(path, opts){
   return data;
 }
 
-$('#connectBtn').addEventListener('click', connect);
+$('#connectBtn').addEventListener('click', () => connect());
 $('#host').addEventListener('keydown', e => { if(e.key === 'Enter') connect(); });
 function showUiModal({ title = 'Confirm', message = '', promptMode = false, defaultValue = '', okText = 'OK', danger = false } = {}){
   return new Promise(resolve => {
@@ -104,8 +104,9 @@ window.uiConfirm = uiConfirm;
 window.uiPrompt = uiPrompt;
 
 async function refreshAfterConfigReload(){
-  await Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null, typeof loadPalettes === 'function' ? loadPalettes() : null, typeof loadLiveSettings === 'function' ? loadLiveSettings() : null, loadConfigFiles(), loadConfigBackups()]);
+  await Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadDevices(), typeof loadAudioConfig === 'function' ? loadAudioConfig() : null, typeof loadGenrePacks === 'function' ? loadGenrePacks() : null, typeof loadPalettes === 'function' ? loadPalettes() : null, typeof loadLiveSettings === 'function' ? loadLiveSettings() : null, loadConfigFiles(), loadConfigBackups()]);
   if(typeof loadDmxState === 'function') await loadDmxState();
+  if(typeof renderDmxVirtuals === 'function') renderDmxVirtuals();
   if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
   renderDeckTabs();
   renderScenes();
@@ -696,11 +697,12 @@ window._raveStats = { drops: 0, smoke: 0, strobes: 0, startedAt: Date.now() };
 
 let connectRetryT = null;
 async function connect(silent){
+  const isSilent = silent === true;
   clearTimeout(connectRetryT);
   connectRetryT = null;
   HOST = $('#host').value.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
   $('#host').value = HOST;
-  if(!HOST){ if(!silent) toast('Enter a host:port', true); return; }
+  if(!HOST){ if(!isSilent) toast('Enter a host:port', true); return; }
   localStorage.setItem('ledfx_host', HOST);
   try{
     const info = await api('/info');
@@ -720,7 +722,7 @@ async function connect(silent){
     if(typeof refreshSceneDesignerIfVisible === 'function') refreshSceneDesignerIfVisible();
   }catch(e){
     setConnected(false);
-    if(!silent) toast('Could not reach LedFx (retrying…): ' + e.message, true);
+    if(!isSilent) toast('Could not reach LedFx (retrying…): ' + e.message, true);
     if(HOST){
       connectRetryT = setTimeout(() => connect(true), 1200);
     }

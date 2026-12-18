@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 from json import JSONDecodeError
 from typing import TYPE_CHECKING
@@ -25,7 +26,9 @@ _VALID_SLOT_MODES = frozenset({"hue", "neutral", "fixed"})
 
 def _clamp_float(val: object, lo: float, hi: float, fallback: float) -> float:
     if isinstance(val, (int, float)) and not isinstance(val, bool):
-        return max(lo, min(hi, float(val)))
+        f = float(val)
+        if math.isfinite(f):
+            return max(lo, min(hi, f))
     return fallback
 
 
@@ -107,7 +110,9 @@ def _normalize_palette(raw: dict[str, object]) -> ColorPalette:
     roll_raw = raw.get("roll")
     roll_val: float | None = None
     if isinstance(roll_raw, (int, float)) and not isinstance(roll_raw, bool):
-        roll_val = float(roll_raw)
+        f = float(roll_raw)
+        if math.isfinite(f):
+            roll_val = f
 
     raw_kind = str(raw.get("kind", "color") or "color").strip().lower()
     kind = "parametric" if raw_kind == "parametric" else "color"

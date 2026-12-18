@@ -7,7 +7,7 @@ from json import JSONDecodeError
 from pathlib import Path
 
 from aiohttp import web
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from ledfx.api import RestEndpoint
 from ledfx.api.utils import PERMITTED_KEYS
@@ -21,6 +21,7 @@ from ledfx.configuration.migrations.v2 import strip_envelope
 from ledfx.configuration.models import (
     RESTART_FIELDS,
     AudioConfig,
+    DmxConfig,
     LedFxConfig,
     MelbanksConfig,
     SilenceSceneConfig,
@@ -35,6 +36,7 @@ from ledfx.configuration.store import (
     DOMAIN_FILES,
 )
 from ledfx.consts import LEGACY_CONFIGURATION_VERSION
+from ledfx.dmx_universe import get_dmx_universe
 from ledfx.effects.audio import AudioInputSource
 from ledfx.events import BaseConfigUpdateEvent
 from ledfx.presets import ledfx_presets
@@ -243,29 +245,43 @@ class ConfigEndpoint(RestEndpoint):
             )
         return entries
 
+    def _reconfigure_dmx_runtime(self) -> None:
+        dmx = self._ledfx.config_store.data.dmx
+        try:
+            get_dmx_universe().configure(
+                transport=dmx.transport,
+                com_port=dmx.com_port,
+                refresh_rate=dmx.refresh_rate,
+            )
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Could not reconfigure DMX universe: %s", err)
+
     def _sync_virtual_segments(self, reloaded_virtuals: list[VirtualEntry]) -> None:
         reloaded_virts = {v.id: v for v in reloaded_virtuals}
         for v_entry in self._ledfx.config_store.data.virtuals:
             rv = reloaded_virts.get(v_entry.id)
-            if rv is not None and rv.segments != v_entry.segments:
+            if rv is None:
+                continue
+            if rv.segments != v_entry.segments:
                 v_entry.segments = rv.segments
-                live_v = self._ledfx.virtuals.get(v_entry.id)
-                if live_v is not None:
-                    try:
-                        live_v.update_segments(rv.segments)
-                    except ValueError:
-                        _LOGGER.warning(
-                            "Skipped invalid reloaded segments for virtual %s",
-                            v_entry.id,
-                        )
+            live_v = self._ledfx.virtuals.get(v_entry.id)
+            if live_v is not None and rv.segments != live_v.segments:
+                try:
+                    live_v.update_segments(rv.segments)
+                except ValueError:
+                    _LOGGER.warning(
+                        "Skipped invalid reloaded segments for virtual %s",
+                        v_entry.id,
+                    )
 
     def _hot_reload_from_disk(self, filename: str | None = None) -> tuple[str | None, str]:
         store = self._ledfx.config_store
-        reloaded = type(store).load(store.config_dir)
+        reloaded = type(store).load(store.config_dir, save_on_repair=False)
         if reloaded.unreadable or reloaded.error is not None:
             return (reloaded.error or "Failed to reload config from disk.", "")
 
         if filename is None or filename == "all":
+            store.cancel_pending_saves(clear_cache=True)
             store.data.scenes = reloaded.data.scenes
             store.data.layout_profiles = reloaded.data.layout_profiles
             store.data.active_layout_id = reloaded.data.active_layout_id
@@ -275,12 +291,13 @@ class ConfigEndpoint(RestEndpoint):
             store.data.palettes = reloaded.data.palettes
             store.data.live_settings = reloaded.data.live_settings
             self._sync_virtual_segments(reloaded.data.virtuals)
-            store._last_written_files.clear()
+            self._reconfigure_dmx_runtime()
             return (
                 None,
                 f"Reloaded {len(store.data.scenes)} scenes, {len(store.data.layout_profiles)} layouts, {len(store.data.palettes)} palettes, and virtual segments from disk.",
             )
 
+        store.cancel_pending_saves(clear_cache=False)
         if filename == DOMAIN_FILES["scenes"]:
             store.data.scenes = reloaded.data.scenes
             msg = f"Reloaded {len(store.data.scenes)} scenes from {filename}."
@@ -312,11 +329,13 @@ class ConfigEndpoint(RestEndpoint):
             store.data.dmx.transport = reloaded.data.dmx.transport
             store.data.dmx.com_port = reloaded.data.dmx.com_port
             store.data.dmx.refresh_rate = reloaded.data.dmx.refresh_rate
+            self._reconfigure_dmx_runtime()
             msg = f"Reloaded local settings from {filename}."
         else:
             return (f"Unknown config file: {filename}", "")
 
-        store._last_written_files.pop(filename, None)
+        with store._write_lock:
+            store._last_written_files.pop(filename, None)
         return (None, msg)
 
     async def post(self, request: web.Request) -> web.Response:
@@ -408,28 +427,38 @@ class ConfigEndpoint(RestEndpoint):
                 if not await store.replace(imported_cfg):
                     return await self.internal_error(WRITE_FAILED)
                 self._sync_virtual_segments(imported_cfg.virtuals)
+                self._reconfigure_dmx_runtime()
                 return await self.bare_request_success(
                     {
                         "status": "success",
-                        "message": f"Loaded full config ({len(imported_cfg.scenes)} scenes, {len(imported_cfg.palettes)} palettes, {len(imported_cfg.layout_profiles)} layouts).",
+                        "message": f"Loaded full config ({len(imported_cfg.scenes)} scenes, {len(imported_cfg.palettes)} palettes, {len(imported_cfg.layout_profiles)} layouts). Restart LedFx if devices, virtuals, or audio settings changed.",
                         "files": self._list_config_files(),
                     }
                 )
 
             field_by_file = {v: k for k, v in DOMAIN_FILES.items()}
             if fname in field_by_file:
+                if store.read_only:
+                    return await self.invalid_request(
+                        "LedFx is in safe mode; import a full config or reset before importing individual files."
+                    )
                 field_name = field_by_file[fname]
-                candidate = store.data.model_dump(mode="json")
-                candidate[field_name] = payload_data
-                validated = lenient_validate(
-                    LedFxConfig, candidate, f"import.{field_name}", store.quarantine
-                )
-                if validated is None:
-                    return await self.invalid_request(f"Invalid data for {fname}.")
-                setattr(store.data, field_name, getattr(validated, field_name))
+                field_info = LedFxConfig.model_fields[field_name]
+                try:
+                    validated_val = TypeAdapter(
+                        field_info.annotation
+                    ).validate_python(payload_data)
+                except ValidationError as exc:
+                    return await self.invalid_request(
+                        f"Invalid data for {fname}: {exc.errors()[0]['msg']}"
+                    )
+                prev_val = getattr(store.data, field_name)
+                setattr(store.data, field_name, validated_val)
+                if not store.save_now():
+                    setattr(store.data, field_name, prev_val)
+                    return await self.internal_error(WRITE_FAILED)
                 if field_name == "virtuals":
-                    self._sync_virtual_segments(validated.virtuals)
-                store.save_now()
+                    self._sync_virtual_segments(validated_val)
                 extra_note = (
                     " Restart LedFx if devices/virtuals were added or removed."
                     if field_name in ("devices", "virtuals")
@@ -443,22 +472,30 @@ class ConfigEndpoint(RestEndpoint):
                     }
                 )
             if fname == DMX_FILE_NAME:
+                if store.read_only:
+                    return await self.invalid_request(
+                        "LedFx is in safe mode; import a full config or reset before importing individual files."
+                    )
                 if not isinstance(payload_data, dict):
                     return await self.invalid_request("dmx.json must be a JSON object.")
-                candidate = store.data.model_dump(mode="json")
-                dmx_merged = dict(candidate.get("dmx", {}))
+                dmx_merged = store.data.dmx.model_dump(mode="json")
                 for key in DMX_PORTABLE_KEYS:
                     if key in payload_data:
                         dmx_merged[key] = payload_data[key]
-                candidate["dmx"] = dmx_merged
-                validated = lenient_validate(
-                    LedFxConfig, candidate, "import.dmx", store.quarantine
-                )
-                if validated is None:
-                    return await self.invalid_request("Invalid data for dmx.json.")
-                store.data.dmx.templates = validated.dmx.templates
-                store.data.dmx.fixtures = validated.dmx.fixtures
-                store.save_now()
+                try:
+                    validated_dmx = DmxConfig.model_validate(dmx_merged)
+                except ValidationError as exc:
+                    return await self.invalid_request(
+                        f"Invalid data for dmx.json: {exc.errors()[0]['msg']}"
+                    )
+                prev_templates = store.data.dmx.templates
+                prev_fixtures = store.data.dmx.fixtures
+                store.data.dmx.templates = validated_dmx.templates
+                store.data.dmx.fixtures = validated_dmx.fixtures
+                if not store.save_now():
+                    store.data.dmx.templates = prev_templates
+                    store.data.dmx.fixtures = prev_fixtures
+                    return await self.internal_error(WRITE_FAILED)
                 return await self.bare_request_success(
                     {
                         "status": "success",
