@@ -244,10 +244,7 @@ class TubeBreakRelayEffect(AudioReactiveEffect):
         self._energy_state = cur_state
         is_drop = cur_state == "drop" and prev_state != "drop"
 
-        if cur_state != "breakdown" and (
-            (vol_beat and low * sens >= 0.14)
-            or (low > max(0.18 / sens, prev_low * (1.36 / (sens**0.3))))
-        ):
+        if cur_state != "breakdown" and vol_beat and low * sens >= 0.14:
             self._kick_hit = True
         if mid > max(0.17 / sens, prev_mid * (1.38 / (sens**0.3))):
             self._snare_hit = True
