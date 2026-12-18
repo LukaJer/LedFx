@@ -570,12 +570,12 @@ function syncGateVisuals(){
 
   const modeLabels = { hybrid: 'Groove', energy: 'Bass Share', beat_timer: 'Beat Timer' };
   const modeDescs = {
-    hybrid: `Stays open while Bass Share ≥ ${gateThrPct}% or kicks are landing; closes during breakdowns and snaps open on drops.`,
+    hybrid: `Stays open while Bass Share ≥ ${gateThrPct}% with rhythmic punch/kicks; closes on breakdowns or flat bass drones and snaps open on drops.`,
     energy: `Purely compares AGC-invariant Bass Share against Gate TRH (${gateThrPct}%) — steady basslines stay open.`,
     beat_timer: 'Closes strictly after Gate Delay seconds without a detected beat.'
   };
   const modeShort = {
-    hybrid: `Bass Share ≥ ${gateThrPct}% or kicks`,
+    hybrid: `Bass Share ≥ ${gateThrPct}% + punch`,
     energy: `Bass Share ≥ ${gateThrPct}%`,
     beat_timer: 'Requires beats within delay'
   };

@@ -353,7 +353,8 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             self._gate_active
             and not is_drop
             and src1 in ("beat", "bass", "any_onset")
-            and self._gate_flash_scale < 0.25
+            and self._breakdown_glow >= 0.65
+            and self._gate_flash_scale <= 0.50
         )
         if not inhibit1 and self._eval_trigger(
             src1,
@@ -379,7 +380,8 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             self._gate_active
             and not is_drop
             and src2 in ("beat", "bass", "any_onset")
-            and self._gate_flash_scale < 0.25
+            and self._breakdown_glow >= 0.65
+            and self._gate_flash_scale <= 0.50
         )
         if self.config.flash_2_enabled and not inhibit2 and self._eval_trigger(
             src2,
