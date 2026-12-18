@@ -1081,6 +1081,21 @@ function syncPaletteHueUI(){
       z
     );
   });
+  if(typeof resolveBurstColor === 'function'){
+    try{
+      const updGrp = (container, zoneKey) => {
+        if(!container) return;
+        const hex = resolveBurstColor(zoneKey);
+        container.querySelectorAll('.hit-burst').forEach(b => b.style.setProperty('--hit-tint', hex));
+        container.querySelectorAll('[data-hit-burst-color]').forEach(inp => { inp.value = hex; });
+      };
+      updGrp($('#masterHitsBar'), '__master__');
+      updGrp($('#hits'), activeDeckId || '__default__');
+      document.querySelectorAll('.lprev-card[data-deck]').forEach(card => {
+        updGrp(card.querySelector('.lprev-hits'), card.dataset.deck || '');
+      });
+    }catch(_){}
+  }
 }
 
 function applyLivePaletteHueShift(zoneOverride, deg, immediate){
@@ -1774,207 +1789,196 @@ async function applyHypeBatch(opts){
   if(jobs.length) await Promise.all(jobs);
 }
 
-// ---- Hits (momentary Hold-to-FX pads via /api/virtuals_tools oneshot overlays & safe effect ramps) ----
+// ---- Hits (momentary & latchable Hold-to-FX pads via /api/virtuals_tools oneshot overlays & safe effect ramps) ----
 const HITS = [
-  {name:'Hold Blackout', kind:'hold-overlay', color:'#000000', cls:'hit-blackout', kbd:'Z', badge:'HOLD'},
-  {name:'Hold Strobe', kind:'strobe', cls:'hit-strobe', kbd:'X', badge:'HOLD'},
-  {name:'Hold Blinder', kind:'hold-overlay', color:'#fff5e4', cls:'hit-blinder', kbd:'C', badge:'HOLD'},
-  {name:'Build Up', kind:'buildup', cls:'hit-build', kbd:'V', badge:'HOLD'},
-  {name:'Flash', kind:'oneshot', color:'white', ramp:10, hold:150, fade:300},
-  {name:'Bloom', kind:'oneshot', color:'white', ramp:400, hold:100, fade:1200},
-  {name:'Palette Punch', kind:'punch'},
-  {name:'Hold Dim', kind:'hold-dim', cls:'', badge:'HOLD'},
-  {name:'Hit Scene', kind:'hit-scene', cls:'hit-build', badge:'HOLD'},
+  { id:'hold-blackout', name:'Hold Blackout', short:'Blackout', kind:'hold-overlay', color:'#000000', cls:'hit-blackout', kbd:'Z', holdable:true },
+  { id:'hold-dim',      name:'Hold Dim',      short:'Dim',      kind:'hold-dim',     cls:'hit-dim',     holdable:true },
+  { id:'hold-blinder',  name:'Hold Blinder',  short:'Blinder',  kind:'hold-overlay', color:'#fff5e4', cls:'hit-blinder', kbd:'C', holdable:true },
+  { id:'bloom',         name:'Bloom',         short:'Bloom',    kind:'oneshot',      color:'white', ramp:400, hold:100, fade:1200, cls:'hit-burst', holdable:false },
+  { id:'punch',         name:'Palette Punch', short:'Punch',    kind:'punch',        cls:'hit-burst',   holdable:false },
+  { id:'flash',         name:'Flash',         short:'Flash',    kind:'oneshot',      color:'white', ramp:10,  hold:150, fade:300,  cls:'hit-blinder', holdable:false },
+  { id:'hold-strobe',   name:'Hold Strobe',   short:'Strobe',   kind:'strobe',       cls:'hit-strobe',  kbd:'X', holdable:true },
+  { id:'buildup',       name:'Build Up',      short:'Build',    kind:'buildup',      cls:'hit-build',   kbd:'V', holdable:true },
+  { id:'hit-scene',     name:'Hit Scene',     short:'Hit Scene',kind:'hit-scene',    cls:'hit-scene',   holdable:true },
 ];
-const hitSnapshots = {}, hitIntervals = {}, hitPressTokens = {}, buildUpState = {}, hitHoldPending = {}, activeOverlayHolds = {}, activeHoldMeta = {};
+const HIT_LATCH_SVG = '<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M9.8 2.2l4 4-1.2 1.2-.9-.4-2.7 2.7.5 1.8-1.1 1.1-2.5-2.5-3.4 3.4-.9-.9 3.4-3.4-2.5-2.5 1.1-1.1 1.8.5 2.7-2.7-.4-.9 1.2-1.2z" fill="currentColor"/></svg>';
+const DEFAULT_MASTER_VISIBLE_PADS = ['hold-blinder', 'bloom', 'punch', 'hold-strobe', 'buildup', 'hit-scene'];
+const DEFAULT_LAYOUT_VISIBLE_PADS = ['hold-blackout', 'hold-dim', 'hold-blinder', 'bloom', 'punch', 'hold-strobe', 'hit-scene'];
+const DEFAULT_VISIBLE_PADS = [...DEFAULT_MASTER_VISIBLE_PADS];
+const DEFAULT_FX_SETTINGS = {
+  strobeColor: '#ffffff',
+  strobeUsePalette: false,
+  strobeRate: '1/4b',
+  strobeFeel: 'punch',
+  strobeBri: 100,
+  linkDmxStrobe: false,
+  blinderColor: '#fff5e4',
+  blinderBri: 100,
+  blinderFadeMs: 220,
+  blinderLinkDmx: false,
+  dimLevel: 15,
+  flashColor: 'white',
+  flashCustomColor: '#ffffff',
+  flashBri: 100,
+  flashFadeMs: 300,
+  bloomColor: 'white',
+  bloomCustomColor: '#ffffff',
+  bloomBri: 100,
+  bloomFadeMs: 1200,
+  punchSlot: 'high_mid',
+  punchAuto: true,
+  punchColor: '#e84a0c',
+  punchBri: 100,
+  punchFadeMs: 250,
+  buildBars: 4,
+  buildPulses: true,
+  buildDropFlash: true,
+  buildFireQueue: false,
+  visiblePads: [...DEFAULT_VISIBLE_PADS],
+};
+const hitSnapshots = {}, hitIntervals = {}, hitPressTokens = {}, buildUpState = {}, hitHoldPending = {}, activeOverlayHolds = {}, activeHoldMeta = {}, latchedHits = {}, masterActiveZones = {};
 const FX_SETTINGS_KEY = 'ledfx_fx_pad_settings_v2';
-const FX_SETTINGS_LEGACY_KEY = 'ledfx_fx_pad_settings';
-const DEFAULT_FX_SETTINGS = { strobeColor:'#ffffff', strobeUsePalette:false, strobeRate:'1/4b', strobeFeel:'punch', strobeBri:100, punchAuto:true, punchColor:'#e84a0c', buildBars:4 };
-let fxLegacySeed = null;
-try{
-  const leg = JSON.parse(localStorage.getItem(FX_SETTINGS_LEGACY_KEY) || 'null');
-  if(leg && typeof leg === 'object') fxLegacySeed = { ...DEFAULT_FX_SETTINGS, ...leg };
-}catch(e){}
-const fxPadSettingsMap = (() => {
+const HIT_SYNC_KEY = 'ledfx_hit_sync_v1';
+let fxPadSettingsMap = (() => {
   try{
     const raw = JSON.parse(localStorage.getItem(FX_SETTINGS_KEY) || 'null');
     if(raw && typeof raw === 'object') return raw;
   }catch(e){}
   return {};
 })();
+let hitSyncMap = (() => {
+  try{
+    const raw = JSON.parse(localStorage.getItem(HIT_SYNC_KEY) || 'null');
+    if(raw && typeof raw === 'object') return raw;
+  }catch(e){}
+  return {};
+})();
+let liveHitSettingsScope = '__default__';
+
 function fxZoneKey(zoneOverride){
-  return zoneOverride || (typeof activeDeckId !== 'undefined' && activeDeckId) || (typeof mainTargetZone !== 'undefined' && mainTargetZone) || 'main';
+  if(zoneOverride === '__default__' || zoneOverride === '__master__') return '__default__';
+  return zoneOverride || (typeof activeDeckId !== 'undefined' && activeDeckId) || (typeof mainTargetZone !== 'undefined' && mainTargetZone) || '__default__';
+}
+function getDefaultVisiblePads(zoneOverride){
+  const k = fxZoneKey(zoneOverride);
+  return (k && k !== '__default__') ? DEFAULT_LAYOUT_VISIBLE_PADS : DEFAULT_MASTER_VISIBLE_PADS;
 }
 function getFxPadSettings(zoneOverride){
   const k = fxZoneKey(zoneOverride);
-  if(!fxPadSettingsMap[k]){
-    fxPadSettingsMap[k] = { ...(fxLegacySeed || DEFAULT_FX_SETTINGS) };
+  const defRaw = fxPadSettingsMap['__default__'] || {};
+  const zoneRaw = (k && k !== '__default__') ? (fxPadSettingsMap[k] || {}) : {};
+  const merged = { ...DEFAULT_FX_SETTINGS, ...defRaw, ...zoneRaw };
+  if(k && k !== '__default__'){
+    merged.visiblePads = Array.isArray(zoneRaw.visiblePads) ? zoneRaw.visiblePads : [...DEFAULT_LAYOUT_VISIBLE_PADS];
   }else{
-    fxPadSettingsMap[k] = { ...DEFAULT_FX_SETTINGS, ...fxPadSettingsMap[k] };
+    merged.visiblePads = Array.isArray(defRaw.visiblePads) ? defRaw.visiblePads : [...DEFAULT_MASTER_VISIBLE_PADS];
   }
-  return fxPadSettingsMap[k];
+  // Legacy compat: if punchAuto was explicitly false without punchSlot set
+  if(zoneRaw.punchAuto === false && !zoneRaw.punchSlot) merged.punchSlot = 'custom';
+  else if(defRaw.punchAuto === false && !defRaw.punchSlot && !zoneRaw.punchSlot) merged.punchSlot = 'custom';
+  return merged;
 }
-function saveFxPadSettings(){
+function setFxPadSetting(zoneKey, field, val){
+  const k = zoneKey || '__default__';
+  if(!fxPadSettingsMap[k] || typeof fxPadSettingsMap[k] !== 'object') fxPadSettingsMap[k] = {};
+  fxPadSettingsMap[k][field] = val;
+  saveFxPadSettings();
+}
+function saveFxPadSettings(skipServer){
   try{ localStorage.setItem(FX_SETTINGS_KEY, JSON.stringify(fxPadSettingsMap)); }catch(e){}
-}
-function renderFxSettingsHtml(){
-  return `
-    <div class="fx-set-group">
-      <span class="fx-set-lbl">Strobe</span>
-      <input type="color" data-fx="strobeColor" class="fx-color-in" value="#ffffff" title="Hold Strobe flash color">
-      <button type="button" class="tgl" data-fx="strobeUsePalette" title="Cycle active palette colors on each strobe flash">Palette</button>
-      <select data-fx="strobeRate" title="Hold Strobe trigger rate">
-        <option value="1/2b">1/2 Beat</option>
-        <option value="1/4b">1/4 Beat</option>
-        <option value="1/8b">1/8 Beat</option>
-        <option value="3hz">3 Hz</option>
-        <option value="6hz">6 Hz</option>
-        <option value="10hz">10 Hz</option>
-      </select>
-      <select data-fx="strobeFeel" title="Flash pulse envelope">
-        <option value="sharp">Sharp 16ms</option>
-        <option value="punch">Punch 32ms</option>
-        <option value="wash">Wash 95ms</option>
-      </select>
-      <label class="fx-bri-wrap" title="Hold Strobe brightness">
-        <span>Bri</span>
-        <input type="range" data-fx="strobeBri" min="20" max="100" step="5" value="100">
-        <span class="fx-bri-val" data-fx-val="strobeBri">100%</span>
-      </label>
-      <button type="button" class="tgl" data-fx="linkDmxStrobe" title="Also fire DMX Strobe in lockstep when holding Strobe or Blinder pads">Link DMX</button>
-    </div>
-    <div class="fx-set-group">
-      <span class="fx-set-lbl">Punch</span>
-      <button type="button" class="tgl on" data-fx="punchAuto" title="Use active palette accent color automatically">Auto Palette</button>
-      <input type="color" data-fx="punchColor" class="fx-color-in" value="#e84a0c" title="Custom Palette Punch color (switches off Auto Palette)">
-      <span class="fx-set-lbl">Build</span>
-      <select data-fx="buildBars" title="Build Up pad duration">
-        <option value="4">4 Bar</option>
-        <option value="8">8 Bar</option>
-      </select>
-    </div>`;
-}
-function syncFxSettingsContainer(el, zoneId){
-  if(!el) return;
-  const s = getFxPadSettings(zoneId);
-  const col = el.querySelector('[data-fx="strobeColor"]');
-  if(col) col.value = s.strobeColor || '#ffffff';
-  const pal = el.querySelector('[data-fx="strobeUsePalette"]');
-  if(pal){
-    pal.classList.toggle('on', !!s.strobeUsePalette);
-    pal.textContent = s.strobeUsePalette ? 'Palette ON' : 'Palette';
+  if(!skipServer && typeof queueSaveLiveSettings === 'function'){
+    queueSaveLiveSettings({ hitSettings: fxPadSettingsMap });
   }
-  const rate = el.querySelector('[data-fx="strobeRate"]');
-  if(rate) rate.value = s.strobeRate || '1/4b';
-  const feel = el.querySelector('[data-fx="strobeFeel"]');
-  if(feel) feel.value = s.strobeFeel || 'punch';
-  const ldmx = el.querySelector('[data-fx="linkDmxStrobe"]');
-  if(ldmx){
-    ldmx.classList.toggle('on', !!s.linkDmxStrobe);
-    ldmx.textContent = s.linkDmxStrobe ? 'Link DMX ON' : 'Link DMX';
-  }
-  const bri = el.querySelector('[data-fx="strobeBri"]');
-  if(bri) bri.value = s.strobeBri ?? 100;
-  const briVal = el.querySelector('[data-fx-val="strobeBri"]');
-  if(briVal) briVal.textContent = (s.strobeBri ?? 100) + '%';
-  const pAuto = el.querySelector('[data-fx="punchAuto"]');
-  if(pAuto){
-    pAuto.classList.toggle('on', !!s.punchAuto);
-    pAuto.textContent = s.punchAuto ? 'Auto Palette' : 'Custom Color';
-  }
-  const pCol = el.querySelector('[data-fx="punchColor"]');
-  if(pCol) pCol.value = s.punchColor || '#e84a0c';
-  const bSel = el.querySelector('[data-fx="buildBars"]');
-  if(bSel) bSel.value = String(s.buildBars || 4);
 }
-function syncAllFxSettingsForZone(zoneId){
-  const zk = fxZoneKey(zoneId);
-  const s = getFxPadSettings(zk);
-  if(zk === fxZoneKey()){
-    syncFxSettingsContainer($('#deckFxSettingsBar'), zk);
-    if($('#buildBarsSel')) $('#buildBarsSel').value = String(s.buildBars || 4);
+function isLayoutHitSynced(zoneId){
+  if(!zoneId) return true;
+  return hitSyncMap[zoneId] !== false;
+}
+function setLayoutHitSynced(zoneId, synced){
+  if(!zoneId) return;
+  hitSyncMap[zoneId] = !!synced;
+  saveHitSyncMap();
+}
+function saveHitSyncMap(skipServer){
+  try{ localStorage.setItem(HIT_SYNC_KEY, JSON.stringify(hitSyncMap)); }catch(e){}
+  if(!skipServer && typeof queueSaveLiveSettings === 'function'){
+    queueSaveLiveSettings({ hitSync: hitSyncMap });
   }
-  const box = document.querySelector(`.lprev-fx-bar[data-fx-box="${CSS.escape(zk)}"]`);
-  if(box) syncFxSettingsContainer(box, zk);
 }
-function bindFxSettingsBox(el, zoneId){
-  if(!el) return;
-  syncFxSettingsContainer(el, zoneId);
-  if(el.dataset.fxBound === zoneId) return;
-  el.dataset.fxBound = zoneId;
-  const stop = e => e.stopPropagation();
-  el.addEventListener('click', stop);
-  el.querySelector('[data-fx="strobeColor"]')?.addEventListener('input', e => {
-    e.stopPropagation();
-    const s = getFxPadSettings(zoneId);
-    s.strobeColor = e.target.value;
-    s.strobeUsePalette = false;
-    saveFxPadSettings();
-    syncAllFxSettingsForZone(zoneId);
-  });
-  el.querySelector('[data-fx="strobeUsePalette"]')?.addEventListener('click', e => {
-    e.stopPropagation();
-    const s = getFxPadSettings(zoneId);
-    s.strobeUsePalette = !s.strobeUsePalette;
-    saveFxPadSettings();
-    syncAllFxSettingsForZone(zoneId);
-  });
-  el.querySelector('[data-fx="strobeRate"]')?.addEventListener('change', e => {
-    e.stopPropagation();
-    getFxPadSettings(zoneId).strobeRate = e.target.value;
-    saveFxPadSettings();
-    syncAllFxSettingsForZone(zoneId);
-  });
-  el.querySelector('[data-fx="strobeFeel"]')?.addEventListener('change', e => {
-    e.stopPropagation();
-    getFxPadSettings(zoneId).strobeFeel = e.target.value;
-    saveFxPadSettings();
-    syncAllFxSettingsForZone(zoneId);
-  });
-  el.querySelector('[data-fx="strobeBri"]')?.addEventListener('input', e => {
-    e.stopPropagation();
-    getFxPadSettings(zoneId).strobeBri = Math.max(20, Math.min(100, Number(e.target.value) || 100));
-    saveFxPadSettings();
-    syncAllFxSettingsForZone(zoneId);
-  });
-  el.querySelector('[data-fx="linkDmxStrobe"]')?.addEventListener('click', e => {
-    e.stopPropagation();
-    const s = getFxPadSettings(zoneId);
-    s.linkDmxStrobe = !s.linkDmxStrobe;
-    saveFxPadSettings();
-    syncAllFxSettingsForZone(zoneId);
-  });
-  el.querySelector('[data-fx="punchAuto"]')?.addEventListener('click', e => {
-    e.stopPropagation();
-    const s = getFxPadSettings(zoneId);
-    s.punchAuto = !s.punchAuto;
-    saveFxPadSettings();
-    syncAllFxSettingsForZone(zoneId);
-  });
-  el.querySelector('[data-fx="punchColor"]')?.addEventListener('input', e => {
-    e.stopPropagation();
-    const s = getFxPadSettings(zoneId);
-    s.punchColor = e.target.value;
-    s.punchAuto = false;
-    saveFxPadSettings();
-    syncAllFxSettingsForZone(zoneId);
-  });
-  el.querySelector('[data-fx="buildBars"]')?.addEventListener('change', e => {
-    e.stopPropagation();
-    getFxPadSettings(zoneId).buildBars = Number(e.target.value) || 4;
-    saveFxPadSettings();
-    syncAllFxSettingsForZone(zoneId);
-  });
+function getSyncedHitZones(){
+  const enabled = Object.entries(layoutsCache || {})
+    .filter(([, p]) => p && p.enabled !== false)
+    .map(([id]) => id);
+  if(!enabled.length) return [''];
+  return enabled.filter(id => isLayoutHitSynced(id));
 }
-function renderDeckFxSettings(){
-  const bar = $('#deckFxSettingsBar');
-  const zk = fxZoneKey();
-  if($('#buildBarsSel')) $('#buildBarsSel').value = String(getFxPadSettings(zk).buildBars || 4);
-  $('#deckFxSettingsBtn')?.classList.toggle('on', !!(bar && !bar.hidden));
-  if(!bar) return;
-  bar.innerHTML = renderFxSettingsHtml();
-  delete bar.dataset.fxBound;
-  bindFxSettingsBox(bar, zk);
+function isHitVisibleForZone(hitId, zoneId){
+  const s = getFxPadSettings(zoneId || '__default__');
+  const list = Array.isArray(s.visiblePads) ? s.visiblePads : DEFAULT_VISIBLE_PADS;
+  return list.includes(hitId);
+}
+window.isLayoutHitSynced = isLayoutHitSynced;
+window.setLayoutHitSynced = setLayoutHitSynced;
+window.isHitVisibleForZone = isHitVisibleForZone;
+window.getFxPadSettings = getFxPadSettings;
+
+function applyLiveHitSettings(srv){
+  if(!srv || typeof srv !== 'object') return;
+  const srvHits = srv.hitSettings && typeof srv.hitSettings === 'object' ? srv.hitSettings : null;
+  const srvSync = srv.hitSync && typeof srv.hitSync === 'object' ? srv.hitSync : null;
+  const hasSrvHits = srvHits && Object.keys(srvHits).length > 0;
+  const hasLocalHits = fxPadSettingsMap && Object.keys(fxPadSettingsMap).length > 0;
+  if(hasSrvHits){
+    fxPadSettingsMap = JSON.parse(JSON.stringify(srvHits));
+    saveFxPadSettings(true);
+  }else if(hasLocalHits && typeof queueSaveLiveSettings === 'function'){
+    queueSaveLiveSettings({ hitSettings: fxPadSettingsMap });
+  }
+  if(srvSync && Object.keys(srvSync).length > 0){
+    hitSyncMap = { ...srvSync };
+    saveHitSyncMap(true);
+  }
+  renderMasterHits();
+  renderHits();
+  if(typeof renderLiveHitSettingsUI === 'function') renderLiveHitSettingsUI();
+  multiPreviewKey = '';
+  if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+}
+window.applyLiveHitSettings = applyLiveHitSettings;
+
+function resolveZoneResolvedPalette(zoneId){
+  let raw = null;
+  try{
+    raw = getZoneActivePalette(zoneId) || (typeof curPalette !== 'undefined' ? curPalette : null) || null;
+  }catch(_){
+    return null;
+  }
+  if(!raw) return null;
+  if(raw.kind === 'parametric' && typeof resolveParametricPalette === 'function'){
+    return resolveParametricPalette(raw, getParamBaseHue(zoneId || '', raw.default_hue ?? 210));
+  }
+  return typeof normalizePaletteObj === 'function' ? normalizePaletteObj(raw) : raw;
+}
+function resolveZonePaletteSlotColor(zoneId, slot){
+  const p = resolveZoneResolvedPalette(zoneId);
+  if(!p) return '#e84a0c';
+  if(slot === 'low') return p.low || p.colors?.[0] || '#e84a0c';
+  if(slot === 'low_mid') return p.low_mid || p.colors?.[1] || '#e84a0c';
+  if(slot === 'high_mid') return p.high_mid || p.colors?.[2] || '#e84a0c';
+  if(slot === 'high') return p.high || p.colors?.[3] || '#ffffff';
+  return p.high_mid || p.colors?.[2] || p.colors?.[0] || '#e84a0c';
+}
+function resolveBurstColor(zoneId){
+  const fxs = getFxPadSettings(zoneId === '__master__' ? '__default__' : zoneId);
+  const slot = fxs.punchSlot || (fxs.punchAuto === false ? 'custom' : 'high_mid');
+  if(slot === 'custom') return fxs.punchColor || '#e84a0c';
+  return resolveZonePaletteSlotColor(zoneId === '__master__' ? '' : zoneId, slot);
+}
+function resolveHitModeColor(mode, customHex, zoneId){
+  if(mode === 'warm') return '#fff5e4';
+  if(mode === 'palette') return resolveZonePaletteSlotColor(zoneId, 'high_mid');
+  if(mode === 'custom') return customHex || '#ffffff';
+  return '#ffffff';
 }
 function getStrobeParams(zoneOverride){
   const s = getFxPadSettings(zoneOverride);
@@ -1987,39 +1991,31 @@ function getStrobeParams(zoneOverride){
   else if(r === '3hz') ms = 333;
   else if(r === '6hz') ms = 167;
   else if(r === '10hz') ms = 100;
-  ms = Math.max(S.guard ? 220 : 65, ms);
+  else if(r === '14hz') ms = 71;
+  ms = Math.max(50, ms);
 
   const feel = s.strobeFeel || 'punch';
   let ramp = 1, hold = 32, fade = 32;
   if(feel === 'sharp'){ ramp = 1; hold = 16; fade = 16; }
   else if(feel === 'wash'){ ramp = 5; hold = 65; fade = 95; }
   if(hold + fade >= ms){
-    hold = Math.max(10, Math.floor(ms * 0.4));
-    fade = Math.max(12, Math.floor(ms * 0.45));
+    hold = Math.max(8, Math.floor(ms * 0.4));
+    fade = Math.max(10, Math.floor(ms * 0.45));
   }
-  const bri = Math.max(0.2, Math.min(1.0, (Number(s.strobeBri) || 100) / 100));
+  const bri = Math.max(0.1, Math.min(1.0, (Number(s.strobeBri) || 100) / 100));
   return { ms, ramp, hold, fade, bri };
 }
-$('#deckFxSettingsBtn')?.addEventListener('click', () => {
-  const bar = $('#deckFxSettingsBar');
-  if(!bar) return;
-  bar.hidden = !bar.hidden;
-  renderDeckFxSettings();
-});
-$('#buildBarsSel')?.addEventListener('change', e => {
-  const zk = fxZoneKey();
-  getFxPadSettings(zk).buildBars = Number(e.target.value) || 4;
-  saveFxPadSettings();
-  syncAllFxSettingsForZone(zk);
-});
-renderDeckFxSettings();
+function renderDeckFxSettings(){
+  renderMasterHits();
+  renderHits();
+}
 function resolveHitZone(zoneOverride){
   return zoneOverride !== undefined ? zoneOverride : (activeDeckId || mainTargetZone || '');
 }
 function zoneHoldKey(effZone, effTarget){
   return `${effZone || 'all'}:${effTarget || 'All'}`;
 }
-function hitKey(h, zoneOverride){ return `${zoneOverride || 'main'}:${h.name}`; }
+function hitKey(h, zoneOverride){ return `${zoneOverride || 'main'}:${h.id || h.name}`; }
 function zoneHoldSet(keyOrZone){
   const zk = (typeof keyOrZone === 'string' && keyOrZone.includes(':'))
     ? keyOrZone
@@ -2027,8 +2023,159 @@ function zoneHoldSet(keyOrZone){
   if(!activeOverlayHolds[zk]) activeOverlayHolds[zk] = new Set();
   return activeOverlayHolds[zk];
 }
+function renderHitPadHtml(h, idx, opts){
+  const o = opts || {};
+  const label = o.compact ? (h.short || h.name) : h.name;
+  const zoneForTip = o.zoneId || '';
+  const hitSceneName = (h.kind === 'hit-scene' && typeof window.getHitSceneLabel === 'function')
+    ? window.getHitSceneLabel(zoneForTip === '__master__' ? '' : zoneForTip)
+    : '';
+  const tipParts = [h.name];
+  if(h.kbd && o.showKbd !== false) tipParts.push(`[${h.kbd}]`);
+  if(h.holdable) tipParts.push('Hold or click pin to latch');
+  if(hitSceneName) tipParts.push(`Scene: ${hitSceneName}`);
+  const latchHtml = h.holdable
+    ? `<span class="hit-latch-btn" role="button" tabindex="-1" title="Pin / Latch ${escHtml(h.name)}">${HIT_LATCH_SVG}</span>`
+    : '';
+  const kbdHtml = (h.kbd && o.showKbd) ? `<span class="hit-kbd">${escHtml(h.kbd)}</span>` : '';
+  const dataAttr = o.dataAttr || 'data-i';
+  const tintStyle = (h.id === 'bloom' || h.id === 'punch')
+    ? ` style="--hit-tint:${escHtml(o.burstColor || resolveBurstColor(zoneForTip))}"`
+    : '';
+  return `<button type="button" class="hit-btn ${h.cls||''} ${o.compact?'is-compact':''}" ${dataAttr}="${idx}" data-hit-id="${escHtml(h.id)}"${tintStyle} title="${escHtml(tipParts.join(' · '))}">${kbdHtml}<span class="hit-lbl">${escHtml(label)}</span>${latchHtml}<span class="hit-prog"></span></button>`;
+}
+window.renderHitPadHtml = renderHitPadHtml;
+
+function renderHitStripHtml(zoneId, opts){
+  const o = opts || {};
+  const settingsKey = (zoneId === '__master__' || !zoneId) ? '__default__' : zoneId;
+  const visible = HITS.map((h, i) => ({ h, i })).filter(({ h }) => isHitVisibleForZone(h.id, settingsKey));
+  const burstColor = resolveBurstColor(zoneId || '__default__');
+  const out = [];
+  let i = 0;
+  while(i < visible.length){
+    const cur = visible[i];
+    if(cur.h.id === 'bloom' || cur.h.id === 'punch'){
+      const groupItems = [];
+      while(i < visible.length && (visible[i].h.id === 'bloom' || visible[i].h.id === 'punch')){
+        groupItems.push(visible[i]);
+        i++;
+      }
+      const btnsHtml = groupItems.map(item => renderHitPadHtml(item.h, item.i, { ...o, zoneId, burstColor })).join('');
+      const pickerHtml = `<input type="color" class="hit-burst-color" data-hit-burst-color value="${escHtml(burstColor)}" title="Shared color for Bloom &amp; Punch (overrides Active Palette)">`;
+      out.push(`<span class="hit-burst-group" data-burst-group>${btnsHtml}${pickerHtml}</span>`);
+      continue;
+    }
+    out.push(renderHitPadHtml(cur.h, cur.i, { ...o, zoneId, burstColor }));
+    i++;
+  }
+  return out.join('');
+}
+window.renderHitStripHtml = renderHitStripHtml;
+
+function bindHitStripBurstPicker(container, zoneOverride){
+  if(!container) return;
+  container.querySelectorAll('[data-hit-burst-color]').forEach(el => {
+    const stopOnly = e => { e.stopPropagation(); };
+    el.addEventListener('pointerdown', stopOnly);
+    el.addEventListener('pointerup', stopOnly);
+    el.addEventListener('click', stopOnly);
+    el.addEventListener('input', e => {
+      e.stopPropagation();
+      const val = e.target.value;
+      const scope = (zoneOverride === '__master__' || !zoneOverride) ? '__default__' : zoneOverride;
+      setFxPadSetting(scope, 'punchSlot', 'custom');
+      setFxPadSetting(scope, 'punchColor', val);
+      const grp = el.closest('[data-burst-group]');
+      grp?.querySelectorAll('.hit-burst').forEach(b => b.style.setProperty('--hit-tint', val));
+      if(typeof renderLiveHitSettingsUI === 'function') renderLiveHitSettingsUI();
+    });
+  });
+}
+window.bindHitStripBurstPicker = bindHitStripBurstPicker;
+
+function bindHitPadEvents(btn, h, zoneOverride){
+  if(!btn || !h) return;
+  const key = hitKey(h, zoneOverride);
+  const latchEl = btn.querySelector('.hit-latch-btn');
+  if(latchEl){
+    latchEl.addEventListener('pointerdown', e => {
+      e.stopPropagation();
+      e.preventDefault();
+    });
+    latchEl.addEventListener('pointerup', e => {
+      e.stopPropagation();
+      e.preventDefault();
+    });
+    latchEl.addEventListener('click', e => {
+      e.stopPropagation();
+      e.preventDefault();
+      if(latchedHits[key]){
+        delete latchedHits[key];
+        btn.classList.remove('latched');
+        latchEl.classList.remove('on');
+        hitUp(h, btn, zoneOverride, true);
+      }else{
+        latchedHits[key] = true;
+        btn.classList.add('latched');
+        latchEl.classList.add('on');
+        if(!btn.classList.contains('active')) hitDown(h, btn, zoneOverride);
+      }
+    });
+  }
+  const bloomColEl = btn.querySelector('[data-hit-bloom-color]');
+  if(bloomColEl){
+    const stopOnly = e => { e.stopPropagation(); };
+    bloomColEl.addEventListener('pointerdown', stopOnly);
+    bloomColEl.addEventListener('pointerup', stopOnly);
+    bloomColEl.addEventListener('click', stopOnly);
+    bloomColEl.addEventListener('input', e => {
+      e.stopPropagation();
+      const scope = (zoneOverride === '__master__' || !zoneOverride) ? '__default__' : zoneOverride;
+      setFxPadSetting(scope, 'bloomColor', 'custom');
+      setFxPadSetting(scope, 'bloomCustomColor', e.target.value);
+      if(typeof renderLiveHitSettingsUI === 'function') renderLiveHitSettingsUI();
+    });
+  }
+  btn.addEventListener('pointerdown', e => {
+    if(e.target.closest('.hit-latch-btn') || e.target.closest('.hit-inline-color')) return;
+    e.stopPropagation();
+    if(latchedHits[key]){
+      delete latchedHits[key];
+      btn.classList.remove('latched');
+      btn.querySelector('.hit-latch-btn')?.classList.remove('on');
+      hitUp(h, btn, zoneOverride, true);
+      return;
+    }
+    if(e.shiftKey && h.holdable){
+      latchedHits[key] = true;
+      btn.classList.add('latched');
+      btn.querySelector('.hit-latch-btn')?.classList.add('on');
+      hitDown(h, btn, zoneOverride);
+      return;
+    }
+    try{ btn.setPointerCapture(e.pointerId); }catch(_){}
+    hitDown(h, btn, zoneOverride);
+  });
+  btn.addEventListener('pointerup', e => {
+    if(e.target.closest('.hit-latch-btn') || e.target.closest('.hit-inline-color')) return;
+    e.stopPropagation();
+    try{ if(btn.hasPointerCapture && btn.hasPointerCapture(e.pointerId)) btn.releasePointerCapture(e.pointerId); }catch(_){}
+    if(!latchedHits[key]) hitUp(h, btn, zoneOverride);
+  });
+  btn.addEventListener('pointercancel', () => { if(!latchedHits[key]) hitUp(h, btn, zoneOverride); });
+  btn.addEventListener('lostpointercapture', () => { if(!latchedHits[key]) hitUp(h, btn, zoneOverride); });
+  btn.addEventListener('pointerleave', e => {
+    if(!latchedHits[key] && !(btn.hasPointerCapture && btn.hasPointerCapture(e.pointerId))) hitUp(h, btn, zoneOverride);
+  });
+}
+window.bindHitPadEvents = bindHitPadEvents;
+
 function cancelActiveHits(){
-  for(const btn of document.querySelectorAll('.hit-btn.active')){
+  for(const k of Object.keys(latchedHits)) delete latchedHits[k];
+  for(const btn of document.querySelectorAll('.hit-btn.active, .hit-btn.latched')){
+    btn.classList.remove('latched');
+    btn.querySelector('.hit-latch-btn')?.classList.remove('on');
     if(typeof btn._hitRelease === 'function'){
       btn._hitRelease();
     }else{
@@ -2041,32 +2188,32 @@ function cancelActiveHits(){
     clearInterval(hitIntervals[k]);
     delete hitIntervals[k];
   }
-  for(const k of Object.keys(buildUpState)){
-    delete buildUpState[k];
-  }
-  for(const k of Object.keys(activeHoldMeta)){
-    delete activeHoldMeta[k];
-  }
+  for(const k of Object.keys(buildUpState)) delete buildUpState[k];
+  for(const k of Object.keys(activeHoldMeta)) delete activeHoldMeta[k];
+  for(const k of Object.keys(masterActiveZones)) delete masterActiveZones[k];
 }
-function renderHits(){
-  $('#hits').innerHTML = HITS.map((h,i)=>`<button type="button" class="hit-btn ${h.cls||''}" data-i="${i}">${h.badge?`<span class="hit-badge">${escHtml(h.badge)}</span>`:''}${h.kbd?`<span class="hit-kbd">${escHtml(h.kbd)}</span>`:''}<span class="hit-lbl">${escHtml(h.name)}</span><span class="hit-prog"></span></button>`).join('');
-  document.querySelectorAll('#hits .hit-btn').forEach(btn=>{
-    const h = HITS[btn.dataset.i];
-    if(!h) return;
-    btn.addEventListener('pointerdown', e=>{
-      try{ btn.setPointerCapture(e.pointerId); }catch(_){}
-      hitDown(h, btn);
-    });
-    btn.addEventListener('pointerup', e=>{
-      try{ if(btn.hasPointerCapture && btn.hasPointerCapture(e.pointerId)) btn.releasePointerCapture(e.pointerId); }catch(_){}
-      hitUp(h, btn);
-    });
-    btn.addEventListener('pointercancel', ()=>hitUp(h, btn));
-    btn.addEventListener('lostpointercapture', ()=>hitUp(h, btn));
-    btn.addEventListener('pointerleave', e=>{
-      if(!(btn.hasPointerCapture && btn.hasPointerCapture(e.pointerId))) hitUp(h, btn);
-    });
+function renderMasterHits(){
+  const box = $('#masterHitsBar');
+  if(!box) return;
+  box.innerHTML = renderHitStripHtml('__master__', { compact: true, showKbd: true, dataAttr: 'data-mi-hit' });
+  box.querySelectorAll('.hit-btn').forEach(btn => {
+    const h = HITS[Number(btn.dataset.miHit)];
+    bindHitPadEvents(btn, h, '__master__');
   });
+  bindHitStripBurstPicker(box, '__master__');
+}
+window.renderMasterHits = renderMasterHits;
+
+function renderHits(){
+  const el = $('#hits');
+  if(!el) return;
+  const z = activeDeckId || '__default__';
+  el.innerHTML = renderHitStripHtml(z, { compact: false, showKbd: true, dataAttr: 'data-i' });
+  el.querySelectorAll('.hit-btn').forEach(btn => {
+    const h = HITS[Number(btn.dataset.i)];
+    bindHitPadEvents(btn, h);
+  });
+  bindHitStripBurstPicker(el, z);
 }
 function activeHitVirtualIds(zoneOverride){
   return targets(zoneOverride).filter(id => virtualsCache[id]?.active);
@@ -2087,8 +2234,9 @@ async function tool(body, method, zoneOverride, explicitIds){
 }
 function readHitSpeed(btn){
   const cardSpd = btn?.closest('.lprev-card')?.querySelector('[data-ctl="spd"]');
-  const el = cardSpd || $('#speedSlider');
-  return Number(el ? el.value : 50) / 100;
+  if(cardSpd) return Number(cardSpd.value) / 100;
+  if($('#speedSlider')) return Number($('#speedSlider').value) / 100;
+  return (typeof hypeLevel === 'number' ? hypeLevel : 55) / 100;
 }
 function readHitBri(btn){
   const cardBri = btn?.closest('.lprev-card')?.querySelector('[data-ctl="bri"]');
@@ -2114,163 +2262,174 @@ function syncHitSliders(spd01, bri01, btn, zoneOverride){
     if($('#briVal')) $('#briVal').textContent = briPct + '%';
   }
 }
-async function hitDown(h, btn, zoneOverride){
-  if(!h || !btn || btn.classList.contains('active')) return;
-  const key = hitKey(h, zoneOverride);
-  const tok = (hitPressTokens[key] = (hitPressTokens[key] || 0) + 1);
-  const effZone = resolveHitZone(zoneOverride);
+
+async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress){
   const effTarget = S.target || 'All';
   const holdKey = zoneHoldKey(effZone, effTarget);
   const useGlobalAll = !effZone && effTarget === 'All';
   const capturedIds = useGlobalAll ? null : activeHitVirtualIds(effZone);
   const meta = { effZone, effTarget, holdKey, useGlobalAll, ids: capturedIds || [] };
-  btn.classList.add('active');
-  btn._hitRelease = () => hitUp(h, btn, zoneOverride);
-  if(h.kind==='oneshot'||h.kind==='punch'){
-    await quantWait(S.qnt);
-    if(hitPressTokens[key] !== tok) return;
-    if(!btn.classList.contains('active')){
-      btn.classList.add('active');
-      setTimeout(()=>{ if(hitPressTokens[key] === tok) btn.classList.remove('active'); }, 150);
-    }
+  const fxs = getFxPadSettings(effZone);
+
+  if(h.kind === 'oneshot'){
+    const m = INT[S.int] || 1;
+    const isBloom = h.id === 'bloom';
+    const col = isBloom
+      ? resolveBurstColor(effZone)
+      : resolveHitModeColor(fxs.flashColor, fxs.flashCustomColor, effZone);
+    const bri = Math.max(0.1, Math.min(1.0, (Number(isBloom ? fxs.bloomBri : fxs.flashBri) || 100) / 100));
+    const fade = Math.round((Number(isBloom ? fxs.bloomFadeMs : fxs.flashFadeMs) || h.fade) * m);
+    await tool({ tool:'oneshot', color:col, ramp:h.ramp, hold:Math.round(h.hold*m), fade, brightness:bri }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids);
   }
-  try{
-    if(h.kind === 'hit-scene'){
-      if(typeof startHitSceneHold === 'function'){
-        const ok = await startHitSceneHold(effZone);
-        if(!ok) btn.classList.remove('active');
-      }
-      return;
+  else if(h.kind === 'punch'){
+    const c = resolveBurstColor(effZone);
+    const bri = Math.max(0.1, Math.min(1.0, (Number(fxs.punchBri) || 100) / 100));
+    const m = INT[S.int] || 1;
+    const fade = Math.round((Number(fxs.punchFadeMs) || 250) * m);
+    await tool({ tool:'oneshot', color:c, ramp:10, hold:Math.round(120*m), fade, brightness:bri }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids);
+  }
+  else if(h.kind === 'hold-overlay'){
+    activeHoldMeta[key] = meta;
+    const holdSet = zoneHoldSet(meta.holdKey);
+    holdSet.add(key);
+    const isBlinder = h.id === 'hold-blinder';
+    const col = isBlinder ? (fxs.blinderColor || '#fff5e4') : (h.color || '#000000');
+    const bri = isBlinder ? Math.max(0.1, Math.min(1.0, (Number(fxs.blinderBri) || 100) / 100)) : 1.0;
+    meta.blinderColor = col;
+    meta.blinderBri = bri;
+    meta.blinderFadeMs = isBlinder ? Math.max(0, Number(fxs.blinderFadeMs) || 0) : 0;
+    if(isBlinder && (fxs.blinderLinkDmx || fxs.linkDmxStrobe)){
+      meta.linkedDmxStrobe = true;
+      api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 255 }) }).catch(()=>{});
     }
-    if(h.kind==='oneshot'){ const m=INT[S.int]; await tool({tool:'oneshot', color:h.color, ramp:h.ramp, hold:Math.round(h.hold*m), fade:Math.round(h.fade*m)}, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids); }
-    else if(h.kind==='punch'){ const fxs = getFxPadSettings(meta.effZone); const c = fxs.punchAuto ? (curPalette.colors[2] || curPalette.colors[curPalette.colors.length - 1] || '#e84a0c') : (fxs.punchColor || '#e84a0c'); const m=INT[S.int]; await tool({tool:'oneshot', color:c, ramp:10, hold:Math.round(120*m), fade:Math.round(250*m)}, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids); }
-    else if(h.kind==='hold-overlay'){
-      activeHoldMeta[key] = meta;
-      const holdSet = zoneHoldSet(meta.holdKey);
-      holdSet.add(key);
-      if(h.cls === 'hit-blinder' && getFxPadSettings(meta.effZone).linkDmxStrobe){
-        meta.linkedDmxStrobe = true;
-        api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 255 }) }).catch(()=>{});
-      }
-      const p = tool({tool:'oneshot', color:h.color, ramp:1, hold:60000, fade:1, brightness:1.0}, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
-      hitHoldPending[key] = p;
-      await p;
-      if(hitHoldPending[key] === p) delete hitHoldPending[key];
+    const p = tool({ tool:'oneshot', color:col, ramp:1, hold:60000, fade:1, brightness:bri }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+    hitHoldPending[key] = p;
+    await p;
+    if(hitHoldPending[key] === p) delete hitHoldPending[key];
+  }
+  else if(h.kind === 'hold-dim'){
+    activeHoldMeta[key] = meta;
+    const dimBri = Math.max(0.05, Math.min(0.6, (Number(fxs.dimLevel) || 15) / 100));
+    const ids = activeHitVirtualIds(meta.effZone).filter(id => virtualsCache[id]?.effect?.type);
+    const snap = {};
+    for(const id of ids){
+      const curB = virtualsCache[id]?.effect?.config?.brightness;
+      snap[id] = typeof curB === 'number' ? curB : 1.0;
     }
-    else if(h.kind==='hold-dim'){
-      activeHoldMeta[key] = meta;
-      const ids = activeHitVirtualIds(meta.effZone).filter(id => virtualsCache[id]?.effect?.type);
-      const snap = {};
-      for(const id of ids){
-        const curB = virtualsCache[id]?.effect?.config?.brightness;
-        snap[id] = typeof curB === 'number' ? curB : 1.0;
+    hitSnapshots[key] = snap;
+    const p = Promise.all(ids.map(id =>
+      api(`/virtuals/${id}/effects`, { method:'PUT', body: JSON.stringify({ config:{ brightness: dimBri } }) })
+        .then(()=>{ patchVirtualConfigCache(id, { brightness: dimBri }); })
+        .catch(()=>{})
+    ));
+    hitHoldPending[key] = p;
+    await p;
+    if(hitHoldPending[key] === p) delete hitHoldPending[key];
+  }
+  else if(h.kind === 'buildup'){
+    activeHoldMeta[key] = meta;
+    if(hitIntervals[key]){ clearInterval(hitIntervals[key]); delete hitIntervals[key]; }
+    const bars = Number(fxs.buildBars) || 4;
+    const effBpm = bpm >= 30 ? bpm : 128;
+    const totalMs = (60000 / effBpm) * (bars * 4);
+    const ids = activeHitVirtualIds(meta.effZone).filter(id => virtualsCache[id]?.effect?.type);
+    const baseVirt = {};
+    for(const id of ids){
+      const eff = virtualsCache[id].effect;
+      const cfg = eff.config || {};
+      const restoreCfg = {};
+      for(const k of Object.keys(buildSpeedPatch(eff.type, 0.5, cfg))){
+        if(k in cfg) restoreCfg[k] = cfg[k];
       }
-      hitSnapshots[key] = snap;
-      const p = Promise.all(ids.map(id =>
-        api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:{brightness: 0.15}})})
-          .then(()=>{ patchVirtualConfigCache(id, {brightness: 0.15}); })
-          .catch(()=>{})
-      ));
-      hitHoldPending[key] = p;
-      await p;
-      if(hitHoldPending[key] === p) delete hitHoldPending[key];
+      if('brightness' in cfg) restoreCfg.brightness = cfg.brightness;
+      baseVirt[id] = { type: eff.type, restoreCfg };
     }
-    else if(h.kind==='buildup'){
-      activeHoldMeta[key] = meta;
-      if(hitIntervals[key]){ clearInterval(hitIntervals[key]); delete hitIntervals[key]; }
-      const bars = Number(getFxPadSettings(meta.effZone).buildBars) || Number($('#buildBarsSel')?.value) || 4;
-      const effBpm = bpm || 128;
-      const totalMs = (60000 / effBpm) * (bars * 4);
-      const ids = activeHitVirtualIds(meta.effZone).filter(id => virtualsCache[id]?.effect?.type);
-      const baseVirt = {};
-      for(const id of ids){
-        const eff = virtualsCache[id].effect;
-        const cfg = eff.config || {};
-        const restoreCfg = {};
-        for(const k of Object.keys(buildSpeedPatch(eff.type, 0.5, cfg))){
-          if(k in cfg) restoreCfg[k] = cfg[k];
-        }
-        if('brightness' in cfg) restoreCfg.brightness = cfg.brightness;
-        baseVirt[id] = { type: eff.type, restoreCfg };
+    const st = buildUpState[key] = {
+      startAt: Date.now(),
+      totalMs,
+      baseSpd: readHitSpeed(btn),
+      baseBri: readHitBri(btn),
+      baseVirt,
+      pct: 0,
+      zoneOverride: meta.effZone,
+      btn,
+      lastPulseAt: 0,
+      dropped: false,
+      busy: false,
+      pending: null,
+      buildPulses: fxs.buildPulses !== false,
+      buildDropFlash: fxs.buildDropFlash !== false,
+      buildFireQueue: !!fxs.buildFireQueue,
+    };
+    hitIntervals[key] = setInterval(()=>{
+      if(!btn.classList.contains('active') || hitPressTokens[key] !== tok){
+        clearInterval(hitIntervals[key]);
+        delete hitIntervals[key];
+        return;
       }
-      const st = buildUpState[key] = {
-        startAt: Date.now(),
-        totalMs,
-        baseSpd: readHitSpeed(btn),
-        baseBri: readHitBri(btn),
-        baseVirt,
-        pct: 0,
-        zoneOverride: meta.effZone,
-        btn,
-        lastPulseAt: 0,
-        dropped: false,
-        busy: false,
-        pending: null,
-      };
-      hitIntervals[key] = setInterval(()=>{
-        if(!btn.classList.contains('active') || hitPressTokens[key] !== tok){
-          clearInterval(hitIntervals[key]);
-          delete hitIntervals[key];
-          return;
-        }
-        const now = Date.now();
-        const pct = Math.min(1, (now - st.startAt) / st.totalMs);
-        st.pct = pct;
+      const now = Date.now();
+      const pct = Math.min(1, (now - st.startAt) / st.totalMs);
+      st.pct = pct;
+      if(isPrimaryProgress){
         const prog = btn.querySelector('.hit-prog');
         if(prog) prog.style.width = (pct * 100).toFixed(1) + '%';
-        if(!st.dropped){
-          const spd = st.baseSpd + (1 - st.baseSpd) * pct;
-          const bri = Math.min(1, st.baseBri + (1 - st.baseBri) * (pct * 0.85));
-          syncHitSliders(spd, bri, btn, meta.effZone);
-          if(!st.busy){
-            st.busy = true;
-            const reqs = Object.entries(st.baseVirt).map(([id, info]) => {
-              const patch = { ...buildSpeedPatch(info.type, spd), brightness: Number(bri.toFixed(3)) };
-              return api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config: patch})})
-                .then(()=>{ patchVirtualConfigCache(id, patch); })
-                .catch(()=>{});
-            });
-            st.pending = Promise.all(reqs).finally(()=>{ st.busy = false; });
+      }
+      if(!st.dropped){
+        const spd = st.baseSpd + (1 - st.baseSpd) * pct;
+        const bri = Math.min(1, st.baseBri + (1 - st.baseBri) * (pct * 0.85));
+        syncHitSliders(spd, bri, btn, meta.effZone);
+        if(!st.busy){
+          st.busy = true;
+          const reqs = Object.entries(st.baseVirt).map(([id, info]) => {
+            const patch = { ...buildSpeedPatch(info.type, spd), brightness: Number(bri.toFixed(3)) };
+            return api(`/virtuals/${id}/effects`, { method:'PUT', body: JSON.stringify({ config: patch }) })
+              .then(()=>{ patchVirtualConfigCache(id, patch); })
+              .catch(()=>{});
+          });
+          st.pending = Promise.all(reqs).finally(()=>{ st.busy = false; });
+        }
+        if(st.buildPulses && pct >= 0.72 && now - st.lastPulseAt >= 280){
+          st.lastPulseAt = now;
+          tool({ tool:'oneshot', color:'white', ramp:5, hold:35, fade:80 }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+        }
+        if(pct >= 1){
+          st.dropped = true;
+          clearInterval(hitIntervals[key]);
+          delete hitIntervals[key];
+          if(st.buildDropFlash){
+            tool({ tool:'oneshot', color:'white', ramp:5, hold:160, fade:450 }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
           }
-          if(pct >= 0.72 && now - st.lastPulseAt >= (S.guard ? 420 : 300)){
-            st.lastPulseAt = now;
-            tool({tool:'oneshot', color:'white', ramp:5, hold:35, fade:80}, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
-          }
-          if(pct >= 1){
-            st.dropped = true;
-            clearInterval(hitIntervals[key]);
-            delete hitIntervals[key];
-            tool({tool:'oneshot', color:'white', ramp:5, hold:160, fade:450}, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+          if(st.buildFireQueue && isPrimaryProgress && typeof fireQueuedScene === 'function'){
+            fireQueuedScene().catch(()=>{});
           }
         }
-      }, 200);
-    }
-    else if(h.kind==='strobe'){
-      activeHoldMeta[key] = meta;
-      if(hitIntervals[key]){ clearInterval(hitIntervals[key]); delete hitIntervals[key]; }
-      if(getFxPadSettings(meta.effZone).linkDmxStrobe){
-        meta.linkedDmxStrobe = true;
-        api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 255 }) }).catch(()=>{});
       }
-      let stepIdx = 0;
-      const fireStrobe = () => {
-        const fxs = getFxPadSettings(meta.effZone);
-        const sp = getStrobeParams(meta.effZone);
-        const palCols = (curPalette && Array.isArray(curPalette.colors) && curPalette.colors.length) ? curPalette.colors : ['#ffffff'];
-        const col = fxs.strobeUsePalette ? palCols[(stepIdx++) % palCols.length] : (fxs.strobeColor || '#ffffff');
-        tool({tool:'oneshot', color:col, ramp:sp.ramp, hold:sp.hold, fade:sp.fade, brightness:sp.bri}, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
-      };
-      const sp0 = getStrobeParams(meta.effZone);
-      fireStrobe();
-      hitIntervals[key] = setInterval(fireStrobe, sp0.ms);
+    }, 200);
+  }
+  else if(h.kind === 'strobe'){
+    activeHoldMeta[key] = meta;
+    if(hitIntervals[key]){ clearInterval(hitIntervals[key]); delete hitIntervals[key]; }
+    if(fxs.linkDmxStrobe){
+      meta.linkedDmxStrobe = true;
+      api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 255 }) }).catch(()=>{});
     }
-  }catch(e){ toast(h.name+' failed: '+e.message, true); }
+    let stepIdx = 0;
+    const fireStrobe = () => {
+      const sNow = getFxPadSettings(meta.effZone);
+      const sp = getStrobeParams(meta.effZone);
+      const rp = resolveZoneResolvedPalette(meta.effZone);
+      const palCols = (rp && Array.isArray(rp.colors) && rp.colors.length) ? rp.colors : ['#ffffff'];
+      const col = sNow.strobeUsePalette ? palCols[(stepIdx++) % palCols.length] : (sNow.strobeColor || '#ffffff');
+      tool({ tool:'oneshot', color:col, ramp:sp.ramp, hold:sp.hold, fade:sp.fade, brightness:sp.bri }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+    };
+    const sp0 = getStrobeParams(meta.effZone);
+    fireStrobe();
+    hitIntervals[key] = setInterval(fireStrobe, sp0.ms);
+  }
 }
-async function hitUp(h, btn, zoneOverride){
-  if(!btn || !btn.classList.contains('active')) return;
-  const key = hitKey(h, zoneOverride);
+
+async function hitUpSingleZone(h, key, btn, effZone, isPrimaryProgress){
   const meta = activeHoldMeta[key] || (() => {
-    const effZone = resolveHitZone(zoneOverride);
     const effTarget = S.target || 'All';
     const useGlobalAll = !effZone && effTarget === 'All';
     return {
@@ -2285,37 +2444,33 @@ async function hitUp(h, btn, zoneOverride){
   if(meta.linkedDmxStrobe){
     api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 0 }) }).catch(()=>{});
   }
-  if(h.kind === 'hit-scene'){
-    btn.classList.remove('active');
-    if(typeof endHitSceneHold === 'function') await endHitSceneHold(meta.effZone);
-    return;
-  }
   if(h.kind !== 'oneshot' && h.kind !== 'punch'){
     hitPressTokens[key] = (hitPressTokens[key] || 0) + 1;
   }
-  btn.classList.remove('active');
-  delete btn._hitRelease;
-  const prog = btn.querySelector('.hit-prog');
-  if(prog) prog.style.width = '0%';
-  if(h.kind==='buildup'){
+  if(h.kind === 'buildup'){
     if(hitIntervals[key]){ clearInterval(hitIntervals[key]); delete hitIntervals[key]; }
     const st = buildUpState[key];
     delete buildUpState[key];
     if(st){
       if(st.pending){ try{ await st.pending; }catch(_){} }
       if(!st.dropped && st.pct >= 0.25){
-        tool({tool:'oneshot', color:'white', ramp:5, hold:160, fade:450}, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+        if(st.buildDropFlash){
+          tool({ tool:'oneshot', color:'white', ramp:5, hold:160, fade:450 }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+        }
+        if(st.buildFireQueue && isPrimaryProgress && typeof fireQueuedScene === 'function'){
+          fireQueuedScene().catch(()=>{});
+        }
       }
       syncHitSliders(st.baseSpd, st.baseBri, btn, meta.effZone);
       await Promise.all(Object.entries(st.baseVirt).map(([id, info]) => {
         const cfg = Object.keys(info.restoreCfg).length ? info.restoreCfg : { ...buildSpeedPatch(info.type, st.baseSpd), brightness: st.baseBri };
-        return api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config: cfg})})
+        return api(`/virtuals/${id}/effects`, { method:'PUT', body: JSON.stringify({ config: cfg }) })
           .then(()=>{ patchVirtualConfigCache(id, cfg); })
           .catch(()=>{});
       }));
     }
   }
-  else if(h.kind==='hold-overlay'){
+  else if(h.kind === 'hold-overlay'){
     const holdSet = zoneHoldSet(meta.holdKey);
     holdSet.delete(key);
     if(hitHoldPending[key]){
@@ -2323,10 +2478,13 @@ async function hitUp(h, btn, zoneOverride){
       delete hitHoldPending[key];
     }
     if(holdSet.size === 0){
-      await tool({tool:'oneshot'}, 'PUT', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+      await tool({ tool:'oneshot' }, 'PUT', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+      if(h.id === 'hold-blinder' && meta.blinderFadeMs > 0){
+        await tool({ tool:'oneshot', color:meta.blinderColor || '#fff5e4', ramp:1, hold:1, fade:meta.blinderFadeMs, brightness:meta.blinderBri ?? 1.0 }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+      }
     }
   }
-  else if(h.kind==='hold-dim'){
+  else if(h.kind === 'hold-dim'){
     const snap = hitSnapshots[key];
     delete hitSnapshots[key];
     if(hitHoldPending[key]){
@@ -2335,19 +2493,374 @@ async function hitUp(h, btn, zoneOverride){
     }
     if(snap){
       await Promise.all(Object.entries(snap).map(([id, b]) =>
-        api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:{brightness: b}})})
-          .then(()=>{ patchVirtualConfigCache(id, {brightness: b}); })
+        api(`/virtuals/${id}/effects`, { method:'PUT', body: JSON.stringify({ config:{ brightness: b } }) })
+          .then(()=>{ patchVirtualConfigCache(id, { brightness: b }); })
           .catch(()=>{})
       ));
     }
   }
-  else if(h.kind==='strobe'){
+  else if(h.kind === 'strobe'){
     if(hitIntervals[key]){ clearInterval(hitIntervals[key]); delete hitIntervals[key]; }
     if(zoneHoldSet(meta.holdKey).size === 0){
-      tool({tool:'oneshot'}, 'PUT', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+      tool({ tool:'oneshot' }, 'PUT', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
     }
   }
 }
+
+async function hitDown(h, btn, zoneOverride){
+  if(!h || !btn || btn.classList.contains('active')) return;
+  const key = hitKey(h, zoneOverride);
+  const tok = (hitPressTokens[key] = (hitPressTokens[key] || 0) + 1);
+  btn.classList.add('active');
+  btn._hitRelease = () => hitUp(h, btn, zoneOverride, true);
+  if(h.kind === 'oneshot' || h.kind === 'punch'){
+    await quantWait(S.qnt);
+    if(hitPressTokens[key] !== tok) return;
+    if(!btn.classList.contains('active')){
+      btn.classList.add('active');
+      setTimeout(()=>{ if(hitPressTokens[key] === tok) btn.classList.remove('active'); }, 150);
+    }
+  }
+  try{
+    if(zoneOverride === '__master__'){
+      const zones = getSyncedHitZones();
+      if(!zones.length){
+        btn.classList.remove('active');
+        delete latchedHits[key];
+        btn.classList.remove('latched');
+        btn.querySelector('.hit-latch-btn')?.classList.remove('on');
+        toast('No layouts synced to Master Hits — toggle Sync on a layout card', true);
+        return;
+      }
+      if(h.kind === 'hit-scene'){
+        if(typeof startHitSceneHold === 'function'){
+          const ok = await startHitSceneHold(zones);
+          if(!ok){
+            btn.classList.remove('active');
+            delete latchedHits[key];
+            btn.classList.remove('latched');
+            btn.querySelector('.hit-latch-btn')?.classList.remove('on');
+          }
+        }
+        return;
+      }
+      masterActiveZones[key] = zones;
+      await Promise.all(zones.map((zid, idx) => {
+        const subKey = `${key}::${zid || 'all'}`;
+        hitPressTokens[subKey] = tok;
+        return hitDownSingleZone(h, subKey, tok, btn, zid, idx === 0);
+      }));
+      return;
+    }
+    const effZone = resolveHitZone(zoneOverride);
+    if(h.kind === 'hit-scene'){
+      if(typeof startHitSceneHold === 'function'){
+        const ok = await startHitSceneHold(effZone);
+        if(!ok){
+          btn.classList.remove('active');
+          delete latchedHits[key];
+          btn.classList.remove('latched');
+          btn.querySelector('.hit-latch-btn')?.classList.remove('on');
+        }
+      }
+      return;
+    }
+    await hitDownSingleZone(h, key, tok, btn, effZone, true);
+  }catch(e){ toast(h.name + ' failed: ' + e.message, true); }
+}
+
+async function hitUp(h, btn, zoneOverride, forceRelease){
+  if(!btn || !btn.classList.contains('active')) return;
+  const key = hitKey(h, zoneOverride);
+  if(!forceRelease && latchedHits[key]) return;
+  delete latchedHits[key];
+  btn.classList.remove('latched');
+  btn.querySelector('.hit-latch-btn')?.classList.remove('on');
+  btn.classList.remove('active');
+  delete btn._hitRelease;
+  const prog = btn.querySelector('.hit-prog');
+  if(prog) prog.style.width = '0%';
+
+  if(zoneOverride === '__master__'){
+    if(h.kind === 'hit-scene'){
+      if(typeof endHitSceneHold === 'function') await endHitSceneHold();
+      return;
+    }
+    const zones = masterActiveZones[key] || getSyncedHitZones();
+    delete masterActiveZones[key];
+    await Promise.all(zones.map((zid, idx) => {
+      const subKey = `${key}::${zid || 'all'}`;
+      return hitUpSingleZone(h, subKey, btn, zid, idx === 0);
+    }));
+    return;
+  }
+  const effZone = resolveHitZone(zoneOverride);
+  if(h.kind === 'hit-scene'){
+    if(typeof endHitSceneHold === 'function') await endHitSceneHold(effZone);
+    return;
+  }
+  await hitUpSingleZone(h, key, btn, effZone, true);
+}
+
+// ---- Live Settings: Per-Layout Hits & Hold-to-FX Configuration ----
+function renderLiveHitSettingsUI(){
+  const root = $('#liveHitSettingsRoot');
+  if(!root) return;
+  const layouts = Object.entries(layoutsCache || {}).filter(([, p]) => p && p.enabled !== false);
+  if(liveHitSettingsScope !== '__default__' && !layouts.some(([id]) => id === liveHitSettingsScope)){
+    liveHitSettingsScope = '__default__';
+  }
+  const scope = liveHitSettingsScope;
+  const s = getFxPadSettings(scope);
+  const isCustomLayout = scope !== '__default__' && fxPadSettingsMap[scope] && Object.keys(fxPadSettingsMap[scope]).length > 0;
+
+  const scopePills = [
+    `<button type="button" class="live-hit-scope-pill ${scope==='__default__'?'on':''}" data-hit-scope="__default__">Default (Master)</button>`,
+    ...layouts.map(([id, p]) => {
+      const hasOverride = fxPadSettingsMap[id] && Object.keys(fxPadSettingsMap[id]).length > 0;
+      const synced = isLayoutHitSynced(id);
+      return `<button type="button" class="live-hit-scope-pill ${scope===id?'on':''}" data-hit-scope="${escHtml(id)}">${escHtml(p.name || id)}${hasOverride?'<span class="hit-ovr-dot" title="Has custom overrides"></span>':''}<span class="hit-sync-badge ${synced?'on':''}">${synced?'Sync':'Indep'}</span></button>`;
+    }),
+  ].join('');
+
+  const visList = Array.isArray(s.visiblePads) ? s.visiblePads : DEFAULT_VISIBLE_PADS;
+  const visChips = HITS.map(h => {
+    const on = visList.includes(h.id);
+    return `<button type="button" class="tgl ${on?'on':''}" data-hit-vis="${escHtml(h.id)}" style="padding:5px 10px;font-size:11px">${escHtml(h.name)}</button>`;
+  }).join('');
+
+  const resetBtnHtml = scope !== '__default__'
+    ? `<button type="button" class="btn sm" id="liveHitResetScopeBtn" ${isCustomLayout?'':'disabled'} title="Clear per-layout overrides and inherit Default (Master) settings">Reset to Default</button>`
+    : '';
+  const syncBtnHtml = scope !== '__default__'
+    ? `<button type="button" class="tgl ${isLayoutHitSynced(scope)?'on':''}" id="liveHitSyncScopeBtn" style="padding:5px 11px;font-size:11px" title="Include this layout when firing Master Hits">${isLayoutHitSynced(scope)?'Master Sync ON':'Master Sync OFF'}</button>`
+    : '';
+
+  root.innerHTML = `
+    <div class="live-trig-scope-bar" style="justify-content:space-between">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span class="live-trig-scope-lbl">Configure</span>
+        <div style="display:flex;flex-wrap:wrap;gap:6px">${scopePills}</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px">${syncBtnHtml}${resetBtnHtml}</div>
+    </div>
+    <div class="live-hit-vis-bar">
+      <span class="live-trig-scope-lbl">Visible Pads</span>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">${visChips}</div>
+    </div>
+    <div class="live-hit-grid">
+      <div class="live-hit-box">
+        <div class="live-hit-box-hdr">Hold Strobe</div>
+        <div class="live-set-rows">
+          <div class="live-set-row is-controls">
+            <span class="live-set-lbl">Color</span>
+            <div class="live-set-row-ctrl">
+              <input type="color" data-hs="strobeColor" class="fx-color-in" value="${escHtml(s.strobeColor || '#ffffff')}">
+              <button type="button" class="tgl ${s.strobeUsePalette?'on':''}" data-hs-tgl="strobeUsePalette">${s.strobeUsePalette?'Use Palette ON':'Use Palette'}</button>
+              <button type="button" class="tgl ${s.linkDmxStrobe?'on':''}" data-hs-tgl="linkDmxStrobe">${s.linkDmxStrobe?'Link DMX ON':'Link DMX'}</button>
+            </div>
+          </div>
+          <div class="live-set-row is-controls">
+            <span class="live-set-lbl">Rate &amp; Feel</span>
+            <div class="live-set-row-ctrl">
+              <select data-hs="strobeRate">
+                <option value="1/2b" ${s.strobeRate==='1/2b'?'selected':''}>1/2 Beat</option>
+                <option value="1/4b" ${s.strobeRate==='1/4b'?'selected':''}>1/4 Beat</option>
+                <option value="1/8b" ${s.strobeRate==='1/8b'?'selected':''}>1/8 Beat</option>
+                <option value="3hz" ${s.strobeRate==='3hz'?'selected':''}>3 Hz</option>
+                <option value="6hz" ${s.strobeRate==='6hz'?'selected':''}>6 Hz</option>
+                <option value="10hz" ${s.strobeRate==='10hz'?'selected':''}>10 Hz</option>
+                <option value="14hz" ${s.strobeRate==='14hz'?'selected':''}>14 Hz</option>
+              </select>
+              <select data-hs="strobeFeel">
+                <option value="sharp" ${s.strobeFeel==='sharp'?'selected':''}>Sharp 16ms</option>
+                <option value="punch" ${s.strobeFeel==='punch'?'selected':''}>Punch 32ms</option>
+                <option value="wash" ${s.strobeFeel==='wash'?'selected':''}>Wash 95ms</option>
+              </select>
+            </div>
+          </div>
+          <label class="live-set-row">
+            <span class="live-set-lbl">Brightness</span>
+            <input type="range" data-hs-num="strobeBri" min="20" max="100" step="5" value="${Number(s.strobeBri)||100}">
+            <span class="live-set-val" data-hs-val="strobeBri">${Number(s.strobeBri)||100}%</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="live-hit-box">
+        <div class="live-hit-box-hdr">Hold Blinder &amp; Hold Dim</div>
+        <div class="live-set-rows">
+          <div class="live-set-row is-controls">
+            <span class="live-set-lbl">Blinder Color</span>
+            <div class="live-set-row-ctrl">
+              <input type="color" data-hs="blinderColor" class="fx-color-in" value="${escHtml(s.blinderColor || '#fff5e4')}">
+              <button type="button" class="tgl ${s.blinderLinkDmx?'on':''}" data-hs-tgl="blinderLinkDmx">${s.blinderLinkDmx?'Link DMX ON':'Link DMX'}</button>
+            </div>
+          </div>
+          <label class="live-set-row">
+            <span class="live-set-lbl">Blinder Bri</span>
+            <input type="range" data-hs-num="blinderBri" min="20" max="100" step="5" value="${Number(s.blinderBri)||100}">
+            <span class="live-set-val" data-hs-val="blinderBri">${Number(s.blinderBri)||100}%</span>
+          </label>
+          <label class="live-set-row">
+            <span class="live-set-lbl">Release Fade</span>
+            <input type="range" data-hs-ms="blinderFadeMs" min="0" max="800" step="20" value="${Number(s.blinderFadeMs)??220}">
+            <span class="live-set-val" data-hs-val="blinderFadeMs">${Number(s.blinderFadeMs)??220}ms</span>
+          </label>
+          <label class="live-set-row">
+            <span class="live-set-lbl">Hold Dim Level</span>
+            <input type="range" data-hs-num="dimLevel" min="5" max="50" step="5" value="${Number(s.dimLevel)||15}">
+            <span class="live-set-val" data-hs-val="dimLevel">${Number(s.dimLevel)||15}%</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="live-hit-box">
+        <div class="live-hit-box-hdr">Build Up</div>
+        <div class="live-set-rows">
+          <div class="live-set-row is-controls">
+            <span class="live-set-lbl">Duration</span>
+            <div class="live-set-row-ctrl">
+              <select data-hs-int="buildBars">
+                <option value="2" ${Number(s.buildBars)===2?'selected':''}>2 Bars</option>
+                <option value="4" ${Number(s.buildBars)===4?'selected':''}>4 Bars</option>
+                <option value="8" ${Number(s.buildBars)===8?'selected':''}>8 Bars</option>
+              </select>
+            </div>
+          </div>
+          <div class="live-set-row is-controls">
+            <span class="live-set-lbl">Extras</span>
+            <div class="live-set-row-ctrl" style="flex-wrap:wrap">
+              <button type="button" class="tgl ${s.buildPulses!==false?'on':''}" data-hs-tgl="buildPulses">Pre-Drop Pulses</button>
+              <button type="button" class="tgl ${s.buildDropFlash!==false?'on':''}" data-hs-tgl="buildDropFlash">Drop Flash</button>
+              <button type="button" class="tgl ${s.buildFireQueue?'on':''}" data-hs-tgl="buildFireQueue" title="Trigger queued scene when Build Up finishes or releases">Fire Queue</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="live-hit-box">
+        <div class="live-hit-box-hdr">Bloom &amp; Punch (Shared Color)</div>
+        <div class="live-set-rows">
+          <div class="live-set-row is-controls">
+            <span class="live-set-lbl">Shared Color</span>
+            <div class="live-set-row-ctrl">
+              <select data-hs="punchSlot">
+                <option value="low" ${s.punchSlot==='low'?'selected':''}>Palette Low</option>
+                <option value="low_mid" ${s.punchSlot==='low_mid'?'selected':''}>Palette Low-Mid</option>
+                <option value="high_mid" ${s.punchSlot==='high_mid'?'selected':''}>Palette High-Mid</option>
+                <option value="high" ${s.punchSlot==='high'?'selected':''}>Palette High</option>
+                <option value="custom" ${s.punchSlot==='custom'?'selected':''}>Custom Color</option>
+              </select>
+              <input type="color" data-hs="punchColor" class="fx-color-in" value="${escHtml(s.punchColor || '#e84a0c')}" ${s.punchSlot==='custom'?'':'style="opacity:.45"'}>
+            </div>
+          </div>
+          <label class="live-set-row">
+            <span class="live-set-lbl">Punch Fade</span>
+            <input type="range" data-hs-ms="punchFadeMs" min="80" max="800" step="20" value="${Number(s.punchFadeMs)||250}">
+            <span class="live-set-val" data-hs-val="punchFadeMs">${Number(s.punchFadeMs)||250}ms</span>
+          </label>
+          <label class="live-set-row">
+            <span class="live-set-lbl">Bloom Fade</span>
+            <input type="range" data-hs-ms="bloomFadeMs" min="300" max="2500" step="50" value="${Number(s.bloomFadeMs)||1200}">
+            <span class="live-set-val" data-hs-val="bloomFadeMs">${Number(s.bloomFadeMs)||1200}ms</span>
+          </label>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // Bind scope selector pills
+  root.querySelectorAll('[data-hit-scope]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      liveHitSettingsScope = btn.dataset.hitScope || '__default__';
+      renderLiveHitSettingsUI();
+    });
+  });
+  root.querySelector('#liveHitResetScopeBtn')?.addEventListener('click', () => {
+    if(scope === '__default__') return;
+    delete fxPadSettingsMap[scope];
+    saveFxPadSettings();
+    renderLiveHitSettingsUI();
+    renderMasterHits();
+    renderHits();
+    multiPreviewKey = '';
+    if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+    toast('Reset layout hit settings to Default');
+  });
+  root.querySelector('#liveHitSyncScopeBtn')?.addEventListener('click', () => {
+    if(scope === '__default__') return;
+    setLayoutHitSynced(scope, !isLayoutHitSynced(scope));
+    renderLiveHitSettingsUI();
+    multiPreviewKey = '';
+    if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+  });
+  // Visible pad toggles
+  root.querySelectorAll('[data-hit-vis]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const hid = btn.dataset.hitVis;
+      const cur = new Set(Array.isArray(getFxPadSettings(scope).visiblePads) ? getFxPadSettings(scope).visiblePads : DEFAULT_VISIBLE_PADS);
+      if(cur.has(hid)) cur.delete(hid); else cur.add(hid);
+      setFxPadSetting(scope, 'visiblePads', [...cur]);
+      renderLiveHitSettingsUI();
+      renderMasterHits();
+      renderHits();
+      multiPreviewKey = '';
+      if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+    });
+  });
+  // Color & select inputs
+  root.querySelectorAll('[data-hs]').forEach(el => {
+    const field = el.dataset.hs;
+    const ev = el.tagName === 'SELECT' ? 'change' : 'input';
+    el.addEventListener(ev, () => {
+      setFxPadSetting(scope, field, el.value);
+      if(field === 'strobeColor') setFxPadSetting(scope, 'strobeUsePalette', false);
+      if(field === 'punchColor') setFxPadSetting(scope, 'punchSlot', 'custom');
+      if(field === 'punchSlot' || field === 'punchColor'){
+        renderMasterHits();
+        renderHits();
+        multiPreviewKey = '';
+        if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+      }
+      if(ev === 'change' || field === 'strobeColor' || field === 'punchColor'){
+        renderLiveHitSettingsUI();
+      }
+    });
+  });
+  root.querySelectorAll('[data-hs-int]').forEach(el => {
+    el.addEventListener('change', () => {
+      setFxPadSetting(scope, el.dataset.hsInt, Number(el.value) || 4);
+    });
+  });
+  root.querySelectorAll('[data-hs-tgl]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const field = btn.dataset.hsTgl;
+      const cur = !!getFxPadSettings(scope)[field];
+      setFxPadSetting(scope, field, !cur);
+      renderLiveHitSettingsUI();
+    });
+  });
+  root.querySelectorAll('[data-hs-num]').forEach(el => {
+    const field = el.dataset.hsNum;
+    el.addEventListener('input', () => {
+      const v = Number(el.value);
+      setFxPadSetting(scope, field, v);
+      const valEl = root.querySelector(`[data-hs-val="${field}"]`);
+      if(valEl) valEl.textContent = v + '%';
+    });
+  });
+  root.querySelectorAll('[data-hs-ms]').forEach(el => {
+    const field = el.dataset.hsMs;
+    el.addEventListener('input', () => {
+      const v = Number(el.value);
+      setFxPadSetting(scope, field, v);
+      const valEl = root.querySelector(`[data-hs-val="${field}"]`);
+      if(valEl) valEl.textContent = v + 'ms';
+    });
+  });
+}
+window.renderLiveHitSettingsUI = renderLiveHitSettingsUI;
 
 window.addEventListener('blur', cancelActiveHits);
 document.addEventListener('visibilitychange', () => { if(document.hidden) cancelActiveHits(); });
@@ -2358,18 +2871,32 @@ document.addEventListener('keydown', e => {
   const k = (e.key || '').toLowerCase();
   const idx = HITS.findIndex(h => h.kbd && h.kbd.toLowerCase() === k);
   if(idx < 0) return;
-  const btn = document.querySelector(`#hits .hit-btn[data-i="${idx}"]`);
-  if(btn) hitDown(HITS[idx], btn);
+  const h = HITS[idx];
+  const onMain = !activeDeckId && !$('#pane-main')?.hidden;
+  if(onMain){
+    const mBtn = document.querySelector(`#masterHitsBar .hit-btn[data-hit-id="${h.id}"]`);
+    if(mBtn){ hitDown(h, mBtn, '__master__'); return; }
+  }
+  const btn = document.querySelector(`#hits .hit-btn[data-hit-id="${h.id}"]`);
+  if(btn) hitDown(h, btn);
 });
 document.addEventListener('keyup', e => {
   const k = (e.key || '').toLowerCase();
   const idx = HITS.findIndex(h => h.kbd && h.kbd.toLowerCase() === k);
   if(idx < 0) return;
-  const btn = document.querySelector(`#hits .hit-btn[data-i="${idx}"]`);
-  if(btn) hitUp(HITS[idx], btn);
+  const h = HITS[idx];
+  const mBtn = document.querySelector(`#masterHitsBar .hit-btn[data-hit-id="${h.id}"]`);
+  if(mBtn && mBtn.classList.contains('active')){ hitUp(h, mBtn, '__master__'); return; }
+  const btn = document.querySelector(`#hits .hit-btn[data-hit-id="${h.id}"]`);
+  if(btn) hitUp(h, btn);
 });
 
-renderHits();
+// Initial hit UI render deferred until after curPalette/deckCycleState initialize
+queueMicrotask(() => {
+  renderMasterHits();
+  renderHits();
+  renderLiveHitSettingsUI();
+});
 // ---- v3: status, macros, groups, quantize, scene-cycler, tabs, lab, diagnostics ----
 const S={target:'All',qnt:'Now',int:'Normal',trans:'Cut',guard:true,lock:false};
 const INT={Soft:.5,Normal:1,Peak:1.8};
@@ -2650,7 +3177,13 @@ document.querySelectorAll('.seg').forEach(g=>g.addEventListener('click',e=>{
   g.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); S[g.dataset.k]=b.textContent; updateStatus();
 }));
 // toggles
-$('#guardBtn').addEventListener('click',e=>{ S.guard=!S.guard; e.target.classList.toggle('on',S.guard); e.target.textContent='Strobe Guard '+(S.guard?'ON':'OFF'); updateStatus(); });
+$('#guardBtn')?.addEventListener('click',e=>{ S.guard=!S.guard; e.target.classList.toggle('on',S.guard); e.target.textContent='Strobe Guard '+(S.guard?'ON':'OFF'); updateStatus(); });
+$('#openHitLiveSettingsBtn')?.addEventListener('click',()=>{
+  liveHitSettingsScope = activeDeckId || '__default__';
+  const tabBtn = document.querySelector('#tabs button[data-t="live-settings"]');
+  if(tabBtn) tabBtn.click();
+  setTimeout(()=>{ $('#liveHitsCard')?.scrollIntoView({ behavior:'smooth', block:'start' }); }, 60);
+});
 $('#lockBtn').addEventListener('click',e=>{ S.lock=!S.lock; e.target.classList.toggle('on',S.lock); e.target.textContent='Perform-Lock '+(S.lock?'ON':'OFF'); document.body.classList.toggle('locked',S.lock); updateStatus(); });
 $('#apBtn')?.addEventListener('click',()=>{ toggleSceneCycle(); });
 // tap & auto tempo
@@ -4728,6 +5261,7 @@ $('#tabs').addEventListener('click',e=>{ const b=e.target.closest('button'); if(
     if(typeof renderParamLabSavedList === 'function') renderParamLabSavedList();
   }
   if(b.dataset.t==='layout'){ if(typeof renderLayoutEditorBoxes === 'function') renderLayoutEditorBoxes(); if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview(); }
+  if(b.dataset.t==='live-settings'){ if(typeof renderLiveHitSettingsUI === 'function') renderLiveHitSettingsUI(); }
   syncVisSubscription(); });
 $('#resync').addEventListener('click',()=>connect());
 // status + scene cycler countdown

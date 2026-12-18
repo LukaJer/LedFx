@@ -845,6 +845,8 @@ class LiveSettingsConfig(LedFxModel):
     packDriveEnergy: bool = True
     packDrivePalettes: bool = True
     sceneTriggers: dict[str, SceneTriggerEntry] = Field(default_factory=dict)
+    hitSettings: dict[str, dict[str, object]] = Field(default_factory=dict)
+    hitSync: dict[str, bool] = Field(default_factory=dict)
 
 
 class LedFxConfig(LedFxModel):

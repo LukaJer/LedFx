@@ -1,6 +1,51 @@
 {
     "autoBreak": false,
     "autoDrop": false,
+    "hitSettings": {
+        "back": {
+            "buildBars": 4,
+            "punchAuto": true,
+            "punchColor": "#e84a0c",
+            "strobeBri": 100,
+            "strobeColor": "#ffffff",
+            "strobeFeel": "sharp",
+            "strobeRate": "10hz",
+            "strobeUsePalette": false
+        },
+        "front": {
+            "buildBars": 4,
+            "punchAuto": true,
+            "punchColor": "#e84a0c",
+            "strobeBri": 100,
+            "strobeColor": "#ffffff",
+            "strobeFeel": "sharp",
+            "strobeRate": "10hz",
+            "strobeUsePalette": false
+        },
+        "libelle": {
+            "buildBars": 8,
+            "punchAuto": true,
+            "punchColor": "#e84a0c",
+            "strobeBri": 100,
+            "strobeColor": "#ffffff",
+            "strobeFeel": "sharp",
+            "strobeRate": "10hz",
+            "strobeUsePalette": false
+        },
+        "main": {
+            "buildBars": 4,
+            "punchAuto": true,
+            "punchColor": "#e84a0c",
+            "strobeBri": 100,
+            "strobeColor": "#ffffff",
+            "strobeFeel": "sharp",
+            "strobeRate": "10hz",
+            "strobeUsePalette": false
+        }
+    },
+    "hitSync": {
+        "pair-i": true
+    },
     "packDriveEnergy": true,
     "packDrivePalettes": true,
     "sceneTriggers": {

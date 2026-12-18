@@ -279,7 +279,10 @@ function drawTubePreview(){
         const deckDefHue = Math.round(dc.pal?.default_hue ?? 210);
         const deckLiveHue = typeof getParamBaseHue === 'function' ? getParamBaseHue(id, deckDefHue) : deckDefHue;
         const deckHueTrack = typeof buildParametricHueTrackGradient === 'function' ? buildParametricHueTrackGradient() : '';
-        const hitsHtml = HITS.map((h, hi) => `<button type="button" class="hit-btn ${h.cls||''}" data-hi="${hi}">${h.badge?`<span class="hit-badge">${escHtml(h.badge)}</span>`:''}<span class="hit-lbl">${escHtml(h.name)}</span><span class="hit-prog"></span></button>`).join('');
+        const hitsHtml = typeof renderHitStripHtml === 'function'
+          ? renderHitStripHtml(id, { compact: true, showKbd: false, dataAttr: 'data-hi' })
+          : '';
+        const hitSynced = typeof isLayoutHitSynced === 'function' ? isLayoutHitSynced(id) : true;
         const macrosHtml = (typeof MACROS !== 'undefined' ? MACROS : []).map((m, mi) => {
           const pal = macroPalette(m);
           const tip = `${pal.name} · Speed ${Math.round(m.sp*100)}% · Sens ${Math.round(m.se*100)}%`;
@@ -305,10 +308,10 @@ function drawTubePreview(){
               </div>
               <div class="lprev-bri"><input type="range" data-ctl="bri" min="0" max="100" value="${ctl.bri}" title="Layout Brightness"><span class="lprev-bri-val" data-val="bri">${ctl.bri}%</span></div>
             </div>
-            <div class="lprev-out-btns">
-              <button type="button" class="blackout-big ${outMode==='black'?'on':''}" data-deck-out="black" title="Blackout this layout">Blackout</button>
-              <button type="button" class="whiteout-big ${outMode==='white'?'on':''}" data-deck-out="white" title="Whiteout this layout">Whiteout</button>
-            </div>
+          </div>
+          <div class="lprev-hits-top">
+            <div class="lprev-hits">${hitsHtml}</div>
+            <button type="button" class="tgl lprev-hit-sync ${hitSynced?'on':''}" data-hit-sync title="Sync this layout to Master Hits in the top bar">${hitSynced?'Sync':'Indep'}</button>
           </div>
           <canvas data-open-tab title="Click to open ${escHtml(p.name || id)} tab"></canvas>
           <div class="lprev-sub">Vibe Macros</div>
@@ -379,9 +382,6 @@ function drawTubePreview(){
             <b>BPM</b>: steady beat timer &middot; <b>Audio Peak</b>: bass spike trigger &middot; <b>Next Palette</b>: next pooled palette &middot; <b>Rotate Colors</b>: shifts current palette stops.
           </div>
           </div>
-          <div class="lprev-sub lprev-sub-row"><span>Hits</span><button type="button" class="btn lprev-fx-gear ${deckFxOpen[id]?'on':''}" data-open-fx-settings title="Configure Strobe, Palette Punch, and Build Up for this layout">FX Settings</button></div>
-          <div class="fx-settings-bar lprev-fx-bar" data-fx-box="${escHtml(id)}" ${deckFxOpen[id]?'':'hidden'}>${typeof renderFxSettingsHtml === 'function' ? renderFxSettingsHtml() : ''}</div>
-          <div class="lprev-hits">${hitsHtml}</div>
         </div>`;
       }).join('');
       multiCardRefs = {};
@@ -660,36 +660,21 @@ function drawTubePreview(){
           e.stopPropagation();
           getDeckSceneCycle(deckId).rand = e.target.checked;
         });
-        const fxBox = card.querySelector(`.lprev-fx-bar[data-fx-box="${CSS.escape(deckId)}"]`);
-        if(fxBox && typeof bindFxSettingsBox === 'function') bindFxSettingsBox(fxBox, deckId);
-        card.querySelector('[data-open-fx-settings]')?.addEventListener('click', e => {
+        card.querySelector('[data-hit-sync]')?.addEventListener('click', e => {
           e.stopPropagation();
-          deckFxOpen[deckId] = !deckFxOpen[deckId];
-          e.currentTarget.classList.toggle('on', !!deckFxOpen[deckId]);
-          if(fxBox){
-            fxBox.hidden = !deckFxOpen[deckId];
-            if(!fxBox.hidden && typeof syncFxSettingsContainer === 'function') syncFxSettingsContainer(fxBox, deckId);
-          }
+          if(typeof isLayoutHitSynced !== 'function' || typeof setLayoutHitSynced !== 'function') return;
+          const next = !isLayoutHitSynced(deckId);
+          setLayoutHitSynced(deckId, next);
+          e.currentTarget.classList.toggle('on', next);
+          e.currentTarget.textContent = next ? 'Sync' : 'Indep';
+          if(typeof renderLiveHitSettingsUI === 'function') renderLiveHitSettingsUI();
         });
         card.querySelectorAll('.lprev-hits .hit-btn').forEach(hb => {
           const h = HITS[Number(hb.dataset.hi)];
           if(!h) return;
-          hb.addEventListener('pointerdown', e => {
-            e.stopPropagation();
-            try{ hb.setPointerCapture(e.pointerId); }catch(_){}
-            hitDown(h, hb, deckId);
-          });
-          hb.addEventListener('pointerup', e => {
-            e.stopPropagation();
-            try{ if(hb.hasPointerCapture && hb.hasPointerCapture(e.pointerId)) hb.releasePointerCapture(e.pointerId); }catch(_){}
-            hitUp(h, hb, deckId);
-          });
-          hb.addEventListener('pointercancel', () => hitUp(h, hb, deckId));
-          hb.addEventListener('lostpointercapture', () => hitUp(h, hb, deckId));
-          hb.addEventListener('pointerleave', e => {
-            if(!(hb.hasPointerCapture && hb.hasPointerCapture(e.pointerId))) hitUp(h, hb, deckId);
-          });
+          if(typeof bindHitPadEvents === 'function') bindHitPadEvents(hb, h, deckId);
         });
+        if(typeof bindHitStripBurstPicker === 'function') bindHitStripBurstPicker(card.querySelector('.lprev-hits'), deckId);
       });
       if(typeof syncVariantBars === 'function') syncVariantBars();
     }

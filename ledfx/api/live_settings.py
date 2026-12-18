@@ -66,6 +66,22 @@ class LiveSettingsEndpoint(RestEndpoint):
                         "hitScene": str(entry.get("hitScene") or ""),
                     }
                 merged["sceneTriggers"] = clean_triggers
+            elif k == "hitSettings" and isinstance(v, dict):
+                clean_hits: dict[str, dict[str, object]] = {}
+                for zone_id, entry in v.items():
+                    if isinstance(zone_id, str) and isinstance(entry, dict):
+                        clean_hits[zone_id] = {
+                            str(ek): ev
+                            for ek, ev in entry.items()
+                            if isinstance(ek, str)
+                        }
+                merged["hitSettings"] = clean_hits
+            elif k == "hitSync" and isinstance(v, dict):
+                merged["hitSync"] = {
+                    str(zone_id): bool(val)
+                    for zone_id, val in v.items()
+                    if isinstance(zone_id, str)
+                }
             elif k in LiveSettingsConfig.model_fields:
                 merged[k] = v
 

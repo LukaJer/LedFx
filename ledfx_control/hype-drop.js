@@ -697,6 +697,9 @@ async function loadLiveSettings(){
     if(typeof window.applyLiveDmxSettings === 'function'){
       window.applyLiveDmxSettings(srv);
     }
+    if(typeof window.applyLiveHitSettings === 'function'){
+      window.applyLiveHitSettings(srv);
+    }
     if(srv.sceneTriggers && typeof srv.sceneTriggers === 'object'){
       sceneTriggerMap = JSON.parse(JSON.stringify(srv.sceneTriggers));
       saveSceneTriggerMap(true);
@@ -809,6 +812,22 @@ async function activateMomentaryScene(sceneId, zoneId){
   return true;
 }
 function collectMomentarySceneJobs(z, field){
+  if(Array.isArray(z)){
+    const jobs = [];
+    const seen = new Set();
+    for(const lid of z){
+      const sid = getSceneTriggerEntry(lid)[field];
+      if(sid && scenesCache[sid]){
+        const key = `${lid}::${sid}`;
+        if(!seen.has(key)){ seen.add(key); jobs.push({ zoneId: lid, sceneId: sid }); }
+      }
+    }
+    if(!jobs.length && !z.length){
+      const fallback = sceneTriggerMap['__all__']?.[field];
+      if(fallback && scenesCache[fallback]) jobs.push({ zoneId: '', sceneId: fallback });
+    }
+    return jobs;
+  }
   if(z){
     const sid = getSceneTriggerEntry(z)[field];
     return (sid && scenesCache[sid]) ? [{ zoneId: z, sceneId: sid }] : [];
@@ -853,7 +872,7 @@ async function startHitSceneHold(zoneId){
   }
   if(hitSceneActive) return true;
   hitSceneActive = true;
-  hitSceneRestore = snapshotFullVirtualEffects(zoneId, hitJobs.map(j => j.zoneId));
+  hitSceneRestore = snapshotFullVirtualEffects(Array.isArray(zoneId) ? '' : zoneId, hitJobs.map(j => j.zoneId));
   const p = Promise.all(hitJobs.map(j => activateMomentaryScene(j.sceneId, j.zoneId)));
   hitSceneInFlight = p;
   try{
@@ -1242,8 +1261,15 @@ function renderLiveSceneTriggerSelects(){
   renderBoxGroup(dBox, 'drop', 'dropScene', 'Default (Boost)');
   renderBoxGroup(hBox, 'hit', 'hitScene', 'None');
   syncAutoEnergyUI();
+  if(typeof window.renderLiveHitSettingsUI === 'function') window.renderLiveHitSettingsUI();
+  if(typeof window.renderMasterHits === 'function') window.renderMasterHits();
 }
 window.renderLiveSceneTriggerSelects = renderLiveSceneTriggerSelects;
+window.getHitSceneLabel = function(zoneId){
+  const sid = getSceneTriggerEntry(zoneId)?.hitScene;
+  if(!sid || !scenesCache[sid]) return '';
+  return scenesCache[sid].name || sid;
+};
 $('#liveAutoBreakBtn')?.addEventListener('click', () => {
   hypeState.autoBreakdown = !hypeState.autoBreakdown;
   if(!hypeState.autoBreakdown && autoBreakEngaged && breakActive) endBreak();
