@@ -8,6 +8,7 @@ from ledfx.api.v1_compat import repaired_virtual_config
 from ledfx.configuration.fields import VirtualIdStr
 from ledfx.configuration.models import Scene, SceneVirtual, VirtualConfig
 from ledfx.configuration.presets import configs_match, filter_config_for_comparison
+from ledfx.effects import DummyEffect
 from ledfx.errors import Conflict, Invalid, NotFound, SafeMode, ensure_writable
 from ledfx.events import SceneActivatedEvent, SceneDeletedEvent
 from ledfx.presets import ledfx_presets
@@ -109,7 +110,9 @@ class Scenes:
         for virtual_id in self.existing_virtual_ids(scene_config["virtuals"]):
             virtual = self._ledfx.virtuals.get(virtual_id)
             effect = {}
-            if virtual.active_effect:
+            if virtual.active_effect and not isinstance(
+                virtual.active_effect, DummyEffect
+            ):
                 effect["type"] = virtual.active_effect.type
                 effect["config"] = virtual.active_effect.config.as_dict()
             virtual_effects[virtual_id] = effect

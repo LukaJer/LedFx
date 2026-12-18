@@ -236,7 +236,17 @@ class ScanMultiAudioEffect(AudioReactiveEffect, GradientEffect):
                 alpha_rise=self.config.attack,
             )
 
-        if self.config.direction != self._direction_was:
+        enabled_flags = (
+            self.config.enable_low,
+            self.config.enable_mid,
+            self.config.enable_high_mid,
+            self.config.enable_high,
+        )
+        enabled_changed = enabled_flags != getattr(self, "_enabled_was", None)
+        self._enabled_was = enabled_flags
+        if self.config.direction != self._direction_was or (
+            enabled_changed and self.config.direction == "alternate"
+        ):
             self._direction_was = self.config.direction
             if hasattr(self, "pixels"):
                 self._apply_direction_and_stagger(reset_positions=False)
@@ -282,11 +292,9 @@ class ScanMultiAudioEffect(AudioReactiveEffect, GradientEffect):
                 self.scans[Power.HIGH_MIDS].power = 0.0
             self.scans[Power.HIGH].power = data.high_power() * 2.0
 
-        min_bri = self.config.min_brightness
         px_count = max(1, self.pixel_count)
         for scan in self.scans:
             if not scan.enabled:
-                scan.bar = 0.0
                 continue
             if graph_dump:
                 scan.graph.append_by_key("p_in", scan.power)
@@ -295,19 +303,11 @@ class ScanMultiAudioEffect(AudioReactiveEffect, GradientEffect):
             if graph_dump:
                 scan.graph.append_by_key("p_out", scan.power)
 
-            scan.bar = min(2.0, max(0.0, scan.power)) * self.config.multiplier
-
             if self.config.use_grad:
                 gradient_pos = (scan.scan_pos / px_count) % 1.0
                 scan.base_color = self.get_gradient_color(gradient_pos)
             else:
                 scan.base_color = scan.color_scan_cache
-
-            if self.config.color_intensity:
-                scan.intensity = min(1.0, max(min_bri, scan.power))
-            else:
-                scan.intensity = 1.0
-            scan.color_scan = scan.base_color * scan.intensity
 
     @staticmethod
     def _render_subpixel_eye(

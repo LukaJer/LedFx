@@ -1507,40 +1507,43 @@ class Virtual:
         self, new: VirtualConfig, *, sync_entry: bool = True
     ) -> None:
         """Make new the config, as it is (no repair), and apply what changed."""
-        old = self._config
-        mapping_changed = new.mapping != old.mapping
-        grouping_changed = new.grouping != old.grouping
-        reactivate_effect = mapping_changed or grouping_changed
-
-        if (
-            new.transition_mode != old.transition_mode
-            or new.transition_time != old.transition_time
-        ):
-            self.frame_transitions = self.transitions[new.transition_mode]
-            if self._ledfx.config.global_transitions:
-                self._share_transition(new)
-
-        if (new.frequency_min, new.frequency_max) != (
-            old.frequency_min,
-            old.frequency_max,
-        ):
-            self.frequency_range = FrequencyRange(new.frequency_min, new.frequency_max)
-            # Clear cached effect properties so the changes take effect
-            if self._active_effect is not None and hasattr(
-                self._active_effect, "clear_melbank_freq_props"
-            ):
-                self._active_effect.clear_melbank_freq_props()
-
-        if (
-            self._active_effect is not None
-            and (new.rows != old.rows or new.rotate != old.rotate)
-            and hasattr(self._active_effect, "set_init")
-        ):
-            # if a virtual level config change impacts a 2d effect layout, then trigger an init
-            self._active_effect.set_init()
-
-        old_complex_segments = self.complex_segments
+        share_transition = False
         with self.lock:
+            old = self._config
+            mapping_changed = new.mapping != old.mapping
+            grouping_changed = new.grouping != old.grouping
+            reactivate_effect = mapping_changed or grouping_changed
+
+            if (
+                new.transition_mode != old.transition_mode
+                or new.transition_time != old.transition_time
+            ):
+                self.frame_transitions = self.transitions[new.transition_mode]
+                if self._ledfx.config.global_transitions:
+                    share_transition = True
+
+            if (new.frequency_min, new.frequency_max) != (
+                old.frequency_min,
+                old.frequency_max,
+            ):
+                self.frequency_range = FrequencyRange(
+                    new.frequency_min, new.frequency_max
+                )
+                # Clear cached effect properties so the changes take effect
+                if self._active_effect is not None and hasattr(
+                    self._active_effect, "clear_melbank_freq_props"
+                ):
+                    self._active_effect.clear_melbank_freq_props()
+
+            if (
+                self._active_effect is not None
+                and (new.rows != old.rows or new.rotate != old.rotate)
+                and hasattr(self._active_effect, "set_init")
+            ):
+                # if a virtual level config change impacts a 2d effect layout, then trigger an init
+                self._active_effect.set_init()
+
+            old_complex_segments = self.complex_segments
             self._config = new
             if sync_entry:
                 self._sync_entry()
@@ -1559,6 +1562,9 @@ class Virtual:
             if reactivate_effect:
                 self._reactivate_effect()
 
+        if share_transition:
+            self._share_transition(new)
+
         self._ledfx.events.fire_event(VirtualConfigUpdateEvent(self.id, self._config))
 
     def _share_transition(self, config: VirtualConfig) -> None:
@@ -1569,16 +1575,19 @@ class Virtual:
             if not hasattr(virtual, "frame_transitions"):
                 _LOGGER.info("virtual of %s has no transitions", virtual.id)
                 continue
-            virtual.frame_transitions = virtual.transitions[config.transition_mode]
-            virtual._config = replace_model(
-                virtual._config,
-                transition_time=config.transition_time,
-                transition_mode=config.transition_mode,
-            )
-            # Persist it too.
-            entry = virtual.entry
-            if entry is not None:
-                entry.config = virtual._config
+            with virtual.lock:
+                virtual.frame_transitions = virtual.transitions[
+                    config.transition_mode
+                ]
+                virtual._config = replace_model(
+                    virtual._config,
+                    transition_time=config.transition_time,
+                    transition_mode=config.transition_mode,
+                )
+                # Persist it too.
+                entry = virtual.entry
+                if entry is not None:
+                    entry.config = virtual._config
 
     @cached_property
     def effective_pixel_count(self):
@@ -2114,7 +2123,16 @@ class Virtuals:
             try:
                 if virtual._active_effect is not old_effect:
                     virtual.clear_active_effect()
-                    virtual._active_effect = old_effect
+                    if isinstance(old_effect, DummyEffect):
+                        with virtual.lock:
+                            virtual._active_effect = old_effect
+                    elif old_effect is not None:
+                        recreated = self._ledfx.effects.create(
+                            ledfx=self._ledfx,
+                            type=old_effect.type,
+                            config=old_effect.config,
+                        )
+                        virtual.set_effect(recreated)
                 virtual.active = old_active
                 if entry is not None and old_entry is not None:
                     entry.effect = old_entry.effect
@@ -2136,7 +2154,7 @@ class Virtuals:
             effect_config = (
                 virtual.get_effects_config(last_effect) if last_effect else None
             )
-            if last_effect and effect_config:
+            if last_effect and effect_config is not None:
                 try:
                     effect = self._ledfx.effects.create(
                         ledfx=self._ledfx, type=last_effect, config=effect_config

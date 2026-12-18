@@ -92,11 +92,6 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
 - **Problem:** `TubeEffectBase._compute_grid(0)` returns `(1, 1, 1)`, causing `self.pixels.reshape(...)` `ValueError` in `TubeTikTokEffect` (`:110`) and `ZeroDivisionError` in `GradientEffect.roll_gradient()` (`:139`) when `pixel_count == 0`. `TubeEffectBase._flash *= 0.84` (`tube_base.py:101`) is frame-rate-dependent rather than `dt`-scaled, and `_phase` grows unboundedly in `tube_beat_pulse.py`, `tube_tiktok.py`, `tube_wave.py`, `tube_vortex.py`, `tube_strobe_helix.py`, `tube_lighthouse.py`, `tube_helix.py`, and `tube_gate.py`.
 - **Fix:** Guard `pixel_count <= 0`, convert `_flash` decay to exponential `dt`-based attenuation, and wrap `_phase` modulo `1.0` / `2π`.
 
-### L13. Melbank telemetry `NaN` / `proc` bounds / 1-frame drop lag & `detected_bpm` `NaN` confidence bypass
-- **Where:** `ledfx/effects/melbank.py:486-498, 513, 519-520`, `ledfx/effects/audio.py:1255-1259, 1474`.
-- **Problem:** `send_melbank_event()` checks `0 <= i < len(self.melbank_processors)` for `proc` (`:487-491`), yet indexes `melbanks_filtered[i]` / `melbank_processors[i]` unconditionally (`:519-520`), and passes unguarded `round(float(...), 2)` `NaN` floats through `jsonutil.dumps` (breaking browser `JSON.parse()`). In `AudioAnalysisSource.__init__()`, `self.subscribe(self.melbanks)` runs before `self.subscribe(self._update_energy_envelope)`, causing `GraphUpdateEvent` telemetry to lag by 1 frame, and `conf < 0.12` in `detected_bpm()` (`:1474`) evaluates `False` when `conf` is `NaN`.
-- **Fix:** Return early when `proc is None`, gate telemetry floats with `math.isfinite()`, emit melbank graph events after `_update_energy_envelope()`, and replace `conf < 0.12` with `not (conf >= 0.12)`.
-
 ### L14. Pyrefly diagnostics on `aubio.digital_filter` and `tests/test_oneshot_hits.py` + missing `audio_energy` test coverage
 - **Where:** `ledfx/effects/audio.py:1427, 1433`, `tests/test_oneshot_hits.py:23, 27, 28, 41`, `ledfx/api/audio_energy.py`.
 - **Problem:** `tools/pyrefly_check.py --error-stale-baseline` reports `No attribute digital_filter in module aubio` in `audio.py:1427, 1433`, plus `implicit-any-lambda`, `Virtual._id`, and `VirtualConfig` diagnostics in `tests/test_oneshot_hits.py` (where `:41` also compares `(8, 3)` against `(1, 3)`, masking shape bugs via broadcasting). `ledfx/api/audio_energy.py` (`POST /api/audio/energy/reset`) also lacks dedicated endpoint test coverage.
@@ -132,11 +127,6 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
 - **Problem:** `backup_create` uses 1-second timestamp names without collision suffixing, ignores `store.save_now()` returning `False`, and doesn't clean up `.json.tmp` or catch `OSError`; `_list_backups`, `backup_download`, and `backup_delete` also lack `OSError` guards.
 - **Fix:** Add collision suffixing, `.tmp` cleanup, and `try/except OSError` across backup file I/O.
 
-### L23. `Melbanks` & `ScanMultiAudioEffect` minor edge cases and unused per-hop work
-- **Where:** `ledfx/effects/melbank.py:420-421, 591, 630-644`, `ledfx/effects/scan_multi.py:239-243, 298, 306-310`.
-- **Problem:** `melbank.py:420` lacks `math.isfinite(peak)`; `melbank.py:591` raises `TypeError` if `volume()` returns `None`; `send_melbank_event()` calls `drop_now()` before `self._lock`; toggling `enable_*` bands live in `scan_multi` `"alternate"` mode leaves stale `returning` parity; `scan.bar`/`intensity`/`color_scan` are computed every hop without being read in `render()`.
-- **Fix:** Guard `math.isfinite(peak)` and `volume() is None`, re-apply alternate parity on live band toggles, and drop unused per-hop assignments in `scan_multi.py`.
-
 ### L24. `Base Hue` / `Test Base Hue` sliders (`max="360"`) snap from `360°` to `0°` mid-drag
 - **Where:** `ledfx_control/performance.js:16-20, 1064, 4317`, `ledfx-control.html:243, 573`.
 - **Problem:** `normHue360(360)` wraps to `0`, so writing `sl.value = String(liveHue)` snaps the slider thumb from the right edge (`360`) to the left edge (`0`) mid-drag.
@@ -152,9 +142,7 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
 Remaining open findings from the full-codebase review (`28ad9d51`, excluding items already fixed in `da1af616`):
 
 ### High
-- **Unsynchronized `Virtual.replace_config()` & `force_frame()` vs. render/audio threads** — `ledfx/virtuals.py:765-772,1386-1443,2368-2372` — Mutates `_config`, `frame_transitions`, `complex_segments`, `_device_remap`, `assembled_frame`, and `oneshots` without `self.lock`.
 - **Unsynchronized `Virtual` fallback state** — `ledfx/virtuals.py:515-581,832-835` — `fallback_fire_set()` and `set_fallback()`/`fallback_clear()` run outside `self.lock`, racing with `set_effect(..., fallback=...)`.
-- **`Virtuals._apply_active()` rollback restores a destroyed effect** — `ledfx/virtuals.py:1959-1962,1983` — Restores `_active_effect = old_effect` after `set_effect()` already deactivated/unregistered it (`pixels=None`); `_set_active()` also skips restoring `{}` configs.
 - **WASAPI multi-channel loopback fed to 1-channel `Resampler`** — `ledfx/effects/audio.py:801-815,1030-1089` — Loopback leaves `channels=None` (multi-channel) and passes flattened samples to a 1-channel `Resampler`.
 - **`PlaylistManager` unsynchronized across `await self._task`** — `ledfx/playlists.py:384-608,677-717` — Concurrent `start()`/`next()`/`prev()` calls can spawn multiple concurrent `_runner` tasks.
 - **`LifxDevice` `activate()`/`deactivate()` async race & leaked connections** — `ledfx/devices/lifx.py:375-536,643-678` — `_create_animator()` / `_async_connect()` do not re-check `self._active` after `await`ing I/O.
@@ -169,7 +157,7 @@ Remaining open findings from the full-codebase review (`28ad9d51`, excluding ite
 
 ### Medium
 - **`assets.py` unlocked in-place `.asset_metadata_cache.json` writes & non-atomic Windows rename** — `ledfx/assets.py:119-135,396-401`.
-- **`Scenes.create()` crashes on `DummyEffect` during fade-out and collides on generated IDs** — `ledfx/scenes.py:69-74`.
+- **`Scenes.create()` collides on generated IDs** — `ledfx/scenes.py:117` *(DummyEffect crash fixed)*.
 - **`Scenes.deactivate()` clears effects on virtuals marked `action="ignore"`** — `ledfx/scenes.py:286-288`.
 - **`PlaylistManager._advance_index()` bugs on 1-item playlists, pause timing, and empty `_order` `ZeroDivisionError`** — `ledfx/playlists.py:291,691-717`.
 - **`SilenceSceneController` retry loop, `_operation` clobber, and unlocked shared flags** — `ledfx/silence_scene.py:224-234,448-457,616-630`.
@@ -188,6 +176,10 @@ Remaining open findings from the full-codebase review (`28ad9d51`, excluding ite
 - **`MQTT` / `MQTT_HASS` call `username_pw_set("", "")` when `username` defaults to `""`** — `ledfx/integrations/mqtt.py:117-118`, `mqtt_hass.py:764-765`.
 
 ## Fixed
+- **Defensive Backend Hardening (`L13`, `L23`, Upstream `Virtual`/`Scenes` fixes):**
+  - **`ledfx/virtuals.py`:** Moved `frame_transitions`, `frequency_range`, `clear_melbank_freq_props()`, and `set_init()` inside `with self.lock:` in `Virtual.replace_config()` (and locked target virtuals in `_share_transition()`); fixed `Virtuals._apply_active()` rollback to recreate `old_effect` via `set_effect()` instead of assigning a deactivated effect; allowed `{}` default configs in `_set_active()`.
+  - **`ledfx/effects/melbank.py`, `ledfx/effects/audio.py`, `ledfx/effects/scan_multi.py`:** Guarded `math.isfinite(peak)` and `volume() is None` in `Melbanks`, moved `drop_now()`/`_last_graph_emit` inside `self._lock`, sanitized all `GraphUpdateEvent` floats & `mel_filtered` against `NaN`/`Inf` (`L13`, `L23`); fixed `detected_bpm()` `NaN` confidence bypass (`not (conf >= 0.12)`) (`L13`); re-applied `alternate` parity on live `enable_*` toggles and dropped unused per-hop fields in `scan_multi.py` (`L23`).
+  - **`ledfx/scenes.py`:** Skipped `DummyEffect` in `Scenes.create()` so saving a scene during fade-out doesn't crash.
 - **Live-Critical Medium Bug Fixes (`M22`, `M24`–`M28`, `M30`, `M32`):**
   - **`ledfx/effects/oneshots/oneshot.py`, `ledfx/effects/tube_base.py`, `ledfx/virtuals.py`:** Guarded non-floating `seg` dtypes in `Flash.apply()` (`M22`); sanitized `NaN`/`Inf` in `TubeEffectBase._read_band_power()` & `audio_data_updated()` and held `virtual.lock` in `Virtuals.patch_effect()` in-place updates (`M30`).
   - **`ledfx_control/hype-drop.js`, `ledfx_control/performance.js`:** Guarded `#hypeSlider`/`.hype-snap` with `guardLock()`, stopped `syncHypeUI(false)` from overwriting manual `S.int`, skipped brightness overrides for `deckOutMode` virtuals during All-Zones `applyHypeBatch()`, and gated `autoDropFlash` against `blackoutOn`, blacked-out decks, and active Hold overlays (`M25`); confirmed `Palette Punch`/`Hold Strobe` resolve per-deck palettes via `resolveZoneResolvedPalette()` (`M24`); synced `.lprev-card` brightness slider in `setZoneBrightness()` (`M27`); guarded `curPalette`/`#stPal` updates and stopped disabled/deleted layout deck cyclers (`M32`); gated `Z`/`X`/`C`/`V` hotkeys on visible `#pane-main`/`#deckGridMain` and `!isContentEditable` (`M28`).

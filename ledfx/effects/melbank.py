@@ -1,4 +1,5 @@
 import logging
+import math
 import threading
 import time
 from collections import namedtuple
@@ -417,7 +418,7 @@ class Melbank:
         # or min_volume transitions), which would otherwise amplify the next
         # faint noise blip to full scale.
         peak = float(np.max(fast_blur_array(filter_banks, sigma=1.0)))
-        if peak > 1e-12:
+        if math.isfinite(peak) and peak > 1e-12:
             self.mel_gain.update(peak)
             mg_val = self.mel_gain.value
             gain = max(float(mg_val), 1e-6) if mg_val is not None else 1e-6
@@ -587,8 +588,11 @@ class Melbanks:
             null_fd = getattr(self._audio, "_frequency_domain_null", None)
             # Only do the melbank processing if the volume is above the threshold
             # and the FFT frame is non-null.
+            vol = self._audio.volume(filtered=True)
             volume_threshold = (
-                self._audio.volume(filtered=True) > min_vol
+                vol is not None
+                and math.isfinite(vol)
+                and vol > min_vol
                 and frequency_domain is not null_fd
             )
 
@@ -627,20 +631,20 @@ class Melbanks:
         if callable(has_listeners) and not has_listeners(Event.GRAPH_UPDATE):
             return
 
-        drop_now_fn = getattr(self._audio, "drop_now", None)
-        drop_now = bool(drop_now_fn()) if callable(drop_now_fn) else False
-        min_dt = self.GRAPH_BROADCAST_MIN_INTERVAL
-        if min_dt > 0.0:
-            now = time.monotonic()
-            if not drop_now:
-                due = self._last_graph_emit.get(i, now)
-                if now < due:
-                    return
-                self._last_graph_emit[i] = now + min_dt - (now - due) % min_dt
-            else:
-                self._last_graph_emit[i] = now + min_dt
-
         with self._lock:
+            drop_now_fn = getattr(self._audio, "drop_now", None)
+            drop_now = bool(drop_now_fn()) if callable(drop_now_fn) else False
+            min_dt = self.GRAPH_BROADCAST_MIN_INTERVAL
+            if min_dt > 0.0:
+                now = time.monotonic()
+                if not drop_now:
+                    due = self._last_graph_emit.get(i, now)
+                    if now < due:
+                        return
+                    self._last_graph_emit[i] = now + min_dt - (now - due) % min_dt
+                else:
+                    self._last_graph_emit[i] = now + min_dt
+
             if procs is None:
                 procs = self.melbank_processors
             if mels_filtered is None:
@@ -649,33 +653,42 @@ class Melbanks:
                 return
             proc = procs[i]
             mel_filtered = mels_filtered[i]
+            if not np.all(np.isfinite(mel_filtered)):
+                mel_filtered = np.nan_to_num(
+                    mel_filtered, nan=0.0, posinf=0.0, neginf=0.0
+                )
             mel_freqs = proc.melbank_frequencies
             mel_gain_obj = getattr(proc, "mel_gain", None)
             mel_gain_val = getattr(mel_gain_obj, "value", None)
-            mel_gain = (
-                round(float(mel_gain_val), 2)
-                if mel_gain_val is not None
-                else None
-            )
+
+        def _finite_round(val: object, ndigits: int) -> float | None:
+            if val is None:
+                return None
+            try:
+                fval = float(val)  # type: ignore[arg-type]
+            except (TypeError, ValueError):
+                return None
+            return round(fval, ndigits) if math.isfinite(fval) else None
+
+        mel_gain = _finite_round(mel_gain_val, 2)
 
         bpm = None
         detected_bpm_fn = getattr(self._audio, "detected_bpm", None)
         if callable(detected_bpm_fn):
-            bpm = detected_bpm_fn()
+            bpm = _finite_round(detected_bpm_fn(), 1)
         else:
             tempo = getattr(self._audio, "_tempo", None)
             if tempo is not None:
                 try:
                     val = float(tempo.get_bpm())
-                    if 30.0 <= val <= 240.0:
+                    if math.isfinite(val) and 30.0 <= val <= 240.0:
                         bpm = round(val, 1)
                 except (TypeError, ValueError):
                     bpm = None
         agc_gain = None
         if getattr(self._audio._config, "autogain", False):
-            agc_gain = round(float(getattr(self._audio, "_auto_scale", 1.0)), 2)
-        vol_val = self._audio.volume(filtered=True)
-        volume = round(float(vol_val), 2) if vol_val is not None else None
+            agc_gain = _finite_round(getattr(self._audio, "_auto_scale", 1.0), 2)
+        volume = _finite_round(self._audio.volume(filtered=True), 2)
         energy_state_fn = getattr(self._audio, "energy_state", None)
         energy_state: str | None = None
         if callable(energy_state_fn):
@@ -683,43 +696,23 @@ class Melbanks:
             if raw_state is not None:
                 energy_state = str(raw_state)
         bass_ratio_fn = getattr(self._audio, "bass_ratio", None)
-        bass_ratio: float | None = None
-        if callable(bass_ratio_fn):
-            raw_ratio = bass_ratio_fn()
-            if raw_ratio is not None:
-                try:
-                    bass_ratio = round(float(raw_ratio), 2)
-                except (TypeError, ValueError):
-                    bass_ratio = None
+        bass_ratio = (
+            _finite_round(bass_ratio_fn(), 2) if callable(bass_ratio_fn) else None
+        )
         bass_gate_fn = getattr(self._audio, "bass_gate_active", None)
         bass_gate_active = bool(bass_gate_fn()) if callable(bass_gate_fn) else None
         bass_share_fn = getattr(self._audio, "bass_share", None)
-        bass_share: float | None = None
-        if callable(bass_share_fn):
-            raw_share = bass_share_fn()
-            if raw_share is not None:
-                try:
-                    bass_share = round(float(raw_share), 3)
-                except (TypeError, ValueError):
-                    bass_share = None
+        bass_share = (
+            _finite_round(bass_share_fn(), 3) if callable(bass_share_fn) else None
+        )
         bass_punch_fn = getattr(self._audio, "bass_punch", None)
-        bass_punch: float | None = None
-        if callable(bass_punch_fn):
-            raw_punch = bass_punch_fn()
-            if raw_punch is not None:
-                try:
-                    bass_punch = round(float(raw_punch), 3)
-                except (TypeError, ValueError):
-                    bass_punch = None
+        bass_punch = (
+            _finite_round(bass_punch_fn(), 3) if callable(bass_punch_fn) else None
+        )
         gate_scale_fn = getattr(self._audio, "gate_flash_scale", None)
-        gate_flash_scale: float | None = None
-        if callable(gate_scale_fn):
-            raw_scale = gate_scale_fn()
-            if raw_scale is not None:
-                try:
-                    gate_flash_scale = round(float(raw_scale), 3)
-                except (TypeError, ValueError):
-                    gate_flash_scale = None
+        gate_flash_scale = (
+            _finite_round(gate_scale_fn(), 3) if callable(gate_scale_fn) else None
+        )
         self._ledfx.events.fire_event(
             GraphUpdateEvent(
                 f"melbank_{i}",

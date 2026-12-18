@@ -1855,7 +1855,7 @@ class AudioAnalysisSource(AudioInputSource):
             conf = float(tempo.get_confidence())
         except (TypeError, ValueError):
             return self._stable_bpm
-        if not (30.0 <= raw_bpm <= 300.0) or conf < 0.12:
+        if not (30.0 <= raw_bpm <= 300.0) or not (conf >= 0.12):
             return self._stable_bpm
 
         # Fold only clear double-time (>195) / half-time (<62) estimates so
