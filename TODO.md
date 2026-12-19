@@ -10,6 +10,7 @@
 - [x] **Audit all effects for `beat` trigger bypassing BPM Lockout** *(Low)* — audited all `tube_*` and classic effects; fixed `tube_beat_flash`, `tube_fluorescent`, `tube_halo`, `tube_tide`, `tube_echo`, `tube_break_relay`, and `tube_band_play` so `beat` triggers & beat base pulses strictly use `volume_beat_now()` (respecting BPM Lockout & Beat Threshold) instead of mixing in `aubio.onset` or raw bass-spike fallbacks
 
 ## Bugs & Quick Fixes
+- [ ] **Start/keep-alive audio on WebSocket `graph_update` subscription** *(Low)* — in `ledfx/api/websocket.py`, lazily initialize `ledfx.audio` and attach a keep-alive subscriber tied to the `graph_update` WS disposer so `/control` doesn't sit on `waiting for audio…` when no audio-reactive effect is active on boot (and still auto-deactivates 5s after closing `/control`)
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — `Libelle` 6-tube effects mix circular vs top-to-bottom 2-column order (unify ordering or add circular virtual)
 
 ## DJ Controller & Live Performance
