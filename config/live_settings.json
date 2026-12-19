@@ -3,7 +3,7 @@
     "autoDrop": false,
     "hitSettings": {
         "__default__": {
-            "punchColor": "#dec805",
+            "punchColor": "#f0a336",
             "punchSlot": "custom"
         },
         "back": {

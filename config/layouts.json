@@ -2767,16 +2767,16 @@
             "wledbb06",
             "wledbb07"
         ],
-        "enabled": false,
+        "enabled": true,
         "grid_cells": {
             "0,0": {
                 "deviceId": "wledbb07",
-                "dir": "V-",
+                "dir": "H+",
                 "flipX": "1"
             },
             "0,1": {
                 "deviceId": "wledbb06",
-                "dir": "V-",
+                "dir": "H+",
                 "flipX": "1"
             }
         },
