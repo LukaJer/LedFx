@@ -1577,16 +1577,29 @@ $('#sdDelBtn')?.addEventListener('click', async () => {
       }
     }
   }
+  let deleted = false;
   try{
     await api('/scenes', { method: 'DELETE', body: JSON.stringify({ id: deletedId }) });
-    if(renames.length){
+    deleted = true;
+  }catch(e){
+    toast('Delete failed: ' + e.message, true);
+    return;
+  }
+  let renameErr = null;
+  if(renames.length){
+    try{
       await Promise.all(renames.map(r =>
         api('/scenes', { method: 'PUT', body: JSON.stringify({ id: r.id, action: 'rename', name: r.newName }) })
       ));
       toast(`Deleted "${sName}" — shifted ${renames.length} variant${renames.length > 1 ? 's' : ''} down`);
-    }else{
-      toast(`Deleted "${sName}"`);
+    }catch(e){
+      renameErr = e;
+      toast(`Deleted "${sName}", but variant rename failed: ` + e.message, true);
     }
+  }else{
+    toast(`Deleted "${sName}"`);
+  }
+  if(deleted){
     sdSceneId = '';
     sdDraftVirtuals = {};
     sdPreservedVirtuals = {};
@@ -1598,8 +1611,6 @@ $('#sdDelBtn')?.addEventListener('click', async () => {
     updateDesignerNotesPreview();
     await loadScenes();
     renderSceneDesigner();
-  }catch(e){
-    toast('Delete failed: ' + e.message, true);
   }
 });
 

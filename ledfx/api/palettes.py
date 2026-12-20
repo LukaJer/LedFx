@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 from json import JSONDecodeError
 from typing import TYPE_CHECKING
@@ -9,7 +10,7 @@ from aiohttp import web
 from pydantic import ValidationError
 
 from ledfx.api import RestEndpoint
-from ledfx.configuration.models import ColorPalette
+from ledfx.configuration.models import ColorPalette, ParametricSlot
 from ledfx.errors import ensure_writable
 
 if TYPE_CHECKING:
@@ -19,6 +20,45 @@ _LOGGER = logging.getLogger(__name__)
 
 _HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 _VALID_ALT_KEYS = frozenset({"low", "low_mid", "high_mid", "high"})
+_VALID_SLOT_KEYS = frozenset({"bg", "low", "low_mid", "high_mid", "high"})
+_VALID_SLOT_MODES = frozenset({"hue", "neutral", "fixed"})
+
+
+def _clamp_float(val: object, lo: float, hi: float, fallback: float) -> float:
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        f = float(val)
+        if math.isfinite(f):
+            return max(lo, min(hi, f))
+    return fallback
+
+
+def _normalize_slots(raw_slots: object) -> dict[str, ParametricSlot]:
+    out: dict[str, ParametricSlot] = {}
+    if not isinstance(raw_slots, dict):
+        return out
+    for k, v in raw_slots.items():
+        ks = str(k)
+        if ks not in _VALID_SLOT_KEYS or not isinstance(v, dict):
+            continue
+        raw_mode = str(v.get("mode", "hue") or "hue").strip().lower()
+        mode: str = raw_mode if raw_mode in _VALID_SLOT_MODES else "hue"
+        dh = _clamp_float(v.get("dh"), -180.0, 180.0, 0.0)
+        s = _clamp_float(v.get("s"), 0.0, 100.0, 75.0)
+        l_val = _clamp_float(v.get("l"), 0.0, 100.0, 50.0)
+        hex_raw = v.get("hex")
+        hex_clean = (
+            hex_raw.strip().lower()
+            if isinstance(hex_raw, str) and _HEX_RE.match(hex_raw.strip())
+            else ""
+        )
+        out[ks] = ParametricSlot(
+            mode=mode,  # type: ignore[arg-type]
+            dh=dh,
+            s=s,
+            l=l_val,
+            hex=hex_clean,
+        )
+    return out
 
 
 def _norm_hex(val: object, fallback: str) -> str:
@@ -70,10 +110,18 @@ def _normalize_palette(raw: dict[str, object]) -> ColorPalette:
     roll_raw = raw.get("roll")
     roll_val: float | None = None
     if isinstance(roll_raw, (int, float)) and not isinstance(roll_raw, bool):
-        roll_val = float(roll_raw)
+        f = float(roll_raw)
+        if math.isfinite(f):
+            roll_val = f
+
+    raw_kind = str(raw.get("kind", "color") or "color").strip().lower()
+    kind = "parametric" if raw_kind == "parametric" else "color"
+    default_hue = _clamp_float(raw.get("default_hue"), 0.0, 360.0, 210.0)
+    slots = _normalize_slots(raw.get("slots")) if kind == "parametric" else {}
 
     return ColorPalette(
         name=name,
+        kind=kind,  # type: ignore[arg-type]
         bg=bg,
         low=low,
         low_mid=low_mid,
@@ -86,6 +134,8 @@ def _normalize_palette(raw: dict[str, object]) -> ColorPalette:
         or "normal",
         roll=roll_val,
         builtin=bool(raw.get("builtin", False)),
+        default_hue=default_hue,
+        slots=slots,
     )
 
 
@@ -93,8 +143,128 @@ def _sort_palettes(items: list[ColorPalette]) -> list[ColorPalette]:
     return sorted(items, key=lambda p: p.name.casefold())
 
 
+def default_parametric_palettes() -> list[ColorPalette]:
+    """Return built-in parametric palette recipes driven by a live Base Hue."""
+
+    def _slot(
+        mode: str = "hue",
+        dh: float = 0.0,
+        s: float = 75.0,
+        l_val: float = 50.0,
+        hex_val: str = "",
+    ) -> ParametricSlot:
+        return ParametricSlot(
+            mode=mode,  # type: ignore[arg-type]
+            dh=dh,
+            s=s,
+            l=l_val,
+            hex=hex_val,
+        )
+
+    recipes: list[tuple[str, float, dict[str, ParametricSlot]]] = [
+        (
+            "Steel",
+            215.0,
+            {
+                "bg": _slot("hue", 0, 65, 14),
+                "low": _slot("hue", 0, 72, 34),
+                "low_mid": _slot("hue", 0, 80, 48),
+                "high_mid": _slot("hue", 4, 78, 68),
+                "high": _slot("hue", 6, 48, 88),
+            },
+        ),
+        (
+            "Drift",
+            185.0,
+            {
+                "bg": _slot("hue", -14, 72, 13),
+                "low": _slot("hue", -8, 82, 34),
+                "low_mid": _slot("hue", 0, 88, 48),
+                "high_mid": _slot("hue", 24, 88, 64),
+                "high": _slot("hue", 44, 82, 82),
+            },
+        ),
+        (
+            "Split",
+            18.0,
+            {
+                "bg": _slot("hue", 0, 58, 12),
+                "low": _slot("hue", 0, 92, 46),
+                "low_mid": _slot("hue", 20, 96, 56),
+                "high_mid": _slot("hue", 180, 92, 54),
+                "high": _slot("hue", -162, 92, 72),
+            },
+        ),
+        (
+            "Triadic",
+            275.0,
+            {
+                "bg": _slot("hue", 0, 62, 14),
+                "low": _slot("hue", 0, 88, 46),
+                "low_mid": _slot("hue", 45, 92, 56),
+                "high_mid": _slot("hue", 130, 92, 62),
+                "high": _slot("hue", -135, 90, 74),
+            },
+        ),
+        (
+            "Concrete",
+            25.0,
+            {
+                "bg": _slot("neutral", 0, 0, 14),
+                "low": _slot("neutral", 0, 0, 34),
+                "low_mid": _slot("neutral", 0, 0, 52),
+                "high_mid": _slot("hue", 0, 94, 56),
+                "high": _slot("hue", 12, 86, 78),
+            },
+        ),
+        (
+            "Mania White",
+            275.0,
+            {
+                "bg": _slot("hue", 0, 85, 28),
+                "low": _slot("neutral", 0, 0, 100),
+                "low_mid": _slot("neutral", 0, 0, 100),
+                "high_mid": _slot("neutral", 0, 0, 100),
+                "high": _slot("neutral", 0, 0, 100),
+            },
+        ),
+        (
+            "Mania Slate",
+            310.0,
+            {
+                "bg": _slot("neutral", 0, 0, 62),
+                "low": _slot("hue", 0, 96, 56),
+                "low_mid": _slot("hue", 0, 96, 56),
+                "high_mid": _slot("hue", -42, 96, 52),
+                "high": _slot("hue", -42, 96, 52),
+            },
+        ),
+        (
+            "Ember",
+            16.0,
+            {
+                "bg": _slot("hue", -8, 86, 13),
+                "low": _slot("hue", 0, 94, 28),
+                "low_mid": _slot("hue", 10, 96, 42),
+                "high_mid": _slot("hue", 22, 98, 54),
+                "high": _slot("hue", 34, 96, 66),
+            },
+        ),
+    ]
+    return [
+        ColorPalette(
+            name=name,
+            kind="parametric",
+            default_hue=default_hue,
+            slots=slots,
+            builtin=True,
+        )
+        for name, default_hue, slots in recipes
+    ]
+
+
 def default_palettes() -> list[ColorPalette]:
-    """Return the built-in semantic 4-band + BG palettes (all standalone by default)."""
+    """Return the built-in semantic 4-band + BG color and parametric palettes."""
     rows: list[tuple[str, str, str, str, str, str]] = [
         # (name, bg, low, low_mid, high_mid, high)
         ("Warm Amber", "#240901", "#8a2b06", "#c2410c", "#f0a336", "#ffe08a"),
@@ -141,27 +311,39 @@ def default_palettes() -> list[ColorPalette]:
         ("Submerged Moss", "#030f0c", "#0b4236", "#137a5e", "#1fd190", "#c8fff0"),
         ("Midnight Surface", "#050816", "#162c6b", "#245294", "#3a7ca5", "#d6eeff"),
     ]
-    return _sort_palettes(
-        [
-            ColorPalette(
-                name=name,
-                bg=bg,
-                low=low,
-                low_mid=low_mid,
-                high_mid=high_mid,
-                high=high,
-                builtin=True,
-            )
-            for name, bg, low, low_mid, high_mid, high in rows
-        ]
-    )
+    color_pals = [
+        ColorPalette(
+            name=name,
+            kind="color",
+            bg=bg,
+            low=low,
+            low_mid=low_mid,
+            high_mid=high_mid,
+            high=high,
+            builtin=True,
+        )
+        for name, bg, low, low_mid, high_mid, high in rows
+    ]
+    return _sort_palettes(color_pals + default_parametric_palettes())
 
 
 def ensure_palettes(ledfx: LedFxCore) -> list[ColorPalette]:
-    """Ensure `ledfx.config.palettes` is populated with defaults if empty."""
-    palettes = ledfx.config.palettes
+    """Ensure `ledfx.config.palettes` is populated with defaults (and parametric recipes)."""
+    palettes = list(ledfx.config.palettes)
+    changed = False
     if not palettes:
         palettes = default_palettes()
+        changed = True
+    elif not any(p.kind == "parametric" for p in palettes):
+        existing_names = {p.name.casefold() for p in palettes}
+        for dp in default_parametric_palettes():
+            if dp.name.casefold() not in existing_names:
+                palettes.append(dp)
+                existing_names.add(dp.name.casefold())
+                changed = True
+        if changed:
+            palettes = _sort_palettes(palettes)
+    if changed:
         ledfx.config.palettes = palettes
         if not ledfx.config_store.read_only:
             ledfx.config_store.request_save()

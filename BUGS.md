@@ -1,6 +1,6 @@
 # BUGS.md
 
-Known bugs and review findings for the fork additions (DJ controller, physical layouts, 5-band EQ & autogain, auto-reconnect toggle, and tube-native effects). Reviewed at commit `74e45b96` (+ `ledfx/api/audio_energy.py` and uncommitted drop-detector/reset fixes). Keep this file up to date: add new findings, move fixed items to "Fixed".
+Known bugs and review findings for the fork additions (DJ controller, physical layouts, 5-band EQ & autogain, auto-reconnect toggle, and tube-native effects). Reviewed at commit `8a998616`. Keep this file up to date: add new findings, move fixed items to "Fixed".
 
 Severity: **H** = high (crash, race, data/state corruption, silent breakage), **M** = medium (real user-visible breakage), **L** = low (edge case / hardening / static checks). Feature TODOs live in [TODO.md](TODO.md).
 
@@ -23,20 +23,10 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
 - **Problem:** `lows_power()` averages `beat_power` (`beat_min_freq..beat_max_freq`) + `bass_power` (`100..250 Hz`), so moving beat cutoff above `100 Hz` loses `<100 Hz` sub-bass; under `bark` (`24` bins), `beat_slice` and `low_slice` collapse to the same `[0:1]` bin (`113 Hz`); `.astype(int)` truncates `melbank_frequencies` with duplicate integer Hz labels at high sample counts.
 - **Fix:** Decouple `lows_power()` sub-bass from `beat_*_freq` and keep fractional/unique bin frequencies for display/slicing.
 
-### M30. Tube effects `NaN`/`Inf` audio envelopes and `patch_effect` lock
-- **Where:** `ledfx/effects/tube_tide.py`, `tube_echo.py`, `tube_halo.py`, `tube_beat_flash.py`, `ledfx/virtuals.py:2119-2127`.
-- **Problem:** Custom/mock non-finite audio values (`NaN`/`Inf`) can poison EMA averages until reactivation; `Virtuals.patch_effect()` in-place branch updates/persists config outside `virtual.lock`. *(Note: `self.mirror = False` 1D decimation bypass is now fixed across `TubeEffectBase`, `tube_tide`, `tube_echo`, `tube_halo`, `tube_beat_flash`, and `tube_monolith_shadow`.)*
-- **Fix:** Sanitize `low`/`mid`/`high` with `np.nan_to_num`, and hold `with virtual.lock:` in `patch_effect()`.
-
 ### M31. `AudioAnalysisSource` stale `pre_emphasis`/`minimum_volume` and `volume_beat_now()` bin scaling
 - **Where:** `ledfx/effects/audio.py:777-786, 1385-1397, 1520-1548`, `ledfx/effects/melbank.py:462`.
 - **Problem:** Live `coeffs_type`/`min_volume` edits don't refresh `AudioInputSource.pre_emphasis` or `Melbanks.minimum_volume`; `volume_beat_now()` sums bins (scaling with `samples`) and divides by `beat_power_history_len` during warmup. *(Live `fft_size` restart ordering was fixed in `H23`.)*
 - **Fix:** Refresh `pre_emphasis`/`minimum_volume` on live updates, average `volume_beat_now()` bins over `len(beat_power_history)`, and hold/decay `_auto_scale` smoothly during brief silence.
-
-### M32. DJ Controller background deck/cycler isolation, gradient DOM sync, and debounced dirty keys
-- **Where:** `ledfx_control/scenes-virtuals.js:435`, `ledfx_control/performance.js:233, 278-299, 907, 1012, 1129-1134`, `ledfx_control/audio-eq.js:206-223, 261-276`.
-- **Problem:** Background deck Scene/Palette cyclers can overwrite the active deck's Scene Editor (`activateScene`) or global `curPalette` (`applyPalette`); deleting/disabling a layout leaves deck/variant cyclers targeting all virtuals; `applyPalette` and gradient text input redraw the canvas without re-rendering `[data-se-grad-stops]`; `scheduleEqSave`/`scheduleMelbanksSave` clear dirty flags before `PUT` resolves.
-- **Fix:** Guard `activateScene`/`applyPalette` HUD updates on active deck, disable cyclers on layout delete/deactivate, extract `refreshGradientFieldDOM()`, and clear `dirty*Keys` after `api('/config')` resolves.
 
 ### M11. `Bleep` reactive background clashes with `Effect.get_pixels()` additive background and overwrites `draw_test()`
 - **Where:** `ledfx/effects/bleep.py:336-353`, `ledfx/effects/__init__.py:468-469`.
@@ -61,44 +51,6 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
   - `saveStudioScene()` (`:1107-1108`) omits `renderSceneStudio()` before `loadStudioScene(savedId)`, leaving `#stSceneSel` stale on `(New Scene)`.
   - `loadEffectSliders()` (`:1223, 1231`) uses float step `(max - min) / 100 || 0.01` on `integer` fields and does not update `virtualsCache[id].effect.config[key]`.
 - **Fix:** Support 3-digit hex / CSS color names in `parseGradientStops()`, guard `Number.isFinite` in `readStopsFromDOM()`, redraw `.se-grad-canvas` when shown/resized, preserve dirty Studio drafts on tab switch, refresh `#stSceneSel` in `saveStudioScene()`, and use `step=1` for `integer` sliders.
-
-### M22. `Flash.apply()` fails on integer pixel arrays (`force_frame` dtype)
-- **Where:** `ledfx/effects/oneshots/oneshot.py:87-90`, `ledfx/virtuals.py:778`.
-- **Problem:** `Flash.apply()` executes `np.multiply(seg, 1 - self._weight, seg)`, which raises `numpy._core._exceptions._UFuncOutputCastingError` when `seg` has an integer dtype (such as `Virtual.force_frame()` creating `np.full(..., color)` with `dtype=int64`) and `self._weight` is a float.
-- **Fix:** Guard non-floating `seg` dtypes in `Flash.apply()` (and use `dtype=np.float64` in `Virtual.force_frame()`).
-
-### M24. Multi-deck card `Palette Punch` and `Hold Strobe` (Palette ON) ignore deck palette
-- **Where:** `ledfx_control/performance.js:770, 865`.
-- **Problem:** Both `.lprev-card` `Palette Punch` and `Hold Strobe` (when `Palette` is enabled) read the global `curPalette` instead of `getDeckCycle(zoneOverride)?.pal`, flashing the wrong deck's palette whenever another deck was edited last.
-- **Fix:** Resolve `(zoneOverride && getDeckCycle(zoneOverride)?.pal) || (activeDeckId && getDeckCycle(activeDeckId)?.pal) || curPalette`.
-
-### M25. Master Hype bypasses per-deck Blackout/Whiteout in All Zones, ignores Perform-Lock, clobbers manual `INT`, and Drop Flash fires over Blackout
-- **Where:** `ledfx_control/hype-drop.js:91-97, 147-182, 315-317`.
-- **Problem:**
-  - In All Zones (`z === undefined`), `applyHypeToDevices()` skips `deckOutMode` checks and dims decks in `Whiteout`.
-  - `#hypeSlider` and `.hype-snap` mutate `hypeState`, `S.int`, and sliders even when `S.lock` is ON, and `syncHypeUI(false)` on tab switch (`renderDeckTabs()`) overwrites manual `S.int` selections.
-  - `autoDropFlash` fires `tool({tool:'oneshot', color:'white', ...})` whenever `autoDropFlash && !S.lock`, overriding `blackoutOn`, `deckOutMode === 'black'`, and active `Hold Blackout` overlays.
-- **Fix:** Check `guardLock()` before mutating Hype UI state, skip virtuals belonging to decks in `deckOutMode` during global Hype apply, only sync `S.int` when the Hype value changes, and gate `autoDropFlash` against `blackoutOn`, blacked-out decks, and active hold overlays.
-
-### M26. `Cue on Drop` / `activateScene()` deck-scope race, optimistic state before API success, and missing `renderSceneEditor`/`syncDropQueueUI` resets
-- **Where:** `ledfx_control/scenes-virtuals.js:5-10, 29-32, 84, 110-152`, `ledfx_control/hype-drop.js:250-263, 309-313`, `ledfx_control/previews.js:174-305`.
-- **Problem:**
-  - Calling `activateScene(id)` from `#scenes` or hotkeys on a deck tab passes `deckId === undefined`, so `tryQueueDropScene` stores `deckId: ''`; switching decks before Drop / `Fire Now` resolves `targetDeck` against the new deck and corrupts `lastDeckScene[targetDeck]`.
-  - Across `await quantWait`, `await api('/scenes')`, and `await loadVirtuals()`, `activateScene()` checks `activeDeckId` instead of `targetDeck === activeDeckId`, rendering a prior deck's scene into the new deck's editor/HUD, and updates `lastDeckScene`, `#stScene`, and `.cur` before `api('/scenes')` succeeds.
-  - `renderScenes()` early-returns on empty/no-match without calling `renderSceneEditor('')` and `syncDropQueueUI()`, and `drawTubePreview()` rebuilds `.lprev-card .lprev-scenes` without syncing `.drop-queued` state.
-- **Fix:** Capture `targetDeck = deckId || activeDeckId || ''` before `tryQueueDropScene`, guard post-`await` HUD/editor updates on `targetDeck === activeDeckId`, defer active UI/state updates until `api('/scenes')` succeeds, and call `renderSceneEditor('')` / `syncDropQueueUI()` on `renderScenes()` early returns and `multiGrid` rebuilds.
-
-### M27. Stale `multiPreviewKey` on `loadLayouts()`, Main/Deck slider desync, and sticky `deckOutMode`
-- **Where:** `ledfx_control/previews.js:120-159, 170-173`, `ledfx_control/performance.js:204-227, 474, 1194-1195`, `ledfx_control/hype-drop.js:68-70`, `ledfx_control/core.js:267`.
-- **Problem:**
-  - `multiPreviewKey` omits layout `devices`/`virtuals`/`grid_cells` (`loadLayouts()` never resets it), keeping stale multi-deck card layouts after layout edits.
-  - Deck-tab slider and Macro updates do not sync `.lprev-card` `[data-ctl]` DOM inputs, and `activateScene()` never clears `deckOutMode[targetDeck]`, leaving Blackout/Whiteout buttons `.on` after loading a new scene. *(Unreachable `#mainZoneBar` was fixed in `M33`.)*
-- **Fix:** Reset `multiPreviewKey = ''` in `loadLayouts()`, sync `.lprev-card` sliders from slider/Macro handlers, and clear `deckOutMode[targetDeck]` in `activateScene()`.
-
-### M28. `Z`/`X`/`C`/`V` and `1`–`9` hotkeys fire when target panes/grids are hidden or target is `contenteditable`
-- **Where:** `ledfx_control/performance.js:931-947`, `ledfx_control/audio-eq.js:917-920`, `ledfx-control.html:66, 184`.
-- **Problem:** `Z`/`X`/`C`/`V` `keydown`/`keyup` trigger `#hits .hit-btn` even when `#deckGridMain` (multi-layout Main view) or `#pane-main` (non-Main tabs) is hidden and do not check `e.target?.isContentEditable`; similarly, `1`–`9` hotkeys in `audio-eq.js` activate `#scenes .scene` buttons when `#pane-main` or `#mainScenesSec` is hidden.
-- **Fix:** Gate `Z`/`X`/`C`/`V` on visible `#pane-main` and `#deckGridMain` plus `!e.target?.isContentEditable`, and gate `1`–`9` on `!$('#pane-main')?.hidden && !$('#mainScenesSec')?.hidden`.
 
 ### M29. Minimal / Deep House Pack `scene_tags`/virtual conflicts and test validation gaps
 - **Where:** `config/config.json:3870-3888, 4399-4435, 4997-5015`, `tests/test_house_pack_scenes.py:96-133`.
@@ -140,11 +92,6 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
 - **Problem:** `TubeEffectBase._compute_grid(0)` returns `(1, 1, 1)`, causing `self.pixels.reshape(...)` `ValueError` in `TubeTikTokEffect` (`:110`) and `ZeroDivisionError` in `GradientEffect.roll_gradient()` (`:139`) when `pixel_count == 0`. `TubeEffectBase._flash *= 0.84` (`tube_base.py:101`) is frame-rate-dependent rather than `dt`-scaled, and `_phase` grows unboundedly in `tube_beat_pulse.py`, `tube_tiktok.py`, `tube_wave.py`, `tube_vortex.py`, `tube_strobe_helix.py`, `tube_lighthouse.py`, `tube_helix.py`, and `tube_gate.py`.
 - **Fix:** Guard `pixel_count <= 0`, convert `_flash` decay to exponential `dt`-based attenuation, and wrap `_phase` modulo `1.0` / `2π`.
 
-### L13. Melbank telemetry `NaN` / `proc` bounds / 1-frame drop lag & `detected_bpm` `NaN` confidence bypass
-- **Where:** `ledfx/effects/melbank.py:486-498, 513, 519-520`, `ledfx/effects/audio.py:1255-1259, 1474`.
-- **Problem:** `send_melbank_event()` checks `0 <= i < len(self.melbank_processors)` for `proc` (`:487-491`), yet indexes `melbanks_filtered[i]` / `melbank_processors[i]` unconditionally (`:519-520`), and passes unguarded `round(float(...), 2)` `NaN` floats through `jsonutil.dumps` (breaking browser `JSON.parse()`). In `AudioAnalysisSource.__init__()`, `self.subscribe(self.melbanks)` runs before `self.subscribe(self._update_energy_envelope)`, causing `GraphUpdateEvent` telemetry to lag by 1 frame, and `conf < 0.12` in `detected_bpm()` (`:1474`) evaluates `False` when `conf` is `NaN`.
-- **Fix:** Return early when `proc is None`, gate telemetry floats with `math.isfinite()`, emit melbank graph events after `_update_energy_envelope()`, and replace `conf < 0.12` with `not (conf >= 0.12)`.
-
 ### L14. Pyrefly diagnostics on `aubio.digital_filter` and `tests/test_oneshot_hits.py` + missing `audio_energy` test coverage
 - **Where:** `ledfx/effects/audio.py:1427, 1433`, `tests/test_oneshot_hits.py:23, 27, 28, 41`, `ledfx/api/audio_energy.py`.
 - **Problem:** `tools/pyrefly_check.py --error-stale-baseline` reports `No attribute digital_filter in module aubio` in `audio.py:1427, 1433`, plus `implicit-any-lambda`, `Virtual._id`, and `VirtualConfig` diagnostics in `tests/test_oneshot_hits.py` (where `:41` also compares `(8, 3)` against `(1, 3)`, masking shape bugs via broadcasting). `ledfx/api/audio_energy.py` (`POST /api/audio/energy/reset`) also lacks dedicated endpoint test coverage.
@@ -167,17 +114,35 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
 
 ### L19. Remaining minor review polish (`84f8973..HEAD`)
 - **Where:** `ledfx_control/scenes-virtuals.js:1170-1182`, `ledfx_control/audio-eq.js:795-803`, `ledfx_control/performance.js:271-278, 2783-2794`, `ledfx_control/hype-drop.js:1350-1380`, `ledfx/effects/tube_monolith_shadow.py:390-396`, `ledfx/effects/tube_base.py:79-103`, `ledfx/devices/dmx_usb.py:6, 70-86`, `ledfx/configuration/models.py:590`.
-- **Problem:** `filterSeEnumOptions()` strips `'mids'` even if an unmigrated preset holds `val === 'mids'`; bottom half of BEAT handle dots in `#specCanvas` falls into `inBobStrip`; `#labFromActiveBtn` leaves `labSelectedIdx` and group/variant metadata stale; `clickPaletteGroupTile()` mutates active variant before `guardLock()` and collapses `Other Palettes` `<details>`; overlapping tri-slider handles can jam rightward drag; `tube_monolith_shadow` `bar_sweep` allows `t_prog` down to `-0.1` before modulo wrap; `TubeEffectBase._read_band_power()` lacks `np.nan_to_num`; `DmxUsbDevice.deactivate()` leaves `"dimmer"` at `255` and imports `override` from `typing` (3.12+) instead of `typing_extensions`; `ColorPalette.roll` omits `allow_inf_nan=False`.
+- **Problem:** `filterSeEnumOptions()` strips `'mids'` even if an unmigrated preset holds `val === 'mids'`; bottom half of BEAT handle dots in `#specCanvas` falls into `inBobStrip`; `#labFromActiveBtn` leaves `labSelectedIdx` and group/variant metadata stale; `clickPaletteGroupTile()` mutates active variant before `guardLock()` and collapses `Other Palettes` `<details>`; overlapping tri-slider handles can jam rightward drag; `tube_monolith_shadow` `bar_sweep` allows `t_prog` down to `-0.1` before modulo wrap; `TubeEffectBase._read_band_power()` lacks `np.nan_to_num`; `DmxUsbDevice.deactivate()` leaves `"dimmer"` at `255` and imports `override` from `typing` (3.12+) instead of `typing_extensions`.
 - **Fix:** Address as small cleanups in a future polish pass.
+
+### L21. Lazy-paused virtuals at boot (`EffectSetEvent` and `_reactivate_effect()`)
+- **Where:** `ledfx/virtuals.py:335-341, 1014-1017, 1748-1753`.
+- **Problem:** `Virtual.activate()` performs lazy effect activation without emitting `EffectSetEvent`, and `_reactivate_effect()` activates paused effects if `update_segments()` changes `pixel_count` while `self._active` is `False`.
+- **Fix:** Emit `EffectSetEvent` on lazy activation in `Virtual.activate()`, and skip `self._active_effect.activate(self)` in `_reactivate_effect()` while `not self._active`.
+
+### L22. Backup endpoint collision and `OSError` hardening
+- **Where:** `ledfx/api/config.py:130-148, 474-541`.
+- **Problem:** `backup_create` uses 1-second timestamp names without collision suffixing, ignores `store.save_now()` returning `False`, and doesn't clean up `.json.tmp` or catch `OSError`; `_list_backups`, `backup_download`, and `backup_delete` also lack `OSError` guards.
+- **Fix:** Add collision suffixing, `.tmp` cleanup, and `try/except OSError` across backup file I/O.
+
+### L24. `Base Hue` / `Test Base Hue` sliders (`max="360"`) snap from `360°` to `0°` mid-drag
+- **Where:** `ledfx_control/performance.js:16-20, 1064, 4317`, `ledfx-control.html:243, 573`.
+- **Problem:** `normHue360(360)` wraps to `0`, so writing `sl.value = String(liveHue)` snaps the slider thumb from the right edge (`360`) to the left edge (`0`) mid-drag.
+- **Fix:** Use `max="359"` on `#palHueSlider`, `[data-pal-hue-slider]`, and `#plabTestHue` (or skip overwriting `value` when `Number(sl.value) === 360 && liveHue === 0`).
+
+### L25. Mobile `.pack-slider-row` CSS typo, dead `.lprev-card` listeners/CSS, and minor Hit/hotkey polish
+- **Where:** `ledfx_control/control.css:484-485, 1876-1887, 2166-2173, 2239`, `ledfx_control/previews.js:295, 401-415, 606-633, 842-845`, `ledfx_control/performance.js:2089-2090, 2126-2139, 2707-2708, 2875-2881`.
+- **Problem:** Mobile media query targets `.pack-slider-row` instead of `.pack-range-row`; removed `.lprev-card` `[data-deck-out]`/`spd`/`sns` inputs left dead listeners and CSS; `renderTubeCanvas()` stays on `'Loading devices…'` when connected with 0 devices; `Number(s.blinderFadeMs) ?? 220` yields `NaN` on non-numeric values; `btn.querySelector('[data-hit-bloom-color]')` is dead code; inline burst color picker doesn't sync sibling strips sharing `'__default__'`; and `Z` hotkey on Main falls through to hidden `#hits` (bypassing Master `visiblePads` and `hitSync`).
+- **Fix:** Rename `.pack-slider-row` → `.pack-range-row`, prune dead listeners/CSS, use `Number.isFinite(...)` for `blinderFadeMs`, sync sibling `[data-burst-group]` strips, and gate `Z` on visible Master/Layout strip.
 
 ## Open (Upstream / Core Codebase)
 
 Remaining open findings from the full-codebase review (`28ad9d51`, excluding items already fixed in `da1af616`):
 
 ### High
-- **Unsynchronized `Virtual.replace_config()` & `force_frame()` vs. render/audio threads** — `ledfx/virtuals.py:765-772,1386-1443,2368-2372` — Mutates `_config`, `frame_transitions`, `complex_segments`, `_device_remap`, `assembled_frame`, and `oneshots` without `self.lock`.
 - **Unsynchronized `Virtual` fallback state** — `ledfx/virtuals.py:515-581,832-835` — `fallback_fire_set()` and `set_fallback()`/`fallback_clear()` run outside `self.lock`, racing with `set_effect(..., fallback=...)`.
-- **`Virtuals._apply_active()` rollback restores a destroyed effect** — `ledfx/virtuals.py:1959-1962,1983` — Restores `_active_effect = old_effect` after `set_effect()` already deactivated/unregistered it (`pixels=None`); `_set_active()` also skips restoring `{}` configs.
 - **WASAPI multi-channel loopback fed to 1-channel `Resampler`** — `ledfx/effects/audio.py:801-815,1030-1089` — Loopback leaves `channels=None` (multi-channel) and passes flattened samples to a 1-channel `Resampler`.
 - **`PlaylistManager` unsynchronized across `await self._task`** — `ledfx/playlists.py:384-608,677-717` — Concurrent `start()`/`next()`/`prev()` calls can spawn multiple concurrent `_runner` tasks.
 - **`LifxDevice` `activate()`/`deactivate()` async race & leaked connections** — `ledfx/devices/lifx.py:375-536,643-678` — `_create_animator()` / `_async_connect()` do not re-check `self._active` after `await`ing I/O.
@@ -192,7 +157,7 @@ Remaining open findings from the full-codebase review (`28ad9d51`, excluding ite
 
 ### Medium
 - **`assets.py` unlocked in-place `.asset_metadata_cache.json` writes & non-atomic Windows rename** — `ledfx/assets.py:119-135,396-401`.
-- **`Scenes.create()` crashes on `DummyEffect` during fade-out and collides on generated IDs** — `ledfx/scenes.py:69-74`.
+- **`Scenes.create()` collides on generated IDs** — `ledfx/scenes.py:117` *(DummyEffect crash fixed)*.
 - **`Scenes.deactivate()` clears effects on virtuals marked `action="ignore"`** — `ledfx/scenes.py:286-288`.
 - **`PlaylistManager._advance_index()` bugs on 1-item playlists, pause timing, and empty `_order` `ZeroDivisionError`** — `ledfx/playlists.py:291,691-717`.
 - **`SilenceSceneController` retry loop, `_operation` clobber, and unlocked shared flags** — `ledfx/silence_scene.py:224-234,448-457,616-630`.
@@ -211,6 +176,20 @@ Remaining open findings from the full-codebase review (`28ad9d51`, excluding ite
 - **`MQTT` / `MQTT_HASS` call `username_pw_set("", "")` when `username` defaults to `""`** — `ledfx/integrations/mqtt.py:117-118`, `mqtt_hass.py:764-765`.
 
 ## Fixed
+- **Defensive Backend Hardening (`L13`, `L23`, Upstream `Virtual`/`Scenes` fixes):**
+  - **`ledfx/virtuals.py`:** Moved `frame_transitions`, `frequency_range`, `clear_melbank_freq_props()`, and `set_init()` inside `with self.lock:` in `Virtual.replace_config()` (and locked target virtuals in `_share_transition()`); fixed `Virtuals._apply_active()` rollback to recreate `old_effect` via `set_effect()` instead of assigning a deactivated effect; allowed `{}` default configs in `_set_active()`.
+  - **`ledfx/effects/melbank.py`, `ledfx/effects/audio.py`, `ledfx/effects/scan_multi.py`:** Guarded `math.isfinite(peak)` and `volume() is None` in `Melbanks`, moved `drop_now()`/`_last_graph_emit` inside `self._lock`, sanitized all `GraphUpdateEvent` floats & `mel_filtered` against `NaN`/`Inf` (`L13`, `L23`); fixed `detected_bpm()` `NaN` confidence bypass (`not (conf >= 0.12)`) (`L13`); re-applied `alternate` parity on live `enable_*` toggles and dropped unused per-hop fields in `scan_multi.py` (`L23`).
+  - **`ledfx/scenes.py`:** Skipped `DummyEffect` in `Scenes.create()` so saving a scene during fade-out doesn't crash.
+- **Live-Critical Medium Bug Fixes (`M22`, `M24`–`M28`, `M30`, `M32`):**
+  - **`ledfx/effects/oneshots/oneshot.py`, `ledfx/effects/tube_base.py`, `ledfx/virtuals.py`:** Guarded non-floating `seg` dtypes in `Flash.apply()` (`M22`); sanitized `NaN`/`Inf` in `TubeEffectBase._read_band_power()` & `audio_data_updated()` and held `virtual.lock` in `Virtuals.patch_effect()` in-place updates (`M30`).
+  - **`ledfx_control/hype-drop.js`, `ledfx_control/performance.js`:** Guarded `#hypeSlider`/`.hype-snap` with `guardLock()`, stopped `syncHypeUI(false)` from overwriting manual `S.int`, skipped brightness overrides for `deckOutMode` virtuals during All-Zones `applyHypeBatch()`, and gated `autoDropFlash` against `blackoutOn`, blacked-out decks, and active Hold overlays (`M25`); confirmed `Palette Punch`/`Hold Strobe` resolve per-deck palettes via `resolveZoneResolvedPalette()` (`M24`); synced `.lprev-card` brightness slider in `setZoneBrightness()` (`M27`); guarded `curPalette`/`#stPal` updates and stopped disabled/deleted layout deck cyclers (`M32`); gated `Z`/`X`/`C`/`V` hotkeys on visible `#pane-main`/`#deckGridMain` and `!isContentEditable` (`M28`).
+  - **`ledfx_control/scenes-virtuals.js`, `ledfx_control/previews.js`, `ledfx_control/audio-eq.js`, `ledfx-control.html`:** Captured `targetDeck` before `tryQueueDropScene()`, deferred active scene state/DOM updates until `PUT /api/scenes` succeeds, guarded HUD/Scene Editor updates on `targetDeck === activeDeckId`, cleared `deckOutMode` on scene load, and synced `renderSceneEditor('')`/`syncDropQueueUI()` on empty `renderScenes()` and `multiGrid` rebuilds (`M26`, `M27`); deferred `dirtyEqKeys`/`dirtyMelbanksKeys` clearing until `PUT /api/config` succeeds (`M32`); gated `1`–`9` hotkeys on visible `#pane-main`/`#deckGridMain`/`#mainScenesSec` and `!isContentEditable` (`M28`); bumped `?v=` cache-busters.
+- **Code Review Fixes (`0989d72a..8a998616`, High & Medium):**
+  - **`ledfx/configuration/store.py`, `ledfx/api/config.py`:** Extended `backup_config_file()` / `ConfigStore.backup()` to preserve split portable domain files in `backups/safety_*` and back up corrupt domain files directly; fixed `_sync_virtual_segments()` to compare against `live_v.segments`; added strict `TypeAdapter`/`DmxConfig` validation, SafeMode `read_only` checks, and `save_now()` rollback to domain `file_import`; added `ConfigStore.cancel_pending_saves()` and `save_on_repair=False` for `_hot_reload_from_disk()`, plus DMX universe runtime reconfiguration on full import/reload.
+  - **`ledfx/configuration/models.py`, `ledfx/api/palettes.py`, `ledfx/api/live_settings.py`:** Rejected `NaN`/`Infinity` via `allow_inf_nan=False` and `math.isfinite()` in `ParametricSlot`, `ColorPalette`, `PalettesEndpoint`, and `LiveSettingsEndpoint.hitSettings`, and required strict booleans in `hitSync`.
+  - **`ledfx/effects/audio.py`, `ledfx/effects/scan_multi.py`, `ledfx/effects/tube_twinkle.py`, `ledfx/effects/tube_break_relay.py`:** Included un-normalized full-band bass (`b_mean * procs[-1].mel_gain.value`) in `has_raw_bass`/`_bass_energy_raw` (fixing `test_groove_breakdown_gate_bass_share_and_flash_scale`) and adapted `_energy_long` slowly in the `0.35..0.55` ratio band so quieter mixes don't lock the Groove Gate closed; clipped `ScanMultiAudioEffect` `_trail_buffer`/`pixels` to `[0, 255]`; guarded `TubeTwinkleEffect._ring_positions()` for `segs <= 1` and hid unused `mirror`; fixed `TubeBreakRelayEffect._outer_tubes(6)` when `mirror=False` and gated kick hits on `vol_beat` instead of full-spectrum `onset()`.
+  - **`ledfx_control/core.js`, `ledfx_control/scenes-virtuals.js`, `ledfx_control/scene-designer.js`:** Implemented `sceneIdsForLayout()` so deleting/suggesting scene variants stays scoped to the active layout; cleaned up Scene Designer state & refreshed scenes even if a sibling rename fails; wrapped `#connectBtn` click listener so `PointerEvent` isn't passed as `silent`; added `loadAudioConfig()` and `renderDmxVirtuals()` to `refreshAfterConfigReload()`.
+  - **`ledfx_control/performance.js`, `ledfx_control/hype-drop.js`, `ledfx-control.html`:** Fixed `setLabSubtab('parametric')` on Move/Clone to Parametric; called `cancelActiveHits()` before re-rendering hit strips and cleaned up orphaned hold/snapshot/DMX/Hit-Scene state; exposed `fireQueuedScene()` and skipped `baseVirt` restore when a queued scene fires on Build Up; replaced dead `hypeLevel` reads in `readHitSpeed()`/`#macroSaveBtn` with `getHypeMappedPcts(hypeState.hype)` and passed zone to `readHitBri()`; scoped `startHitSceneHold`/`endHitSceneHold` per layout/Master; updated Live Settings color pickers in-place on `input` (re-rendering on `change`); rotated parametric `slots` in `rotatePaletteBands()`; synced deck palettes & Base Hue on quiet/global applies and `#plabApplyBtn`; fixed `plabSelectedIdx` deletion & added Move overwrite confirmations; and fixed `applyLiveHitSettings()` one-time migration & authoritative server sync (`?v=sd70/sd57/sd92/sd61`).
 - **Code Review Fixes (`a1e24428..5d53bfba`, `H22`–`H25`, `M38`–`M44`, `L20`):**
   - **`ledfx/api/live_settings.py`, `tests/test_live_settings.py`:** Fixed `PUT`/`POST /api/live_settings` calling non-existent `ConfigStore.save()` → `request_save()`, and switched the test mock to `MagicMock(spec=ConfigStore)` (`H22`).
   - **`ledfx/configuration/models.py`, `ledfx/effects/audio.py`:** Validated `AudioInputConfig.fft_size` (power of 2 in `512..16384` and `>= hop_size`) with rollback/reactivation in `AudioInputSource.update_config()` (`H23`), synchronized `_iir_kick_history`/`_iir_kick_peak`/`_bass_env_*` under `_get_energy_lock()` (`H24`), removed `beat_timer` double-delay counting (`M39`), guarded `freq_power()` reads with `melbanks._lock` + atomic `_band_weight_pack` (`M40`), sanitized `Inf` PCM samples + reset poisoned IIR biquads (`M41`), annotated `_on_pipeline_config_updated(old_config: AudioConfig | None)` (`M44`), and widened `_ensure_iir_kick_filters()` bounds to match `AudioAnalysisConfig` (`L20`).

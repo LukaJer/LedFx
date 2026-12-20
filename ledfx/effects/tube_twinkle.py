@@ -18,6 +18,7 @@ class TubeTwinkleEffect(Effect):
 
     NAME = "Tube Twinkle"
     CATEGORY = "Tube"
+    HIDDEN_KEYS = ("mirror",)
     RESTART_ON_COLOR_CHANGE: ClassVar[bool] = False
 
     class Config(Effect.Config):
@@ -172,6 +173,9 @@ class TubeTwinkleEffect(Effect):
         count = int(self.config.ring_count)
         placement = self.config.ring_placement
 
+        if segs <= 1:
+            return [0.0] * count
+
         if placement == "random":
             order = self._random_ring_order[tube_idx % len(self._random_ring_order)]
             return [float(s) for s in order[: min(count, len(order))]]
@@ -180,7 +184,7 @@ class TubeTwinkleEffect(Effect):
             mid = (segs - 1) * 0.5
             if count == 1:
                 return [mid]
-            span = min(float(segs - 2), (count - 1) * 1.8)
+            span = max(0.0, min(float(segs - 2), (count - 1) * 1.8))
             return [
                 mid - span * 0.5 + span * (i / (count - 1))
                 for i in range(count)
@@ -190,8 +194,8 @@ class TubeTwinkleEffect(Effect):
             if count == 1:
                 return [0.5]
             if count == 2:
-                return [0.5, float(segs - 1) - 0.5]
-            step = (segs - 2.0) / max(1, count - 1)
+                return [0.5, max(0.5, float(segs - 1) - 0.5)]
+            step = max(0.0, (segs - 2.0) / max(1, count - 1))
             return [0.5 + i * step for i in range(count)]
 
         # "even" or "staggered"

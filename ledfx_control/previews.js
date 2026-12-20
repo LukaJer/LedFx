@@ -269,10 +269,20 @@ function drawTubePreview(){
             }).join('')
           : '<span class="status">No scenes for this layout</span>';
         const dc = getDeckCycle(id);
-        const palHtml = typeof renderPaletteGridHtml === 'function'
-          ? renderPaletteGridHtml(dc.pool, dc.pal?.name || '', 'pi', id)
+        const palColorHtml = typeof renderPaletteGridHtml === 'function'
+          ? renderPaletteGridHtml(dc.pool, dc.pal?.name || '', 'pi', id, 'color')
           : '';
-        const hitsHtml = HITS.map((h, hi) => `<button type="button" class="hit-btn ${h.cls||''}" data-hi="${hi}">${h.badge?`<span class="hit-badge">${escHtml(h.badge)}</span>`:''}<span class="hit-lbl">${escHtml(h.name)}</span><span class="hit-prog"></span></button>`).join('');
+        const palParamHtml = typeof renderPaletteGridHtml === 'function'
+          ? renderPaletteGridHtml(dc.pool, dc.pal?.name || '', 'pi', id, 'parametric')
+          : '';
+        const deckIsParam = dc.pal?.kind === 'parametric';
+        const deckDefHue = Math.round(dc.pal?.default_hue ?? 210);
+        const deckLiveHue = typeof getParamBaseHue === 'function' ? getParamBaseHue(id, deckDefHue) : deckDefHue;
+        const deckHueTrack = typeof buildParametricHueTrackGradient === 'function' ? buildParametricHueTrackGradient() : '';
+        const hitsHtml = typeof renderHitStripHtml === 'function'
+          ? renderHitStripHtml(id, { compact: true, showKbd: false, dataAttr: 'data-hi' })
+          : '';
+        const hitSynced = typeof isLayoutHitSynced === 'function' ? isLayoutHitSynced(id) : true;
         const macrosHtml = (typeof MACROS !== 'undefined' ? MACROS : []).map((m, mi) => {
           const pal = macroPalette(m);
           const tip = `${pal.name} · Speed ${Math.round(m.sp*100)}% · Sens ${Math.round(m.se*100)}%`;
@@ -298,10 +308,10 @@ function drawTubePreview(){
               </div>
               <div class="lprev-bri"><input type="range" data-ctl="bri" min="0" max="100" value="${ctl.bri}" title="Layout Brightness"><span class="lprev-bri-val" data-val="bri">${ctl.bri}%</span></div>
             </div>
-            <div class="lprev-out-btns">
-              <button type="button" class="blackout-big ${outMode==='black'?'on':''}" data-deck-out="black" title="Blackout this layout">Blackout</button>
-              <button type="button" class="whiteout-big ${outMode==='white'?'on':''}" data-deck-out="white" title="Whiteout this layout">Whiteout</button>
-            </div>
+          </div>
+          <div class="lprev-hits-top">
+            <div class="lprev-hits">${hitsHtml}</div>
+            <button type="button" class="tgl lprev-hit-sync ${hitSynced?'on':''}" data-hit-sync title="Sync this layout to Master Hits in the top bar">${hitSynced?'Sync':'Indep'}</button>
           </div>
           <canvas data-open-tab title="Click to open ${escHtml(p.name || id)} tab"></canvas>
           <div class="lprev-sub">Vibe Macros</div>
@@ -329,22 +339,32 @@ function drawTubePreview(){
           </div>
           <div class="lprev-sub" style="display:flex;align-items:center;justify-content:space-between;gap:8px"><span class="lprev-fold ${palCol?'collapsed':''}" data-fold-toggle="pal"><span class="tri">&#9662;</span> Palette</span><span style="display:inline-flex;align-items:center;gap:6px"><button type="button" class="btn" data-shift-pal title="Rotate the active palette's colors by 1 step" style="padding:4px 9px;font-size:11px">&#8635; Shift</button><button type="button" class="tgl ${typeof isApplyBgEnabled==='function'&&isApplyBgEnabled()?'on':''}" data-apply-bg aria-pressed="${typeof isApplyBgEnabled==='function'&&isApplyBgEnabled()?'true':'false'}" title="Apply palette background color to effects" style="padding:4px 9px;font-size:11px">Apply BG</button><button type="button" class="tgl ${typeof isKeepPalette==='function'&&isKeepPalette(id)?'on':''}" data-keep-pal="${escHtml(id)}" aria-pressed="${typeof isKeepPalette==='function'&&isKeepPalette(id)?'true':'false'}" title="Keep the active palette when switching scenes on this layout" style="padding:4px 9px;font-size:11px">Keep Palette</button><button type="button" class="btn full-color-btn" data-full-color style="${deckFullColor[id]?`border-color:${deckFullColor[id]}`:''}" title="Apply a solid pure color to this layout"><span class="fc-dot" style="${deckFullColor[id]?`background:${deckFullColor[id]}`:''}"></span><span>Full Color</span></button></span></div>
           <div data-fold-body="pal" class="${palCol?'lprev-box-collapsed':''}">
-          <div class="lprev-pal">${palHtml}</div>
-          <div class="pal-hue-bar" data-pal-hue-bar="${escHtml(id)}" title="Rotate active palette hue (-180° to +180°). Double-click slider or press ↺ to reset. Resets automatically when picking a new palette.">
-            <span class="pal-hue-lbl">Hue Shift</span>
-            <input type="range" class="pal-hue-slider" data-pal-hue-slider aria-label="Hue Shift" min="-180" max="180" step="1" value="${typeof getPaletteHueShift==='function'?getPaletteHueShift(id):0}" style="${typeof buildPaletteHueTrackGradient==='function'&&typeof getZoneBasePaletteForHue==='function'?`background:${buildPaletteHueTrackGradient(getZoneBasePaletteForHue(id))}`:''}">
-            <span class="pal-hue-val ${(typeof getPaletteHueShift==='function'&&getPaletteHueShift(id)!==0)?'is-shifted':''}" data-pal-hue-val>${typeof formatHueDeg==='function'?formatHueDeg(getPaletteHueShift(id)):'0°'}</span>
-            <button type="button" class="btn pal-hue-rst" data-pal-hue-reset title="Reset Hue Shift to 0°" ${(typeof getPaletteHueShift==='function'&&getPaletteHueShift(id)!==0)?'':'disabled'}>&#8634;</button>
+          <div class="lprev-pal-split">
+            <div class="pal-box pal-box-color">
+              <div class="pal-box-hdr">Color Palettes</div>
+              <div class="lprev-pal">${palColorHtml}</div>
+            </div>
+            <div class="pal-box pal-box-param">
+              <div class="pal-box-hdr">Parametric</div>
+              <div class="lprev-pal lprev-pal-param">${palParamHtml}</div>
+            </div>
+          </div>
+          <div class="pal-hue-bar ${deckIsParam?'':'is-disabled'}" data-pal-hue-bar="${escHtml(id)}" title="Base Hue (0°–360°) for the active Parametric palette. Double-click or press ↺ to reset to recipe default.">
+            <span class="pal-hue-lbl">Base Hue</span>
+            <input type="range" class="pal-hue-slider" data-pal-hue-slider aria-label="Base Hue" min="0" max="360" step="1" value="${deckLiveHue}" style="${deckHueTrack?`background:${deckHueTrack}`:''}" ${deckIsParam?'':'disabled'}>
+            <span class="pal-hue-val ${deckIsParam?'is-shifted':''}" data-pal-hue-val>${deckIsParam?`${deckLiveHue}°`:'—'}</span>
+            <button type="button" class="btn pal-hue-rst" data-pal-hue-reset title="Reset Base Hue to recipe default" ${deckIsParam && deckLiveHue !== deckDefHue ? '' : 'disabled'}>&#8634;</button>
           </div>
           <div class="pal-cyc">
             <button class="tgl ${dc.on?'on':''}" data-cyc-btn>${dc.on?'Cycle ON':'Cycle OFF'}</button>
             <select data-cyc-mode title="Cycler mode">
+              ${typeof renderPalCycleModeOptionsHtml === 'function' ? renderPalCycleModeOptionsHtml(deckIsParam, dc.mode) : `
               <option value="bpm_pal" ${dc.mode==='bpm_pal'?'selected':''}>BPM → Next Palette</option>
               <option value="bpm_var" ${dc.mode==='bpm_var'?'selected':''}>BPM → Next Variant</option>
               <option value="bpm_rot" ${dc.mode==='bpm_rot'?'selected':''}>BPM → Rotate Colors</option>
               <option value="audio_pal" ${dc.mode==='audio_pal'?'selected':''}>Audio Peak → Next Palette</option>
               <option value="audio_var" ${dc.mode==='audio_var'?'selected':''}>Audio Peak → Next Variant</option>
-              <option value="audio_rot" ${dc.mode==='audio_rot'?'selected':''}>Audio Peak → Rotate Colors</option>
+              <option value="audio_rot" ${dc.mode==='audio_rot'?'selected':''}>Audio Peak → Rotate Colors</option>`}
             </select>
             <select data-cyc-div title="BPM divider">
               <option value="0.5" ${dc.div===0.5?'selected':''}>1/2 Beat</option>
@@ -362,14 +382,6 @@ function drawTubePreview(){
             <b>BPM</b>: steady beat timer &middot; <b>Audio Peak</b>: bass spike trigger &middot; <b>Next Palette</b>: next pooled palette &middot; <b>Rotate Colors</b>: shifts current palette stops.
           </div>
           </div>
-          <div class="lprev-sub">Controls</div>
-          <div class="lprev-sliders">
-            <div class="gcard"><label><span>Speed</span><span data-val="spd">${ctl.spd}%</span></label><input type="range" data-ctl="spd" min="0" max="100" value="${ctl.spd}"></div>
-            <div class="gcard"><label><span>Sens</span><span data-val="sns">${ctl.sns}%</span></label><input type="range" data-ctl="sns" min="0" max="100" value="${ctl.sns}"></div>
-          </div>
-          <div class="lprev-sub lprev-sub-row"><span>Hits</span><button type="button" class="btn lprev-fx-gear ${deckFxOpen[id]?'on':''}" data-open-fx-settings title="Configure Strobe, Palette Punch, and Build Up for this layout">FX Settings</button></div>
-          <div class="fx-settings-bar lprev-fx-bar" data-fx-box="${escHtml(id)}" ${deckFxOpen[id]?'':'hidden'}>${typeof renderFxSettingsHtml === 'function' ? renderFxSettingsHtml() : ''}</div>
-          <div class="lprev-hits">${hitsHtml}</div>
         </div>`;
       }).join('');
       multiCardRefs = {};
@@ -502,11 +514,11 @@ function drawTubePreview(){
           });
           hSl?.addEventListener('dblclick', e => {
             e.stopPropagation();
-            if(typeof applyLivePaletteHueShift === 'function') applyLivePaletteHueShift(deckId, 0, true);
+            if(typeof applyLivePaletteHueShift === 'function') applyLivePaletteHueShift(deckId, null, true);
           });
           hRst?.addEventListener('click', e => {
             e.stopPropagation();
-            if(typeof applyLivePaletteHueShift === 'function') applyLivePaletteHueShift(deckId, 0, true);
+            if(typeof applyLivePaletteHueShift === 'function') applyLivePaletteHueShift(deckId, null, true);
           });
         }
         card.querySelector('[data-full-color]')?.addEventListener('click', e => {
@@ -648,38 +660,24 @@ function drawTubePreview(){
           e.stopPropagation();
           getDeckSceneCycle(deckId).rand = e.target.checked;
         });
-        const fxBox = card.querySelector(`.lprev-fx-bar[data-fx-box="${CSS.escape(deckId)}"]`);
-        if(fxBox && typeof bindFxSettingsBox === 'function') bindFxSettingsBox(fxBox, deckId);
-        card.querySelector('[data-open-fx-settings]')?.addEventListener('click', e => {
+        card.querySelector('[data-hit-sync]')?.addEventListener('click', e => {
           e.stopPropagation();
-          deckFxOpen[deckId] = !deckFxOpen[deckId];
-          e.currentTarget.classList.toggle('on', !!deckFxOpen[deckId]);
-          if(fxBox){
-            fxBox.hidden = !deckFxOpen[deckId];
-            if(!fxBox.hidden && typeof syncFxSettingsContainer === 'function') syncFxSettingsContainer(fxBox, deckId);
-          }
+          if(typeof isLayoutHitSynced !== 'function' || typeof setLayoutHitSynced !== 'function') return;
+          const next = !isLayoutHitSynced(deckId);
+          setLayoutHitSynced(deckId, next);
+          e.currentTarget.classList.toggle('on', next);
+          e.currentTarget.textContent = next ? 'Sync' : 'Indep';
+          if(typeof renderLiveHitSettingsUI === 'function') renderLiveHitSettingsUI();
         });
         card.querySelectorAll('.lprev-hits .hit-btn').forEach(hb => {
           const h = HITS[Number(hb.dataset.hi)];
           if(!h) return;
-          hb.addEventListener('pointerdown', e => {
-            e.stopPropagation();
-            try{ hb.setPointerCapture(e.pointerId); }catch(_){}
-            hitDown(h, hb, deckId);
-          });
-          hb.addEventListener('pointerup', e => {
-            e.stopPropagation();
-            try{ if(hb.hasPointerCapture && hb.hasPointerCapture(e.pointerId)) hb.releasePointerCapture(e.pointerId); }catch(_){}
-            hitUp(h, hb, deckId);
-          });
-          hb.addEventListener('pointercancel', () => hitUp(h, hb, deckId));
-          hb.addEventListener('lostpointercapture', () => hitUp(h, hb, deckId));
-          hb.addEventListener('pointerleave', e => {
-            if(!(hb.hasPointerCapture && hb.hasPointerCapture(e.pointerId))) hitUp(h, hb, deckId);
-          });
+          if(typeof bindHitPadEvents === 'function') bindHitPadEvents(hb, h, deckId);
         });
+        if(typeof bindHitStripBurstPicker === 'function') bindHitStripBurstPicker(card.querySelector('.lprev-hits'), deckId);
       });
       if(typeof syncVariantBars === 'function') syncVariantBars();
+      if(typeof syncDropQueueUI === 'function') syncDropQueueUI();
     }
     const meta = $('#previewMeta');
     const metaTxt = `${enabledLayouts.length} layout(s) · click a preview to open tab`;

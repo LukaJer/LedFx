@@ -33,13 +33,15 @@ def _make_stub_analysis(**audio_overrides: object) -> AudioAnalysisSource:
     src._energy_last_ts = time.monotonic()
     src._bass_ratio = 1.0
     src._bass_energy_raw = 0.2
+    src._bass_energy_full_raw = 0.2
     src._bass_share = 0.65
+    src._raw_bass_share = 0.65
     src._quiet_since = 0.0
+    src._quiet_groove_since = 0.0
     src._gate_flash_scale = 0.2
     src._breakdown_glow = 0.0
     src._gate_scale_last_ts = time.monotonic()
     src._last_beat_ts = 0.0
-    src._low_bass_since = 0.0
     src._gate_is_open = True
     src._gate_want_close_since = 0.0
     src._breakdown_hold = False
@@ -425,4 +427,208 @@ def test_melbank_respects_live_min_volume_and_preserves_mel_gain_on_null_frames(
     assert float(np.max(mbs.melbanks[0])) == 0.0
     assert proc.mel_gain.value is not None
     assert float(proc.mel_gain.value) == 1.5
+
+
+def test_first_iir_drop_kick_snaps_gate_open_before_fft_catches_up() -> None:
+    """Zero-latency strong IIR drop kick fires & snaps gate open even while FFT bass_raw/share still lag."""
+    from types import SimpleNamespace
+
+    from ledfx.effects.math import ExpFilter
+
+    src = _make_stub_analysis(
+        beat_bass_gate=True,
+        beat_gate_mode="hybrid",
+        beat_gate_threshold=0.65,
+        beat_threshold=0.60,
+        min_volume=0.20,
+    )
+    mb_bass = np.full(16, 0.15, dtype=np.float32)
+    src.__dict__["melbanks"] = SimpleNamespace(melbanks=(mb_bass,))
+    src.beat_min_mel_index = 0
+    src.beat_max_mel_index = 8
+    src.__dict__["_volume"] = 0.6
+    src._volume_filter = ExpFilter(0.6, alpha_decay=0.5, alpha_rise=0.5)
+    src.beat_prev_time = 0.0
+
+    # Gate is closed in breakdown; FFT bass_raw & smoothed bass_share haven't caught up yet
+    src._gate_is_open = False
+    src._energy_long = 0.30
+    src._bass_energy_raw = 0.01  # lagging FFT (< 0.45 * energy_long)
+    src._bass_share = 0.12  # lagging smoothed share (< gate_thresh)
+    src._raw_bass_share = 0.15
+    # Strong zero-latency IIR drop kick just arrived on raw PCM
+    src._iir_kick_rms = 0.25
+    src._iir_kick_norm = 0.92
+    src._iir_kick_diff = 1.8
+
+    assert src.volume_beat_now() is True
+    assert src.bass_present() is True
+
+
+def test_hybrid_gate_hysteresis_does_not_reopen_below_keep_open() -> None:
+    """Closed hybrid gate must not reopen on a weak stray beat below keep_open threshold."""
+    src = _make_stub_analysis(
+        beat_bass_gate=True,
+        beat_gate_mode="hybrid",
+        beat_gate_threshold=0.65,
+        beat_gate_delay=4.0,
+    )
+    t0 = 100.0
+    src._gate_is_open = False
+    src._energy_long = 0.20
+    src._bass_ratio = 0.85
+    src._bass_energy_raw = 0.15
+    src._bass_env_fast = 0.08
+    src._bass_punch = 0.35
+    src._last_beat_ts = t0 - 0.2
+    # 0.48 is between 0.72*0.65 (0.468) and 0.80*0.65 (0.520): must stay closed
+    src._bass_share = 0.48
+    with src._get_energy_lock():
+        src._update_gate_state_locked(t0)
+    assert src.bass_present() is False
+
+    # Once share rises above 0.90*0.65 (0.585) with a recent beat, it reopens cleanly
+    src._bass_share = 0.60
+    with src._get_energy_lock():
+        src._update_gate_state_locked(t0 + 0.1)
+    assert src.bass_present() is True
+
+
+def test_quieter_groovy_track_exits_breakdown_without_45s_lockout() -> None:
+    """Mixing from a loud track into a quieter kicking track exits breakdown in ~2.5s."""
+    from types import SimpleNamespace
+
+    from ledfx.effects.math import ExpFilter
+
+    src = _make_stub_analysis(
+        beat_bass_gate=True,
+        beat_gate_mode="hybrid",
+        beat_gate_threshold=0.60,
+        beat_gate_delay=2.0,
+        min_volume=0.20,
+    )
+    mb_bass = np.full(16, 0.20, dtype=np.float32)
+    mb_full = np.concatenate(
+        [np.full(8, 0.80, dtype=np.float32), np.full(8, 0.15, dtype=np.float32)]
+    )
+    src.__dict__["melbanks"] = SimpleNamespace(
+        melbanks=(mb_bass, mb_full),
+        melbank_processors=(
+            SimpleNamespace(mel_gain=SimpleNamespace(value=1.0)),
+            SimpleNamespace(mel_gain=SimpleNamespace(value=1.0)),
+        ),
+    )
+    src.beat_min_mel_index = 0
+    src.beat_max_mel_index = 8
+    src.freq_mel_indexes = [8, 10, 12, 16]
+    src.__dict__["_volume"] = 0.55
+    src._volume_filter = ExpFilter(0.55, alpha_decay=0.5, alpha_rise=0.5)
+
+    # Locked in breakdown from a much louder previous track (_energy_long = 0.60)
+    t_now = 500.0
+    src._energy_state = "breakdown"
+    src._breakdown_hold = True
+    src._breakdown_since = t_now - 4.0
+    src._energy_long = 0.60
+    src._energy_short = 0.20
+    src._bass_share = 0.78
+    src._bass_punch = 0.45
+    src._bass_env_fast = 0.08
+    src._gate_is_open = False
+    src._energy_last_ts = t_now - 0.05
+
+    # Run 3.0 seconds of steady quieter groove (60 steps of 50ms)
+    for _ in range(60):
+        t_now += 0.05
+        src._update_energy_envelope(now=t_now)
+
+    assert src.energy_state() == "normal"
+    assert src.bass_present() is True
+    assert src._energy_long < 0.30
+
+
+def test_beat_timer_mode_reopens_regardless_of_bass_share_threshold() -> None:
+    """beat_timer mode reopens on a valid beat even when bass_share < beat_gate_threshold."""
+    from types import SimpleNamespace
+
+    from ledfx.effects.math import ExpFilter
+
+    src = _make_stub_analysis(
+        beat_bass_gate=True,
+        beat_gate_mode="beat_timer",
+        beat_gate_threshold=0.70,
+        beat_gate_delay=4.0,
+        beat_threshold=0.50,
+        min_volume=0.20,
+    )
+    mb_bass = np.full(16, 0.85, dtype=np.float32)
+    src.__dict__["melbanks"] = SimpleNamespace(melbanks=(mb_bass,))
+    src.beat_min_mel_index = 0
+    src.beat_max_mel_index = 8
+    src.__dict__["_volume"] = 0.6
+    src._volume_filter = ExpFilter(0.6, alpha_decay=0.5, alpha_rise=0.5)
+    src.beat_prev_time = 0.0
+    src.beat_power_history.extend([1.0] * 5)
+
+    src._gate_is_open = False
+    src._energy_long = 0.15
+    src._bass_energy_raw = 0.12
+    src._bass_share = 0.35  # well below beat_gate_threshold=0.70
+    src._iir_kick_rms = 0.18
+    src._iir_kick_norm = 0.65
+    src._iir_kick_diff = 1.2
+
+    assert src.volume_beat_now() is True
+    assert src.bass_present() is True
+
+
+def test_rolling_bassline_with_kicks_keeps_high_bass_punch() -> None:
+    """Continuous sub-bass with kicks on top still produces high _bass_punch."""
+    hop = MIC_RATE // 60
+    t_all = np.arange(hop * 180, dtype=np.float32) / float(MIC_RATE)
+    # Continuous 60 Hz rolling sub (0.22) + 95 Hz kicks (+0.45) every 0.40s
+    wave = (0.22 * np.sin(2.0 * np.pi * 60.0 * t_all)).astype(np.float32)
+    for beat_idx in range(8):
+        start = int(beat_idx * 0.40 * MIC_RATE)
+        dur = int(0.08 * MIC_RATE)
+        env = np.exp(-np.linspace(0.0, 5.0, dur, dtype=np.float32))
+        tt = np.arange(dur, dtype=np.float32) / float(MIC_RATE)
+        end = min(len(wave), start + dur)
+        wave[start:end] += 0.45 * env[: end - start] * np.sin(
+            2.0 * np.pi * 95.0 * tt[: end - start]
+        )
+
+    src = _make_stub_analysis(beat_gate_delay=1.0, beat_gate_mode="hybrid")
+    t_now = 300.0
+    src._iir_last_ts = t_now - (1.0 / 60.0)
+    for i in range(180):
+        src._raw_audio_sample = wave[i * hop : (i + 1) * hop]
+        src._update_iir_kick_and_bass(now=t_now)
+        t_now += 1.0 / 60.0
+
+    assert src.bass_punch() >= 0.25, (
+        f"Rolling sub + kicks should keep bass_punch >= 0.25, got {src.bass_punch()}"
+    )
+
+
+def test_energy_mode_stays_open_on_quieter_track_with_high_bass_share() -> None:
+    """Bass Share (energy) mode stays open even if _bass_ratio dipped on a quieter track."""
+    src = _make_stub_analysis(
+        beat_bass_gate=True,
+        beat_gate_mode="energy",
+        beat_gate_threshold=0.55,
+        beat_gate_delay=1.0,
+    )
+    t0 = 200.0
+    src._energy_long = 0.40
+    src._bass_ratio = 0.35
+    src._bass_energy_raw = 0.14
+    src._bass_env_fast = 0.05
+    src._bass_share = 0.72
+    src._gate_is_open = True
+    with src._get_energy_lock():
+        src._update_gate_state_locked(t0)
+        src._update_gate_state_locked(t0 + 1.5)
+    assert src.bass_present() is True
+
 

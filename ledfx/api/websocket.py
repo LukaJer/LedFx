@@ -968,7 +968,7 @@ class WebsocketConnection:
                 self.send_event(subscription_id, event)
 
         try:
-            disposer = self._ledfx.events.add_listener(
+            event_disposer = self._ledfx.events.add_listener(
                 notify_websocket,
                 event_type,
                 dict(event_filter) if event_filter is not None else None,
@@ -976,6 +976,35 @@ class WebsocketConnection:
         except (TypeError, ValueError) as error:
             self.send_error(subscription_id, str(error))
             return
+
+        disposer: Callable[[], None] = event_disposer
+        if event_type == Event.GRAPH_UPDATE:
+            try:
+                from ledfx.effects.audio import AudioAnalysisSource
+
+                audio_source = self._ledfx.audio
+                if audio_source is None:
+                    audio_source = AudioAnalysisSource(
+                        self._ledfx, self._ledfx.config.audio.model_dump()
+                    )
+                    self._ledfx.audio = audio_source
+
+                def _audio_keepalive() -> None:
+                    return None
+
+                audio_source.subscribe(_audio_keepalive)
+
+                def _dispose_with_audio() -> None:
+                    event_disposer()
+                    audio_source.unsubscribe(_audio_keepalive)
+
+                disposer = _dispose_with_audio
+            except Exception as error:  # noqa: BLE001 - audio backends raise diverse errors (e.g. PortAudioError)
+                _LOGGER.warning(
+                    "Unable to start audio keep-alive for %s subscription: %s",
+                    event_type,
+                    error,
+                )
 
         self._listeners[subscription_id] = disposer
         if ack:

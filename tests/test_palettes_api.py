@@ -126,3 +126,45 @@ async def test_palettes_endpoint_crud() -> None:
     # User's custom variant is preserved
     assert any(p["name"] == "Cold Steel Amber" for p in restore_body["palettes"])
     assert len(ensure_palettes(fake_ledfx)) == initial_count + 1  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_parametric_palettes_seed_and_crud() -> None:
+    ep, fake_ledfx = _make_endpoint()
+    # Pre-populate with a single static palette (simulates existing palettes.json)
+    fake_ledfx.config.palettes = [ColorPalette(name="Only Static", kind="color")]
+
+    # ensure_palettes should auto-seed built-in parametric recipes when none exist
+    seeded = ensure_palettes(fake_ledfx)  # type: ignore[arg-type]
+    param_items = [p for p in seeded if p.kind == "parametric"]
+    assert len(param_items) == 8
+    assert any(p.name == "Steel" for p in param_items)
+
+    # Upsert a custom parametric recipe via POST /api/palettes
+    resp = await ep.post(
+        _FakeRequest(
+            {
+                "action": "upsert",
+                "palette": {
+                    "name": "Custom Acid",
+                    "kind": "parametric",
+                    "default_hue": 140,
+                    "slots": {
+                        "bg": {"mode": "neutral", "dh": 0, "s": 0, "l": 10},
+                        "low": {"mode": "hue", "dh": 0, "s": 85, "l": 35},
+                        "low_mid": {"mode": "hue", "dh": 20, "s": 90, "l": 50},
+                        "high_mid": {"mode": "hue", "dh": 90, "s": 95, "l": 65},
+                        "high": {"mode": "fixed", "hex": "#ffffff"},
+                    },
+                },
+            }
+        )  # type: ignore[arg-type]
+    )
+    body = json.loads(resp.text or "{}")
+    assert body["status"] == "success"
+    saved = next(p for p in body["palettes"] if p["name"] == "Custom Acid")
+    assert saved["kind"] == "parametric"
+    assert saved["default_hue"] == 140.0
+    assert saved["slots"]["bg"]["mode"] == "neutral"
+    assert saved["slots"]["high"]["mode"] == "fixed"
+    assert saved["slots"]["high"]["hex"] == "#ffffff"

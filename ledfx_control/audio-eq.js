@@ -326,12 +326,12 @@ function scheduleEqSave(...keys){
     if(!HOST) return;
     const patch = {};
     const sendKeys = dirtyEqKeys.size ? [...dirtyEqKeys] : Object.keys(eqState);
-    for(const k of sendKeys){
-      patch[k] = eqState[k];
-      dirtyEqKeys.delete(k);
-    }
+    for(const k of sendKeys) patch[k] = eqState[k];
     try{
       await api('/config', {method:'PUT', body:JSON.stringify({audio:patch})});
+      for(const k of sendKeys){
+        if(eqState[k] === patch[k]) dirtyEqKeys.delete(k);
+      }
     }catch(e){
       toast('EQ update failed: '+e.message, true);
     }
@@ -570,12 +570,12 @@ function syncGateVisuals(){
 
   const modeLabels = { hybrid: 'Groove', energy: 'Bass Share', beat_timer: 'Beat Timer' };
   const modeDescs = {
-    hybrid: `Stays open while Bass Share ≥ ${gateThrPct}% or kicks are landing; closes during breakdowns and snaps open on drops.`,
+    hybrid: `Stays open while Bass Share ≥ ${gateThrPct}% with rhythmic punch/kicks; closes on breakdowns or flat bass drones and snaps open on drops.`,
     energy: `Purely compares AGC-invariant Bass Share against Gate TRH (${gateThrPct}%) — steady basslines stay open.`,
     beat_timer: 'Closes strictly after Gate Delay seconds without a detected beat.'
   };
   const modeShort = {
-    hybrid: `Bass Share ≥ ${gateThrPct}% or kicks`,
+    hybrid: `Bass Share ≥ ${gateThrPct}% + punch`,
     energy: `Bass Share ≥ ${gateThrPct}%`,
     beat_timer: 'Requires beats within delay'
   };
@@ -669,12 +669,12 @@ function scheduleMelbanksSave(...keys){
     if(!HOST) return;
     const patch = {};
     const sendKeys = dirtyMelbanksKeys.size ? [...dirtyMelbanksKeys] : Object.keys(melbanksState);
-    for(const k of sendKeys){
-      patch[k] = melbanksState[k];
-      dirtyMelbanksKeys.delete(k);
-    }
+    for(const k of sendKeys) patch[k] = melbanksState[k];
     try{
       await api('/config', {method:'PUT', body:JSON.stringify({melbanks:patch})});
+      for(const k of sendKeys){
+        if(melbanksState[k] === patch[k]) dirtyMelbanksKeys.delete(k);
+      }
     }catch(e){ toast('Melbanks update failed: ' + e.message, true); }
   }, 80);
 }
@@ -1509,15 +1509,16 @@ $('#stWhiteoutBtn')?.addEventListener('click', toggleWhiteout);
 document.addEventListener('keydown', e => {
   if(e.ctrlKey || e.metaKey || e.altKey) return;
   const tag = (e.target.tagName || '').toUpperCase();
-  if(['INPUT','SELECT','TEXTAREA'].includes(tag)) return;
+  if(['INPUT','SELECT','TEXTAREA'].includes(tag) || e.target?.isContentEditable) return;
   if(e.key >= '1' && e.key <= '9'){
+    if($('#pane-main')?.hidden || $('#deckGridMain')?.hidden || $('#mainScenesSec')?.hidden) return;
     const btns = document.querySelectorAll('#scenes .scene');
     const targetBtn = btns[Number(e.key) - 1];
     if(targetBtn) activateScene(targetBtn.dataset.id);
   }else if(e.key === 'b' || e.key === 'B'){
     toggleBlackout();
   }else if(e.key === 't' || e.key === 'T'){
-    $('#tapBtn').click();
+    if(typeof tapBpm === 'function') tapBpm();
   }else if(e.key === 'e' || e.key === 'E'){
     document.querySelector('#tabs button[data-t="eq"]')?.click();
   }else if(e.key === 'm' || e.key === 'M'){

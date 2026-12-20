@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LedFx Control</title>
-<link rel="stylesheet" href="ledfx_control/control.css?v=sd57">
+<link rel="stylesheet" href="ledfx_control/control.css?v=sd66">
 </head>
 <body>
 <div class="top-energy" title="Input Signal Amplitude (VU Meter — green: good, amber: hot, red: clipping)"><i id="eFill"></i></div>
@@ -40,11 +40,18 @@
   <div class="section hype-sec" id="hypeSec">
     <div class="hype-card">
       <div class="hype-head">
-        <div class="hype-title"><span>Master Energy</span><strong id="hypeVal">55%</strong><span class="hype-tier" id="hypeTier">GROOVE</span><span class="hype-scope" id="hypeScope">All Zones</span></div>
-        <div class="hype-presets">
-          <button type="button" class="btn hype-snap" data-hype="20">Chill</button>
-          <button type="button" class="btn hype-snap" data-hype="55">Groove</button>
-          <button type="button" class="btn hype-snap" data-hype="95">Peak</button>
+        <div class="hype-title">
+          <span>Master Energy</span>
+          <strong id="hypeVal">55%</strong>
+          <div class="hype-snaps">
+            <button type="button" class="btn hype-snap" data-hype="20">Chill</button>
+            <button type="button" class="btn hype-snap" data-hype="55">Groove</button>
+            <button type="button" class="btn hype-snap" data-hype="95">Peak</button>
+          </div>
+          <span class="hype-scope" id="hypeScope">All Zones</span>
+        </div>
+        <div class="hype-presets hype-right-fx">
+          <div class="master-hits-bar" id="masterHitsBar" aria-label="Master Hits"></div>
           <span class="hype-sep"></span>
           <button type="button" class="btn energy-break-btn" id="energyBreakBtn" title="Hold to strip back active effects (dim, slow, soft decay, minimal elements); click LATCH to toggle latch mode"><span>Break</span><span class="break-latch-chip" id="energyBreakLatchBtn" role="button" tabindex="0" title="Toggle Latch mode for Break"><span class="latch-dot"></span>LATCH</span></button>
           <button type="button" class="btn energy-drop-btn" id="energyDropBtn" title="Fire queued scene immediately, or hold to boost current scene to extreme max energy">Drop</button>
@@ -153,7 +160,7 @@
   </div>
   <div class="deck-grid" id="deckGridMain">
     <div class="deck-col">
-      <div class="section">
+      <div class="section live-set-card accent-purple">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
           <h2 style="margin:0">Vibe Macros <span style="text-transform:none;font-weight:400">— palette + speed + sensitivity</span></h2>
           <div class="row2" style="margin:0">
@@ -166,7 +173,7 @@
           One-click mood presets that apply a palette, speed, and audio sensitivity to the active <b>Control Zone</b> &amp; <b>Target</b> group (quantized when QNT &ne; Now). Hover any macro to remove it, or click <b>+ Save Current</b>.
         </div>
       </div>
-      <div class="section" id="mainScenesSec">
+      <div class="section live-set-card accent-sky" id="mainScenesSec">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px">
           <h2 class="fold" id="toggleMainScenesBtn" role="button" tabindex="0" aria-expanded="true" style="margin:0" title="Collapse or expand scenes"><span class="tri">&#9662;</span> Scenes</h2>
           <div class="row2" style="margin:0">
@@ -193,7 +200,7 @@
           <span class="status" id="sceneCycleInfo" style="margin-left:auto">off</span>
         </div>
       </div>
-      <div class="section" id="sceneEditorSec" hidden>
+      <div class="section live-set-card accent-indigo" id="sceneEditorSec" hidden>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
           <h2 style="margin:0">Scene Effect Settings <span class="fold-count" id="sceneEditorTitle"></span></h2>
           <div class="row2" style="margin:0">
@@ -205,7 +212,12 @@
       </div>
     </div>
     <div class="deck-col">
-      <div class="section" id="mainPaletteSec">
+      <div class="section live-set-card accent-emerald" id="mainGlobalSec" style="padding:14px 18px !important">
+        <div class="globalRow">
+          <div class="gcard"><label><span>Brightness</span><span id="briVal">80%</span></label><input type="range" id="briSlider" min="0" max="100" value="80"></div>
+        </div>
+      </div>
+      <div class="section live-set-card accent-amber" id="mainPaletteSec">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px">
           <div style="display:flex;align-items:center;gap:10px">
             <h2 class="fold" id="toggleMainPaletteBtn" role="button" tabindex="0" aria-expanded="true" style="margin:0" title="Collapse or expand palettes"><span class="tri">&#9662;</span> Palette</h2>
@@ -216,12 +228,21 @@
           </div>
           <span class="status" id="palCycleInfo">manual</span>
         </div>
-        <div class="palette" id="palette"></div>
-        <div class="pal-hue-bar" title="Rotate active palette hue (-180° to +180°). Double-click slider or press ↺ to reset. Resets automatically when picking a new palette.">
-          <span class="pal-hue-lbl">Hue Shift</span>
-          <input type="range" class="pal-hue-slider" id="palHueSlider" aria-label="Hue Shift" min="-180" max="180" step="1" value="0">
-          <span class="pal-hue-val" id="palHueVal">0°</span>
-          <button type="button" class="btn pal-hue-rst" id="palHueReset" title="Reset Hue Shift to 0°" disabled>&#8634;</button>
+        <div class="pal-split-boxes" id="mainPalSplitBoxes">
+          <div class="pal-box pal-box-color">
+            <div class="pal-box-hdr">Color Palettes</div>
+            <div class="palette" id="palette"></div>
+          </div>
+          <div class="pal-box pal-box-param">
+            <div class="pal-box-hdr">Parametric</div>
+            <div class="palette" id="paletteParam"></div>
+          </div>
+        </div>
+        <div class="pal-hue-bar is-disabled" id="palHueBar" title="Base Hue (0°–360°) for the active Parametric palette. Double-click or press ↺ to reset to the recipe default.">
+          <span class="pal-hue-lbl">Base Hue</span>
+          <input type="range" class="pal-hue-slider" id="palHueSlider" aria-label="Base Hue" min="0" max="360" step="1" value="210" disabled>
+          <span class="pal-hue-val" id="palHueVal">210°</span>
+          <button type="button" class="btn pal-hue-rst" id="palHueReset" title="Reset Base Hue to recipe default" disabled>&#8634;</button>
         </div>
         <div class="pal-cyc">
           <button class="tgl" id="palCycleBtn">Cycle OFF</button>
@@ -253,45 +274,22 @@
           <b>Rotate Colors</b>: shifts the 4 band colors by one step.
         </div>
       </div>
-      <div class="section"><h2>Global <span style="text-transform:none;font-weight:400">— applies to the target group</span></h2>
-        <div class="globalRow">
-          <div class="gcard"><label><span>Brightness</span><span id="briVal">80%</span></label><input type="range" id="briSlider" min="0" max="100" value="80"></div>
-          <div class="gcard"><label><span>Speed</span><span id="speedVal">50%</span></label><input type="range" id="speedSlider" min="0" max="100" value="50"></div>
-          <div class="gcard"><label><span>Sensitivity</span><span id="sensVal">50%</span></label><input type="range" id="sensSlider" min="0" max="100" value="50"></div>
-        </div>
-        <div class="row2">
-          <span class="status">TARGET</span><div class="seg" data-k="target"><button class="on">All</button><button>Accent</button><button>Left</button><button>Right</button></div>
-          <button class="btn" id="tapBtn">TAP</button><button class="btn" id="bpmDn">−</button><button class="btn" id="bpmUp">+</button>
-          <button class="tgl" id="apBtn">Auto-pilot OFF</button>
-          <button class="tgl warn" id="blackoutBtn">Blackout OFF</button>
-        </div>
-        <div class="status" style="margin-top:8px;line-height:1.45;font-size:11px">
-          <b>TARGET</b> selects which virtual group receives Brightness, Speed, Sensitivity, Palettes, and Hits (<b>All</b> = entire active zone; <b>Accent / Left / Right</b> = virtuals assigned that group in the <b>Tubes</b> or <b>DMX</b> tab).
-        </div>
-      </div>
-      <div class="section">
+      <div class="section live-set-card accent-slate">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
-          <h2 style="margin:0">Hold-to-FX Pads <span style="text-transform:none;font-weight:400">— hold to engage, release to snap back</span></h2>
+          <h2 style="margin:0">Hold-to-FX Pads <span style="text-transform:none;font-weight:400">— hold to engage, or click the lock icon to latch</span></h2>
           <div class="row2" style="margin:0">
-            <button type="button" class="btn" id="deckFxSettingsBtn" style="padding:4px 8px;font-size:11px" title="Configure Hold Strobe, Palette Punch, and Build Up for this layout">FX Settings</button>
-            <select id="buildBarsSel" title="Duration for BPM-synced Build Up hold pad" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:4px 8px;border-radius:7px;font-size:11px">
-              <option value="4" selected>4 Bar Build</option>
-              <option value="8">8 Bar Build</option>
-            </select>
+            <button type="button" class="btn" id="openHitLiveSettingsBtn" style="padding:4px 9px;font-size:11px" title="Configure per-layout Hit pad settings in Live Settings">Hit Settings →</button>
           </div>
         </div>
-        <div class="fx-settings-bar" id="deckFxSettingsBar" style="margin-bottom:10px" hidden></div>
         <div class="hits" id="hits"></div>
         <div class="ctl">
           <div class="grp">QNT <div class="seg" data-k="qnt"><button class="on">Now</button><button>Bar</button><button>Phrase</button></div></div>
           <div class="grp">INT <div class="seg" data-k="int"><button>Soft</button><button class="on">Normal</button><button>Peak</button></div></div>
           <div class="grp">TRANS <div class="seg" data-k="trans"><button class="on">Cut</button><button>Quantize</button></div></div>
-          <button class="tgl on" id="guardBtn">Strobe Guard ON</button>
           <button class="tgl warn" id="lockBtn">Perform-Lock OFF</button>
         </div>
         <div class="status" style="margin-top:8px;line-height:1.45;font-size:11px">
-          <b>Target</b> filters which virtuals respond to sliders, palettes, and hits (<b>All / Accent / Left / Right</b> inside the active <b>Control Zone</b>).
-          <b>Hold-to-FX Pads</b> run while held and snap back on release — shortcuts: <b>Z</b> Hold Blackout, <b>X</b> Hold Strobe, <b>C</b> Hold Blinder, <b>V</b> BPM Build Up (plus Flash, Bloom, Palette Punch, and Hold Dim).
+          <b>Hold-to-FX Pads</b> run while held and snap back on release (click the lock icon or Shift+click to latch) — shortcuts: <b>Z</b> Blackout, <b>X</b> Strobe, <b>C</b> Blinder, <b>V</b> Build Up. Configure per-layout settings &amp; visible pads in <b>Live Settings</b>.
         </div>
       </div>
     </div>
@@ -468,6 +466,13 @@
   </div>
 </div>
 <div id="pane-lab" class="pane" hidden>
+  <div class="lab-subtabs">
+    <div class="seg" id="labSubtabSeg" role="tablist" aria-label="Palette Lab Mode">
+      <button type="button" class="on" data-lab-tab="color" role="tab" aria-selected="true">Color Palettes</button>
+      <button type="button" data-lab-tab="parametric" role="tab" aria-selected="false">Parametric Palettes</button>
+    </div>
+  </div>
+  <div id="labColorView">
   <div class="section live-set-card accent-purple">
     <div style="display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:14px">
       <h2 style="margin:0;white-space:nowrap">All Palettes <span class="fold-count" id="labPalCount"></span> <span style="text-transform:none;font-weight:400">— click a palette to edit</span></h2>
@@ -537,8 +542,64 @@
     <div class="lab" style="margin:0">
       <input type="text" id="labName" placeholder="Palette name" value="My Palette">
       <button class="btn" id="labResetHslBtn">Reset HSL</button>
+      <button class="btn" id="labToParamBtn" title="Move this Color Palette into a Parametric recipe (replaces original)">→ Move to Parametric</button>
+      <button class="btn" id="labCloneToParamBtn" title="Clone this Color Palette as a new Parametric recipe draft (keeps original)">Clone → Parametric</button>
       <button class="btn" id="labApply">Apply Now</button>
       <button class="btn primary" id="labSave">Save Palette</button>
+    </div>
+  </div>
+  </div>
+  <div id="labParamView" hidden>
+    <div class="section live-set-card accent-purple">
+      <div style="display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:14px">
+        <h2 style="margin:0;white-space:nowrap">Parametric Palettes <span class="fold-count" id="plabCount"></span> <span style="text-transform:none;font-weight:400">— click a recipe to edit</span></h2>
+        <div style="flex:1"></div>
+        <button class="btn" id="plabNewBtn" title="Create a fresh parametric recipe">+ New Recipe</button>
+        <button class="btn" id="plabRestoreDefaultsBtn" title="Restore any deleted built-in palettes">Restore Built-ins</button>
+      </div>
+      <div class="palette" id="plabSavedList"></div>
+    </div>
+    <div class="section live-set-card accent-amber">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
+        <h2 style="margin:0">Parametric Recipe Editor <span style="text-transform:none;font-weight:400">— relative Hue / Saturation / Lightness rules (OKLCH)</span></h2>
+        <div class="row2" style="margin:0;align-items:center;flex-wrap:wrap">
+          <button class="btn" id="plabDelBtn" style="color:var(--bad)" title="Delete the selected parametric palette">Delete</button>
+        </div>
+      </div>
+      <div class="lab-strip" id="plabPreviewStrip"></div>
+      <div class="lab-bg-bar" id="plabBgPreviewBar" title="Background preview"></div>
+      <div class="pal-hue-bar plab-test-hue" style="margin-top:0;margin-bottom:14px">
+        <span class="pal-hue-lbl">Test Base Hue</span>
+        <input type="range" class="pal-hue-slider" id="plabTestHue" aria-label="Test Base Hue" min="0" max="360" step="1" value="215">
+        <span class="pal-hue-val is-shifted" id="plabTestHueVal">215°</span>
+        <button type="button" class="btn pal-hue-rst" id="plabSetDefHueBtn" title="Set current Test Hue as this recipe's Default Hue">Set Default</button>
+      </div>
+      <div class="plab-slots" id="plabSlots"></div>
+      <div class="lab-group-row">
+        <label class="status" style="display:flex;align-items:center;gap:6px">Default Hue
+          <input type="number" id="plabDefaultHue" min="0" max="360" step="1" value="215" style="width:74px;background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:6px 8px;border-radius:8px;font-size:12px">
+        </label>
+        <label class="status" style="display:flex;align-items:center;gap:6px">Group
+          <input type="text" id="plabGroup" placeholder="Optional group" style="width:170px">
+        </label>
+        <label class="status" style="display:flex;align-items:center;gap:6px">Variant
+          <input type="text" id="plabVariantLabel" placeholder="I / II / III" style="width:84px">
+        </label>
+        <label class="status" style="display:flex;align-items:center;gap:6px">Band Order
+          <select id="plabRoleMap" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:7px 10px;border-radius:8px;font-size:12px">
+            <option value="normal">Low → High (Normal)</option>
+            <option value="reverse">High → Low (Reversed)</option>
+            <option value="accent">High-First (Inverted)</option>
+          </select>
+        </label>
+      </div>
+      <div class="lab" style="margin:0">
+        <input type="text" id="plabName" placeholder="Recipe name" value="My Recipe">
+        <button class="btn" id="plabToColorBtn" title="Move this Parametric recipe (at current Test Hue) into a static Color Palette (replaces original)">→ Move to Color</button>
+        <button class="btn" id="plabCloneToColorBtn" title="Clone this Parametric recipe (at current Test Hue) as a new Color Palette draft (keeps original)">Clone → Color</button>
+        <button class="btn" id="plabApplyBtn">Apply Now</button>
+        <button class="btn primary" id="plabSaveBtn">Save Recipe</button>
+      </div>
     </div>
   </div>
 </div>
@@ -1204,6 +1265,15 @@
         </label>
       </div>
     </div>
+    <div class="section live-set-card is-full accent-sky" id="liveHitsCard">
+      <div class="live-set-hdr">
+        <div>
+          <div class="live-set-title-row"><h2 style="margin:0">Hits &amp; Hold-to-FX</h2></div>
+          <span class="status" style="font-size:11px">Per-layout Hit pad behavior, visible pads, and Master Sync (saved in config/live_settings.json)</span>
+        </div>
+      </div>
+      <div id="liveHitSettingsRoot"></div>
+    </div>
     <div class="section live-set-card is-full accent-indigo">
       <div class="live-set-hdr">
         <div>
@@ -1392,13 +1462,13 @@
   </div>
 </div>
 
-<script defer src="ledfx_control/core.js?v=sd69"></script>
-<script defer src="ledfx_control/scenes-virtuals.js?v=sd56"></script>
-<script defer src="ledfx_control/performance.js?v=sd76"></script>
-<script defer src="ledfx_control/audio-eq.js?v=sd58"></script>
-<script defer src="ledfx_control/previews.js?v=sd51"></script>
-<script defer src="ledfx_control/hype-drop.js?v=sd55"></script>
-<script defer src="ledfx_control/scene-designer.js?v=sd60"></script>
+<script defer src="ledfx_control/core.js?v=sd70"></script>
+<script defer src="ledfx_control/scenes-virtuals.js?v=sd63"></script>
+<script defer src="ledfx_control/performance.js?v=sd94"></script>
+<script defer src="ledfx_control/audio-eq.js?v=sd61"></script>
+<script defer src="ledfx_control/previews.js?v=sd57"></script>
+<script defer src="ledfx_control/hype-drop.js?v=sd58"></script>
+<script defer src="ledfx_control/scene-designer.js?v=sd61"></script>
 <script defer src="ledfx_control/dmx.js?v=sd51"></script>
 </body>
 </html>

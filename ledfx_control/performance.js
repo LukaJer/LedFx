@@ -1,5 +1,6 @@
 // ---- Palette ----
 const BAND_KEYS = ['low', 'low_mid', 'high_mid', 'high'];
+const ALL_SLOT_KEYS = ['bg', 'low', 'low_mid', 'high_mid', 'high'];
 const AUTO_ALT_MAP = { low: 'high_mid', low_mid: 'high', high_mid: 'low', high: 'low_mid' };
 const HEX6_RE = /^#[0-9a-f]{6}$/i;
 
@@ -11,8 +12,197 @@ function normHex(v, fallback){
   return fallback;
 }
 
+// ---- OKLCH Parametric Color Engine ----
+function normHue360(deg){
+  const n = Number(deg);
+  if(!Number.isFinite(n)) return 0;
+  return ((Math.round(n) % 360) + 360) % 360;
+}
+
+function oklchToLinRgb(L, C, hDeg){
+  const hRad = (hDeg * Math.PI) / 180;
+  const a = C * Math.cos(hRad);
+  const b = C * Math.sin(hRad);
+  const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+  const l = l_ * l_ * l_;
+  const m = m_ * m_ * m_;
+  const s = s_ * s_ * s_;
+  return [
+    +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+  ];
+}
+
+function oklchMaxChroma(L, hDeg){
+  if(L <= 0.001 || L >= 0.999) return 0;
+  let lo = 0, hi = 0.34;
+  for(let i = 0; i < 8; i++){
+    const mid = (lo + hi) * 0.5;
+    const [r, g, b] = oklchToLinRgb(L, mid, hDeg);
+    if(r >= -1e-4 && r <= 1.0001 && g >= -1e-4 && g <= 1.0001 && b >= -1e-4 && b <= 1.0001){
+      lo = mid;
+    }else{
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
+function linToSrgbByte(c){
+  const clamped = Math.max(0, Math.min(1, c));
+  const gamma = clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * Math.pow(clamped, 1 / 2.4) - 0.055;
+  return Math.max(0, Math.min(255, Math.round(gamma * 255)));
+}
+
+function oklchToHex(lPct, sPct, hDeg){
+  const L = Math.max(0, Math.min(1, (Number(lPct) || 0) / 100));
+  const sFrac = Math.max(0, Math.min(1, (Number(sPct) || 0) / 100));
+  const h = ((Number(hDeg) || 0) % 360 + 360) % 360;
+  const C = sFrac > 0.001 ? oklchMaxChroma(L, h) * sFrac : 0;
+  const [rLin, gLin, bLin] = oklchToLinRgb(L, C, h);
+  const toHex2 = n => linToSrgbByte(n).toString(16).padStart(2, '0');
+  return `#${toHex2(rLin)}${toHex2(gLin)}${toHex2(bLin)}`;
+}
+
+function hexToOklch(hex){
+  const h = normHex(hex, '#000000');
+  const srgbToLin = v => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  };
+  const r = srgbToLin(parseInt(h.slice(1, 3), 16));
+  const g = srgbToLin(parseInt(h.slice(3, 5), 16));
+  const b = srgbToLin(parseInt(h.slice(5, 7), 16));
+  const l_ = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m_ = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s_ = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const L = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_;
+  const a = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_;
+  const bVal = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_;
+  const C = Math.sqrt(a * a + bVal * bVal);
+  const hDeg = C > 1e-5 ? ((Math.atan2(bVal, a) * 180 / Math.PI) % 360 + 360) % 360 : 0;
+  const maxC = C > 1e-5 ? oklchMaxChroma(L, hDeg) : 0;
+  const lPct = Math.max(0, Math.min(100, Math.round(L * 100)));
+  const sPct = maxC > 1e-4 ? Math.max(0, Math.min(100, Math.round((C / maxC) * 100))) : 0;
+  return { l: lPct, s: sPct, h: Math.round(hDeg), C };
+}
+
+function convertColorPaletteToParametric(pal){
+  const keys = ['bg', 'low', 'low_mid', 'high_mid', 'high'];
+  const parsed = {};
+  for(const k of keys) parsed[k] = hexToOklch(pal[k]);
+  // Pick anchor hue from the first clearly chromatic band
+  let anchorHue = 210;
+  for(const k of ['low_mid', 'low', 'high_mid', 'high', 'bg']){
+    if(parsed[k].s >= 10 && parsed[k].l > 3 && parsed[k].l < 97){
+      anchorHue = parsed[k].h;
+      break;
+    }
+  }
+  const slots = {};
+  for(const k of keys){
+    const o = parsed[k];
+    const isNeutral = o.s < 8 || o.l <= 2 || o.l >= 98;
+    let dh = ((o.h - anchorHue + 540) % 360) - 180;
+    if(Math.abs(dh) < 2) dh = 0;
+    slots[k] = isNeutral
+      ? { mode: 'fixed', dh: 0, s: 0, l: o.l, hex: normHex(pal[k], '#ffffff') }
+      : { mode: 'hue', dh: Math.round(dh), s: o.s, l: o.l, hex: '' };
+  }
+  const raw = {
+    name: pal.name || 'Custom',
+    kind: 'parametric',
+    bg: pal.bg,
+    low: pal.low,
+    low_mid: pal.low_mid,
+    high_mid: pal.high_mid,
+    high: pal.high,
+    alt: {},
+    group: pal.group || '',
+    variant_label: pal.variant_label || '',
+    role_map: pal.role_map || 'normal',
+    builtin: false,
+    default_hue: anchorHue,
+    slots,
+  };
+  return resolveParametricPalette(raw, anchorHue);
+}
+
+let _cachedParamHueTrack = '';
+function buildParametricHueTrackGradient(){
+  if(_cachedParamHueTrack) return _cachedParamHueTrack;
+  const stops = [];
+  for(let h = 0; h <= 360; h += 15){
+    let bestL = 0.62, bestC = 0;
+    for(let l = 0.42; l <= 0.90; l += 0.04){
+      const c = oklchMaxChroma(l, h);
+      if(c > bestC){ bestC = c; bestL = l; }
+    }
+    stops.push(oklchToHex(bestL * 100, 100, h));
+  }
+  _cachedParamHueTrack = `linear-gradient(90deg, ${stops.join(', ')})`;
+  return _cachedParamHueTrack;
+}
+window.buildParametricHueTrackGradient = buildParametricHueTrackGradient;
+
+function normalizeParamSlots(rawSlots){
+  const out = {};
+  const defaults = {
+    bg: { mode: 'hue', dh: 0, s: 100, l: 14, hex: '' },
+    low: { mode: 'hue', dh: 0, s: 100, l: 34, hex: '' },
+    low_mid: { mode: 'hue', dh: 0, s: 100, l: 48, hex: '' },
+    high_mid: { mode: 'hue', dh: 8, s: 100, l: 66, hex: '' },
+    high: { mode: 'hue', dh: 12, s: 100, l: 84, hex: '' },
+  };
+  for(const k of ALL_SLOT_KEYS){
+    const src = (rawSlots && typeof rawSlots === 'object' && rawSlots[k] && typeof rawSlots[k] === 'object') ? rawSlots[k] : defaults[k];
+    const mode = ['hue', 'neutral', 'fixed'].includes(src.mode) ? src.mode : 'hue';
+    const dh = Math.max(-180, Math.min(180, Number.isFinite(Number(src.dh)) ? Number(src.dh) : defaults[k].dh));
+    const s = Math.max(0, Math.min(100, Number.isFinite(Number(src.s)) ? Number(src.s) : defaults[k].s));
+    const l = Math.max(0, Math.min(100, Number.isFinite(Number(src.l)) ? Number(src.l) : defaults[k].l));
+    const hex = normHex(src.hex, '');
+    out[k] = { mode, dh, s, l, hex };
+  }
+  return out;
+}
+
+function resolveParametricSlotHex(slot, baseHue){
+  if(!slot) return '#ffffff';
+  if(slot.mode === 'fixed') return normHex(slot.hex, '#ffffff');
+  if(slot.mode === 'neutral') return oklchToHex(slot.l ?? 50, 0, 0);
+  return oklchToHex(slot.l ?? 50, slot.s ?? 75, (Number(baseHue) || 0) + (Number(slot.dh) || 0));
+}
+
+function resolveParametricPalette(pal, baseHue){
+  if(!pal || pal.kind !== 'parametric') return pal;
+  const h = normHue360(baseHue !== undefined && baseHue !== null ? baseHue : (pal.default_hue ?? 210));
+  const slots = normalizeParamSlots(pal.slots);
+  const bg = resolveParametricSlotHex(slots.bg, h);
+  const low = resolveParametricSlotHex(slots.low, h);
+  const low_mid = resolveParametricSlotHex(slots.low_mid, h);
+  const high_mid = resolveParametricSlotHex(slots.high_mid, h);
+  const high = resolveParametricSlotHex(slots.high, h);
+  return {
+    ...pal,
+    kind: 'parametric',
+    slots,
+    resolved_hue: h,
+    bg,
+    low,
+    low_mid,
+    high_mid,
+    high,
+    colors: [low, low_mid, high_mid, high],
+  };
+}
+window.resolveParametricPalette = resolveParametricPalette;
+
 function normalizePaletteObj(raw){
   if(!raw || typeof raw !== 'object') return null;
+  const kind = raw.kind === 'parametric' ? 'parametric' : 'color';
   const legacy = Array.isArray(raw.colors) ? raw.colors.filter(c => typeof c === 'string' && HEX6_RE.test(c.trim())).map(c => c.trim().toLowerCase()) : [];
   const pick = (i, fb) => legacy.length ? legacy[Math.min(i, legacy.length - 1)] : fb;
   const bg = normHex(raw.bg || raw.bgColor, pick(0, '#090b10'));
@@ -29,8 +219,11 @@ function normalizePaletteObj(raw){
     }
   }
   const roll = (typeof raw.roll === 'number' && !Number.isNaN(raw.roll)) ? raw.roll : undefined;
-  return {
+  const default_hue = normHue360(raw.default_hue !== undefined ? raw.default_hue : 210);
+  const slots = kind === 'parametric' ? normalizeParamSlots(raw.slots) : {};
+  const obj = {
     name: String(raw.name || 'Custom').trim() || 'Custom',
+    kind,
     bg,
     low,
     low_mid,
@@ -42,8 +235,15 @@ function normalizePaletteObj(raw){
     role_map: String(raw.role_map || raw.roleMap || 'normal').trim() || 'normal',
     roll,
     builtin: !!raw.builtin,
+    default_hue,
+    slots,
     colors: [low, low_mid, high_mid, high],
   };
+  if(kind === 'parametric'){
+    const h = typeof raw.resolved_hue === 'number' ? normHue360(raw.resolved_hue) : default_hue;
+    return resolveParametricPalette(obj, h);
+  }
+  return obj;
 }
 
 const DEFAULT_PALETTE_ROWS = [
@@ -92,9 +292,25 @@ const DEFAULT_PALETTE_ROWS = [
   ['Midnight Surface', '#050816', '#162c6b', '#245294', '#3a7ca5', '#d6eeff'],
 ];
 
-const PALETTES = DEFAULT_PALETTE_ROWS.map(([name, bg, low, low_mid, high_mid, high]) =>
-  normalizePaletteObj({ name, bg, low, low_mid, high_mid, high, builtin: true })
-);
+const DEFAULT_PARAMETRIC_PALETTES = [
+  { name: 'Steel', default_hue: 215, slots: { bg: { mode: 'hue', dh: 0, s: 65, l: 14 }, low: { mode: 'hue', dh: 0, s: 72, l: 34 }, low_mid: { mode: 'hue', dh: 0, s: 80, l: 48 }, high_mid: { mode: 'hue', dh: 4, s: 78, l: 68 }, high: { mode: 'hue', dh: 6, s: 48, l: 88 } } },
+  { name: 'Drift', default_hue: 185, slots: { bg: { mode: 'hue', dh: -14, s: 72, l: 13 }, low: { mode: 'hue', dh: -8, s: 82, l: 34 }, low_mid: { mode: 'hue', dh: 0, s: 88, l: 48 }, high_mid: { mode: 'hue', dh: 24, s: 88, l: 64 }, high: { mode: 'hue', dh: 44, s: 82, l: 82 } } },
+  { name: 'Split', default_hue: 18, slots: { bg: { mode: 'hue', dh: 0, s: 58, l: 12 }, low: { mode: 'hue', dh: 0, s: 92, l: 46 }, low_mid: { mode: 'hue', dh: 20, s: 96, l: 56 }, high_mid: { mode: 'hue', dh: 180, s: 92, l: 54 }, high: { mode: 'hue', dh: -162, s: 92, l: 72 } } },
+  { name: 'Triadic', default_hue: 275, slots: { bg: { mode: 'hue', dh: 0, s: 62, l: 14 }, low: { mode: 'hue', dh: 0, s: 88, l: 46 }, low_mid: { mode: 'hue', dh: 45, s: 92, l: 56 }, high_mid: { mode: 'hue', dh: 130, s: 92, l: 62 }, high: { mode: 'hue', dh: -135, s: 90, l: 74 } } },
+  { name: 'Concrete', default_hue: 25, slots: { bg: { mode: 'neutral', dh: 0, s: 0, l: 14 }, low: { mode: 'neutral', dh: 0, s: 0, l: 34 }, low_mid: { mode: 'neutral', dh: 0, s: 0, l: 52 }, high_mid: { mode: 'hue', dh: 0, s: 94, l: 56 }, high: { mode: 'hue', dh: 12, s: 86, l: 78 } } },
+  { name: 'Mania White', default_hue: 275, slots: { bg: { mode: 'hue', dh: 0, s: 85, l: 28 }, low: { mode: 'neutral', dh: 0, s: 0, l: 100 }, low_mid: { mode: 'neutral', dh: 0, s: 0, l: 100 }, high_mid: { mode: 'neutral', dh: 0, s: 0, l: 100 }, high: { mode: 'neutral', dh: 0, s: 0, l: 100 } } },
+  { name: 'Mania Slate', default_hue: 310, slots: { bg: { mode: 'neutral', dh: 0, s: 0, l: 62 }, low: { mode: 'hue', dh: 0, s: 96, l: 56 }, low_mid: { mode: 'hue', dh: 0, s: 96, l: 56 }, high_mid: { mode: 'hue', dh: -42, s: 96, l: 52 }, high: { mode: 'hue', dh: -42, s: 96, l: 52 } } },
+  { name: 'Ember', default_hue: 16, slots: { bg: { mode: 'hue', dh: -8, s: 86, l: 13 }, low: { mode: 'hue', dh: 0, s: 94, l: 28 }, low_mid: { mode: 'hue', dh: 10, s: 96, l: 42 }, high_mid: { mode: 'hue', dh: 22, s: 98, l: 54 }, high: { mode: 'hue', dh: 34, s: 96, l: 66 } } },
+];
+
+const PALETTES = [
+  ...DEFAULT_PALETTE_ROWS.map(([name, bg, low, low_mid, high_mid, high]) =>
+    normalizePaletteObj({ name, kind: 'color', bg, low, low_mid, high_mid, high, builtin: true })
+  ),
+  ...DEFAULT_PARAMETRIC_PALETTES.map(r =>
+    normalizePaletteObj({ ...r, kind: 'parametric', builtin: true })
+  ),
+];
 
 let applyBgEnabled = localStorage.getItem('ledfx_apply_bg') !== '0';
 function syncApplyBgButtons(){
@@ -123,11 +339,12 @@ syncApplyBgButtons();
 function getPaletteGroupKey(p){
   return (p?.group && p.group.trim()) ? p.group.trim() : (p?.name || '');
 }
-function getPaletteGroups(){
+function getPaletteGroups(kindFilter){
   const map = new Map();
   for(const p of PALETTES){
+    if(kindFilter && (p.kind || 'color') !== kindFilter) continue;
     const key = getPaletteGroupKey(p);
-    if(!map.has(key)) map.set(key, { key, displayName: key, items: [] });
+    if(!map.has(key)) map.set(key, { key, displayName: key, kind: p.kind || 'color', items: [] });
     map.get(key).items.push(p);
   }
   const groups = [...map.values()];
@@ -142,6 +359,29 @@ function getPaletteGroups(){
   return groups;
 }
 window.getPaletteGroups = getPaletteGroups;
+
+const paramBaseHueByZone = {};
+const paramHueTimers = {};
+function getZoneActivePalette(zoneKey){
+  const z = zoneKey || '';
+  if(z) return getDeckCycle(z).pal || null;
+  return curPalette || null;
+}
+function isZoneParametricActive(zoneKey){
+  return getZoneActivePalette(zoneKey)?.kind === 'parametric';
+}
+function getParamBaseHue(zoneKey, fallbackHue){
+  const z = zoneKey || '';
+  if(z in paramBaseHueByZone) return paramBaseHueByZone[z];
+  const active = getZoneActivePalette(z);
+  if(active?.kind === 'parametric'){
+    if(typeof active.resolved_hue === 'number') return normHue360(active.resolved_hue);
+    return normHue360(active.default_hue ?? 210);
+  }
+  return normHue360(fallbackHue !== undefined ? fallbackHue : 210);
+}
+window.isZoneParametricActive = isZoneParametricActive;
+window.getParamBaseHue = getParamBaseHue;
 
 const palGroupActiveVariant = {};
 function getActiveVariantForGroup(group, zoneKey){
@@ -196,14 +436,14 @@ function renderPaletteBarsHtml(p){
 function syncPaletteDisplay(){
   const mainPal = activeDeckId ? (getDeckCycle(activeDeckId).pal || null) : (curPalette || null);
   const mainGroup = mainPal ? getPaletteGroupKey(mainPal) : '';
-  document.querySelectorAll('#palette .swatch').forEach(el => {
+  document.querySelectorAll('#palette .swatch, #paletteParam .swatch').forEach(el => {
     el.classList.toggle('cur', !!mainGroup && el.dataset.pgroup === mainGroup);
   });
   document.querySelectorAll('.lprev-card').forEach(card => {
     const did = card.dataset.deck;
     const deckPal = did ? (getDeckCycle(did).pal || null) : null;
     const deckGroup = deckPal ? getPaletteGroupKey(deckPal) : '';
-    card.querySelectorAll('.lprev-pal .swatch').forEach(sw => {
+    card.querySelectorAll('.lprev-pal .swatch, .lprev-pal-param .swatch').forEach(sw => {
       sw.classList.toggle('cur', !!deckGroup && sw.dataset.pgroup === deckGroup);
     });
   });
@@ -218,25 +458,31 @@ document.addEventListener('toggle', e => {
   }
 }, true);
 
-function renderPaletteGridHtml(pool, activeName, idxAttr, zoneId){
+function renderPaletteGridHtml(pool, activeName, idxAttr, zoneId, kindFilter){
   const moodSet = typeof getActiveMoodPaletteSet === 'function' ? getActiveMoodPaletteSet() : null;
   const pack = typeof getActiveGenrePack === 'function' ? getActiveGenrePack() : null;
-  const groups = getPaletteGroups();
+  const groups = getPaletteGroups(kindFilter);
   const activePal = activeName ? PALETTES.find(p => p.name === activeName) : null;
   const activeGroupKey = activePal ? getPaletteGroupKey(activePal) : '';
+  const zKey = zoneId || (activeDeckId || '');
+  const hasZoneHue = zKey in paramBaseHueByZone;
+  const zoneHue = hasZoneHue ? paramBaseHueByZone[zKey] : null;
   const swatchHtml = g => {
     const inPool = isGroupInPool(g, pool);
     const isCur = !!activeGroupKey && g.key === activeGroupKey;
-    const displayPal = isCur && activePal ? activePal : getActiveVariantForGroup(g, zoneId || (activeDeckId || ''));
-    const pIdx = PALETTES.indexOf(displayPal);
+    const rawPal = isCur && activePal ? activePal : getActiveVariantForGroup(g, zKey);
+    const displayPal = rawPal?.kind === 'parametric'
+      ? resolveParametricPalette(rawPal, zoneHue !== null ? zoneHue : rawPal.default_hue)
+      : rawPal;
+    const pIdx = PALETTES.indexOf(rawPal);
     const varLines = g.items.length > 1
-      ? `<div class="pal-var-lines">${g.items.map(v => `<span class="pal-var-line ${v.name===displayPal.name?'on':''}" title="${escHtml(v.variant_label || v.name)}"></span>`).join('')}</div>`
+      ? `<div class="pal-var-lines">${g.items.map(v => `<span class="pal-var-line ${v.name===rawPal.name?'on':''}" title="${escHtml(v.variant_label || v.name)}"></span>`).join('')}</div>`
       : '';
     const tip = g.items.length > 1
-      ? `${g.displayName} (${displayPal.variant_label || displayPal.name}) — click active tile to cycle variants`
-      : g.displayName;
+      ? `${g.displayName} (${rawPal.variant_label || rawPal.name}) — click active tile to cycle variants`
+      : (rawPal?.kind === 'parametric' ? `${g.displayName} — Parametric recipe (Base Hue ${displayPal.resolved_hue}°)` : g.displayName);
     return `
-    <div class="swatch ${isCur?'cur':''}" data-${idxAttr}="${pIdx}" data-pgroup="${escHtml(g.key)}" role="button" tabindex="0" title="${escHtml(tip)}">
+    <div class="swatch ${isCur?'cur':''}" data-${idxAttr}="${pIdx}" data-pgroup="${escHtml(g.key)}" data-pkind="${escHtml(rawPal?.kind || 'color')}" role="button" tabindex="0" title="${escHtml(tip)}">
       <span class="cyc-pick ${inPool?'on':''}" data-cyc="${pIdx}" data-cyc-group="${escHtml(g.key)}" title="Include in palette cycle">${inPool?'✓':''}</span>
       ${renderPaletteBarsHtml(displayPal)}
       <div class="name">${escHtml(g.displayName)}</div>
@@ -261,11 +507,11 @@ function renderPaletteGridHtml(pool, activeName, idxAttr, zoneId){
     return groups.map(swatchHtml).join('');
   }
   const packName = pack?.name || 'Pack';
-  const hdrHtml = `<div class="pal-mood-hdr"><span>${escHtml(packName)} Mood Palettes (${moodItems.length})</span></div>`;
-  const otherKey = `${zoneId || '__main__'}:${idxAttr || 'i'}`;
+  const hdrHtml = `<div class="pal-mood-hdr"><span>${escHtml(packName)} Mood (${moodItems.length})</span></div>`;
+  const otherKey = `${zoneId || '__main__'}:${idxAttr || 'i'}:${kindFilter || 'all'}`;
   const isOtherOpen = (otherKey in palOtherOpenByZone) ? !!palOtherOpenByZone[otherKey] : activeInOther;
   const otherHtml = otherItems.length
-    ? `<details class="pal-other-details" data-other-key="${escHtml(otherKey)}"${isOtherOpen ? ' open' : ''}><summary>Other Palettes (${otherItems.length})</summary><div class="pal-other-grid">${otherItems.join('')}</div></details>`
+    ? `<details class="pal-other-details" data-other-key="${escHtml(otherKey)}"${isOtherOpen ? ' open' : ''}><summary>Other (${otherItems.length})</summary><div class="pal-other-grid">${otherItems.join('')}</div></details>`
     : '';
   return hdrHtml + moodItems.join('') + otherHtml;
 }
@@ -285,15 +531,62 @@ function clickPaletteGroupTile(groupKey, zoneOverride){
     nextPal = getActiveVariantForGroup(group, targetZone);
   }
   rememberGroupVariant(nextPal, targetZone);
-  if(targetZone) getDeckCycle(targetZone).pal = nextPal;
-  applyPalette(nextPal, false, zoneOverride, { userClick: true });
+  let palToApply = nextPal;
+  if(nextPal.kind === 'parametric'){
+    const liveHue = (targetZone in paramBaseHueByZone)
+      ? paramBaseHueByZone[targetZone]
+      : normHue360(nextPal.default_hue ?? 210);
+    paramBaseHueByZone[targetZone] = liveHue;
+    if(!targetZone){
+      for(const id of Object.keys(layoutsCache || {})){
+        if(layoutsCache[id]?.enabled !== false) paramBaseHueByZone[id] = liveHue;
+      }
+    }
+    palToApply = resolveParametricPalette(nextPal, liveHue);
+  }
+  if(targetZone) getDeckCycle(targetZone).pal = palToApply;
+  applyPalette(palToApply, false, zoneOverride, { userClick: true });
   renderPalettes();
+  updateParametricSwatchPreviews(targetZone);
+  if(typeof syncPalCycleUI === 'function') syncPalCycleUI();
   if(group.items.length > 1){
     multiPreviewKey = '';
     if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
   }
 }
 window.clickPaletteGroupTile = clickPaletteGroupTile;
+
+function updateParametricSwatchPreviews(zoneKey){
+  const z = zoneKey || '';
+  const updateContainer = (root, hueZone) => {
+    if(!root) return;
+    const hasHue = hueZone in paramBaseHueByZone;
+    const hVal = hasHue ? paramBaseHueByZone[hueZone] : null;
+    root.querySelectorAll('.swatch[data-pkind="parametric"]').forEach(sw => {
+      const idx = Number(sw.dataset.i ?? sw.dataset.pi);
+      const raw = PALETTES[idx];
+      if(!raw || raw.kind !== 'parametric') return;
+      const resolved = resolveParametricPalette(raw, hVal !== null ? hVal : raw.default_hue);
+      const spans = sw.querySelectorAll('.strip2 span');
+      BAND_KEYS.forEach((k, bi) => {
+        if(spans[bi]) spans[bi].style.background = resolved[k];
+      });
+      const bgBar = sw.querySelector('.bg-bar');
+      if(bgBar) bgBar.style.background = resolved.bg;
+    });
+  };
+  const mainZone = activeDeckId || '';
+  if(!z || z === mainZone){
+    updateContainer($('#paletteParam'), mainZone);
+  }
+  document.querySelectorAll('.lprev-card').forEach(card => {
+    const did = card.dataset.deck || '';
+    if(!z || z === did){
+      updateContainer(card.querySelector('.lprev-pal-param'), did);
+    }
+  });
+}
+window.updateParametricSwatchPreviews = updateParametricSwatchPreviews;
 
 function extractLivePaletteForZone(zoneId){
   const ids = typeof targets === 'function' ? targets(zoneId || undefined) : Object.keys(virtualsCache || {});
@@ -420,13 +713,16 @@ function renderPalettes(){
   const dc = activeDeckId ? getDeckCycle(activeDeckId) : null;
   const activeName = dc ? (dc.pal?.name || '') : (curPalette?.name || '');
   const pool = dc ? dc.pool : palCycleSelected;
-  $('#palette').innerHTML = renderPaletteGridHtml(pool, activeName, 'i', activeDeckId || '');
-  document.querySelectorAll('#palette .swatch').forEach(el=>el.addEventListener('click', e => {
+  const colorBox = $('#palette');
+  const paramBox = $('#paletteParam');
+  if(colorBox) colorBox.innerHTML = renderPaletteGridHtml(pool, activeName, 'i', activeDeckId || '', 'color');
+  if(paramBox) paramBox.innerHTML = renderPaletteGridHtml(pool, activeName, 'i', activeDeckId || '', 'parametric');
+  document.querySelectorAll('#palette .swatch, #paletteParam .swatch').forEach(el=>el.addEventListener('click', e => {
     if(e.target.closest('.cyc-pick')) return;
     const gk = el.dataset.pgroup;
     if(gk) clickPaletteGroupTile(gk, undefined);
   }));
-  document.querySelectorAll('#palette .cyc-pick').forEach(el=>el.addEventListener('click', e => {
+  document.querySelectorAll('#palette .cyc-pick, #paletteParam .cyc-pick').forEach(el=>el.addEventListener('click', e => {
     e.stopPropagation();
     const gk = el.dataset.cycGroup;
     if(!gk) return;
@@ -755,58 +1051,79 @@ function resetPaletteHueState(zoneKey){
 }
 
 function syncPaletteHueUI(){
-  const mainZone = activeDeckId || (typeof mainTargetZone === 'string' ? mainTargetZone : '') || '';
-  const mainDeg = getPaletteHueShift(mainZone);
-  const mainSl = $('#palHueSlider');
-  const mainVal = $('#palHueVal');
-  const mainRst = $('#palHueReset');
-  if(mainSl){
-    if(Number(mainSl.value) !== mainDeg) mainSl.value = String(mainDeg);
-    mainSl.style.background = buildPaletteHueTrackGradient(getZoneBasePaletteForHue(mainZone));
-  }
-  if(mainVal){
-    mainVal.textContent = formatHueDeg(mainDeg);
-    mainVal.classList.toggle('is-shifted', mainDeg !== 0);
-  }
-  if(mainRst) mainRst.disabled = mainDeg === 0;
-  document.querySelectorAll('[data-pal-hue-bar]').forEach(bar => {
-    const z = bar.dataset.palHueBar || '';
-    const d = getPaletteHueShift(z);
-    const sl = bar.querySelector('[data-pal-hue-slider]');
-    const val = bar.querySelector('[data-pal-hue-val]');
-    const rst = bar.querySelector('[data-pal-hue-reset]');
+  const trackGrad = buildParametricHueTrackGradient();
+  const applyBar = (bar, sl, val, rst, zoneKey) => {
+    const active = getZoneActivePalette(zoneKey);
+    const isParam = active?.kind === 'parametric';
+    const defHue = normHue360(active?.default_hue ?? 210);
+    const liveHue = isParam ? getParamBaseHue(zoneKey, defHue) : defHue;
+    if(bar) bar.classList.toggle('is-disabled', !isParam);
     if(sl){
-      if(Number(sl.value) !== d) sl.value = String(d);
-      sl.style.background = buildPaletteHueTrackGradient(getZoneBasePaletteForHue(z));
+      sl.disabled = !isParam;
+      sl.style.background = trackGrad;
+      if(Number(sl.value) !== liveHue) sl.value = String(liveHue);
     }
     if(val){
-      val.textContent = formatHueDeg(d);
-      val.classList.toggle('is-shifted', d !== 0);
+      val.textContent = isParam ? `${liveHue}°` : '—';
+      val.classList.toggle('is-shifted', isParam);
     }
-    if(rst) rst.disabled = d === 0;
+    if(rst) rst.disabled = !isParam || liveHue === defHue;
+  };
+  const mainZone = activeDeckId || (typeof mainTargetZone === 'string' ? mainTargetZone : '') || '';
+  applyBar($('#palHueBar'), $('#palHueSlider'), $('#palHueVal'), $('#palHueReset'), mainZone);
+  document.querySelectorAll('[data-pal-hue-bar]').forEach(bar => {
+    const z = bar.dataset.palHueBar || '';
+    applyBar(
+      bar,
+      bar.querySelector('[data-pal-hue-slider]'),
+      bar.querySelector('[data-pal-hue-val]'),
+      bar.querySelector('[data-pal-hue-reset]'),
+      z
+    );
   });
+  if(typeof resolveBurstColor === 'function'){
+    try{
+      const updGrp = (container, zoneKey) => {
+        if(!container) return;
+        const hex = resolveBurstColor(zoneKey);
+        container.querySelectorAll('.hit-burst').forEach(b => b.style.setProperty('--hit-tint', hex));
+        container.querySelectorAll('[data-hit-burst-color]').forEach(inp => { inp.value = hex; });
+      };
+      updGrp($('#masterHitsBar'), '__master__');
+      updGrp($('#hits'), activeDeckId || '__default__');
+      document.querySelectorAll('.lprev-card[data-deck]').forEach(card => {
+        updGrp(card.querySelector('.lprev-hits'), card.dataset.deck || '');
+      });
+    }catch(_){}
+  }
 }
 
 function applyLivePaletteHueShift(zoneOverride, deg, immediate){
   if(guardLock()){ syncPaletteHueUI(); return; }
   const z = zoneOverride !== undefined ? zoneOverride : (activeDeckId || (typeof mainTargetZone === 'string' ? mainTargetZone : '') || '');
-  const d = Math.max(-180, Math.min(180, Math.round(Number(deg) || 0)));
-  paletteHueShiftByZone[z] = d;
-  if(!paletteHueBaseByZone[z]){
-    const dc = z ? getDeckCycle(z) : null;
-    const live = typeof extractLivePaletteForZone === 'function' ? extractLivePaletteForZone(z) : null;
-    paletteHueBaseByZone[z] = (dc && dc.pal) || live || curPalette || PALETTES[0];
+  const active = getZoneActivePalette(z);
+  if(!active || active.kind !== 'parametric'){
+    syncPaletteHueUI();
+    return;
+  }
+  const nextHue = (deg === null || deg === undefined)
+    ? normHue360(active.default_hue ?? 210)
+    : normHue360(deg);
+  paramBaseHueByZone[z] = nextHue;
+  if(!z){
+    for(const id of Object.keys(layoutsCache || {})){
+      if(layoutsCache[id]?.enabled !== false) paramBaseHueByZone[id] = nextHue;
+    }
   }
   syncPaletteHueUI();
-  const base = paletteHueBaseByZone[z];
-  if(!base) return;
+  updateParametricSwatchPreviews(z);
   const run = () => {
-    const shifted = d === 0 ? base : shiftPaletteByHue(base, d);
-    applyPalette(shifted, true, z, { fromHueShift: true });
+    const resolved = resolveParametricPalette(active, nextHue);
+    applyPalette(resolved, true, z, { fromParamHue: true });
   };
-  clearTimeout(paletteHueTimers[z]);
+  clearTimeout(paramHueTimers[z]);
   if(immediate) run();
-  else paletteHueTimers[z] = setTimeout(run, 70);
+  else paramHueTimers[z] = setTimeout(run, 70);
 }
 
 async function applyPalette(p, quiet, zoneOverride, opts){
@@ -815,28 +1132,36 @@ async function applyPalette(p, quiet, zoneOverride, opts){
   const targetZone = zoneOverride !== undefined ? zoneOverride : (activeDeckId || (typeof mainTargetZone === 'string' ? mainTargetZone : '') || '');
   const tokKey = targetZone || '__global__';
   const tok = (paletteApplyTokens[tokKey] = (paletteApplyTokens[tokKey] || 0) + 1);
-  if(!opts?.fromHueShift){
+  if(p?.kind === 'parametric' && !opts?.fromParamHue){
+    const h = typeof p.resolved_hue === 'number'
+      ? normHue360(p.resolved_hue)
+      : getParamBaseHue(targetZone, p.default_hue);
+    paramBaseHueByZone[targetZone] = h;
+    if(typeof p.resolved_hue !== 'number'){
+      p = resolveParametricPalette(p, h);
+    }
+  }
+  if(!opts?.fromHueShift && !opts?.fromParamHue){
+    clearTimeout(paramHueTimers[targetZone]);
+    delete paramHueTimers[targetZone];
     clearTimeout(paletteHueTimers[targetZone]);
     delete paletteHueTimers[targetZone];
     paletteHueShiftByZone[targetZone] = 0;
     paletteHueBaseByZone[targetZone] = p;
-    if(!targetZone){
-      for(const id of Object.keys(paletteHueTimers)){
-        clearTimeout(paletteHueTimers[id]);
-        delete paletteHueTimers[id];
-      }
-      for(const id of Object.keys(paletteHueShiftByZone)){
-        if(id) paletteHueShiftByZone[id] = 0;
-      }
-      for(const id of Object.keys(layoutsCache || {})){
-        if(layoutsCache[id]?.enabled !== false) paletteHueBaseByZone[id] = p;
-      }
-    }
-    syncPaletteHueUI();
   }
-  if(targetZone) getDeckCycle(targetZone).pal = p;
-  curPalette=p; if($('#stPal')) $('#stPal').textContent=p.name;
+  if(targetZone){
+    getDeckCycle(targetZone).pal = p;
+  }else{
+    for(const [id, lp] of Object.entries(layoutsCache || {})){
+      if(lp?.enabled !== false) getDeckCycle(id).pal = p;
+    }
+  }
+  if(!targetZone || targetZone === activeDeckId){
+    curPalette=p;
+    if($('#stPal')) $('#stPal').textContent=p.name;
+  }
   syncPaletteDisplay();
+  if(!opts?.fromParamHue && typeof syncPalCycleUI === 'function') syncPalCycleUI();
   if(!quiet && p?.name){
     const pn = p.name.toLowerCase();
     if(opts?.userClick && Math.random() < 0.2){
@@ -847,9 +1172,6 @@ async function applyPalette(p, quiet, zoneOverride, opts){
       const enabledDecks = Object.entries(layoutsCache || {})
         .filter(([, lp]) => lp?.enabled !== false)
         .map(([id]) => id);
-      if(!targetZone){
-        for(const id of enabledDecks) getDeckCycle(id).pal = p;
-      }
       const names = enabledDecks.length
         ? enabledDecks.map(id => (getDeckCycle(id)?.pal?.name || '').toLowerCase()).filter(Boolean)
         : [pn];
@@ -942,32 +1264,36 @@ async function applyPalette(p, quiet, zoneOverride, opts){
   }
 }
 
-// ---- Global speed / sensitivity ----
+// ---- Global speed / sensitivity (sliders removed; driven by Master Energy) ----
 let speedT, sensT;
-$('#speedSlider').addEventListener('input', e=>{
-  $('#speedVal').textContent = e.target.value+'%';
-  clearTimeout(speedT); speedT = setTimeout(()=>setSpeed(e.target.value/100), 150);
-});
-$('#speedSlider').addEventListener('dblclick', ()=>{
-  clearTimeout(speedT);
-  const sid = activeDeckId && lastDeckScene[activeDeckId] ? lastDeckScene[activeDeckId] : lastScene;
-  if(sid && sceneCtlMemory[sid]){ delete sceneCtlMemory[sid].spd; saveSceneCtlMemory(); }
-  const { spd } = inferSceneCtlPct(sid);
-  $('#speedSlider').value = spd; $('#speedVal').textContent = spd + '%';
-  setSpeed(spd / 100, undefined, true);
-});
-$('#sensSlider').addEventListener('input', e=>{
-  $('#sensVal').textContent = e.target.value+'%';
-  clearTimeout(sensT); sensT = setTimeout(()=>setSensitivity(e.target.value/100), 150);
-});
-$('#sensSlider').addEventListener('dblclick', ()=>{
-  clearTimeout(sensT);
-  const sid = activeDeckId && lastDeckScene[activeDeckId] ? lastDeckScene[activeDeckId] : lastScene;
-  if(sid && sceneCtlMemory[sid]){ delete sceneCtlMemory[sid].sns; saveSceneCtlMemory(); }
-  const { sns } = inferSceneCtlPct(sid);
-  $('#sensSlider').value = sns; $('#sensVal').textContent = sns + '%';
-  setSensitivity(sns / 100, undefined, true);
-});
+if($('#speedSlider')){
+  $('#speedSlider').addEventListener('input', e=>{
+    if($('#speedVal')) $('#speedVal').textContent = e.target.value+'%';
+    clearTimeout(speedT); speedT = setTimeout(()=>setSpeed(e.target.value/100), 150);
+  });
+  $('#speedSlider').addEventListener('dblclick', ()=>{
+    clearTimeout(speedT);
+    const sid = activeDeckId && lastDeckScene[activeDeckId] ? lastDeckScene[activeDeckId] : lastScene;
+    if(sid && sceneCtlMemory[sid]){ delete sceneCtlMemory[sid].spd; saveSceneCtlMemory(); }
+    const { spd } = inferSceneCtlPct(sid);
+    $('#speedSlider').value = spd; if($('#speedVal')) $('#speedVal').textContent = spd + '%';
+    setSpeed(spd / 100, undefined, true);
+  });
+}
+if($('#sensSlider')){
+  $('#sensSlider').addEventListener('input', e=>{
+    if($('#sensVal')) $('#sensVal').textContent = e.target.value+'%';
+    clearTimeout(sensT); sensT = setTimeout(()=>setSensitivity(e.target.value/100), 150);
+  });
+  $('#sensSlider').addEventListener('dblclick', ()=>{
+    clearTimeout(sensT);
+    const sid = activeDeckId && lastDeckScene[activeDeckId] ? lastDeckScene[activeDeckId] : lastScene;
+    if(sid && sceneCtlMemory[sid]){ delete sceneCtlMemory[sid].sns; saveSceneCtlMemory(); }
+    const { sns } = inferSceneCtlPct(sid);
+    $('#sensSlider').value = sns; if($('#sensVal')) $('#sensVal').textContent = sns + '%';
+    setSensitivity(sns / 100, undefined, true);
+  });
+}
 function scaleAroundDefault(prop, val, inv){
   if(!prop || typeof prop !== 'object') return null;
   const min = typeof prop.minimum === 'number' ? prop.minimum : 0;
@@ -1406,7 +1732,17 @@ async function setAmbience(energy, opts, zoneOverride, restore){
 }
 async function setZoneBrightness(val, zoneOverride){
   const z = zoneOverride || activeDeckId || '';
-  if(z) getDeckCardCtl(z).bri = Math.round(val * 100);
+  const briPct = Math.round(val * 100);
+  if(z){
+    getDeckCardCtl(z).bri = briPct;
+    const card = document.querySelector(`.lprev-card[data-deck="${CSS.escape(z)}"]`);
+    if(card){
+      const brEl = card.querySelector('[data-ctl="bri"]');
+      const brVal = card.querySelector('[data-val="bri"]');
+      if(brEl) brEl.value = briPct;
+      if(brVal) brVal.textContent = briPct + '%';
+    }
+  }
   const patch = {brightness:val};
   const jobs = [];
   for(const id of targets(zoneOverride)){
@@ -1446,13 +1782,21 @@ async function applyHypeBatch(opts){
     if(typeof sns === 'number') dc.sns = Math.round(sns * 100);
   }
   const vids = (Array.isArray(virtualIds) && virtualIds.length) ? virtualIds : targets(zoneOverride);
+  const outBlockedVids = new Set();
+  if(!zoneOverride && typeof deckOutMode !== 'undefined' && typeof layoutsCache !== 'undefined'){
+    for(const [did, mode] of Object.entries(deckOutMode)){
+      if(mode === 'black' || mode === 'white'){
+        for(const vid of Object.keys(layoutsCache[did]?.virtuals || {})) outBlockedVids.add(vid);
+      }
+    }
+  }
   const jobs = [];
   for(const id of vids){
     const v = virtualsCache[id];
     if(!v?.effect?.type) continue;
     const baseCfg = ensureBaseCfgForVirtual(id, v);
     const merged = {};
-    if(typeof bri === 'number') merged.brightness = bri;
+    if(typeof bri === 'number' && !outBlockedVids.has(id)) merged.brightness = bri;
     if(typeof spd === 'number') Object.assign(merged, buildSpeedPatch(v.effect.type, spd, baseCfg));
     if(typeof sns === 'number') Object.assign(merged, buildSensPatch(v.effect.type, sns, baseCfg));
     if(typeof dec === 'number') Object.assign(merged, buildDecayPatch(v.effect.type, dec, baseCfg));
@@ -1469,207 +1813,205 @@ async function applyHypeBatch(opts){
   if(jobs.length) await Promise.all(jobs);
 }
 
-// ---- Hits (momentary Hold-to-FX pads via /api/virtuals_tools oneshot overlays & safe effect ramps) ----
+// ---- Hits (momentary & latchable Hold-to-FX pads via /api/virtuals_tools oneshot overlays & safe effect ramps) ----
 const HITS = [
-  {name:'Hold Blackout', kind:'hold-overlay', color:'#000000', cls:'hit-blackout', kbd:'Z', badge:'HOLD'},
-  {name:'Hold Strobe', kind:'strobe', cls:'hit-strobe', kbd:'X', badge:'HOLD'},
-  {name:'Hold Blinder', kind:'hold-overlay', color:'#fff5e4', cls:'hit-blinder', kbd:'C', badge:'HOLD'},
-  {name:'Build Up', kind:'buildup', cls:'hit-build', kbd:'V', badge:'HOLD'},
-  {name:'Flash', kind:'oneshot', color:'white', ramp:10, hold:150, fade:300},
-  {name:'Bloom', kind:'oneshot', color:'white', ramp:400, hold:100, fade:1200},
-  {name:'Palette Punch', kind:'punch'},
-  {name:'Hold Dim', kind:'hold-dim', cls:'', badge:'HOLD'},
-  {name:'Hit Scene', kind:'hit-scene', cls:'hit-build', badge:'HOLD'},
+  { id:'hold-blackout', name:'Hold Blackout', short:'Blackout', kind:'hold-overlay', color:'#000000', cls:'hit-blackout', kbd:'Z', holdable:true },
+  { id:'hold-dim',      name:'Hold Dim',      short:'Dim',      kind:'hold-dim',     cls:'hit-dim',     holdable:true },
+  { id:'hold-blinder',  name:'Hold Blinder',  short:'Blinder',  kind:'hold-overlay', color:'#fff5e4', cls:'hit-blinder', kbd:'C', holdable:true },
+  { id:'bloom',         name:'Bloom',         short:'Bloom',    kind:'oneshot',      color:'white', ramp:400, hold:100, fade:1200, cls:'hit-burst', holdable:false },
+  { id:'punch',         name:'Palette Punch', short:'Punch',    kind:'punch',        cls:'hit-burst',   holdable:false },
+  { id:'flash',         name:'Flash',         short:'Flash',    kind:'oneshot',      color:'white', ramp:10,  hold:150, fade:300,  cls:'hit-blinder', holdable:false },
+  { id:'hold-strobe',   name:'Hold Strobe',   short:'Strobe',   kind:'strobe',       cls:'hit-strobe',  kbd:'X', holdable:true },
+  { id:'buildup',       name:'Build Up',      short:'Build',    kind:'buildup',      cls:'hit-build',   kbd:'V', holdable:true },
+  { id:'hit-scene',     name:'Hit Scene',     short:'Hit Scene',kind:'hit-scene',    cls:'hit-scene',   holdable:true },
 ];
-const hitSnapshots = {}, hitIntervals = {}, hitPressTokens = {}, buildUpState = {}, hitHoldPending = {}, activeOverlayHolds = {}, activeHoldMeta = {};
+const HIT_LATCH_SVG = '<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M9.8 2.2l4 4-1.2 1.2-.9-.4-2.7 2.7.5 1.8-1.1 1.1-2.5-2.5-3.4 3.4-.9-.9 3.4-3.4-2.5-2.5 1.1-1.1 1.8.5 2.7-2.7-.4-.9 1.2-1.2z" fill="currentColor"/></svg>';
+const DEFAULT_MASTER_VISIBLE_PADS = ['hold-blinder', 'bloom', 'punch', 'hold-strobe', 'buildup', 'hit-scene'];
+const DEFAULT_LAYOUT_VISIBLE_PADS = ['hold-blackout', 'hold-dim', 'hold-blinder', 'bloom', 'punch', 'hold-strobe', 'hit-scene'];
+const DEFAULT_VISIBLE_PADS = [...DEFAULT_MASTER_VISIBLE_PADS];
+const DEFAULT_FX_SETTINGS = {
+  strobeColor: '#ffffff',
+  strobeUsePalette: false,
+  strobeRate: '1/4b',
+  strobeFeel: 'punch',
+  strobeBri: 100,
+  linkDmxStrobe: false,
+  blinderColor: '#fff5e4',
+  blinderBri: 100,
+  blinderFadeMs: 220,
+  blinderLinkDmx: false,
+  dimLevel: 15,
+  flashColor: 'white',
+  flashCustomColor: '#ffffff',
+  flashBri: 100,
+  flashFadeMs: 300,
+  bloomColor: 'white',
+  bloomCustomColor: '#ffffff',
+  bloomBri: 100,
+  bloomFadeMs: 1200,
+  punchSlot: 'high_mid',
+  punchAuto: true,
+  punchColor: '#e84a0c',
+  punchBri: 100,
+  punchFadeMs: 250,
+  buildBars: 4,
+  buildPulses: true,
+  buildDropFlash: true,
+  buildFireQueue: false,
+  visiblePads: [...DEFAULT_VISIBLE_PADS],
+};
+const hitSnapshots = {}, hitIntervals = {}, hitPressTokens = {}, buildUpState = {}, hitHoldPending = {}, activeOverlayHolds = {}, activeHoldMeta = {}, latchedHits = {}, masterActiveZones = {};
 const FX_SETTINGS_KEY = 'ledfx_fx_pad_settings_v2';
-const FX_SETTINGS_LEGACY_KEY = 'ledfx_fx_pad_settings';
-const DEFAULT_FX_SETTINGS = { strobeColor:'#ffffff', strobeUsePalette:false, strobeRate:'1/4b', strobeFeel:'punch', strobeBri:100, punchAuto:true, punchColor:'#e84a0c', buildBars:4 };
-let fxLegacySeed = null;
-try{
-  const leg = JSON.parse(localStorage.getItem(FX_SETTINGS_LEGACY_KEY) || 'null');
-  if(leg && typeof leg === 'object') fxLegacySeed = { ...DEFAULT_FX_SETTINGS, ...leg };
-}catch(e){}
-const fxPadSettingsMap = (() => {
+const HIT_SYNC_KEY = 'ledfx_hit_sync_v1';
+let fxPadSettingsMap = (() => {
   try{
     const raw = JSON.parse(localStorage.getItem(FX_SETTINGS_KEY) || 'null');
     if(raw && typeof raw === 'object') return raw;
   }catch(e){}
   return {};
 })();
+let hitSyncMap = (() => {
+  try{
+    const raw = JSON.parse(localStorage.getItem(HIT_SYNC_KEY) || 'null');
+    if(raw && typeof raw === 'object') return raw;
+  }catch(e){}
+  return {};
+})();
+let liveHitSettingsScope = '__default__';
+
 function fxZoneKey(zoneOverride){
-  return zoneOverride || (typeof activeDeckId !== 'undefined' && activeDeckId) || (typeof mainTargetZone !== 'undefined' && mainTargetZone) || 'main';
+  if(zoneOverride === '__default__' || zoneOverride === '__master__') return '__default__';
+  return zoneOverride || (typeof activeDeckId !== 'undefined' && activeDeckId) || (typeof mainTargetZone !== 'undefined' && mainTargetZone) || '__default__';
+}
+function getDefaultVisiblePads(zoneOverride){
+  const k = fxZoneKey(zoneOverride);
+  return (k && k !== '__default__') ? DEFAULT_LAYOUT_VISIBLE_PADS : DEFAULT_MASTER_VISIBLE_PADS;
 }
 function getFxPadSettings(zoneOverride){
   const k = fxZoneKey(zoneOverride);
-  if(!fxPadSettingsMap[k]){
-    fxPadSettingsMap[k] = { ...(fxLegacySeed || DEFAULT_FX_SETTINGS) };
+  const defRaw = fxPadSettingsMap['__default__'] || {};
+  const zoneRaw = (k && k !== '__default__') ? (fxPadSettingsMap[k] || {}) : {};
+  const merged = { ...DEFAULT_FX_SETTINGS, ...defRaw, ...zoneRaw };
+  if(k && k !== '__default__'){
+    merged.visiblePads = Array.isArray(zoneRaw.visiblePads) ? zoneRaw.visiblePads : [...DEFAULT_LAYOUT_VISIBLE_PADS];
   }else{
-    fxPadSettingsMap[k] = { ...DEFAULT_FX_SETTINGS, ...fxPadSettingsMap[k] };
+    merged.visiblePads = Array.isArray(defRaw.visiblePads) ? defRaw.visiblePads : [...DEFAULT_MASTER_VISIBLE_PADS];
   }
-  return fxPadSettingsMap[k];
+  // Legacy compat: if punchAuto was explicitly false without punchSlot set
+  if(zoneRaw.punchAuto === false && !zoneRaw.punchSlot) merged.punchSlot = 'custom';
+  else if(defRaw.punchAuto === false && !defRaw.punchSlot && !zoneRaw.punchSlot) merged.punchSlot = 'custom';
+  return merged;
 }
-function saveFxPadSettings(){
+function setFxPadSetting(zoneKey, field, val){
+  const k = zoneKey || '__default__';
+  if(!fxPadSettingsMap[k] || typeof fxPadSettingsMap[k] !== 'object') fxPadSettingsMap[k] = {};
+  fxPadSettingsMap[k][field] = val;
+  saveFxPadSettings();
+}
+function saveFxPadSettings(skipServer){
   try{ localStorage.setItem(FX_SETTINGS_KEY, JSON.stringify(fxPadSettingsMap)); }catch(e){}
-}
-function renderFxSettingsHtml(){
-  return `
-    <div class="fx-set-group">
-      <span class="fx-set-lbl">Strobe</span>
-      <input type="color" data-fx="strobeColor" class="fx-color-in" value="#ffffff" title="Hold Strobe flash color">
-      <button type="button" class="tgl" data-fx="strobeUsePalette" title="Cycle active palette colors on each strobe flash">Palette</button>
-      <select data-fx="strobeRate" title="Hold Strobe trigger rate">
-        <option value="1/2b">1/2 Beat</option>
-        <option value="1/4b">1/4 Beat</option>
-        <option value="1/8b">1/8 Beat</option>
-        <option value="3hz">3 Hz</option>
-        <option value="6hz">6 Hz</option>
-        <option value="10hz">10 Hz</option>
-      </select>
-      <select data-fx="strobeFeel" title="Flash pulse envelope">
-        <option value="sharp">Sharp 16ms</option>
-        <option value="punch">Punch 32ms</option>
-        <option value="wash">Wash 95ms</option>
-      </select>
-      <label class="fx-bri-wrap" title="Hold Strobe brightness">
-        <span>Bri</span>
-        <input type="range" data-fx="strobeBri" min="20" max="100" step="5" value="100">
-        <span class="fx-bri-val" data-fx-val="strobeBri">100%</span>
-      </label>
-      <button type="button" class="tgl" data-fx="linkDmxStrobe" title="Also fire DMX Strobe in lockstep when holding Strobe or Blinder pads">Link DMX</button>
-    </div>
-    <div class="fx-set-group">
-      <span class="fx-set-lbl">Punch</span>
-      <button type="button" class="tgl on" data-fx="punchAuto" title="Use active palette accent color automatically">Auto Palette</button>
-      <input type="color" data-fx="punchColor" class="fx-color-in" value="#e84a0c" title="Custom Palette Punch color (switches off Auto Palette)">
-      <span class="fx-set-lbl">Build</span>
-      <select data-fx="buildBars" title="Build Up pad duration">
-        <option value="4">4 Bar</option>
-        <option value="8">8 Bar</option>
-      </select>
-    </div>`;
-}
-function syncFxSettingsContainer(el, zoneId){
-  if(!el) return;
-  const s = getFxPadSettings(zoneId);
-  const col = el.querySelector('[data-fx="strobeColor"]');
-  if(col) col.value = s.strobeColor || '#ffffff';
-  const pal = el.querySelector('[data-fx="strobeUsePalette"]');
-  if(pal){
-    pal.classList.toggle('on', !!s.strobeUsePalette);
-    pal.textContent = s.strobeUsePalette ? 'Palette ON' : 'Palette';
+  if(!skipServer && typeof queueSaveLiveSettings === 'function'){
+    queueSaveLiveSettings({ hitSettings: fxPadSettingsMap });
   }
-  const rate = el.querySelector('[data-fx="strobeRate"]');
-  if(rate) rate.value = s.strobeRate || '1/4b';
-  const feel = el.querySelector('[data-fx="strobeFeel"]');
-  if(feel) feel.value = s.strobeFeel || 'punch';
-  const ldmx = el.querySelector('[data-fx="linkDmxStrobe"]');
-  if(ldmx){
-    ldmx.classList.toggle('on', !!s.linkDmxStrobe);
-    ldmx.textContent = s.linkDmxStrobe ? 'Link DMX ON' : 'Link DMX';
-  }
-  const bri = el.querySelector('[data-fx="strobeBri"]');
-  if(bri) bri.value = s.strobeBri ?? 100;
-  const briVal = el.querySelector('[data-fx-val="strobeBri"]');
-  if(briVal) briVal.textContent = (s.strobeBri ?? 100) + '%';
-  const pAuto = el.querySelector('[data-fx="punchAuto"]');
-  if(pAuto){
-    pAuto.classList.toggle('on', !!s.punchAuto);
-    pAuto.textContent = s.punchAuto ? 'Auto Palette' : 'Custom Color';
-  }
-  const pCol = el.querySelector('[data-fx="punchColor"]');
-  if(pCol) pCol.value = s.punchColor || '#e84a0c';
-  const bSel = el.querySelector('[data-fx="buildBars"]');
-  if(bSel) bSel.value = String(s.buildBars || 4);
 }
-function syncAllFxSettingsForZone(zoneId){
-  const zk = fxZoneKey(zoneId);
-  const s = getFxPadSettings(zk);
-  if(zk === fxZoneKey()){
-    syncFxSettingsContainer($('#deckFxSettingsBar'), zk);
-    if($('#buildBarsSel')) $('#buildBarsSel').value = String(s.buildBars || 4);
+function isLayoutHitSynced(zoneId){
+  if(!zoneId) return true;
+  return hitSyncMap[zoneId] !== false;
+}
+function setLayoutHitSynced(zoneId, synced){
+  if(!zoneId) return;
+  hitSyncMap[zoneId] = !!synced;
+  saveHitSyncMap();
+}
+function saveHitSyncMap(skipServer){
+  try{ localStorage.setItem(HIT_SYNC_KEY, JSON.stringify(hitSyncMap)); }catch(e){}
+  if(!skipServer && typeof queueSaveLiveSettings === 'function'){
+    queueSaveLiveSettings({ hitSync: hitSyncMap });
   }
-  const box = document.querySelector(`.lprev-fx-bar[data-fx-box="${CSS.escape(zk)}"]`);
-  if(box) syncFxSettingsContainer(box, zk);
 }
-function bindFxSettingsBox(el, zoneId){
-  if(!el) return;
-  syncFxSettingsContainer(el, zoneId);
-  if(el.dataset.fxBound === zoneId) return;
-  el.dataset.fxBound = zoneId;
-  const stop = e => e.stopPropagation();
-  el.addEventListener('click', stop);
-  el.querySelector('[data-fx="strobeColor"]')?.addEventListener('input', e => {
-    e.stopPropagation();
-    const s = getFxPadSettings(zoneId);
-    s.strobeColor = e.target.value;
-    s.strobeUsePalette = false;
-    saveFxPadSettings();
-    syncAllFxSettingsForZone(zoneId);
-  });
-  el.querySelector('[data-fx="strobeUsePalette"]')?.addEventListener('click', e => {
-    e.stopPropagation();
-    const s = getFxPadSettings(zoneId);
-    s.strobeUsePalette = !s.strobeUsePalette;
-    saveFxPadSettings();
-    syncAllFxSettingsForZone(zoneId);
-  });
-  el.querySelector('[data-fx="strobeRate"]')?.addEventListener('change', e => {
-    e.stopPropagation();
-    getFxPadSettings(zoneId).strobeRate = e.target.value;
-    saveFxPadSettings();
-    syncAllFxSettingsForZone(zoneId);
-  });
-  el.querySelector('[data-fx="strobeFeel"]')?.addEventListener('change', e => {
-    e.stopPropagation();
-    getFxPadSettings(zoneId).strobeFeel = e.target.value;
-    saveFxPadSettings();
-    syncAllFxSettingsForZone(zoneId);
-  });
-  el.querySelector('[data-fx="strobeBri"]')?.addEventListener('input', e => {
-    e.stopPropagation();
-    getFxPadSettings(zoneId).strobeBri = Math.max(20, Math.min(100, Number(e.target.value) || 100));
-    saveFxPadSettings();
-    syncAllFxSettingsForZone(zoneId);
-  });
-  el.querySelector('[data-fx="linkDmxStrobe"]')?.addEventListener('click', e => {
-    e.stopPropagation();
-    const s = getFxPadSettings(zoneId);
-    s.linkDmxStrobe = !s.linkDmxStrobe;
-    saveFxPadSettings();
-    syncAllFxSettingsForZone(zoneId);
-  });
-  el.querySelector('[data-fx="punchAuto"]')?.addEventListener('click', e => {
-    e.stopPropagation();
-    const s = getFxPadSettings(zoneId);
-    s.punchAuto = !s.punchAuto;
-    saveFxPadSettings();
-    syncAllFxSettingsForZone(zoneId);
-  });
-  el.querySelector('[data-fx="punchColor"]')?.addEventListener('input', e => {
-    e.stopPropagation();
-    const s = getFxPadSettings(zoneId);
-    s.punchColor = e.target.value;
-    s.punchAuto = false;
-    saveFxPadSettings();
-    syncAllFxSettingsForZone(zoneId);
-  });
-  el.querySelector('[data-fx="buildBars"]')?.addEventListener('change', e => {
-    e.stopPropagation();
-    getFxPadSettings(zoneId).buildBars = Number(e.target.value) || 4;
-    saveFxPadSettings();
-    syncAllFxSettingsForZone(zoneId);
-  });
+function getSyncedHitZones(){
+  const enabled = Object.entries(layoutsCache || {})
+    .filter(([, p]) => p && p.enabled !== false)
+    .map(([id]) => id);
+  if(!enabled.length) return [''];
+  return enabled.filter(id => isLayoutHitSynced(id));
 }
-function renderDeckFxSettings(){
-  const bar = $('#deckFxSettingsBar');
-  const zk = fxZoneKey();
-  if($('#buildBarsSel')) $('#buildBarsSel').value = String(getFxPadSettings(zk).buildBars || 4);
-  $('#deckFxSettingsBtn')?.classList.toggle('on', !!(bar && !bar.hidden));
-  if(!bar) return;
-  bar.innerHTML = renderFxSettingsHtml();
-  delete bar.dataset.fxBound;
-  bindFxSettingsBox(bar, zk);
+function isHitVisibleForZone(hitId, zoneId){
+  const s = getFxPadSettings(zoneId || '__default__');
+  const list = Array.isArray(s.visiblePads) ? s.visiblePads : DEFAULT_VISIBLE_PADS;
+  return list.includes(hitId);
+}
+window.isLayoutHitSynced = isLayoutHitSynced;
+window.setLayoutHitSynced = setLayoutHitSynced;
+window.isHitVisibleForZone = isHitVisibleForZone;
+window.getFxPadSettings = getFxPadSettings;
+
+function applyLiveHitSettings(srv){
+  if(!srv || typeof srv !== 'object') return;
+  const srvHits = srv.hitSettings && typeof srv.hitSettings === 'object' ? srv.hitSettings : null;
+  const srvSync = srv.hitSync && typeof srv.hitSync === 'object' ? srv.hitSync : null;
+  const migKey = 'ledfx_hit_settings_migrated_v1';
+  const alreadyMigrated = localStorage.getItem(migKey) === '1';
+  const hasSrvHits = srvHits && Object.keys(srvHits).length > 0;
+  const hasLocalHits = fxPadSettingsMap && Object.keys(fxPadSettingsMap).length > 0;
+  if(hasSrvHits){
+    fxPadSettingsMap = JSON.parse(JSON.stringify(srvHits));
+    saveFxPadSettings(true);
+    localStorage.setItem(migKey, '1');
+  }else if(!alreadyMigrated && hasLocalHits && typeof queueSaveLiveSettings === 'function'){
+    queueSaveLiveSettings({ hitSettings: fxPadSettingsMap });
+    localStorage.setItem(migKey, '1');
+  }else if(srvHits){
+    fxPadSettingsMap = {};
+    saveFxPadSettings(true);
+    localStorage.setItem(migKey, '1');
+  }
+  if(srvSync){
+    hitSyncMap = { ...srvSync };
+    saveHitSyncMap(true);
+  }
+  cancelActiveHits();
+  renderMasterHits();
+  renderHits();
+  if(typeof renderLiveHitSettingsUI === 'function') renderLiveHitSettingsUI();
+  multiPreviewKey = '';
+  if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+}
+window.applyLiveHitSettings = applyLiveHitSettings;
+
+function resolveZoneResolvedPalette(zoneId){
+  let raw = null;
+  try{
+    raw = getZoneActivePalette(zoneId) || (typeof curPalette !== 'undefined' ? curPalette : null) || null;
+  }catch(_){
+    return null;
+  }
+  if(!raw) return null;
+  if(raw.kind === 'parametric' && typeof resolveParametricPalette === 'function'){
+    return resolveParametricPalette(raw, getParamBaseHue(zoneId || '', raw.default_hue ?? 210));
+  }
+  return typeof normalizePaletteObj === 'function' ? normalizePaletteObj(raw) : raw;
+}
+function resolveZonePaletteSlotColor(zoneId, slot){
+  const p = resolveZoneResolvedPalette(zoneId);
+  if(!p) return '#e84a0c';
+  if(slot === 'low') return p.low || p.colors?.[0] || '#e84a0c';
+  if(slot === 'low_mid') return p.low_mid || p.colors?.[1] || '#e84a0c';
+  if(slot === 'high_mid') return p.high_mid || p.colors?.[2] || '#e84a0c';
+  if(slot === 'high') return p.high || p.colors?.[3] || '#ffffff';
+  return p.high_mid || p.colors?.[2] || p.colors?.[0] || '#e84a0c';
+}
+function resolveBurstColor(zoneId){
+  const fxs = getFxPadSettings(zoneId === '__master__' ? '__default__' : zoneId);
+  const slot = fxs.punchSlot || (fxs.punchAuto === false ? 'custom' : 'high_mid');
+  if(slot === 'custom') return fxs.punchColor || '#e84a0c';
+  return resolveZonePaletteSlotColor(zoneId === '__master__' ? '' : zoneId, slot);
+}
+function resolveHitModeColor(mode, customHex, zoneId){
+  if(mode === 'warm') return '#fff5e4';
+  if(mode === 'palette') return resolveZonePaletteSlotColor(zoneId, 'high_mid');
+  if(mode === 'custom') return customHex || '#ffffff';
+  return '#ffffff';
 }
 function getStrobeParams(zoneOverride){
   const s = getFxPadSettings(zoneOverride);
@@ -1682,39 +2024,31 @@ function getStrobeParams(zoneOverride){
   else if(r === '3hz') ms = 333;
   else if(r === '6hz') ms = 167;
   else if(r === '10hz') ms = 100;
-  ms = Math.max(S.guard ? 220 : 65, ms);
+  else if(r === '14hz') ms = 71;
+  ms = Math.max(50, ms);
 
   const feel = s.strobeFeel || 'punch';
   let ramp = 1, hold = 32, fade = 32;
   if(feel === 'sharp'){ ramp = 1; hold = 16; fade = 16; }
   else if(feel === 'wash'){ ramp = 5; hold = 65; fade = 95; }
   if(hold + fade >= ms){
-    hold = Math.max(10, Math.floor(ms * 0.4));
-    fade = Math.max(12, Math.floor(ms * 0.45));
+    hold = Math.max(8, Math.floor(ms * 0.4));
+    fade = Math.max(10, Math.floor(ms * 0.45));
   }
-  const bri = Math.max(0.2, Math.min(1.0, (Number(s.strobeBri) || 100) / 100));
+  const bri = Math.max(0.1, Math.min(1.0, (Number(s.strobeBri) || 100) / 100));
   return { ms, ramp, hold, fade, bri };
 }
-$('#deckFxSettingsBtn')?.addEventListener('click', () => {
-  const bar = $('#deckFxSettingsBar');
-  if(!bar) return;
-  bar.hidden = !bar.hidden;
-  renderDeckFxSettings();
-});
-$('#buildBarsSel')?.addEventListener('change', e => {
-  const zk = fxZoneKey();
-  getFxPadSettings(zk).buildBars = Number(e.target.value) || 4;
-  saveFxPadSettings();
-  syncAllFxSettingsForZone(zk);
-});
-renderDeckFxSettings();
+function renderDeckFxSettings(){
+  renderMasterHits();
+  renderHits();
+}
 function resolveHitZone(zoneOverride){
   return zoneOverride !== undefined ? zoneOverride : (activeDeckId || mainTargetZone || '');
 }
 function zoneHoldKey(effZone, effTarget){
   return `${effZone || 'all'}:${effTarget || 'All'}`;
 }
-function hitKey(h, zoneOverride){ return `${zoneOverride || 'main'}:${h.name}`; }
+function hitKey(h, zoneOverride){ return `${zoneOverride || 'main'}:${h.id || h.name}`; }
 function zoneHoldSet(keyOrZone){
   const zk = (typeof keyOrZone === 'string' && keyOrZone.includes(':'))
     ? keyOrZone
@@ -1722,8 +2056,162 @@ function zoneHoldSet(keyOrZone){
   if(!activeOverlayHolds[zk]) activeOverlayHolds[zk] = new Set();
   return activeOverlayHolds[zk];
 }
+function renderHitPadHtml(h, idx, opts){
+  const o = opts || {};
+  const label = o.compact ? (h.short || h.name) : h.name;
+  const zoneForTip = o.zoneId || '';
+  const hitSceneName = (h.kind === 'hit-scene' && typeof window.getHitSceneLabel === 'function')
+    ? window.getHitSceneLabel(zoneForTip === '__master__' ? '' : zoneForTip)
+    : '';
+  const tipParts = [h.name];
+  if(h.kbd && o.showKbd !== false) tipParts.push(`[${h.kbd}]`);
+  if(h.holdable) tipParts.push('Hold or click pin to latch');
+  if(hitSceneName) tipParts.push(`Scene: ${hitSceneName}`);
+  const latchHtml = h.holdable
+    ? `<span class="hit-latch-btn" role="button" tabindex="-1" title="Pin / Latch ${escHtml(h.name)}">${HIT_LATCH_SVG}</span>`
+    : '';
+  const kbdHtml = (h.kbd && o.showKbd) ? `<span class="hit-kbd">${escHtml(h.kbd)}</span>` : '';
+  const dataAttr = o.dataAttr || 'data-i';
+  const tintStyle = (h.id === 'bloom' || h.id === 'punch')
+    ? ` style="--hit-tint:${escHtml(o.burstColor || resolveBurstColor(zoneForTip))}"`
+    : '';
+  return `<button type="button" class="hit-btn ${h.cls||''} ${o.compact?'is-compact':''}" ${dataAttr}="${idx}" data-hit-id="${escHtml(h.id)}"${tintStyle} title="${escHtml(tipParts.join(' · '))}">${kbdHtml}<span class="hit-lbl">${escHtml(label)}</span>${latchHtml}<span class="hit-prog"></span></button>`;
+}
+window.renderHitPadHtml = renderHitPadHtml;
+
+function renderHitStripHtml(zoneId, opts){
+  const o = opts || {};
+  const settingsKey = (zoneId === '__master__' || !zoneId) ? '__default__' : zoneId;
+  const visible = HITS.map((h, i) => ({ h, i })).filter(({ h }) => isHitVisibleForZone(h.id, settingsKey));
+  const burstColor = resolveBurstColor(zoneId || '__default__');
+  const out = [];
+  let i = 0;
+  while(i < visible.length){
+    const cur = visible[i];
+    if(cur.h.id === 'bloom' || cur.h.id === 'punch'){
+      const groupItems = [];
+      while(i < visible.length && (visible[i].h.id === 'bloom' || visible[i].h.id === 'punch')){
+        groupItems.push(visible[i]);
+        i++;
+      }
+      const btnsHtml = groupItems.map(item => renderHitPadHtml(item.h, item.i, { ...o, zoneId, burstColor })).join('');
+      const pickerHtml = `<button type="button" class="hit-burst-color" data-hit-burst-color data-color="${escHtml(burstColor)}" style="background:${escHtml(burstColor)}" title="Shared color for Bloom &amp; Punch (click to pick)"></button>`;
+      out.push(`<span class="hit-burst-group" data-burst-group>${btnsHtml}${pickerHtml}</span>`);
+      continue;
+    }
+    out.push(renderHitPadHtml(cur.h, cur.i, { ...o, zoneId, burstColor }));
+    i++;
+  }
+  return out.join('');
+}
+window.renderHitStripHtml = renderHitStripHtml;
+
+function bindHitStripBurstPicker(container, zoneOverride){
+  if(!container) return;
+  container.querySelectorAll('[data-hit-burst-color]').forEach(el => {
+    const stopOnly = e => { e.stopPropagation(); };
+    el.addEventListener('pointerdown', stopOnly);
+    el.addEventListener('pointerup', stopOnly);
+    el.addEventListener('click', e => {
+      e.stopPropagation();
+      const scope = (zoneOverride === '__master__' || !zoneOverride) ? '__default__' : zoneOverride;
+      const cur = el.dataset.color || resolveBurstColor(zoneOverride || '__default__');
+      openPureColorPopover(el, cur, val => {
+        el.dataset.color = val;
+        el.style.background = val;
+        setFxPadSetting(scope, 'punchSlot', 'custom');
+        setFxPadSetting(scope, 'punchColor', val);
+        const grp = el.closest('[data-burst-group]');
+        grp?.querySelectorAll('.hit-burst').forEach(b => b.style.setProperty('--hit-tint', val));
+        if(typeof renderLiveHitSettingsUI === 'function') renderLiveHitSettingsUI();
+      });
+    });
+  });
+}
+window.bindHitStripBurstPicker = bindHitStripBurstPicker;
+
+function bindHitPadEvents(btn, h, zoneOverride){
+  if(!btn || !h) return;
+  const key = hitKey(h, zoneOverride);
+  const latchEl = btn.querySelector('.hit-latch-btn');
+  if(latchEl){
+    latchEl.addEventListener('pointerdown', e => {
+      e.stopPropagation();
+      e.preventDefault();
+    });
+    latchEl.addEventListener('pointerup', e => {
+      e.stopPropagation();
+      e.preventDefault();
+    });
+    latchEl.addEventListener('click', e => {
+      e.stopPropagation();
+      e.preventDefault();
+      if(latchedHits[key]){
+        delete latchedHits[key];
+        btn.classList.remove('latched');
+        latchEl.classList.remove('on');
+        hitUp(h, btn, zoneOverride, true);
+      }else{
+        latchedHits[key] = true;
+        btn.classList.add('latched');
+        latchEl.classList.add('on');
+        if(!btn.classList.contains('active')) hitDown(h, btn, zoneOverride);
+      }
+    });
+  }
+  const bloomColEl = btn.querySelector('[data-hit-bloom-color]');
+  if(bloomColEl){
+    const stopOnly = e => { e.stopPropagation(); };
+    bloomColEl.addEventListener('pointerdown', stopOnly);
+    bloomColEl.addEventListener('pointerup', stopOnly);
+    bloomColEl.addEventListener('click', stopOnly);
+    bloomColEl.addEventListener('input', e => {
+      e.stopPropagation();
+      const scope = (zoneOverride === '__master__' || !zoneOverride) ? '__default__' : zoneOverride;
+      setFxPadSetting(scope, 'bloomColor', 'custom');
+      setFxPadSetting(scope, 'bloomCustomColor', e.target.value);
+      if(typeof renderLiveHitSettingsUI === 'function') renderLiveHitSettingsUI();
+    });
+  }
+  btn.addEventListener('pointerdown', e => {
+    if(e.target.closest('.hit-latch-btn') || e.target.closest('.hit-inline-color')) return;
+    e.stopPropagation();
+    if(latchedHits[key]){
+      delete latchedHits[key];
+      btn.classList.remove('latched');
+      btn.querySelector('.hit-latch-btn')?.classList.remove('on');
+      hitUp(h, btn, zoneOverride, true);
+      return;
+    }
+    if(e.shiftKey && h.holdable){
+      latchedHits[key] = true;
+      btn.classList.add('latched');
+      btn.querySelector('.hit-latch-btn')?.classList.add('on');
+      hitDown(h, btn, zoneOverride);
+      return;
+    }
+    try{ btn.setPointerCapture(e.pointerId); }catch(_){}
+    hitDown(h, btn, zoneOverride);
+  });
+  btn.addEventListener('pointerup', e => {
+    if(e.target.closest('.hit-latch-btn') || e.target.closest('.hit-inline-color')) return;
+    e.stopPropagation();
+    try{ if(btn.hasPointerCapture && btn.hasPointerCapture(e.pointerId)) btn.releasePointerCapture(e.pointerId); }catch(_){}
+    if(!latchedHits[key]) hitUp(h, btn, zoneOverride);
+  });
+  btn.addEventListener('pointercancel', () => { if(!latchedHits[key]) hitUp(h, btn, zoneOverride); });
+  btn.addEventListener('lostpointercapture', () => { if(!latchedHits[key]) hitUp(h, btn, zoneOverride); });
+  btn.addEventListener('pointerleave', e => {
+    if(!latchedHits[key] && !(btn.hasPointerCapture && btn.hasPointerCapture(e.pointerId))) hitUp(h, btn, zoneOverride);
+  });
+}
+window.bindHitPadEvents = bindHitPadEvents;
+
 function cancelActiveHits(){
-  for(const btn of document.querySelectorAll('.hit-btn.active')){
+  for(const k of Object.keys(latchedHits)) delete latchedHits[k];
+  for(const btn of document.querySelectorAll('.hit-btn.active, .hit-btn.latched')){
+    btn.classList.remove('latched');
+    btn.querySelector('.hit-latch-btn')?.classList.remove('on');
     if(typeof btn._hitRelease === 'function'){
       btn._hitRelease();
     }else{
@@ -1736,32 +2224,51 @@ function cancelActiveHits(){
     clearInterval(hitIntervals[k]);
     delete hitIntervals[k];
   }
-  for(const k of Object.keys(buildUpState)){
-    delete buildUpState[k];
-  }
-  for(const k of Object.keys(activeHoldMeta)){
+  // Clean up any orphaned holds whose DOM buttons were replaced before release
+  for(const [k, meta] of Object.entries(activeHoldMeta)){
     delete activeHoldMeta[k];
+    if(meta?.linkedDmxStrobe){
+      api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 0 }) }).catch(()=>{});
+    }
+    if(meta?.holdKey && activeOverlayHolds[meta.holdKey]){
+      delete activeOverlayHolds[meta.holdKey];
+      tool({ tool:'oneshot' }, 'PUT', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+    }
   }
+  for(const [k, snap] of Object.entries(hitSnapshots)){
+    delete hitSnapshots[k];
+    if(snap && typeof snap === 'object'){
+      for(const [id, bri] of Object.entries(snap)){
+        api(`/virtuals/${id}/effects`, { method:'PUT', body: JSON.stringify({ config: { brightness: bri } }) }).catch(()=>{});
+      }
+    }
+  }
+  if(typeof endHitSceneHold === 'function') endHitSceneHold().catch(()=>{});
+  for(const k of Object.keys(buildUpState)) delete buildUpState[k];
+  for(const k of Object.keys(masterActiveZones)) delete masterActiveZones[k];
 }
-function renderHits(){
-  $('#hits').innerHTML = HITS.map((h,i)=>`<button type="button" class="hit-btn ${h.cls||''}" data-i="${i}">${h.badge?`<span class="hit-badge">${escHtml(h.badge)}</span>`:''}${h.kbd?`<span class="hit-kbd">${escHtml(h.kbd)}</span>`:''}<span class="hit-lbl">${escHtml(h.name)}</span><span class="hit-prog"></span></button>`).join('');
-  document.querySelectorAll('#hits .hit-btn').forEach(btn=>{
-    const h = HITS[btn.dataset.i];
-    if(!h) return;
-    btn.addEventListener('pointerdown', e=>{
-      try{ btn.setPointerCapture(e.pointerId); }catch(_){}
-      hitDown(h, btn);
-    });
-    btn.addEventListener('pointerup', e=>{
-      try{ if(btn.hasPointerCapture && btn.hasPointerCapture(e.pointerId)) btn.releasePointerCapture(e.pointerId); }catch(_){}
-      hitUp(h, btn);
-    });
-    btn.addEventListener('pointercancel', ()=>hitUp(h, btn));
-    btn.addEventListener('lostpointercapture', ()=>hitUp(h, btn));
-    btn.addEventListener('pointerleave', e=>{
-      if(!(btn.hasPointerCapture && btn.hasPointerCapture(e.pointerId))) hitUp(h, btn);
-    });
+function renderMasterHits(){
+  const box = $('#masterHitsBar');
+  if(!box) return;
+  box.innerHTML = renderHitStripHtml('__master__', { compact: true, showKbd: true, dataAttr: 'data-mi-hit' });
+  box.querySelectorAll('.hit-btn').forEach(btn => {
+    const h = HITS[Number(btn.dataset.miHit)];
+    bindHitPadEvents(btn, h, '__master__');
   });
+  bindHitStripBurstPicker(box, '__master__');
+}
+window.renderMasterHits = renderMasterHits;
+
+function renderHits(){
+  const el = $('#hits');
+  if(!el) return;
+  const z = activeDeckId || '__default__';
+  el.innerHTML = renderHitStripHtml(z, { compact: false, showKbd: true, dataAttr: 'data-i' });
+  el.querySelectorAll('.hit-btn').forEach(btn => {
+    const h = HITS[Number(btn.dataset.i)];
+    bindHitPadEvents(btn, h);
+  });
+  bindHitStripBurstPicker(el, z);
 }
 function activeHitVirtualIds(zoneOverride){
   return targets(zoneOverride).filter(id => virtualsCache[id]?.active);
@@ -1782,11 +2289,17 @@ async function tool(body, method, zoneOverride, explicitIds){
 }
 function readHitSpeed(btn){
   const cardSpd = btn?.closest('.lprev-card')?.querySelector('[data-ctl="spd"]');
-  const el = cardSpd || $('#speedSlider');
-  return Number(el ? el.value : 50) / 100;
+  if(cardSpd) return Number(cardSpd.value) / 100;
+  if($('#speedSlider')) return Number($('#speedSlider').value) / 100;
+  if(typeof getHypeMappedPcts === 'function' && typeof hypeState === 'object' && hypeState){
+    const mapped = getHypeMappedPcts(hypeState.hype);
+    if(mapped && Number.isFinite(mapped.speed)) return mapped.speed / 100;
+  }
+  return 0.55;
 }
-function readHitBri(btn){
-  const cardBri = btn?.closest('.lprev-card')?.querySelector('[data-ctl="bri"]');
+function readHitBri(btn, zoneOverride){
+  const card = btn?.closest('.lprev-card') || (zoneOverride ? document.querySelector(`.lprev-card[data-deck="${CSS.escape(zoneOverride)}"]`) : null);
+  const cardBri = card?.querySelector('[data-ctl="bri"]');
   const el = cardBri || $('#briSlider');
   return Number(el ? el.value : 80) / 100;
 }
@@ -1809,163 +2322,174 @@ function syncHitSliders(spd01, bri01, btn, zoneOverride){
     if($('#briVal')) $('#briVal').textContent = briPct + '%';
   }
 }
-async function hitDown(h, btn, zoneOverride){
-  if(!h || !btn || btn.classList.contains('active')) return;
-  const key = hitKey(h, zoneOverride);
-  const tok = (hitPressTokens[key] = (hitPressTokens[key] || 0) + 1);
-  const effZone = resolveHitZone(zoneOverride);
+
+async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, burstColorOverride){
   const effTarget = S.target || 'All';
   const holdKey = zoneHoldKey(effZone, effTarget);
   const useGlobalAll = !effZone && effTarget === 'All';
   const capturedIds = useGlobalAll ? null : activeHitVirtualIds(effZone);
   const meta = { effZone, effTarget, holdKey, useGlobalAll, ids: capturedIds || [] };
-  btn.classList.add('active');
-  btn._hitRelease = () => hitUp(h, btn, zoneOverride);
-  if(h.kind==='oneshot'||h.kind==='punch'){
-    await quantWait(S.qnt);
-    if(hitPressTokens[key] !== tok) return;
-    if(!btn.classList.contains('active')){
-      btn.classList.add('active');
-      setTimeout(()=>{ if(hitPressTokens[key] === tok) btn.classList.remove('active'); }, 150);
-    }
+  const fxs = getFxPadSettings(effZone);
+
+  if(h.kind === 'oneshot'){
+    const m = INT[S.int] || 1;
+    const isBloom = h.id === 'bloom';
+    const col = isBloom
+      ? (burstColorOverride || resolveBurstColor(effZone))
+      : resolveHitModeColor(fxs.flashColor, fxs.flashCustomColor, effZone);
+    const bri = Math.max(0.1, Math.min(1.0, (Number(isBloom ? fxs.bloomBri : fxs.flashBri) || 100) / 100));
+    const fade = Math.round((Number(isBloom ? fxs.bloomFadeMs : fxs.flashFadeMs) || h.fade) * m);
+    await tool({ tool:'oneshot', color:col, ramp:h.ramp, hold:Math.round(h.hold*m), fade, brightness:bri }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids);
   }
-  try{
-    if(h.kind === 'hit-scene'){
-      if(typeof startHitSceneHold === 'function'){
-        const ok = await startHitSceneHold(effZone);
-        if(!ok) btn.classList.remove('active');
-      }
-      return;
+  else if(h.kind === 'punch'){
+    const c = burstColorOverride || resolveBurstColor(effZone);
+    const bri = Math.max(0.1, Math.min(1.0, (Number(fxs.punchBri) || 100) / 100));
+    const m = INT[S.int] || 1;
+    const fade = Math.round((Number(fxs.punchFadeMs) || 250) * m);
+    await tool({ tool:'oneshot', color:c, ramp:10, hold:Math.round(120*m), fade, brightness:bri }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids);
+  }
+  else if(h.kind === 'hold-overlay'){
+    activeHoldMeta[key] = meta;
+    const holdSet = zoneHoldSet(meta.holdKey);
+    holdSet.add(key);
+    const isBlinder = h.id === 'hold-blinder';
+    const col = isBlinder ? (fxs.blinderColor || '#fff5e4') : (h.color || '#000000');
+    const bri = isBlinder ? Math.max(0.1, Math.min(1.0, (Number(fxs.blinderBri) || 100) / 100)) : 1.0;
+    meta.blinderColor = col;
+    meta.blinderBri = bri;
+    meta.blinderFadeMs = isBlinder ? Math.max(0, Number(fxs.blinderFadeMs) || 0) : 0;
+    if(isBlinder && (fxs.blinderLinkDmx || fxs.linkDmxStrobe)){
+      meta.linkedDmxStrobe = true;
+      api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 255 }) }).catch(()=>{});
     }
-    if(h.kind==='oneshot'){ const m=INT[S.int]; await tool({tool:'oneshot', color:h.color, ramp:h.ramp, hold:Math.round(h.hold*m), fade:Math.round(h.fade*m)}, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids); }
-    else if(h.kind==='punch'){ const fxs = getFxPadSettings(meta.effZone); const c = fxs.punchAuto ? (curPalette.colors[2] || curPalette.colors[curPalette.colors.length - 1] || '#e84a0c') : (fxs.punchColor || '#e84a0c'); const m=INT[S.int]; await tool({tool:'oneshot', color:c, ramp:10, hold:Math.round(120*m), fade:Math.round(250*m)}, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids); }
-    else if(h.kind==='hold-overlay'){
-      activeHoldMeta[key] = meta;
-      const holdSet = zoneHoldSet(meta.holdKey);
-      holdSet.add(key);
-      if(h.cls === 'hit-blinder' && getFxPadSettings(meta.effZone).linkDmxStrobe){
-        meta.linkedDmxStrobe = true;
-        api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 255 }) }).catch(()=>{});
-      }
-      const p = tool({tool:'oneshot', color:h.color, ramp:1, hold:60000, fade:1, brightness:1.0}, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
-      hitHoldPending[key] = p;
-      await p;
-      if(hitHoldPending[key] === p) delete hitHoldPending[key];
+    const p = tool({ tool:'oneshot', color:col, ramp:1, hold:60000, fade:1, brightness:bri }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+    hitHoldPending[key] = p;
+    await p;
+    if(hitHoldPending[key] === p) delete hitHoldPending[key];
+  }
+  else if(h.kind === 'hold-dim'){
+    activeHoldMeta[key] = meta;
+    const dimBri = Math.max(0.05, Math.min(0.6, (Number(fxs.dimLevel) || 15) / 100));
+    const ids = activeHitVirtualIds(meta.effZone).filter(id => virtualsCache[id]?.effect?.type);
+    const snap = {};
+    for(const id of ids){
+      const curB = virtualsCache[id]?.effect?.config?.brightness;
+      snap[id] = typeof curB === 'number' ? curB : 1.0;
     }
-    else if(h.kind==='hold-dim'){
-      activeHoldMeta[key] = meta;
-      const ids = activeHitVirtualIds(meta.effZone).filter(id => virtualsCache[id]?.effect?.type);
-      const snap = {};
-      for(const id of ids){
-        const curB = virtualsCache[id]?.effect?.config?.brightness;
-        snap[id] = typeof curB === 'number' ? curB : 1.0;
+    hitSnapshots[key] = snap;
+    const p = Promise.all(ids.map(id =>
+      api(`/virtuals/${id}/effects`, { method:'PUT', body: JSON.stringify({ config:{ brightness: dimBri } }) })
+        .then(()=>{ patchVirtualConfigCache(id, { brightness: dimBri }); })
+        .catch(()=>{})
+    ));
+    hitHoldPending[key] = p;
+    await p;
+    if(hitHoldPending[key] === p) delete hitHoldPending[key];
+  }
+  else if(h.kind === 'buildup'){
+    activeHoldMeta[key] = meta;
+    if(hitIntervals[key]){ clearInterval(hitIntervals[key]); delete hitIntervals[key]; }
+    const bars = Number(fxs.buildBars) || 4;
+    const effBpm = bpm >= 30 ? bpm : 128;
+    const totalMs = (60000 / effBpm) * (bars * 4);
+    const ids = activeHitVirtualIds(meta.effZone).filter(id => virtualsCache[id]?.effect?.type);
+    const baseVirt = {};
+    for(const id of ids){
+      const eff = virtualsCache[id].effect;
+      const cfg = eff.config || {};
+      const restoreCfg = {};
+      for(const k of Object.keys(buildSpeedPatch(eff.type, 0.5, cfg))){
+        if(k in cfg) restoreCfg[k] = cfg[k];
       }
-      hitSnapshots[key] = snap;
-      const p = Promise.all(ids.map(id =>
-        api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:{brightness: 0.15}})})
-          .then(()=>{ patchVirtualConfigCache(id, {brightness: 0.15}); })
-          .catch(()=>{})
-      ));
-      hitHoldPending[key] = p;
-      await p;
-      if(hitHoldPending[key] === p) delete hitHoldPending[key];
+      if('brightness' in cfg) restoreCfg.brightness = cfg.brightness;
+      baseVirt[id] = { type: eff.type, restoreCfg };
     }
-    else if(h.kind==='buildup'){
-      activeHoldMeta[key] = meta;
-      if(hitIntervals[key]){ clearInterval(hitIntervals[key]); delete hitIntervals[key]; }
-      const bars = Number(getFxPadSettings(meta.effZone).buildBars) || Number($('#buildBarsSel')?.value) || 4;
-      const effBpm = bpm || 128;
-      const totalMs = (60000 / effBpm) * (bars * 4);
-      const ids = activeHitVirtualIds(meta.effZone).filter(id => virtualsCache[id]?.effect?.type);
-      const baseVirt = {};
-      for(const id of ids){
-        const eff = virtualsCache[id].effect;
-        const cfg = eff.config || {};
-        const restoreCfg = {};
-        for(const k of Object.keys(buildSpeedPatch(eff.type, 0.5, cfg))){
-          if(k in cfg) restoreCfg[k] = cfg[k];
-        }
-        if('brightness' in cfg) restoreCfg.brightness = cfg.brightness;
-        baseVirt[id] = { type: eff.type, restoreCfg };
+    const st = buildUpState[key] = {
+      startAt: Date.now(),
+      totalMs,
+      baseSpd: readHitSpeed(btn),
+      baseBri: readHitBri(btn, meta.effZone),
+      baseVirt,
+      pct: 0,
+      zoneOverride: meta.effZone,
+      btn,
+      lastPulseAt: 0,
+      dropped: false,
+      busy: false,
+      pending: null,
+      buildPulses: fxs.buildPulses !== false,
+      buildDropFlash: fxs.buildDropFlash !== false,
+      buildFireQueue: !!fxs.buildFireQueue,
+    };
+    hitIntervals[key] = setInterval(()=>{
+      if(!btn.classList.contains('active') || hitPressTokens[key] !== tok){
+        clearInterval(hitIntervals[key]);
+        delete hitIntervals[key];
+        return;
       }
-      const st = buildUpState[key] = {
-        startAt: Date.now(),
-        totalMs,
-        baseSpd: readHitSpeed(btn),
-        baseBri: readHitBri(btn),
-        baseVirt,
-        pct: 0,
-        zoneOverride: meta.effZone,
-        btn,
-        lastPulseAt: 0,
-        dropped: false,
-        busy: false,
-        pending: null,
-      };
-      hitIntervals[key] = setInterval(()=>{
-        if(!btn.classList.contains('active') || hitPressTokens[key] !== tok){
-          clearInterval(hitIntervals[key]);
-          delete hitIntervals[key];
-          return;
-        }
-        const now = Date.now();
-        const pct = Math.min(1, (now - st.startAt) / st.totalMs);
-        st.pct = pct;
+      const now = Date.now();
+      const pct = Math.min(1, (now - st.startAt) / st.totalMs);
+      st.pct = pct;
+      if(isPrimaryProgress){
         const prog = btn.querySelector('.hit-prog');
         if(prog) prog.style.width = (pct * 100).toFixed(1) + '%';
-        if(!st.dropped){
-          const spd = st.baseSpd + (1 - st.baseSpd) * pct;
-          const bri = Math.min(1, st.baseBri + (1 - st.baseBri) * (pct * 0.85));
-          syncHitSliders(spd, bri, btn, meta.effZone);
-          if(!st.busy){
-            st.busy = true;
-            const reqs = Object.entries(st.baseVirt).map(([id, info]) => {
-              const patch = { ...buildSpeedPatch(info.type, spd), brightness: Number(bri.toFixed(3)) };
-              return api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config: patch})})
-                .then(()=>{ patchVirtualConfigCache(id, patch); })
-                .catch(()=>{});
-            });
-            st.pending = Promise.all(reqs).finally(()=>{ st.busy = false; });
+      }
+      if(!st.dropped){
+        const spd = st.baseSpd + (1 - st.baseSpd) * pct;
+        const bri = Math.min(1, st.baseBri + (1 - st.baseBri) * (pct * 0.85));
+        syncHitSliders(spd, bri, btn, meta.effZone);
+        if(!st.busy){
+          st.busy = true;
+          const reqs = Object.entries(st.baseVirt).map(([id, info]) => {
+            const patch = { ...buildSpeedPatch(info.type, spd), brightness: Number(bri.toFixed(3)) };
+            return api(`/virtuals/${id}/effects`, { method:'PUT', body: JSON.stringify({ config: patch }) })
+              .then(()=>{ patchVirtualConfigCache(id, patch); })
+              .catch(()=>{});
+          });
+          st.pending = Promise.all(reqs).finally(()=>{ st.busy = false; });
+        }
+        if(st.buildPulses && pct >= 0.72 && now - st.lastPulseAt >= 280){
+          st.lastPulseAt = now;
+          tool({ tool:'oneshot', color:'white', ramp:5, hold:35, fade:80 }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+        }
+        if(pct >= 1){
+          st.dropped = true;
+          clearInterval(hitIntervals[key]);
+          delete hitIntervals[key];
+          if(st.buildDropFlash){
+            tool({ tool:'oneshot', color:'white', ramp:5, hold:160, fade:450 }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
           }
-          if(pct >= 0.72 && now - st.lastPulseAt >= (S.guard ? 420 : 300)){
-            st.lastPulseAt = now;
-            tool({tool:'oneshot', color:'white', ramp:5, hold:35, fade:80}, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
-          }
-          if(pct >= 1){
-            st.dropped = true;
-            clearInterval(hitIntervals[key]);
-            delete hitIntervals[key];
-            tool({tool:'oneshot', color:'white', ramp:5, hold:160, fade:450}, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+          if(st.buildFireQueue && isPrimaryProgress && typeof fireQueuedScene === 'function'){
+            fireQueuedScene().catch(()=>{});
           }
         }
-      }, 200);
-    }
-    else if(h.kind==='strobe'){
-      activeHoldMeta[key] = meta;
-      if(hitIntervals[key]){ clearInterval(hitIntervals[key]); delete hitIntervals[key]; }
-      if(getFxPadSettings(meta.effZone).linkDmxStrobe){
-        meta.linkedDmxStrobe = true;
-        api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 255 }) }).catch(()=>{});
       }
-      let stepIdx = 0;
-      const fireStrobe = () => {
-        const fxs = getFxPadSettings(meta.effZone);
-        const sp = getStrobeParams(meta.effZone);
-        const palCols = (curPalette && Array.isArray(curPalette.colors) && curPalette.colors.length) ? curPalette.colors : ['#ffffff'];
-        const col = fxs.strobeUsePalette ? palCols[(stepIdx++) % palCols.length] : (fxs.strobeColor || '#ffffff');
-        tool({tool:'oneshot', color:col, ramp:sp.ramp, hold:sp.hold, fade:sp.fade, brightness:sp.bri}, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
-      };
-      const sp0 = getStrobeParams(meta.effZone);
-      fireStrobe();
-      hitIntervals[key] = setInterval(fireStrobe, sp0.ms);
+    }, 200);
+  }
+  else if(h.kind === 'strobe'){
+    activeHoldMeta[key] = meta;
+    if(hitIntervals[key]){ clearInterval(hitIntervals[key]); delete hitIntervals[key]; }
+    if(fxs.linkDmxStrobe){
+      meta.linkedDmxStrobe = true;
+      api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 255 }) }).catch(()=>{});
     }
-  }catch(e){ toast(h.name+' failed: '+e.message, true); }
+    let stepIdx = 0;
+    const fireStrobe = () => {
+      const sNow = getFxPadSettings(meta.effZone);
+      const sp = getStrobeParams(meta.effZone);
+      const rp = resolveZoneResolvedPalette(meta.effZone);
+      const palCols = (rp && Array.isArray(rp.colors) && rp.colors.length) ? rp.colors : ['#ffffff'];
+      const col = sNow.strobeUsePalette ? palCols[(stepIdx++) % palCols.length] : (sNow.strobeColor || '#ffffff');
+      tool({ tool:'oneshot', color:col, ramp:sp.ramp, hold:sp.hold, fade:sp.fade, brightness:sp.bri }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+    };
+    const sp0 = getStrobeParams(meta.effZone);
+    fireStrobe();
+    hitIntervals[key] = setInterval(fireStrobe, sp0.ms);
+  }
 }
-async function hitUp(h, btn, zoneOverride){
-  if(!btn || !btn.classList.contains('active')) return;
-  const key = hitKey(h, zoneOverride);
+
+async function hitUpSingleZone(h, key, btn, effZone, isPrimaryProgress){
   const meta = activeHoldMeta[key] || (() => {
-    const effZone = resolveHitZone(zoneOverride);
     const effTarget = S.target || 'All';
     const useGlobalAll = !effZone && effTarget === 'All';
     return {
@@ -1980,37 +2504,36 @@ async function hitUp(h, btn, zoneOverride){
   if(meta.linkedDmxStrobe){
     api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 0 }) }).catch(()=>{});
   }
-  if(h.kind === 'hit-scene'){
-    btn.classList.remove('active');
-    if(typeof endHitSceneHold === 'function') await endHitSceneHold(meta.effZone);
-    return;
-  }
   if(h.kind !== 'oneshot' && h.kind !== 'punch'){
     hitPressTokens[key] = (hitPressTokens[key] || 0) + 1;
   }
-  btn.classList.remove('active');
-  delete btn._hitRelease;
-  const prog = btn.querySelector('.hit-prog');
-  if(prog) prog.style.width = '0%';
-  if(h.kind==='buildup'){
+  if(h.kind === 'buildup'){
     if(hitIntervals[key]){ clearInterval(hitIntervals[key]); delete hitIntervals[key]; }
     const st = buildUpState[key];
     delete buildUpState[key];
     if(st){
       if(st.pending){ try{ await st.pending; }catch(_){} }
+      let firedQueued = false;
       if(!st.dropped && st.pct >= 0.25){
-        tool({tool:'oneshot', color:'white', ramp:5, hold:160, fade:450}, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+        if(st.buildDropFlash){
+          tool({ tool:'oneshot', color:'white', ramp:5, hold:160, fade:450 }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+        }
+        if(st.buildFireQueue && isPrimaryProgress && typeof fireQueuedScene === 'function'){
+          firedQueued = await fireQueuedScene().catch(()=>false);
+        }
       }
-      syncHitSliders(st.baseSpd, st.baseBri, btn, meta.effZone);
-      await Promise.all(Object.entries(st.baseVirt).map(([id, info]) => {
-        const cfg = Object.keys(info.restoreCfg).length ? info.restoreCfg : { ...buildSpeedPatch(info.type, st.baseSpd), brightness: st.baseBri };
-        return api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config: cfg})})
-          .then(()=>{ patchVirtualConfigCache(id, cfg); })
-          .catch(()=>{});
-      }));
+      if(!firedQueued){
+        syncHitSliders(st.baseSpd, st.baseBri, btn, meta.effZone);
+        await Promise.all(Object.entries(st.baseVirt).map(([id, info]) => {
+          const cfg = Object.keys(info.restoreCfg).length ? info.restoreCfg : { ...buildSpeedPatch(info.type, st.baseSpd), brightness: st.baseBri };
+          return api(`/virtuals/${id}/effects`, { method:'PUT', body: JSON.stringify({ config: cfg }) })
+            .then(()=>{ patchVirtualConfigCache(id, cfg); })
+            .catch(()=>{});
+        }));
+      }
     }
   }
-  else if(h.kind==='hold-overlay'){
+  else if(h.kind === 'hold-overlay'){
     const holdSet = zoneHoldSet(meta.holdKey);
     holdSet.delete(key);
     if(hitHoldPending[key]){
@@ -2018,10 +2541,13 @@ async function hitUp(h, btn, zoneOverride){
       delete hitHoldPending[key];
     }
     if(holdSet.size === 0){
-      await tool({tool:'oneshot'}, 'PUT', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+      await tool({ tool:'oneshot' }, 'PUT', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+      if(h.id === 'hold-blinder' && meta.blinderFadeMs > 0){
+        await tool({ tool:'oneshot', color:meta.blinderColor || '#fff5e4', ramp:1, hold:1, fade:meta.blinderFadeMs, brightness:meta.blinderBri ?? 1.0 }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+      }
     }
   }
-  else if(h.kind==='hold-dim'){
+  else if(h.kind === 'hold-dim'){
     const snap = hitSnapshots[key];
     delete hitSnapshots[key];
     if(hitHoldPending[key]){
@@ -2030,41 +2556,427 @@ async function hitUp(h, btn, zoneOverride){
     }
     if(snap){
       await Promise.all(Object.entries(snap).map(([id, b]) =>
-        api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:{brightness: b}})})
-          .then(()=>{ patchVirtualConfigCache(id, {brightness: b}); })
+        api(`/virtuals/${id}/effects`, { method:'PUT', body: JSON.stringify({ config:{ brightness: b } }) })
+          .then(()=>{ patchVirtualConfigCache(id, { brightness: b }); })
           .catch(()=>{})
       ));
     }
   }
-  else if(h.kind==='strobe'){
+  else if(h.kind === 'strobe'){
     if(hitIntervals[key]){ clearInterval(hitIntervals[key]); delete hitIntervals[key]; }
     if(zoneHoldSet(meta.holdKey).size === 0){
-      tool({tool:'oneshot'}, 'PUT', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+      tool({ tool:'oneshot' }, 'PUT', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
     }
   }
 }
+
+async function hitDown(h, btn, zoneOverride){
+  if(!h || !btn || btn.classList.contains('active')) return;
+  const key = hitKey(h, zoneOverride);
+  const tok = (hitPressTokens[key] = (hitPressTokens[key] || 0) + 1);
+  btn.classList.add('active');
+  btn._hitRelease = () => hitUp(h, btn, zoneOverride, true);
+  if(h.kind === 'oneshot' || h.kind === 'punch'){
+    await quantWait(S.qnt);
+    if(hitPressTokens[key] !== tok) return;
+    if(!btn.classList.contains('active')){
+      btn.classList.add('active');
+      setTimeout(()=>{ if(hitPressTokens[key] === tok) btn.classList.remove('active'); }, 150);
+    }
+  }
+  try{
+    if(zoneOverride === '__master__'){
+      const zones = getSyncedHitZones();
+      if(!zones.length){
+        btn.classList.remove('active');
+        delete latchedHits[key];
+        btn.classList.remove('latched');
+        btn.querySelector('.hit-latch-btn')?.classList.remove('on');
+        toast('No layouts synced to Master Hits — toggle Sync on a layout card', true);
+        return;
+      }
+      if(h.kind === 'hit-scene'){
+        if(typeof startHitSceneHold === 'function'){
+          const ok = await startHitSceneHold(zones);
+          if(!ok){
+            btn.classList.remove('active');
+            delete latchedHits[key];
+            btn.classList.remove('latched');
+            btn.querySelector('.hit-latch-btn')?.classList.remove('on');
+          }
+        }
+        return;
+      }
+      masterActiveZones[key] = zones;
+      const masterBurstCol = (h.id === 'bloom' || h.id === 'punch') ? resolveBurstColor('__master__') : null;
+      await Promise.all(zones.map((zid, idx) => {
+        const subKey = `${key}::${zid || 'all'}`;
+        hitPressTokens[subKey] = tok;
+        return hitDownSingleZone(h, subKey, tok, btn, zid, idx === 0, masterBurstCol);
+      }));
+      return;
+    }
+    const effZone = resolveHitZone(zoneOverride);
+    if(h.kind === 'hit-scene'){
+      if(typeof startHitSceneHold === 'function'){
+        const ok = await startHitSceneHold(effZone);
+        if(!ok){
+          btn.classList.remove('active');
+          delete latchedHits[key];
+          btn.classList.remove('latched');
+          btn.querySelector('.hit-latch-btn')?.classList.remove('on');
+        }
+      }
+      return;
+    }
+    await hitDownSingleZone(h, key, tok, btn, effZone, true);
+  }catch(e){ toast(h.name + ' failed: ' + e.message, true); }
+}
+
+async function hitUp(h, btn, zoneOverride, forceRelease){
+  if(!btn || !btn.classList.contains('active')) return;
+  const key = hitKey(h, zoneOverride);
+  if(!forceRelease && latchedHits[key]) return;
+  delete latchedHits[key];
+  btn.classList.remove('latched');
+  btn.querySelector('.hit-latch-btn')?.classList.remove('on');
+  btn.classList.remove('active');
+  delete btn._hitRelease;
+  const prog = btn.querySelector('.hit-prog');
+  if(prog) prog.style.width = '0%';
+
+  if(zoneOverride === '__master__'){
+    if(h.kind === 'hit-scene'){
+      if(typeof endHitSceneHold === 'function') await endHitSceneHold(['__master__']);
+      return;
+    }
+    const zones = masterActiveZones[key] || getSyncedHitZones();
+    delete masterActiveZones[key];
+    await Promise.all(zones.map((zid, idx) => {
+      const subKey = `${key}::${zid || 'all'}`;
+      return hitUpSingleZone(h, subKey, btn, zid, idx === 0);
+    }));
+    return;
+  }
+  const effZone = resolveHitZone(zoneOverride);
+  if(h.kind === 'hit-scene'){
+    if(typeof endHitSceneHold === 'function') await endHitSceneHold(effZone);
+    return;
+  }
+  await hitUpSingleZone(h, key, btn, effZone, true);
+}
+
+// ---- Live Settings: Per-Layout Hits & Hold-to-FX Configuration ----
+function renderLiveHitSettingsUI(){
+  const root = $('#liveHitSettingsRoot');
+  if(!root) return;
+  const layouts = Object.entries(layoutsCache || {}).filter(([, p]) => p && p.enabled !== false);
+  if(liveHitSettingsScope !== '__default__' && !layouts.some(([id]) => id === liveHitSettingsScope)){
+    liveHitSettingsScope = '__default__';
+  }
+  const scope = liveHitSettingsScope;
+  const s = getFxPadSettings(scope);
+  const isCustomLayout = scope !== '__default__' && fxPadSettingsMap[scope] && Object.keys(fxPadSettingsMap[scope]).length > 0;
+
+  const scopePills = [
+    `<button type="button" class="live-hit-scope-pill ${scope==='__default__'?'on':''}" data-hit-scope="__default__">Default (Master)</button>`,
+    ...layouts.map(([id, p]) => {
+      const hasOverride = fxPadSettingsMap[id] && Object.keys(fxPadSettingsMap[id]).length > 0;
+      const synced = isLayoutHitSynced(id);
+      return `<button type="button" class="live-hit-scope-pill ${scope===id?'on':''}" data-hit-scope="${escHtml(id)}">${escHtml(p.name || id)}${hasOverride?'<span class="hit-ovr-dot" title="Has custom overrides"></span>':''}<span class="hit-sync-badge ${synced?'on':''}">${synced?'Sync':'Indep'}</span></button>`;
+    }),
+  ].join('');
+
+  const visList = Array.isArray(s.visiblePads) ? s.visiblePads : DEFAULT_VISIBLE_PADS;
+  const visChips = HITS.map(h => {
+    const on = visList.includes(h.id);
+    return `<button type="button" class="tgl ${on?'on':''}" data-hit-vis="${escHtml(h.id)}" style="padding:5px 10px;font-size:11px">${escHtml(h.name)}</button>`;
+  }).join('');
+
+  const resetBtnHtml = scope !== '__default__'
+    ? `<button type="button" class="btn sm" id="liveHitResetScopeBtn" ${isCustomLayout?'':'disabled'} title="Clear per-layout overrides and inherit Default (Master) settings">Reset to Default</button>`
+    : '';
+  const syncBtnHtml = scope !== '__default__'
+    ? `<button type="button" class="tgl ${isLayoutHitSynced(scope)?'on':''}" id="liveHitSyncScopeBtn" style="padding:5px 11px;font-size:11px" title="Include this layout when firing Master Hits">${isLayoutHitSynced(scope)?'Master Sync ON':'Master Sync OFF'}</button>`
+    : '';
+
+  root.innerHTML = `
+    <div class="live-trig-scope-bar" style="justify-content:space-between">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+        <span class="live-trig-scope-lbl">Configure</span>
+        <div style="display:flex;flex-wrap:wrap;gap:6px">${scopePills}</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px">${syncBtnHtml}${resetBtnHtml}</div>
+    </div>
+    <div class="live-hit-vis-bar">
+      <span class="live-trig-scope-lbl">Visible Pads</span>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">${visChips}</div>
+    </div>
+    <div class="live-hit-grid">
+      <div class="live-hit-box">
+        <div class="live-hit-box-hdr">Hold Strobe</div>
+        <div class="live-set-rows">
+          <div class="live-set-row is-controls">
+            <span class="live-set-lbl">Color</span>
+            <div class="live-set-row-ctrl">
+              <input type="color" data-hs="strobeColor" class="fx-color-in" value="${escHtml(s.strobeColor || '#ffffff')}">
+              <button type="button" class="tgl ${s.strobeUsePalette?'on':''}" data-hs-tgl="strobeUsePalette">${s.strobeUsePalette?'Use Palette ON':'Use Palette'}</button>
+              <button type="button" class="tgl ${s.linkDmxStrobe?'on':''}" data-hs-tgl="linkDmxStrobe">${s.linkDmxStrobe?'Link DMX ON':'Link DMX'}</button>
+            </div>
+          </div>
+          <div class="live-set-row is-controls">
+            <span class="live-set-lbl">Rate &amp; Feel</span>
+            <div class="live-set-row-ctrl">
+              <select data-hs="strobeRate">
+                <option value="1/2b" ${s.strobeRate==='1/2b'?'selected':''}>1/2 Beat</option>
+                <option value="1/4b" ${s.strobeRate==='1/4b'?'selected':''}>1/4 Beat</option>
+                <option value="1/8b" ${s.strobeRate==='1/8b'?'selected':''}>1/8 Beat</option>
+                <option value="3hz" ${s.strobeRate==='3hz'?'selected':''}>3 Hz</option>
+                <option value="6hz" ${s.strobeRate==='6hz'?'selected':''}>6 Hz</option>
+                <option value="10hz" ${s.strobeRate==='10hz'?'selected':''}>10 Hz</option>
+                <option value="14hz" ${s.strobeRate==='14hz'?'selected':''}>14 Hz</option>
+              </select>
+              <select data-hs="strobeFeel">
+                <option value="sharp" ${s.strobeFeel==='sharp'?'selected':''}>Sharp 16ms</option>
+                <option value="punch" ${s.strobeFeel==='punch'?'selected':''}>Punch 32ms</option>
+                <option value="wash" ${s.strobeFeel==='wash'?'selected':''}>Wash 95ms</option>
+              </select>
+            </div>
+          </div>
+          <label class="live-set-row">
+            <span class="live-set-lbl">Brightness</span>
+            <input type="range" data-hs-num="strobeBri" min="20" max="100" step="5" value="${Number(s.strobeBri)||100}">
+            <span class="live-set-val" data-hs-val="strobeBri">${Number(s.strobeBri)||100}%</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="live-hit-box">
+        <div class="live-hit-box-hdr">Hold Blinder &amp; Hold Dim</div>
+        <div class="live-set-rows">
+          <div class="live-set-row is-controls">
+            <span class="live-set-lbl">Blinder Color</span>
+            <div class="live-set-row-ctrl">
+              <input type="color" data-hs="blinderColor" class="fx-color-in" value="${escHtml(s.blinderColor || '#fff5e4')}">
+              <button type="button" class="tgl ${s.blinderLinkDmx?'on':''}" data-hs-tgl="blinderLinkDmx">${s.blinderLinkDmx?'Link DMX ON':'Link DMX'}</button>
+            </div>
+          </div>
+          <label class="live-set-row">
+            <span class="live-set-lbl">Blinder Bri</span>
+            <input type="range" data-hs-num="blinderBri" min="20" max="100" step="5" value="${Number(s.blinderBri)||100}">
+            <span class="live-set-val" data-hs-val="blinderBri">${Number(s.blinderBri)||100}%</span>
+          </label>
+          <label class="live-set-row">
+            <span class="live-set-lbl">Release Fade</span>
+            <input type="range" data-hs-ms="blinderFadeMs" min="0" max="800" step="20" value="${Number(s.blinderFadeMs)??220}">
+            <span class="live-set-val" data-hs-val="blinderFadeMs">${Number(s.blinderFadeMs)??220}ms</span>
+          </label>
+          <label class="live-set-row">
+            <span class="live-set-lbl">Hold Dim Level</span>
+            <input type="range" data-hs-num="dimLevel" min="5" max="50" step="5" value="${Number(s.dimLevel)||15}">
+            <span class="live-set-val" data-hs-val="dimLevel">${Number(s.dimLevel)||15}%</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="live-hit-box">
+        <div class="live-hit-box-hdr">Build Up</div>
+        <div class="live-set-rows">
+          <div class="live-set-row is-controls">
+            <span class="live-set-lbl">Duration</span>
+            <div class="live-set-row-ctrl">
+              <select data-hs-int="buildBars">
+                <option value="2" ${Number(s.buildBars)===2?'selected':''}>2 Bars</option>
+                <option value="4" ${Number(s.buildBars)===4?'selected':''}>4 Bars</option>
+                <option value="8" ${Number(s.buildBars)===8?'selected':''}>8 Bars</option>
+              </select>
+            </div>
+          </div>
+          <div class="live-set-row is-controls">
+            <span class="live-set-lbl">Extras</span>
+            <div class="live-set-row-ctrl" style="flex-wrap:wrap">
+              <button type="button" class="tgl ${s.buildPulses!==false?'on':''}" data-hs-tgl="buildPulses">Pre-Drop Pulses</button>
+              <button type="button" class="tgl ${s.buildDropFlash!==false?'on':''}" data-hs-tgl="buildDropFlash">Drop Flash</button>
+              <button type="button" class="tgl ${s.buildFireQueue?'on':''}" data-hs-tgl="buildFireQueue" title="Trigger queued scene when Build Up finishes or releases">Fire Queue</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="live-hit-box">
+        <div class="live-hit-box-hdr">Bloom &amp; Punch (Shared Color)</div>
+        <div class="live-set-rows">
+          <div class="live-set-row is-controls">
+            <span class="live-set-lbl">Shared Color</span>
+            <div class="live-set-row-ctrl">
+              <select data-hs="punchSlot">
+                <option value="low" ${s.punchSlot==='low'?'selected':''}>Palette Low</option>
+                <option value="low_mid" ${s.punchSlot==='low_mid'?'selected':''}>Palette Low-Mid</option>
+                <option value="high_mid" ${s.punchSlot==='high_mid'?'selected':''}>Palette High-Mid</option>
+                <option value="high" ${s.punchSlot==='high'?'selected':''}>Palette High</option>
+                <option value="custom" ${s.punchSlot==='custom'?'selected':''}>Custom Color</option>
+              </select>
+              <input type="color" data-hs="punchColor" class="fx-color-in" value="${escHtml(s.punchColor || '#e84a0c')}" ${s.punchSlot==='custom'?'':'style="opacity:.45"'}>
+            </div>
+          </div>
+          <label class="live-set-row">
+            <span class="live-set-lbl">Punch Fade</span>
+            <input type="range" data-hs-ms="punchFadeMs" min="80" max="800" step="20" value="${Number(s.punchFadeMs)||250}">
+            <span class="live-set-val" data-hs-val="punchFadeMs">${Number(s.punchFadeMs)||250}ms</span>
+          </label>
+          <label class="live-set-row">
+            <span class="live-set-lbl">Bloom Fade</span>
+            <input type="range" data-hs-ms="bloomFadeMs" min="300" max="2500" step="50" value="${Number(s.bloomFadeMs)||1200}">
+            <span class="live-set-val" data-hs-val="bloomFadeMs">${Number(s.bloomFadeMs)||1200}ms</span>
+          </label>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // Bind scope selector pills
+  root.querySelectorAll('[data-hit-scope]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      liveHitSettingsScope = btn.dataset.hitScope || '__default__';
+      renderLiveHitSettingsUI();
+    });
+  });
+  root.querySelector('#liveHitResetScopeBtn')?.addEventListener('click', () => {
+    if(scope === '__default__') return;
+    delete fxPadSettingsMap[scope];
+    saveFxPadSettings();
+    renderLiveHitSettingsUI();
+    renderMasterHits();
+    renderHits();
+    multiPreviewKey = '';
+    if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+    toast('Reset layout hit settings to Default');
+  });
+  root.querySelector('#liveHitSyncScopeBtn')?.addEventListener('click', () => {
+    if(scope === '__default__') return;
+    setLayoutHitSynced(scope, !isLayoutHitSynced(scope));
+    renderLiveHitSettingsUI();
+    multiPreviewKey = '';
+    if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+  });
+  // Visible pad toggles
+  root.querySelectorAll('[data-hit-vis]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const hid = btn.dataset.hitVis;
+      const cur = new Set(Array.isArray(getFxPadSettings(scope).visiblePads) ? getFxPadSettings(scope).visiblePads : DEFAULT_VISIBLE_PADS);
+      if(cur.has(hid)) cur.delete(hid); else cur.add(hid);
+      setFxPadSetting(scope, 'visiblePads', [...cur]);
+      renderLiveHitSettingsUI();
+      renderMasterHits();
+      renderHits();
+      multiPreviewKey = '';
+      if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+    });
+  });
+  // Color & select inputs
+  root.querySelectorAll('[data-hs]').forEach(el => {
+    const field = el.dataset.hs;
+    const isColor = el.tagName === 'INPUT' && el.type === 'color';
+    const ev = el.tagName === 'SELECT' ? 'change' : 'input';
+    el.addEventListener(ev, () => {
+      setFxPadSetting(scope, field, el.value);
+      if(field === 'strobeColor'){
+        setFxPadSetting(scope, 'strobeUsePalette', false);
+        el.style.opacity = '';
+        const tgl = root.querySelector('[data-hs-tgl="strobeUsePalette"]');
+        if(tgl){ tgl.classList.remove('on'); tgl.textContent = 'Palette OFF'; }
+      }
+      if(field === 'punchColor'){
+        setFxPadSetting(scope, 'punchSlot', 'custom');
+        el.style.opacity = '';
+        const sel = root.querySelector('select[data-hs="punchSlot"]');
+        if(sel) sel.value = 'custom';
+      }
+      if(field === 'punchSlot' || field === 'punchColor'){
+        renderMasterHits();
+        renderHits();
+        multiPreviewKey = '';
+        if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+      }
+      if(!isColor && ev === 'change'){
+        renderLiveHitSettingsUI();
+      }
+    });
+    if(isColor){
+      el.addEventListener('change', () => renderLiveHitSettingsUI());
+    }
+  });
+  root.querySelectorAll('[data-hs-int]').forEach(el => {
+    el.addEventListener('change', () => {
+      setFxPadSetting(scope, el.dataset.hsInt, Number(el.value) || 4);
+    });
+  });
+  root.querySelectorAll('[data-hs-tgl]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const field = btn.dataset.hsTgl;
+      const cur = !!getFxPadSettings(scope)[field];
+      setFxPadSetting(scope, field, !cur);
+      renderLiveHitSettingsUI();
+    });
+  });
+  root.querySelectorAll('[data-hs-num]').forEach(el => {
+    const field = el.dataset.hsNum;
+    el.addEventListener('input', () => {
+      const v = Number(el.value);
+      setFxPadSetting(scope, field, v);
+      const valEl = root.querySelector(`[data-hs-val="${field}"]`);
+      if(valEl) valEl.textContent = v + '%';
+    });
+  });
+  root.querySelectorAll('[data-hs-ms]').forEach(el => {
+    const field = el.dataset.hsMs;
+    el.addEventListener('input', () => {
+      const v = Number(el.value);
+      setFxPadSetting(scope, field, v);
+      const valEl = root.querySelector(`[data-hs-val="${field}"]`);
+      if(valEl) valEl.textContent = v + 'ms';
+    });
+  });
+}
+window.renderLiveHitSettingsUI = renderLiveHitSettingsUI;
 
 window.addEventListener('blur', cancelActiveHits);
 document.addEventListener('visibilitychange', () => { if(document.hidden) cancelActiveHits(); });
 document.addEventListener('keydown', e => {
   if(e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   const tag = (e.target?.tagName || '').toUpperCase();
-  if(['INPUT','SELECT','TEXTAREA'].includes(tag)) return;
+  if(['INPUT','SELECT','TEXTAREA'].includes(tag) || e.target?.isContentEditable) return;
+  if($('#pane-main')?.hidden) return;
   const k = (e.key || '').toLowerCase();
   const idx = HITS.findIndex(h => h.kbd && h.kbd.toLowerCase() === k);
   if(idx < 0) return;
-  const btn = document.querySelector(`#hits .hit-btn[data-i="${idx}"]`);
-  if(btn) hitDown(HITS[idx], btn);
+  const h = HITS[idx];
+  const onMain = !activeDeckId;
+  if(onMain){
+    const mBtn = document.querySelector(`#masterHitsBar .hit-btn[data-hit-id="${h.id}"]`);
+    if(mBtn){ hitDown(h, mBtn, '__master__'); return; }
+  }
+  if($('#deckGridMain')?.hidden) return;
+  const btn = document.querySelector(`#hits .hit-btn[data-hit-id="${h.id}"]`);
+  if(btn) hitDown(h, btn);
 });
 document.addEventListener('keyup', e => {
   const k = (e.key || '').toLowerCase();
   const idx = HITS.findIndex(h => h.kbd && h.kbd.toLowerCase() === k);
   if(idx < 0) return;
-  const btn = document.querySelector(`#hits .hit-btn[data-i="${idx}"]`);
-  if(btn) hitUp(HITS[idx], btn);
+  const h = HITS[idx];
+  const mBtn = document.querySelector(`#masterHitsBar .hit-btn[data-hit-id="${h.id}"]`);
+  if(mBtn && mBtn.classList.contains('active')){ hitUp(h, mBtn, '__master__'); return; }
+  const btn = document.querySelector(`#hits .hit-btn[data-hit-id="${h.id}"]`);
+  if(btn) hitUp(h, btn);
 });
 
-renderHits();
+// Initial hit UI render deferred until after curPalette/deckCycleState initialize
+queueMicrotask(() => {
+  renderMasterHits();
+  renderHits();
+  renderLiveHitSettingsUI();
+});
 // ---- v3: status, macros, groups, quantize, scene-cycler, tabs, lab, diagnostics ----
 const S={target:'All',qnt:'Now',int:'Normal',trans:'Cut',guard:true,lock:false};
 const INT={Soft:.5,Normal:1,Peak:1.8};
@@ -2345,9 +3257,15 @@ document.querySelectorAll('.seg').forEach(g=>g.addEventListener('click',e=>{
   g.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); S[g.dataset.k]=b.textContent; updateStatus();
 }));
 // toggles
-$('#guardBtn').addEventListener('click',e=>{ S.guard=!S.guard; e.target.classList.toggle('on',S.guard); e.target.textContent='Strobe Guard '+(S.guard?'ON':'OFF'); updateStatus(); });
+$('#guardBtn')?.addEventListener('click',e=>{ S.guard=!S.guard; e.target.classList.toggle('on',S.guard); e.target.textContent='Strobe Guard '+(S.guard?'ON':'OFF'); updateStatus(); });
+$('#openHitLiveSettingsBtn')?.addEventListener('click',()=>{
+  liveHitSettingsScope = activeDeckId || '__default__';
+  const tabBtn = document.querySelector('#tabs button[data-t="live-settings"]');
+  if(tabBtn) tabBtn.click();
+  setTimeout(()=>{ $('#liveHitsCard')?.scrollIntoView({ behavior:'smooth', block:'start' }); }, 60);
+});
 $('#lockBtn').addEventListener('click',e=>{ S.lock=!S.lock; e.target.classList.toggle('on',S.lock); e.target.textContent='Perform-Lock '+(S.lock?'ON':'OFF'); document.body.classList.toggle('locked',S.lock); updateStatus(); });
-$('#apBtn').addEventListener('click',()=>{ toggleSceneCycle(); });
+$('#apBtn')?.addEventListener('click',()=>{ toggleSceneCycle(); });
 // tap & auto tempo
 let autoBpm = false;
 let _bpmSyncT = null, _lastSyncedBpm = -1;
@@ -2427,7 +3345,7 @@ $('#stBpmInput')?.addEventListener('keydown', e => {
     if(lbl) lbl.hidden = false;
   }
 });
-$('#tapBtn').addEventListener('click', tapBpm);
+$('#tapBtn')?.addEventListener('click', tapBpm);
 $('#stBpmBox')?.addEventListener('click', tapBpm);
 $('#stBpmBox')?.addEventListener('keydown', e => {
   if(e.target !== e.currentTarget) return;
@@ -2462,8 +3380,8 @@ $('#tapBtn')?.addEventListener('click', () => {
     }
   }
 });
-$('#bpmDn').addEventListener('click',()=>{ autoBpm=false; syncBpmModeUI(); bpm = Math.max(30, (bpm || 120) - 1); updateStatus(); syncActiveBpmToBackend(); checkBpmMilestone(bpm); });
-$('#bpmUp').addEventListener('click',()=>{ autoBpm=false; syncBpmModeUI(); bpm = Math.min(240, (bpm || 120) + 1); updateStatus(); syncActiveBpmToBackend(); checkBpmMilestone(bpm); });
+$('#bpmDn')?.addEventListener('click',()=>{ autoBpm=false; syncBpmModeUI(); bpm = Math.max(30, (bpm || 120) - 1); updateStatus(); syncActiveBpmToBackend(); checkBpmMilestone(bpm); });
+$('#bpmUp')?.addEventListener('click',()=>{ autoBpm=false; syncBpmModeUI(); bpm = Math.min(240, (bpm || 120) + 1); updateStatus(); syncActiveBpmToBackend(); checkBpmMilestone(bpm); });
 // brightness
 let briT; $('#briSlider').addEventListener('input',e=>{ $('#briVal').textContent=e.target.value+'%'; clearTimeout(briT); briT=setTimeout(async()=>{
   const patch = {brightness:e.target.value/100};
@@ -2509,8 +3427,10 @@ function renderMacros(){
     if(!m) return;
     const pal = macroPalette(m);
     await quantWait(S.qnt);
-    $('#speedSlider').value = m.sp * 100; $('#speedVal').textContent = Math.round(m.sp * 100) + '%';
-    $('#sensSlider').value = m.se * 100; $('#sensVal').textContent = Math.round(m.se * 100) + '%';
+    if($('#speedSlider')) $('#speedSlider').value = m.sp * 100;
+    if($('#speedVal')) $('#speedVal').textContent = Math.round(m.sp * 100) + '%';
+    if($('#sensSlider')) $('#sensSlider').value = m.se * 100;
+    if($('#sensVal')) $('#sensVal').textContent = Math.round(m.se * 100) + '%';
     const z = activeDeckId || mainTargetZone || undefined;
     applyPalette(pal, false, z);
     setSpeed(m.sp, z);
@@ -2527,8 +3447,11 @@ function renderMacros(){
 }
 $('#macroSaveBtn')?.addEventListener('click', async () => {
   const palName = curPalette?.name || PALETTES[0]?.name || 'Warm Amber';
-  const sp = Number($('#speedSlider').value) / 100;
-  const se = Number($('#sensSlider').value) / 100;
+  const mapped = (typeof getHypeMappedPcts === 'function' && typeof hypeState === 'object' && hypeState)
+    ? getHypeMappedPcts(hypeState.hype)
+    : null;
+  const sp = $('#speedSlider') ? Number($('#speedSlider').value) / 100 : (mapped && Number.isFinite(mapped.speed) ? mapped.speed / 100 : 0.5);
+  const se = $('#sensSlider') ? Number($('#sensSlider').value) / 100 : (mapped && Number.isFinite(mapped.sens) ? mapped.sens / 100 : 0.5);
   const name = await uiPrompt('Name for this Vibe Macro:', `${palName} ${Math.round(sp*100)}%`, { title: 'Save Vibe Macro', okText: 'Save' });
   if(!name || !name.trim()) return;
   MACROS.push({ n: name.trim(), pal: palName, sp, se });
@@ -2580,6 +3503,7 @@ function replacePalettesList(rawList){
   renderPalettes();
   if(typeof renderMacros === 'function') renderMacros();
   if(typeof renderLabSavedPalettes === 'function') renderLabSavedPalettes();
+  if(typeof renderParamLabSavedList === 'function') renderParamLabSavedList();
   if(typeof syncPalCycleUI === 'function') syncPalCycleUI();
   if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
 }
@@ -3225,7 +4149,8 @@ function renderLabSavedPalettes(){
   const q = ($('#labSearch')?.value || '').trim().toLowerCase();
   const clr = $('#labSearchClear');
   if(clr) clr.hidden = !q;
-  const groups = getPaletteGroups();
+  const colorPals = PALETTES.filter(p => (p.kind || 'color') === 'color');
+  const groups = getPaletteGroups('color');
   const matchedGroups = [];
   let matchedPalCount = 0;
   for(const g of groups){
@@ -3238,10 +4163,10 @@ function renderLabSavedPalettes(){
       matchedPalCount += items.length;
     }
   }
-  if(cnt) cnt.textContent = q ? `(${matchedPalCount} / ${PALETTES.length})` : `(${PALETTES.length})`;
+  if(cnt) cnt.textContent = q ? `(${matchedPalCount} / ${colorPals.length})` : `(${colorPals.length})`;
   if(!box) return;
-  if(!PALETTES.length){
-    box.innerHTML = '<div class="empty">No palettes left. Create one below or click Restore Built-in Palettes.</div>';
+  if(!colorPals.length){
+    box.innerHTML = '<div class="empty">No color palettes left. Create one below or click Restore Built-in Palettes.</div>';
     return;
   }
   if(!matchedGroups.length){
@@ -3295,12 +4220,17 @@ async function deletePaletteAt(idx){
   const p = PALETTES[idx];
   if(!p) return;
   if(!(await uiConfirm(`Delete palette "${p.name}"?`, { title: 'Delete Palette', okText: 'Delete', danger: true }))) return;
+  const adjustSelection = () => {
+    if(labSelectedIdx === idx){ labSelectedIdx = -1; labEditingOrigName = ''; }
+    else if(labSelectedIdx > idx) labSelectedIdx--;
+    if(plabSelectedIdx === idx){ plabSelectedIdx = -1; plabEditingOrigName = ''; }
+    else if(plabSelectedIdx > idx) plabSelectedIdx--;
+  };
   if(HOST){
     try{
       const res = await api('/palettes', { method: 'POST', body: JSON.stringify({ action: 'delete', name: p.name }) });
       if(Array.isArray(res?.palettes)){
-        if(labSelectedIdx === idx){ labSelectedIdx = -1; labEditingOrigName = ''; }
-        else if(labSelectedIdx > idx) labSelectedIdx--;
+        adjustSelection();
         replacePalettesList(res.palettes);
         toast(`Deleted palette "${p.name}"`);
         return;
@@ -3311,10 +4241,9 @@ async function deletePaletteAt(idx){
     }
   }
   PALETTES.splice(idx, 1);
-  if(labSelectedIdx === idx){ labSelectedIdx = -1; labEditingOrigName = ''; }
-  else if(labSelectedIdx > idx) labSelectedIdx--;
+  adjustSelection();
   multiPreviewKey = '';
-  renderPalettes(); renderMacros(); renderLabSavedPalettes(); syncPalCycleUI();
+  renderPalettes(); renderMacros(); renderLabSavedPalettes(); renderParamLabSavedList(); syncPalCycleUI();
   if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
   toast(`Deleted palette "${p.name}"`);
 }
@@ -3355,6 +4284,15 @@ $('#labSave').addEventListener('click', async () => {
   const p = buildLabPaletteObj();
   if(!p || !p.name){ toast('Enter a palette name first', true); return; }
   const prevName = (labSelectedIdx >= 0 && labEditingOrigName) ? labEditingOrigName : '';
+  const nameConflict = PALETTES.find(x => x.name.toLowerCase() === p.name.toLowerCase());
+  if(prevName && p.name.toLowerCase() !== prevName.toLowerCase()){
+    const msg = nameConflict
+      ? `This will rename "${prevName}" and overwrite existing palette "${nameConflict.name}". Continue? (Use "+ Add Variant" to save as a new palette instead.)`
+      : `This will rename & replace "${prevName}" with "${p.name}". Continue? (Use "+ Add Variant" to keep "${prevName}" and save as a new palette.)`;
+    if(!(await uiConfirm(msg, { title: 'Overwrite Palette?', okText: 'Overwrite', danger: true }))) return;
+  }else if(nameConflict){
+    if(!(await uiConfirm(`Overwrite existing palette "${nameConflict.name}"?`, { title: 'Overwrite Palette?', okText: 'Overwrite' }))) return;
+  }
   if(HOST){
     try{
       const res = await api('/palettes', {
@@ -3391,13 +4329,518 @@ $('#labSave').addEventListener('click', async () => {
 });
 renderLabSavedPalettes();
 
+// ---- Palette Lab Subtabs & Parametric Palette Editor ----
+let labActiveSubtab = 'color';
+let plabSelectedIdx = -1;
+let plabEditingOrigName = '';
+let plabTestHue = 215;
+let plabDraftSlots = normalizeParamSlots(DEFAULT_PARAMETRIC_PALETTES[0]?.slots);
+
+const PLAB_SLOT_META = [
+  ['low', 'Low (Bass)'],
+  ['low_mid', 'Low-Mid (Beat)'],
+  ['high_mid', 'High-Mid'],
+  ['high', 'High (Sparks)'],
+  ['bg', 'Background'],
+];
+
+function setLabSubtab(tab){
+  labActiveSubtab = (tab === 'parametric' || tab === 'param') ? 'parametric' : 'color';
+  document.querySelectorAll('#labSubtabSeg button').forEach(b => {
+    const on = b.dataset.labTab === labActiveSubtab;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  const cv = $('#labColorView'), pv = $('#labParamView');
+  if(cv) cv.hidden = labActiveSubtab !== 'color';
+  if(pv) pv.hidden = labActiveSubtab !== 'parametric';
+  if(labActiveSubtab === 'parametric'){
+    renderParamLabSavedList();
+    if(plabSelectedIdx < 0){
+      const firstIdx = PALETTES.findIndex(p => p.kind === 'parametric');
+      if(firstIdx >= 0) loadParamIntoLab(firstIdx);
+      else renderParamLabSlots();
+    }else{
+      updateParamLabPreview();
+    }
+  }
+}
+$('#labSubtabSeg')?.addEventListener('click', e => {
+  const b = e.target.closest('button[data-lab-tab]');
+  if(b) setLabSubtab(b.dataset.labTab);
+});
+
+function buildParamLabObj(){
+  const name = ($('#plabName')?.value || '').trim() || 'My Recipe';
+  const defHue = normHue360($('#plabDefaultHue')?.value ?? plabTestHue);
+  const group = ($('#plabGroup')?.value || '').trim();
+  const variant_label = ($('#plabVariantLabel')?.value || '').trim();
+  const role_map = ($('#plabRoleMap')?.value || 'normal').trim() || 'normal';
+  const slots = normalizeParamSlots(plabDraftSlots);
+  return normalizePaletteObj({
+    name,
+    kind: 'parametric',
+    default_hue: defHue,
+    slots,
+    group,
+    variant_label,
+    role_map,
+    builtin: false,
+  });
+}
+
+function updateParamLabPreview(){
+  const previewPal = resolveParametricPalette({ kind: 'parametric', slots: plabDraftSlots, default_hue: plabTestHue }, plabTestHue);
+  const strip = $('#plabPreviewStrip');
+  if(strip){
+    strip.innerHTML = BAND_KEYS.map(k => `<span style="background:${previewPal[k]}"></span>`).join('');
+  }
+  const bgBar = $('#plabBgPreviewBar');
+  if(bgBar) bgBar.style.background = previewPal.bg;
+  const th = $('#plabTestHue');
+  if(th){
+    th.style.background = buildParametricHueTrackGradient();
+    if(Number(th.value) !== plabTestHue) th.value = String(plabTestHue);
+  }
+  const thVal = $('#plabTestHueVal');
+  if(thVal) thVal.textContent = `${plabTestHue}°`;
+  for(const [k] of PLAB_SLOT_META){
+    const row = document.querySelector(`#plabSlots .plab-slot-row[data-slot="${k}"]`);
+    if(!row) continue;
+    const chip = row.querySelector('.plab-slot-chip');
+    const hexEl = row.querySelector('.plab-slot-hex');
+    if(chip) chip.style.background = previewPal[k];
+    if(hexEl) hexEl.textContent = previewPal[k];
+  }
+}
+
+function renderParamLabSlots(){
+  const box = $('#plabSlots');
+  if(!box) return;
+  const previewPal = resolveParametricPalette({ kind: 'parametric', slots: plabDraftSlots, default_hue: plabTestHue }, plabTestHue);
+  box.innerHTML = PLAB_SLOT_META.map(([k, lbl]) => {
+    const sl = plabDraftSlots[k] || { mode: 'hue', dh: 0, s: 100, l: 50, hex: '' };
+    const isFixed = sl.mode === 'fixed' || sl.mode === 'neutral';
+    const fixedHex = sl.mode === 'neutral'
+      ? resolveParametricSlotHex(sl, plabTestHue)
+      : normHex(sl.hex, previewPal[k] || '#ffffff');
+    return `
+    <div class="plab-slot-row" data-slot="${k}">
+      <div class="plab-slot-head">
+        <span class="plab-slot-chip" style="background:${previewPal[k]}"></span>
+        <div>
+          <div class="plab-slot-lbl">${lbl}</div>
+          <div class="plab-slot-hex">${previewPal[k]}</div>
+        </div>
+      </div>
+      <select class="plab-slot-mode" data-plab-mode="${k}">
+        <option value="hue" ${!isFixed?'selected':''}>Follow Hue</option>
+        <option value="fixed" ${isFixed?'selected':''}>Fixed Color</option>
+      </select>
+      ${isFixed ? `
+        <div class="plab-fixed-wrap se-color-row">
+          <button type="button" class="se-color-btn" data-plab-color-btn="${k}" style="background:${fixedHex}" title="Open Color Picker"></button>
+          <span class="se-color-hex" data-plab-hex-lbl="${k}">${fixedHex}</span>
+          <span class="status">Pinned color (ignores Base Hue)</span>
+        </div>
+      ` : `
+        <div class="plab-ctrl">
+          <label><span>Hue Offset</span><span data-plab-val="${k}:dh">${sl.dh > 0 ? '+' : ''}${Math.round(sl.dh)}°</span></label>
+          <input type="range" data-plab-r="${k}:dh" min="-180" max="180" step="1" value="${Math.round(sl.dh)}">
+        </div>
+        <div class="plab-ctrl">
+          <label><span>Saturation</span><span data-plab-val="${k}:s">${Math.round(sl.s)}%</span></label>
+          <input type="range" data-plab-r="${k}:s" min="0" max="100" step="1" value="${Math.round(sl.s)}">
+        </div>
+        <div class="plab-ctrl">
+          <label><span>Lightness</span><span data-plab-val="${k}:l">${Math.round(sl.l)}%</span></label>
+          <input type="range" data-plab-r="${k}:l" min="0" max="100" step="1" value="${Math.round(sl.l)}">
+        </div>
+      `}
+    </div>`;
+  }).join('');
+
+  box.querySelectorAll('[data-plab-mode]').forEach(sel => sel.addEventListener('change', () => {
+    const k = sel.dataset.plabMode;
+    const prevHex = resolveParametricSlotHex(plabDraftSlots[k], plabTestHue);
+    plabDraftSlots[k].mode = sel.value;
+    if(sel.value === 'fixed' && !normHex(plabDraftSlots[k].hex, '')){
+      plabDraftSlots[k].hex = prevHex;
+    }
+    renderParamLabSlots();
+    updateParamLabPreview();
+  }));
+  box.querySelectorAll('[data-plab-r]').forEach(inp => inp.addEventListener('input', () => {
+    const [k, field] = inp.dataset.plabR.split(':');
+    const v = Number(inp.value);
+    plabDraftSlots[k][field] = v;
+    const valEl = box.querySelector(`[data-plab-val="${k}:${field}"]`);
+    if(valEl){
+      valEl.textContent = field === 'dh' ? `${v > 0 ? '+' : ''}${Math.round(v)}°` : `${Math.round(v)}%`;
+    }
+    updateParamLabPreview();
+  }));
+  box.querySelectorAll('[data-plab-color-btn]').forEach(btn => btn.addEventListener('click', e => {
+    e.preventDefault();
+    e.stopPropagation();
+    const k = btn.dataset.plabColorBtn;
+    const curHex = resolveParametricSlotHex(plabDraftSlots[k], plabTestHue);
+    openPureColorPopover(btn, curHex, hex => {
+      plabDraftSlots[k].mode = 'fixed';
+      plabDraftSlots[k].hex = hex.toLowerCase();
+      btn.style.background = hex;
+      const lbl = box.querySelector(`[data-plab-hex-lbl="${k}"]`);
+      if(lbl) lbl.textContent = hex.toLowerCase();
+      updateParamLabPreview();
+    });
+  }));
+  updateParamLabPreview();
+}
+
+function loadParamIntoLab(idx){
+  const p = PALETTES[idx];
+  if(!p || p.kind !== 'parametric') return;
+  plabSelectedIdx = idx;
+  plabEditingOrigName = p.name;
+  plabDraftSlots = normalizeParamSlots(p.slots);
+  plabTestHue = normHue360(p.default_hue ?? 215);
+  if($('#plabName')) $('#plabName').value = p.name;
+  if($('#plabDefaultHue')) $('#plabDefaultHue').value = String(plabTestHue);
+  if($('#plabGroup')) $('#plabGroup').value = p.group || '';
+  if($('#plabVariantLabel')) $('#plabVariantLabel').value = p.variant_label || '';
+  if($('#plabRoleMap')) $('#plabRoleMap').value = p.role_map || 'normal';
+  renderParamLabSavedList();
+  renderParamLabSlots();
+}
+
+function newParamInLab(){
+  plabSelectedIdx = -1;
+  plabEditingOrigName = '';
+  plabTestHue = 215;
+  plabDraftSlots = normalizeParamSlots({});
+  if($('#plabName')) $('#plabName').value = 'New Recipe';
+  if($('#plabDefaultHue')) $('#plabDefaultHue').value = '215';
+  if($('#plabGroup')) $('#plabGroup').value = '';
+  if($('#plabVariantLabel')) $('#plabVariantLabel').value = '';
+  if($('#plabRoleMap')) $('#plabRoleMap').value = 'normal';
+  renderParamLabSavedList();
+  renderParamLabSlots();
+  $('#plabName')?.focus();
+}
+
+function renderParamLabSavedList(){
+  const box = $('#plabSavedList'), cnt = $('#plabCount');
+  const paramPals = PALETTES.filter(p => p.kind === 'parametric');
+  if(cnt) cnt.textContent = `(${paramPals.length})`;
+  if(!box) return;
+  if(!paramPals.length){
+    box.innerHTML = '<div class="empty">No parametric palettes yet. Click + New Recipe or Restore Built-ins.</div>';
+    return;
+  }
+  box.innerHTML = paramPals.map(p => {
+    const i = PALETTES.indexOf(p);
+    const resolved = resolveParametricPalette(p, p.default_hue);
+    return `
+    <div class="swatch ${i===plabSelectedIdx?'cur':''}" data-pick-ppal="${i}" role="button" tabindex="0" style="display:flex;flex-direction:column;gap:5px">
+      ${renderPaletteBarsHtml(resolved)}
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+        <span class="name" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(p.name)}</span>
+        <button type="button" class="btn" data-del-ppal="${i}" style="padding:2px 7px;font-size:11px;color:var(--bad)" title="Delete ${escHtml(p.name)}">&times;</button>
+      </div>
+    </div>`;
+  }).join('');
+  box.querySelectorAll('[data-pick-ppal]').forEach(sw => sw.addEventListener('click', e => {
+    if(e.target.closest('[data-del-ppal]')) return;
+    loadParamIntoLab(Number(sw.dataset.pickPpal));
+  }));
+  box.querySelectorAll('[data-del-ppal]').forEach(b => b.addEventListener('click', e => {
+    e.stopPropagation();
+    deletePaletteAt(Number(b.dataset.delPpal));
+  }));
+}
+window.renderParamLabSavedList = renderParamLabSavedList;
+
+$('#plabTestHue')?.addEventListener('input', e => {
+  plabTestHue = normHue360(e.target.value);
+  updateParamLabPreview();
+});
+$('#plabSetDefHueBtn')?.addEventListener('click', () => {
+  if($('#plabDefaultHue')) $('#plabDefaultHue').value = String(plabTestHue);
+  toast(`Default hue set to ${plabTestHue}°`);
+});
+$('#plabNewBtn')?.addEventListener('click', newParamInLab);
+$('#plabDelBtn')?.addEventListener('click', () => {
+  if(plabSelectedIdx < 0 || !PALETTES[plabSelectedIdx]){ toast('Click a parametric recipe above first', true); return; }
+  deletePaletteAt(plabSelectedIdx);
+});
+$('#plabRestoreDefaultsBtn')?.addEventListener('click', () => $('#labRestoreDefaultsBtn')?.click());
+$('#plabApplyBtn')?.addEventListener('click', () => {
+  const p = buildParamLabObj();
+  const resolved = resolveParametricPalette(p, plabTestHue);
+  const z = activeDeckId || '';
+  paramBaseHueByZone[z] = plabTestHue;
+  if(!z){
+    for(const [id, lp] of Object.entries(layoutsCache || {})){
+      if(lp?.enabled !== false){
+        paramBaseHueByZone[id] = plabTestHue;
+        updateParametricSwatchPreviews(id);
+      }
+    }
+  }
+  applyPalette(resolved, false, undefined, { userClick: true });
+  updateParametricSwatchPreviews(z);
+});
+$('#plabSaveBtn')?.addEventListener('click', async () => {
+  const p = buildParamLabObj();
+  if(!p || !p.name){ toast('Enter a recipe name first', true); return; }
+  const prevName = (plabSelectedIdx >= 0 && plabEditingOrigName) ? plabEditingOrigName : '';
+  const nameConflict = PALETTES.find(x => x.name.toLowerCase() === p.name.toLowerCase());
+  if(prevName && p.name.toLowerCase() !== prevName.toLowerCase()){
+    const msg = nameConflict
+      ? `This will rename "${prevName}" and overwrite existing palette "${nameConflict.name}". Continue?`
+      : `This will rename & replace "${prevName}" with "${p.name}". Continue?`;
+    if(!(await uiConfirm(msg, { title: 'Overwrite Recipe?', okText: 'Overwrite', danger: true }))) return;
+  }else if(nameConflict){
+    if(!(await uiConfirm(`Overwrite existing recipe "${nameConflict.name}"?`, { title: 'Overwrite Recipe?', okText: 'Overwrite' }))) return;
+  }
+  if(HOST){
+    try{
+      const res = await api('/palettes', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'upsert', palette: p, prev_name: prevName }),
+      });
+      if(Array.isArray(res?.palettes)){
+        palCycleSelected?.add(getPaletteGroupKey(p));
+        savePalCyclePool();
+        replacePalettesList(res.palettes);
+        plabSelectedIdx = PALETTES.findIndex(x => x.name.toLowerCase() === p.name.toLowerCase());
+        plabEditingOrigName = p.name;
+        renderParamLabSavedList();
+        toast(`Saved parametric recipe "${p.name}"`);
+        return;
+      }
+    }catch(e){
+      toast(`Save failed: ${e.message}`, true);
+      return;
+    }
+  }
+  const existingIdx = PALETTES.findIndex(x => x.name.toLowerCase() === (prevName || p.name).toLowerCase());
+  if(existingIdx >= 0) PALETTES[existingIdx] = p;
+  else PALETTES.push(p);
+  palCycleSelected?.add(getPaletteGroupKey(p));
+  savePalCyclePool();
+  sortPalettes();
+  plabSelectedIdx = PALETTES.findIndex(x => x.name === p.name);
+  plabEditingOrigName = p.name;
+  multiPreviewKey = '';
+  renderPalettes(); renderMacros(); renderLabSavedPalettes(); renderParamLabSavedList(); syncPalCycleUI();
+  if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+  toast(`Saved parametric recipe "${p.name}"`);
+});
+
+$('#labToParamBtn')?.addEventListener('click', async () => {
+  const cur = buildLabPaletteObj();
+  if(!cur || !cur.name){ toast('Enter a palette name first', true); return; }
+  const paramPal = convertColorPaletteToParametric(cur);
+  const wasSaved = labSelectedIdx >= 0 && PALETTES[labSelectedIdx];
+  const prevName = wasSaved ? (labEditingOrigName || PALETTES[labSelectedIdx].name) : '';
+  if(wasSaved){
+    const nameConflict = PALETTES.find(x => x.name.toLowerCase() === paramPal.name.toLowerCase());
+    if(nameConflict && paramPal.name.toLowerCase() !== prevName.toLowerCase()){
+      const ok = await uiConfirm(
+        `A palette named "${nameConflict.name}" already exists. Moving "${prevName}" as "${paramPal.name}" will overwrite it. Continue?`,
+        { title: 'Overwrite Palette', okText: 'Overwrite', danger: true }
+      );
+      if(!ok) return;
+    }
+    if(HOST){
+      try{
+        const res = await api('/palettes', {
+          method: 'POST',
+          body: JSON.stringify({ action: 'upsert', palette: paramPal, prev_name: prevName }),
+        });
+        if(Array.isArray(res?.palettes)){
+          replacePalettesList(res.palettes);
+        }
+      }catch(e){
+        toast(`Move failed: ${e.message}`, true);
+        return;
+      }
+    }else{
+      PALETTES[labSelectedIdx] = paramPal;
+      sortPalettes();
+      multiPreviewKey = '';
+      renderPalettes(); renderMacros(); renderLabSavedPalettes(); syncPalCycleUI();
+    }
+    labSelectedIdx = -1;
+    labEditingOrigName = '';
+    const newIdx = PALETTES.findIndex(x => x.name.toLowerCase() === paramPal.name.toLowerCase());
+    setLabSubtab('parametric');
+    renderParamLabSavedList();
+    if(newIdx >= 0) loadParamIntoLab(newIdx);
+    toast(`Moved "${paramPal.name}" to Parametric Palettes`);
+  }else{
+    setLabSubtab('parametric');
+    plabSelectedIdx = -1;
+    plabEditingOrigName = '';
+    plabDraftSlots = normalizeParamSlots(paramPal.slots);
+    plabTestHue = normHue360(paramPal.default_hue ?? 210);
+    if($('#plabName')) $('#plabName').value = paramPal.name;
+    if($('#plabGroup')) $('#plabGroup').value = paramPal.group || '';
+    if($('#plabVariantLabel')) $('#plabVariantLabel').value = paramPal.variant_label || '';
+    if($('#plabRoleMap')) $('#plabRoleMap').value = paramPal.role_map || 'normal';
+    if($('#plabDefaultHue')) $('#plabDefaultHue').value = String(plabTestHue);
+    if($('#plabTestHue')) $('#plabTestHue').value = String(plabTestHue);
+    renderParamLabSlots();
+    toast(`Converted "${paramPal.name}" to Parametric — click Save Recipe to keep`);
+  }
+});
+
+$('#plabToColorBtn')?.addEventListener('click', async () => {
+  const cur = buildParamLabObj();
+  if(!cur || !cur.name){ toast('Enter a recipe name first', true); return; }
+  const resolved = resolveParametricPalette(cur, plabTestHue);
+  const colorPal = normalizePaletteObj({
+    name: resolved.name,
+    kind: 'color',
+    bg: resolved.bg,
+    low: resolved.low,
+    low_mid: resolved.low_mid,
+    high_mid: resolved.high_mid,
+    high: resolved.high,
+    alt: {},
+    group: resolved.group || '',
+    variant_label: resolved.variant_label || '',
+    role_map: resolved.role_map || 'normal',
+    builtin: false,
+  });
+  const wasSaved = plabSelectedIdx >= 0 && PALETTES[plabSelectedIdx];
+  const prevName = wasSaved ? (plabEditingOrigName || PALETTES[plabSelectedIdx].name) : '';
+  if(wasSaved){
+    const nameConflict = PALETTES.find(x => x.name.toLowerCase() === colorPal.name.toLowerCase());
+    if(nameConflict && colorPal.name.toLowerCase() !== prevName.toLowerCase()){
+      const ok = await uiConfirm(
+        `A palette named "${nameConflict.name}" already exists. Moving "${prevName}" as "${colorPal.name}" will overwrite it. Continue?`,
+        { title: 'Overwrite Palette', okText: 'Overwrite', danger: true }
+      );
+      if(!ok) return;
+    }
+    if(HOST){
+      try{
+        const res = await api('/palettes', {
+          method: 'POST',
+          body: JSON.stringify({ action: 'upsert', palette: colorPal, prev_name: prevName }),
+        });
+        if(Array.isArray(res?.palettes)){
+          replacePalettesList(res.palettes);
+        }
+      }catch(e){
+        toast(`Move failed: ${e.message}`, true);
+        return;
+      }
+    }else{
+      PALETTES[plabSelectedIdx] = colorPal;
+      sortPalettes();
+      multiPreviewKey = '';
+      renderPalettes(); renderMacros(); renderLabSavedPalettes(); renderParamLabSavedList(); syncPalCycleUI();
+    }
+    plabSelectedIdx = -1;
+    plabEditingOrigName = '';
+    const newIdx = PALETTES.findIndex(x => x.name.toLowerCase() === colorPal.name.toLowerCase());
+    setLabSubtab('color');
+    renderLabSavedPalettes();
+    if(newIdx >= 0) loadPaletteIntoLab(newIdx);
+    toast(`Moved "${colorPal.name}" to Color Palettes (at ${plabTestHue}°)`);
+  }else{
+    setLabSubtab('color');
+    labSelectedIdx = -1;
+    labEditingOrigName = '';
+    if(typeof setLabStops === 'function'){
+      setLabStops([colorPal.low, colorPal.low_mid, colorPal.high_mid, colorPal.high], colorPal.bg, {});
+    }
+    if($('#labName')) $('#labName').value = colorPal.name;
+    if($('#labGroup')) $('#labGroup').value = colorPal.group || '';
+    if($('#labVariantLabel')) $('#labVariantLabel').value = colorPal.variant_label || '';
+    if($('#labRoleMap')) $('#labRoleMap').value = colorPal.role_map || 'normal';
+    toast(`Converted "${colorPal.name}" to Color Palette — click Save Palette to keep`);
+  }
+});
+
+$('#labCloneToParamBtn')?.addEventListener('click', () => {
+  const cur = buildLabPaletteObj();
+  if(!cur || !cur.name){ toast('Enter a palette name first', true); return; }
+  const paramPal = convertColorPaletteToParametric(cur);
+  const cloneName = `${cur.name} (Param)`;
+  setLabSubtab('parametric');
+  plabSelectedIdx = -1;
+  plabEditingOrigName = '';
+  plabDraftSlots = normalizeParamSlots(paramPal.slots);
+  plabTestHue = normHue360(paramPal.default_hue ?? 210);
+  if($('#plabName')) $('#plabName').value = cloneName;
+  if($('#plabGroup')) $('#plabGroup').value = paramPal.group || '';
+  if($('#plabVariantLabel')) $('#plabVariantLabel').value = paramPal.variant_label || '';
+  if($('#plabRoleMap')) $('#plabRoleMap').value = paramPal.role_map || 'normal';
+  if($('#plabDefaultHue')) $('#plabDefaultHue').value = String(plabTestHue);
+  if($('#plabTestHue')) $('#plabTestHue').value = String(plabTestHue);
+  renderParamLabSlots();
+  toast(`Cloned "${cur.name}" to Parametric draft — click Save Recipe to keep`);
+});
+
+$('#plabCloneToColorBtn')?.addEventListener('click', () => {
+  const cur = buildParamLabObj();
+  if(!cur || !cur.name){ toast('Enter a recipe name first', true); return; }
+  const resolved = resolveParametricPalette(cur, plabTestHue);
+  const cloneName = `${cur.name} (${plabTestHue}°)`;
+  setLabSubtab('color');
+  labSelectedIdx = -1;
+  labEditingOrigName = '';
+  if(typeof setLabStops === 'function'){
+    setLabStops([resolved.low, resolved.low_mid, resolved.high_mid, resolved.high], resolved.bg, {});
+  }
+  if($('#labName')) $('#labName').value = cloneName;
+  if($('#labGroup')) $('#labGroup').value = resolved.group || '';
+  if($('#labVariantLabel')) $('#labVariantLabel').value = resolved.variant_label || '';
+  if($('#labRoleMap')) $('#labRoleMap').value = resolved.role_map || 'normal';
+  toast(`Cloned "${cur.name}" at ${plabTestHue}° to Color draft — click Save Palette to keep`);
+});
+renderParamLabSavedList();
+
 // ---- Palette Color Cycler ----
-let palCycleOn = false, palCycleMode = 'bpm_pal', palCycleDiv = 1, palCycleRand = false, palCycleIdx = 0, palCycleNextAt = 0, palCycleBusy = false, palBassAvg = 0.05, palLastPeakAt = 0;
+const COLOR_CYCLE_MODES = [
+  ['bpm_pal', 'BPM → Next Palette'],
+  ['bpm_var', 'BPM → Next Variant'],
+  ['bpm_rot', 'BPM → Rotate Colors'],
+  ['audio_pal', 'Audio Peak → Next Palette'],
+  ['audio_var', 'Audio Peak → Next Variant'],
+  ['audio_rot', 'Audio Peak → Rotate Colors'],
+];
+const PARAM_CYCLE_MODES = [
+  ['param_smooth', 'Smooth Hue Drift'],
+  ['bpm_jump45', 'BPM → Hue Jump (+45°)'],
+  ['bpm_jump90', 'BPM → Hue Jump (+90°)'],
+  ['bpm_jump137', 'BPM → Hue Jump (Golden)'],
+  ['bpm_param_rec', 'BPM → Next Recipe'],
+  ['audio_jump90', 'Audio Peak → Hue Jump'],
+  ['audio_param_rec', 'Audio Peak → Next Recipe'],
+];
+function coercePalCycleMode(isParam, mode){
+  const list = isParam ? PARAM_CYCLE_MODES : COLOR_CYCLE_MODES;
+  if(list.some(([v]) => v === mode)) return mode;
+  return list[0][0];
+}
+function renderPalCycleModeOptionsHtml(isParam, currentMode){
+  const list = isParam ? PARAM_CYCLE_MODES : COLOR_CYCLE_MODES;
+  const eff = coercePalCycleMode(isParam, currentMode);
+  return list.map(([val, lbl]) => `<option value="${val}" ${val === eff ? 'selected' : ''}>${lbl}</option>`).join('');
+}
+window.renderPalCycleModeOptionsHtml = renderPalCycleModeOptionsHtml;
+
+let palCycleOn = false, palCycleMode = 'bpm_pal', palCycleDiv = 1, palCycleRand = false, palCycleIdx = 0, palCycleNextAt = 0, palCycleSmoothAt = 0, palCycleBusy = false, palBassAvg = 0.05, palLastPeakAt = 0;
 const deckCycleState = {};
 function getDeckCycle(deckId){
   if(!deckCycleState[deckId]){
     deckCycleState[deckId] = {
-      on: false, mode: 'bpm_pal', div: 1, rand: false, idx: 0, nextAt: 0, busy: false, lastPeakAt: 0,
+      on: false, mode: 'bpm_pal', div: 1, rand: false, idx: 0, nextAt: 0, smoothAt: 0, busy: false, lastPeakAt: 0,
       pal: null, pool: new Set(palCycleSelected ? [...palCycleSelected] : getPaletteGroups().map(g => g.key))
     };
   }
@@ -3418,6 +4861,20 @@ function rotatePaletteBands(base){
   if(norm.alt?.high_mid) nextAlt.low_mid = norm.alt.high_mid;
   if(norm.alt?.high) nextAlt.high_mid = norm.alt.high;
   if(norm.alt?.low) nextAlt.high = norm.alt.low;
+  if(norm.kind === 'parametric' && norm.slots){
+    const s = norm.slots;
+    return normalizePaletteObj({
+      ...norm,
+      slots: {
+        ...s,
+        low: s.low_mid || s.low,
+        low_mid: s.high_mid || s.low_mid,
+        high_mid: s.high || s.high_mid,
+        high: s.low || s.high,
+      },
+      alt: nextAlt,
+    });
+  }
   return normalizePaletteObj({
     ...norm,
     low: norm.low_mid,
@@ -3454,12 +4911,75 @@ function shiftPaletteColors(zoneOverride){
 $('#shiftPaletteBtn')?.addEventListener('click', () => shiftPaletteColors());
 $('#palHueSlider')?.addEventListener('input', e => applyLivePaletteHueShift(undefined, Number(e.target.value), false));
 $('#palHueSlider')?.addEventListener('change', e => applyLivePaletteHueShift(undefined, Number(e.target.value), true));
-$('#palHueSlider')?.addEventListener('dblclick', () => applyLivePaletteHueShift(undefined, 0, true));
-$('#palHueReset')?.addEventListener('click', () => applyLivePaletteHueShift(undefined, 0, true));
+$('#palHueSlider')?.addEventListener('dblclick', () => applyLivePaletteHueShift(undefined, null, true));
+$('#palHueReset')?.addEventListener('click', () => applyLivePaletteHueShift(undefined, null, true));
+
+function resolveParamStepForZone(mode, rand, zoneKey, pool, curIdxRef){
+  const z = zoneKey || '';
+  const active = getZoneActivePalette(z);
+  const firstParam = PALETTES.find(p => p.kind === 'parametric') || null;
+  if(mode === 'bpm_jump45' || mode === 'bpm_jump90' || mode === 'bpm_jump137' || mode === 'audio_jump90'){
+    const base = active?.kind === 'parametric' ? active : firstParam;
+    if(!base) return null;
+    const baseStep = mode === 'bpm_jump45' ? 45 : (mode === 'bpm_jump137' ? 137 : 90);
+    const step = rand ? (35 + Math.floor(Math.random() * 145)) : baseStep;
+    const nextHue = normHue360(getParamBaseHue(z, base.default_hue) + step);
+    paramBaseHueByZone[z] = nextHue;
+    if(!z){
+      for(const id of Object.keys(layoutsCache || {})){
+        if(layoutsCache[id]?.enabled !== false) paramBaseHueByZone[id] = nextHue;
+      }
+    }
+    updateParametricSwatchPreviews(z);
+    return { pal: resolveParametricPalette(base, nextHue), fromParamHue: true };
+  }
+  if(mode === 'bpm_param_rec' || mode === 'audio_param_rec'){
+    let groups = getPaletteGroups('parametric').filter(g => isGroupInPool(g, pool));
+    if(!groups.length) groups = getPaletteGroups('parametric');
+    if(!groups.length) return null;
+    curIdxRef.idx = pickNextIdx(groups.length, curIdxRef.idx, rand);
+    const raw = getActiveVariantForGroup(groups[curIdxRef.idx], z);
+    const h = getParamBaseHue(z, raw.default_hue);
+    paramBaseHueByZone[z] = h;
+    return { pal: resolveParametricPalette(raw, h), fromParamHue: false };
+  }
+  return null;
+}
+
+function stepSmoothParamHue(zoneKey, div, dtMs, onDone){
+  const z = zoneKey || '';
+  const active = getZoneActivePalette(z);
+  if(!active || active.kind !== 'parametric'){ onDone(); return; }
+  const effBpm = bpm || 120;
+  const dtBeats = dtMs / (60000 / effBpm);
+  const degPerBeat = 30 / Math.max(0.5, Number(div) || 1);
+  const delta = Math.max(1, Math.round(dtBeats * degPerBeat));
+  const nextHue = normHue360(getParamBaseHue(z, active.default_hue) + delta);
+  paramBaseHueByZone[z] = nextHue;
+  if(!z){
+    for(const id of Object.keys(layoutsCache || {})){
+      if(layoutsCache[id]?.enabled !== false) paramBaseHueByZone[id] = nextHue;
+    }
+  }
+  updateParametricSwatchPreviews(z);
+  const resolved = resolveParametricPalette(active, nextHue);
+  applyPalette(resolved, true, z, { fromParamHue: true }).finally(onDone);
+}
 
 function stepDeckPalCycler(deckId){
   const dc = getDeckCycle(deckId);
+  if(!layoutsCache[deckId] || layoutsCache[deckId].enabled === false){
+    dc.on = false;
+    return;
+  }
   if(dc.busy || !dc.on || S.lock || !HOST) return;
+  const paramRes = resolveParamStepForZone(dc.mode, dc.rand, deckId, dc.pool, dc);
+  if(paramRes){
+    dc.pal = paramRes.pal;
+    dc.busy = true;
+    applyPalette(paramRes.pal, true, deckId, { fromParamHue: paramRes.fromParamHue }).finally(() => { dc.busy = false; });
+    return;
+  }
   let nextPal;
   if(dc.mode.endsWith('_rot')){
     const deckSid = lastDeckScene[deckId];
@@ -3473,7 +4993,7 @@ function stepDeckPalCycler(deckId){
     if(!nextPal) return;
     dc.pal = nextPal;
   }else{
-    const groups = getPaletteGroups().filter(g => isGroupInPool(g, dc.pool));
+    const groups = getPaletteGroups('color').filter(g => isGroupInPool(g, dc.pool));
     if(!groups.length) return;
     dc.idx = pickNextIdx(groups.length, dc.idx, dc.rand);
     nextPal = getActiveVariantForGroup(groups[dc.idx], deckId);
@@ -3509,37 +5029,82 @@ function checkAudioPeakCycler(lvls){
 }
 function syncPalCycleUI(){
   const btn = $('#palCycleBtn');
-  if(!btn) return;
-  const dc = activeDeckId ? getDeckCycle(activeDeckId) : null;
-  const on = dc ? dc.on : palCycleOn;
-  const mode = dc ? dc.mode : palCycleMode;
-  const div = dc ? dc.div : palCycleDiv;
-  const rand = dc ? !!dc.rand : palCycleRand;
-  const pool = dc ? dc.pool : palCycleSelected;
-  if($('#palCycleMode')) $('#palCycleMode').value = mode;
-  if($('#palCycleDiv')) $('#palCycleDiv').value = String(div);
-  if($('#palCycleRand')) $('#palCycleRand').checked = rand;
-  btn.classList.toggle('on', on);
-  btn.textContent = on ? 'Cycle ON' : 'Cycle OFF';
-  const info = $('#palCycleInfo');
-  const poolCount = getPaletteGroups().filter(g => isGroupInPool(g, pool)).length;
-  if(info){
-    if(!on) info.textContent = `manual · ${poolCount} selected`;
-    else if(mode.endsWith('_var')){
-      const effBpm = bpm || 120;
-      const active = dc ? dc.pal : curPalette;
-      const grp = active ? getPaletteGroups().find(g => g.key === getPaletteGroupKey(active)) : null;
-      const vCnt = grp ? grp.items.length : 0;
-      info.textContent = mode.startsWith('bpm') ? `${effBpm} BPM · ÷${div} (${vCnt} var)` : `audio peak (${vCnt} var)`;
-    }else{
-      const effBpm = bpm || 120;
-      info.textContent = mode.startsWith('bpm') ? `${effBpm} BPM · ÷${div} (${poolCount})` : `audio peak (${poolCount})`;
+  if(btn){
+    const dc = activeDeckId ? getDeckCycle(activeDeckId) : null;
+    const isParam = isZoneParametricActive(activeDeckId || '');
+    const on = dc ? dc.on : palCycleOn;
+    const rawMode = dc ? dc.mode : palCycleMode;
+    const mode = coercePalCycleMode(isParam, rawMode);
+    if(dc) dc.mode = mode;
+    else palCycleMode = mode;
+    const div = dc ? dc.div : palCycleDiv;
+    const rand = dc ? !!dc.rand : palCycleRand;
+    const pool = dc ? dc.pool : palCycleSelected;
+    const modeSel = $('#palCycleMode');
+    if(modeSel){
+      const nextKind = isParam ? 'parametric' : 'color';
+      if(modeSel.dataset.palKind !== nextKind){
+        modeSel.innerHTML = renderPalCycleModeOptionsHtml(isParam, mode);
+        modeSel.dataset.palKind = nextKind;
+      }
+      modeSel.value = mode;
+    }
+    if($('#palCycleDiv')) $('#palCycleDiv').value = String(div);
+    if($('#palCycleRand')) $('#palCycleRand').checked = rand;
+    btn.classList.toggle('on', on);
+    btn.textContent = on ? 'Cycle ON' : 'Cycle OFF';
+    const info = $('#palCycleInfo');
+    const poolCount = getPaletteGroups(isParam ? 'parametric' : 'color').filter(g => isGroupInPool(g, pool)).length;
+    if(info){
+      if(!on) info.textContent = `manual · ${poolCount} selected`;
+      else if(mode === 'param_smooth'){
+        info.textContent = `smooth drift · ${getParamBaseHue(activeDeckId || '')}°`;
+      }else if(mode.includes('_jump')){
+        const effBpm = bpm || 120;
+        info.textContent = mode.startsWith('bpm') ? `${effBpm} BPM · hue jump` : 'audio peak · hue jump';
+      }else if(mode.endsWith('_param_rec')){
+        const effBpm = bpm || 120;
+        info.textContent = mode.startsWith('bpm') ? `${effBpm} BPM · ÷${div} (${poolCount} rec)` : `audio peak (${poolCount} rec)`;
+      }else if(mode.endsWith('_var')){
+        const effBpm = bpm || 120;
+        const active = dc ? dc.pal : curPalette;
+        const grp = active ? getPaletteGroups().find(g => g.key === getPaletteGroupKey(active)) : null;
+        const vCnt = grp ? grp.items.length : 0;
+        info.textContent = mode.startsWith('bpm') ? `${effBpm} BPM · ÷${div} (${vCnt} var)` : `audio peak (${vCnt} var)`;
+      }else{
+        const effBpm = bpm || 120;
+        info.textContent = mode.startsWith('bpm') ? `${effBpm} BPM · ÷${div} (${poolCount})` : `audio peak (${poolCount})`;
+      }
     }
   }
+  document.querySelectorAll('.lprev-card').forEach(card => {
+    const did = card.dataset.deck;
+    if(!did) return;
+    const sel = card.querySelector('[data-cyc-mode]');
+    if(!sel) return;
+    const dc = getDeckCycle(did);
+    const isParam = isZoneParametricActive(did);
+    const coerced = coercePalCycleMode(isParam, dc.mode);
+    dc.mode = coerced;
+    const nextKind = isParam ? 'parametric' : 'color';
+    if(sel.dataset.palKind !== nextKind){
+      sel.innerHTML = renderPalCycleModeOptionsHtml(isParam, coerced);
+      sel.dataset.palKind = nextKind;
+    }
+    if(sel.value !== coerced) sel.value = coerced;
+  });
 }
 function stepPalCycler(){
   if(palCycleBusy || !palCycleOn || S.lock || !HOST) return;
   const mode = palCycleMode;
+  const ref = { idx: palCycleIdx };
+  const paramRes = resolveParamStepForZone(mode, palCycleRand, '', palCycleSelected, ref);
+  if(paramRes){
+    palCycleIdx = ref.idx;
+    palCycleBusy = true;
+    applyPalette(paramRes.pal, true, '', { fromParamHue: paramRes.fromParamHue }).finally(() => { palCycleBusy = false; });
+    return;
+  }
   let nextPal;
   if(mode.endsWith('_rot')){
     nextPal = rotatePaletteBands(curPalette || PALETTES[0]);
@@ -3548,7 +5113,7 @@ function stepPalCycler(){
     nextPal = nextVariantInGroup(curPalette, palCycleRand, '');
     if(!nextPal) return;
   }else{
-    const groups = getPaletteGroups().filter(g => isGroupInPool(g, palCycleSelected));
+    const groups = getPaletteGroups('color').filter(g => isGroupInPool(g, palCycleSelected));
     if(!groups.length) return;
     palCycleIdx = pickNextIdx(groups.length, palCycleIdx, palCycleRand);
     nextPal = getActiveVariantForGroup(groups[palCycleIdx], '');
@@ -3696,6 +5261,10 @@ function stepSceneCycler(){
 }
 function stepDeckSceneCycler(deckId){
   const scyc = getDeckSceneCycle(deckId);
+  if(!layoutsCache[deckId] || layoutsCache[deckId].enabled === false){
+    scyc.on = false;
+    return;
+  }
   if(S.lock || scyc.busy || !scyc.on) return;
   let ids = getSceneCycleTargetIds(deckId);
   if(scyc.pool) ids = ids.filter(id => scyc.pool.has(id));
@@ -3750,7 +5319,14 @@ setInterval(() => {
   const now = Date.now();
   if(palCycleOn){
     const mode = palCycleMode;
-    if(mode.startsWith('bpm')){
+    if(mode === 'param_smooth'){
+      if(!palCycleBusy && !S.lock && now - palCycleSmoothAt >= 150){
+        const dt = palCycleSmoothAt ? Math.min(500, now - palCycleSmoothAt) : 150;
+        palCycleSmoothAt = now;
+        palCycleBusy = true;
+        stepSmoothParamHue('', palCycleDiv, dt, () => { palCycleBusy = false; });
+      }
+    }else if(mode.startsWith('bpm')){
       const effBpm = bpm || 120;
       const div = Number(palCycleDiv) || 1;
       const intervalMs = (60000 / effBpm) * div;
@@ -3761,7 +5337,21 @@ setInterval(() => {
     }
   }
   for(const [did, dc] of Object.entries(deckCycleState)){
-    if(!dc.on || !dc.mode.startsWith('bpm')) continue;
+    if(!dc.on) continue;
+    if(!layoutsCache[did] || layoutsCache[did].enabled === false){
+      dc.on = false;
+      continue;
+    }
+    if(dc.mode === 'param_smooth'){
+      if(!dc.busy && !S.lock && now - (dc.smoothAt || 0) >= 150){
+        const dt = dc.smoothAt ? Math.min(500, now - dc.smoothAt) : 150;
+        dc.smoothAt = now;
+        dc.busy = true;
+        stepSmoothParamHue(did, dc.div, dt, () => { dc.busy = false; });
+      }
+      continue;
+    }
+    if(!dc.mode.startsWith('bpm')) continue;
     const effBpm = bpm || 120;
     const intervalMs = (60000 / effBpm) * (dc.div || 1);
     if(now >= dc.nextAt){
@@ -3776,6 +5366,10 @@ setInterval(() => {
   }
   for(const [did, scyc] of Object.entries(deckSceneCycleState)){
     if(!scyc.on) continue;
+    if(!layoutsCache[did] || layoutsCache[did].enabled === false){
+      scyc.on = false;
+      continue;
+    }
     if(now >= scyc.nextAt){
       scyc.nextAt = now + sceneIntervalMs(scyc.div);
       stepDeckSceneCycler(did);
@@ -3797,8 +5391,12 @@ $('#tabs').addEventListener('click',e=>{ const b=e.target.closest('button'); if(
   if(b.dataset.t==='main'){ renderDeckTabs(); renderScenes(); renderPalettes(); syncPalCycleUI(); syncSceneCycleUI(); syncFullColorUI(); syncMainCtlSliders(); syncPaletteHueUI(); if(typeof syncKeepPaletteUI === 'function') syncKeepPaletteUI(); if(typeof renderDeckFxSettings === 'function') renderDeckFxSettings(); if(typeof scheduleTubePreview === 'function') scheduleTubePreview(); }
   if(b.dataset.t==='designer'){ if(typeof renderSceneDesigner === 'function') renderSceneDesigner({ syncActive: true }); if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview(); }
   if(b.dataset.t==='virtuals'){ if(typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview(); }
-  if(b.dataset.t==='lab'){ if(typeof renderLabFromActivePills === 'function') renderLabFromActivePills(); }
+  if(b.dataset.t==='lab'){
+    if(typeof renderLabFromActivePills === 'function') renderLabFromActivePills();
+    if(typeof renderParamLabSavedList === 'function') renderParamLabSavedList();
+  }
   if(b.dataset.t==='layout'){ if(typeof renderLayoutEditorBoxes === 'function') renderLayoutEditorBoxes(); if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview(); }
+  if(b.dataset.t==='live-settings'){ if(typeof renderLiveHitSettingsUI === 'function') renderLiveHitSettingsUI(); }
   syncVisSubscription(); });
 $('#resync').addEventListener('click',()=>connect());
 // status + scene cycler countdown

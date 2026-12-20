@@ -57,13 +57,23 @@ BACKUP_REASONS = {
 }
 
 
-def backup_config_file(config_dir: str, reason: str, move: bool = False) -> str | None:
-    """Copy (or move) config.json to a collision-proof backup; return its path."""
-    source = os.path.join(config_dir, CONFIG_FILE_NAME)
+def backup_config_file(
+    config_dir: str,
+    reason: str,
+    move: bool = False,
+    source_filename: str | None = None,
+) -> str | None:
+    """Copy (or move) config.json (or a specific domain file) to a collision-proof backup; return its path."""
+    target_name = source_filename or CONFIG_FILE_NAME
+    source = os.path.join(config_dir, target_name)
     if not os.path.exists(source):
         return None
     stamp = datetime.datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
-    base = os.path.join(config_dir, f"config_backup_{reason}_{stamp}")
+    if source_filename:
+        stem = os.path.splitext(os.path.basename(source_filename))[0]
+        base = os.path.join(config_dir, f"config_backup_{reason}_{stem}_{stamp}")
+    else:
+        base = os.path.join(config_dir, f"config_backup_{reason}_{stamp}")
     dest = f"{base}.json"
     suffix = 1
     while os.path.exists(dest):
@@ -83,9 +93,40 @@ def backup_config_file(config_dir: str, reason: str, move: bool = False) -> str 
             os.fsync(file.fileno())
         fsync_directory(config_dir)
     except OSError as err:
-        # An unreadable config.json must not crash startup (safe mode backs it up).
-        _LOGGER.error("Could not back up config.json: %s", err)
+        # An unreadable config file must not crash startup (safe mode backs it up).
+        _LOGGER.error("Could not back up %s: %s", target_name, err)
         return None
+    # When backing up config.json, also preserve any split portable domain files
+    # in a sibling safety snapshot folder so DELETE/IMPORT/QUARANTINE never lose them.
+    if source_filename is None:
+        existing_domains = [
+            fname
+            for fname in ALL_DOMAIN_FILENAMES
+            if os.path.isfile(os.path.join(config_dir, fname))
+        ]
+        if existing_domains:
+            dom_dir = os.path.join(
+                config_dir, "backups", f"safety_{reason}_{stamp}"
+            )
+            d_suffix = 1
+            while os.path.exists(dom_dir):
+                dom_dir = os.path.join(
+                    config_dir, "backups", f"safety_{reason}_{stamp}_{d_suffix}"
+                )
+                d_suffix += 1
+            try:
+                os.makedirs(dom_dir, exist_ok=True)
+                for fname in existing_domains:
+                    shutil.copyfile(
+                        os.path.join(config_dir, fname),
+                        os.path.join(dom_dir, fname),
+                    )
+            except OSError as err:
+                _LOGGER.warning(
+                    "Could not back up split domain files to %s: %s",
+                    dom_dir,
+                    err,
+                )
     _LOGGER.warning("%s Backup created: %s", BACKUP_REASONS.get(reason, ""), dest)
     return dest
 
@@ -148,13 +189,17 @@ class ConfigStore:
                     parsed = json.load(file)
             except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as err:
                 store._enter_safe_mode(
-                    "DECODE", f"{filename} is not valid JSON: {err}"
+                    "DECODE",
+                    f"{filename} is not valid JSON: {err}",
+                    source_filename=filename,
                 )
                 return False
             except OSError as err:
                 store.unreadable = True
                 store._enter_safe_mode(
-                    "OSERROR", f"{filename} could not be read: {err}"
+                    "OSERROR",
+                    f"{filename} could not be read: {err}",
+                    source_filename=filename,
                 )
                 return False
             raw[field_name] = parsed
@@ -168,13 +213,17 @@ class ConfigStore:
                     raise ValueError("top level is not a JSON object")  # noqa: TRY004
             except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as err:
                 store._enter_safe_mode(
-                    "DECODE", f"{DMX_FILE_NAME} is not valid JSON: {err}"
+                    "DECODE",
+                    f"{DMX_FILE_NAME} is not valid JSON: {err}",
+                    source_filename=DMX_FILE_NAME,
                 )
                 return False
             except OSError as err:
                 store.unreadable = True
                 store._enter_safe_mode(
-                    "OSERROR", f"{DMX_FILE_NAME} could not be read: {err}"
+                    "OSERROR",
+                    f"{DMX_FILE_NAME} could not be read: {err}",
+                    source_filename=DMX_FILE_NAME,
                 )
                 return False
             existing_dmx = raw.get("dmx")
@@ -190,7 +239,9 @@ class ConfigStore:
 
     # ---- loading -------------------------------------------------------
     @classmethod
-    def load(cls, config_dir: str) -> "ConfigStore":
+    def load(
+        cls, config_dir: str, *, save_on_repair: bool = True
+    ) -> "ConfigStore":
         os.makedirs(config_dir, exist_ok=True)
         store = cls(config_dir, LedFxConfig())
         had_config_json = os.path.isfile(store.path)
@@ -277,13 +328,31 @@ class ConfigStore:
                 "entries; changes will not be saved"
             )
             _LOGGER.error(store.error)
-        if migrated or dropped or has_inline_split or not had_config_json:
+        if save_on_repair and (
+            migrated or dropped or has_inline_split or not had_config_json
+        ):
             store.save_now()  # persist split/migrated/repaired files
         return store
 
-    def _enter_safe_mode(self, reason: str | None, message: str) -> None:
+    def cancel_pending_saves(self, clear_cache: bool = True) -> None:
+        """Cancel any scheduled debounced save and invalidate write cache under _write_lock."""
+        with self._write_lock:
+            if self._save_handle is not None:
+                self._save_handle.cancel()
+                self._save_handle = None
+            self._seq += 1
+            self._written_seq = self._seq
+            if clear_cache:
+                self._last_written_files.clear()
+
+    def _enter_safe_mode(
+        self,
+        reason: str | None,
+        message: str,
+        source_filename: str | None = None,
+    ) -> None:
         if reason is not None:
-            self.backup(reason)
+            self.backup(reason, source_filename=source_filename)
         self.data = LedFxConfig()
         self.error = message
         _LOGGER.error(
@@ -293,7 +362,13 @@ class ConfigStore:
         )
 
     # ---- side files ----------------------------------------------------
-    def backup(self, reason: str) -> str | None:
+    def backup(
+        self, reason: str, source_filename: str | None = None
+    ) -> str | None:
+        if source_filename is not None:
+            return backup_config_file(
+                self.config_dir, reason, source_filename=source_filename
+            )
         return backup_config_file(self.config_dir, reason)
 
     def quarantine(self, path: str, value: object, errors: list[str]) -> None:

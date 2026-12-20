@@ -1,3 +1,4 @@
+import math
 import random
 import time
 from typing import ClassVar, Literal, override
@@ -296,10 +297,8 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             thresh = max(0.16 / sens, prev_high_avg * (1.45 / (sens**0.35)))
             hit = high > thresh
         else:
-            if onset or vol_beat:
-                hit = (low * sens >= 0.12) or (sens >= 1.0)
-            elif sens > 1.05 and (low - prev_low_avg) > (0.28 / sens):
-                hit = True
+            # Strict beat trigger: respect AudioAnalysisSource's beat_threshold & BPM Lockout
+            hit = vol_beat
         return hit or is_drop
 
     @override
@@ -347,7 +346,7 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         gate_fn = getattr(data, "bass_gate_active", None)
         self._gate_active = bool(gate_fn()) if callable(gate_fn) else False
 
-        if onset or vol_beat or is_drop:
+        if vol_beat or is_drop:
             self._base_beat_env = 1.0 if is_drop else self._gate_flash_scale
 
         src1 = str(self.config.trigger_source)
@@ -355,7 +354,8 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             self._gate_active
             and not is_drop
             and src1 in ("beat", "bass", "any_onset")
-            and self._gate_flash_scale < 0.25
+            and self._breakdown_glow >= 0.65
+            and self._gate_flash_scale <= 0.50
         )
         if not inhibit1 and self._eval_trigger(
             src1,
@@ -381,7 +381,8 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             self._gate_active
             and not is_drop
             and src2 in ("beat", "bass", "any_onset")
-            and self._gate_flash_scale < 0.25
+            and self._breakdown_glow >= 0.65
+            and self._gate_flash_scale <= 0.50
         )
         if self.config.flash_2_enabled and not inhibit2 and self._eval_trigger(
             src2,
@@ -675,25 +676,33 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         if pulse > 0.0:
             pulse_src = str(self.config.base_pulse_source)
             if pulse_src == "beat":
-                pulse_lvl = self._base_beat_env
+                target_lvl = self._base_beat_env
+                attack_tau = 0.025
             else:
                 if pulse_src == "low_mids":
-                    raw_lvl = self._low_mid
+                    target_lvl = self._low_mid
                 elif pulse_src == "high_mids":
-                    raw_lvl = self._high_mid
+                    target_lvl = self._high_mid
                 elif pulse_src == "mids":
-                    raw_lvl = self._mid
+                    target_lvl = self._mid
                 elif pulse_src == "highs":
-                    raw_lvl = self._high
+                    target_lvl = self._high
                 else:
-                    raw_lvl = self._low
-                self._base_pulse_env = max(
-                    raw_lvl, self._base_pulse_env * base_decay_factor
+                    target_lvl = self._low
+                attack_tau = 0.055
+            if target_lvl > self._base_pulse_env:
+                attack_alpha = 1.0 - math.exp(-dt / attack_tau)
+                self._base_pulse_env += (
+                    target_lvl - self._base_pulse_env
+                ) * attack_alpha
+            else:
+                self._base_pulse_env = (
+                    self._base_pulse_env * base_decay_factor
+                    + target_lvl * (1.0 - base_decay_factor)
                 )
-                if self._base_pulse_env < 1e-3:
-                    self._base_pulse_env = 0.0
-                pulse_lvl = self._base_pulse_env
-            base_bri = min(1.0, base_bri + pulse * pulse_lvl)
+            if self._base_pulse_env < 1e-3:
+                self._base_pulse_env = 0.0
+            base_bri = min(1.0, base_bri + pulse * self._base_pulse_env)
         else:
             self._base_pulse_env = 0.0
         self._base_beat_env *= base_decay_factor

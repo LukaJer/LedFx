@@ -1,3 +1,4 @@
+import math
 import time
 from typing import override
 
@@ -103,7 +104,11 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
             return 0.0
         if not callable(fn):
             return 0.0
-        return float(np.max(fn(filtered=filtered)))
+        raw = np.nan_to_num(
+            fn(filtered=filtered), nan=0.0, posinf=1.0, neginf=0.0
+        )
+        val = float(np.max(raw))
+        return val if math.isfinite(val) else 0.0
 
     @override
     def audio_data_updated(self, data: object) -> None:
@@ -114,8 +119,9 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
         high = self._read_band_power(data, "highs", filtered=False)
         decay = float(self.config.decay)
         glow_fn = getattr(data, "breakdown_glow", None)
+        raw_glow = float(glow_fn()) if callable(glow_fn) else 0.0
         glow = (
-            max(0.0, min(1.0, float(glow_fn()))) if callable(glow_fn) else 0.0
+            max(0.0, min(1.0, raw_glow)) if math.isfinite(raw_glow) else 0.0
         )
         self._breakdown_glow = glow
         # During breakdowns, give mids/highs a slower, glowier decay
@@ -126,10 +132,12 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
         self._mid = max(mid, self._mid * mh_decay)
         self._high = max(high, self._high * mh_decay)
         scale_fn = getattr(data, "gate_flash_scale", None)
-        gate_scale = float(scale_fn()) if callable(scale_fn) else 1.0
+        raw_gate = float(scale_fn()) if callable(scale_fn) else 1.0
+        gate_scale = raw_gate if math.isfinite(raw_gate) else 1.0
         self._gate_flash_scale = max(0.0, min(1.0, gate_scale))
         spark_fn = getattr(data, "gate_spark_scale", None)
-        spark_scale = float(spark_fn()) if callable(spark_fn) else 1.0
+        raw_spark = float(spark_fn()) if callable(spark_fn) else 1.0
+        spark_scale = raw_spark if math.isfinite(raw_spark) else 1.0
         self._gate_spark_scale = max(0.0, min(1.0, spark_scale))
         if data.onset():  # type: ignore[attr-defined]
             self._onset = True

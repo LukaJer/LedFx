@@ -236,7 +236,17 @@ class ScanMultiAudioEffect(AudioReactiveEffect, GradientEffect):
                 alpha_rise=self.config.attack,
             )
 
-        if self.config.direction != self._direction_was:
+        enabled_flags = (
+            self.config.enable_low,
+            self.config.enable_mid,
+            self.config.enable_high_mid,
+            self.config.enable_high,
+        )
+        enabled_changed = enabled_flags != getattr(self, "_enabled_was", None)
+        self._enabled_was = enabled_flags
+        if self.config.direction != self._direction_was or (
+            enabled_changed and self.config.direction == "alternate"
+        ):
             self._direction_was = self.config.direction
             if hasattr(self, "pixels"):
                 self._apply_direction_and_stagger(reset_positions=False)
@@ -282,11 +292,9 @@ class ScanMultiAudioEffect(AudioReactiveEffect, GradientEffect):
                 self.scans[Power.HIGH_MIDS].power = 0.0
             self.scans[Power.HIGH].power = data.high_power() * 2.0
 
-        min_bri = self.config.min_brightness
         px_count = max(1, self.pixel_count)
         for scan in self.scans:
             if not scan.enabled:
-                scan.bar = 0.0
                 continue
             if graph_dump:
                 scan.graph.append_by_key("p_in", scan.power)
@@ -295,19 +303,11 @@ class ScanMultiAudioEffect(AudioReactiveEffect, GradientEffect):
             if graph_dump:
                 scan.graph.append_by_key("p_out", scan.power)
 
-            scan.bar = min(2.0, max(0.0, scan.power)) * self.config.multiplier
-
             if self.config.use_grad:
                 gradient_pos = (scan.scan_pos / px_count) % 1.0
                 scan.base_color = self.get_gradient_color(gradient_pos)
             else:
                 scan.base_color = scan.color_scan_cache
-
-            if self.config.color_intensity:
-                scan.intensity = min(1.0, max(min_bri, scan.power))
-            else:
-                scan.intensity = 1.0
-            scan.color_scan = scan.base_color * scan.intensity
 
     @staticmethod
     def _render_subpixel_eye(
@@ -545,14 +545,21 @@ class ScanMultiAudioEffect(AudioReactiveEffect, GradientEffect):
                 )
             else:
                 self._trail_buffer += color * eff_alpha[:, None]
+                np.clip(self._trail_buffer, 0.0, 255.0, out=self._trail_buffer)
                 self._trail_alpha = np.clip(self._trail_alpha + eff_alpha, 0.0, 1.0)
 
         bg = self.background_color * self.config.background_brightness
         if blend_mode == "alpha":
             a = np.clip(self._trail_alpha, 0.0, 1.0)[:, None]
-            self.pixels[0 : self.pixel_count] = bg * (1.0 - a) + self._trail_buffer
+            self.pixels[0 : self.pixel_count] = np.clip(
+                bg * (1.0 - a) + self._trail_buffer, 0.0, 255.0
+            )
         elif blend_mode == "max":
-            self.pixels[0 : self.pixel_count] = np.maximum(bg, self._trail_buffer)
+            self.pixels[0 : self.pixel_count] = np.clip(
+                np.maximum(bg, self._trail_buffer), 0.0, 255.0
+            )
         else:
             carve = np.clip(self._trail_carve, 0.0, 1.0)[:, None]
-            self.pixels[0 : self.pixel_count] = bg * (1.0 - carve) + self._trail_buffer
+            self.pixels[0 : self.pixel_count] = np.clip(
+                bg * (1.0 - carve) + self._trail_buffer, 0.0, 255.0
+            )

@@ -239,7 +239,7 @@ class TubeHaloEffect(AudioReactiveEffect):
             return (low > max(0.16, prev_low_avg * 1.45)) and (
                 onset or (low - prev_low_avg) > 0.12
             )
-        return onset or vol_beat or is_drop
+        return vol_beat or is_drop
 
     @override
     def audio_data_updated(self, data: object) -> None:

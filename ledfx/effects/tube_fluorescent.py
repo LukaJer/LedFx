@@ -289,6 +289,7 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         self._energy_state = "normal"
         self._gate_flash_scale = 1.0
         self._gate_sputter_scale = 1.0
+        self._gate_active = False
         self._breakdown_glow = 0.0
         self._last_tube = -1
         self._rng = random.Random()
@@ -352,7 +353,7 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         if src == "any_onset":
             return onset or vol_beat
         if src == "beat":
-            return (onset or vol_beat) and ((low * sens >= 0.12) or sens >= 1.0)
+            return vol_beat
         if src == "bass":
             thresh = max(0.16 / sens, prev_low_avg * (1.35 / (sens**0.35)))
             return low > thresh
@@ -417,6 +418,8 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         self._breakdown_glow = (
             max(0.0, min(1.0, float(glow_fn()))) if callable(glow_fn) else 0.0
         )
+        gate_fn = getattr(data, "bass_gate_active", None)
+        self._gate_active = bool(gate_fn()) if callable(gate_fn) else False
 
         # Sub-bass drives voltage sag / surge
         if low > max(0.18, prev_low_avg * 1.25):
@@ -442,7 +445,12 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         )
         if cur_state == "breakdown" and not (hit and high > 0.35):
             hit = False
-        if t1_src in ("beat", "bass") and self._gate_flash_scale < 0.25:
+        gate_inhibit = (
+            self._gate_active
+            and self._breakdown_glow >= 0.65
+            and self._gate_flash_scale <= 0.50
+        )
+        if t1_src in ("beat", "bass") and gate_inhibit:
             hit = False
         if hit or is_drop:
             self._trigger_hit = True
@@ -471,7 +479,7 @@ class TubeFluorescentEffect(AudioReactiveEffect):
                 )
                 if cur_state == "breakdown" and e2_src == "beat":
                     e2_hit = False
-                if e2_src in ("beat", "bass") and self._gate_flash_scale < 0.25:
+                if e2_src in ("beat", "bass") and gate_inhibit:
                     e2_hit = False
                 if e2_hit or is_drop:
                     self._e2_trigger_hit = True

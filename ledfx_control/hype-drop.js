@@ -249,7 +249,7 @@ function syncHypeUI(syncSliders){
   document.querySelectorAll('.hype-snap').forEach(btn => {
     btn.classList.toggle('on', Number(btn.dataset.hype) === tier.snap);
   });
-  if(typeof S !== 'undefined'){
+  if(syncSliders && typeof S !== 'undefined'){
     S.int = tier.intMode;
     document.querySelectorAll('.seg[data-k="int"] button').forEach(b => {
       b.classList.toggle('on', b.textContent === tier.intMode);
@@ -346,6 +346,10 @@ async function applyHypeToDevices(zoneOverride, virtualIds){
 }
 
 $('#hypeSlider')?.addEventListener('input', e => {
+  if(typeof guardLock === 'function' && guardLock()){
+    syncHypeUI(false);
+    return;
+  }
   const val = Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0)));
   hypeState.hype = val;
   saveHypeState();
@@ -356,6 +360,7 @@ $('#hypeSlider')?.addEventListener('input', e => {
 
 document.querySelectorAll('.hype-snap').forEach(btn => {
   btn.addEventListener('click', () => {
+    if(typeof guardLock === 'function' && guardLock()) return;
     const val = Math.max(0, Math.min(100, Math.round(Number(btn.dataset.hype) || 0)));
     hypeState.hype = val;
     saveHypeState();
@@ -690,12 +695,18 @@ async function loadLiveSettings(){
         };
         await api('/live_settings', { method: 'PUT', body: JSON.stringify(migPatch) });
         localStorage.setItem(migKey, '1');
+        if(typeof window.applyLiveHitSettings === 'function'){
+          window.applyLiveHitSettings(srv);
+        }
         return;
       }
       localStorage.setItem(migKey, '1');
     }
     if(typeof window.applyLiveDmxSettings === 'function'){
       window.applyLiveDmxSettings(srv);
+    }
+    if(typeof window.applyLiveHitSettings === 'function'){
+      window.applyLiveHitSettings(srv);
     }
     if(srv.sceneTriggers && typeof srv.sceneTriggers === 'object'){
       sceneTriggerMap = JSON.parse(JSON.stringify(srv.sceneTriggers));
@@ -809,6 +820,22 @@ async function activateMomentaryScene(sceneId, zoneId){
   return true;
 }
 function collectMomentarySceneJobs(z, field){
+  if(Array.isArray(z)){
+    const jobs = [];
+    const seen = new Set();
+    for(const lid of z){
+      const sid = getSceneTriggerEntry(lid)[field];
+      if(sid && scenesCache[sid]){
+        const key = `${lid}::${sid}`;
+        if(!seen.has(key)){ seen.add(key); jobs.push({ zoneId: lid, sceneId: sid }); }
+      }
+    }
+    if(!jobs.length && !z.length){
+      const fallback = sceneTriggerMap['__all__']?.[field];
+      if(fallback && scenesCache[fallback]) jobs.push({ zoneId: '', sceneId: fallback });
+    }
+    return jobs;
+  }
   if(z){
     const sid = getSceneTriggerEntry(z)[field];
     return (sid && scenesCache[sid]) ? [{ zoneId: z, sceneId: sid }] : [];
@@ -835,14 +862,17 @@ function collectMomentarySceneJobs(z, field){
 let breakInFlight = null;
 let dropInFlight = null;
 let breakDropRestoreInFlight = null;
-let hitSceneInFlight = null;
 let breakFullRestore = null;
 let dropFullRestore = null;
-let hitSceneRestore = null;
-let hitSceneActive = false;
+const hitSceneStates = {}; // scopeKey -> { active, restore, inFlight }
 let autoBreakEngaged = false;
 let lastBreakdownActive = false;
 let lastBreakdownHandledAt = 0;
+
+function hitSceneScopeKey(zoneId){
+  if(Array.isArray(zoneId)) return '__master__';
+  return String(zoneId || '__default__');
+}
 
 async function startHitSceneHold(zoneId){
   if(typeof guardLock === 'function' && guardLock()) return false;
@@ -851,31 +881,37 @@ async function startHitSceneHold(zoneId){
     if(typeof toast === 'function') toast('No Hit Scene assigned — configure in Live Settings', true);
     return false;
   }
-  if(hitSceneActive) return true;
-  hitSceneActive = true;
-  hitSceneRestore = snapshotFullVirtualEffects(zoneId, hitJobs.map(j => j.zoneId));
+  const sk = hitSceneScopeKey(zoneId);
+  const st = hitSceneStates[sk] || (hitSceneStates[sk] = { active: false, restore: null, inFlight: null });
+  if(st.active) return true;
+  st.active = true;
+  st.restore = snapshotFullVirtualEffects(Array.isArray(zoneId) ? '' : zoneId, hitJobs.map(j => j.zoneId));
   const p = Promise.all(hitJobs.map(j => activateMomentaryScene(j.sceneId, j.zoneId)));
-  hitSceneInFlight = p;
+  st.inFlight = p;
   try{
     await p;
     return true;
   }catch(e){
-    hitSceneActive = false;
-    hitSceneRestore = null;
+    st.active = false;
+    st.restore = null;
     if(typeof toast === 'function') toast('Hit Scene failed: ' + e.message, true);
     return false;
   }finally{
-    if(hitSceneInFlight === p) hitSceneInFlight = null;
+    if(st.inFlight === p) st.inFlight = null;
   }
 }
 
-async function endHitSceneHold(){
-  if(!hitSceneActive) return;
-  hitSceneActive = false;
-  const snap = hitSceneRestore;
-  hitSceneRestore = null;
-  if(hitSceneInFlight) await hitSceneInFlight.catch(() => {});
-  await restoreFullVirtualEffects(snap);
+async function endHitSceneHold(zoneId){
+  const keys = (zoneId === undefined) ? Object.keys(hitSceneStates) : [hitSceneScopeKey(zoneId)];
+  for(const sk of keys){
+    const st = hitSceneStates[sk];
+    if(!st || !st.active) continue;
+    st.active = false;
+    const snap = st.restore;
+    st.restore = null;
+    if(st.inFlight) await st.inFlight.catch(() => {});
+    await restoreFullVirtualEffects(snap);
+  }
 }
 
 async function startBreak(){
@@ -1053,11 +1089,20 @@ if(dropBtnEl){
   window.addEventListener('blur', releaseDrop);
 }
 
-$('#dropQueueFireBtn')?.addEventListener('click', () => {
-  if(!queuedDropScene) return;
+async function fireQueuedScene(){
+  if(!queuedDropScene) return false;
   const q = queuedDropScene;
   clearDropQueue();
-  if(typeof activateScene === 'function') activateScene(q.id, q.deckId, { forceNow: true });
+  if(typeof activateScene === 'function'){
+    await activateScene(q.id, q.deckId, { forceNow: true });
+    return true;
+  }
+  return false;
+}
+window.fireQueuedScene = fireQueuedScene;
+
+$('#dropQueueFireBtn')?.addEventListener('click', () => {
+  fireQueuedScene().catch(() => {});
 });
 
 $('#dropQueueClearBtn')?.addEventListener('click', () => {
@@ -1129,7 +1174,27 @@ function handleEnergyTelemetry(telemetry){
       }
     }
     if(hypeState.autoDropFlash && typeof S !== 'undefined' && !S.lock && typeof tool === 'function'){
-      tool({ tool: 'oneshot', color: 'white', ramp: 5, hold: S.guard ? 90 : 160, fade: S.guard ? 220 : 380 }).catch(() => {});
+      const zFlash = getEnergyTargetZone();
+      const globalBlackout = typeof blackoutOn !== 'undefined' && blackoutOn;
+      const deckBlackout = zFlash && typeof deckOutMode !== 'undefined' && deckOutMode[zFlash] === 'black';
+      const hasOverlayHold = typeof activeOverlayHolds !== 'undefined' && Object.values(activeOverlayHolds).some(s => s && s.size > 0);
+      if(!globalBlackout && !deckBlackout && !hasOverlayHold){
+        let flashIds = undefined;
+        if(!zFlash && typeof deckOutMode !== 'undefined' && typeof layoutsCache !== 'undefined' && typeof targets === 'function'){
+          const blackVids = new Set();
+          for(const [did, mode] of Object.entries(deckOutMode)){
+            if(mode === 'black'){
+              for(const vid of Object.keys(layoutsCache[did]?.virtuals || {})) blackVids.add(vid);
+            }
+          }
+          if(blackVids.size){
+            flashIds = targets(undefined).filter(id => virtualsCache[id]?.active && !blackVids.has(id));
+          }
+        }
+        if(flashIds === undefined || flashIds.length){
+          tool({ tool: 'oneshot', color: 'white', ramp: 5, hold: S.guard ? 90 : 160, fade: S.guard ? 220 : 380 }, 'POST', zFlash, flashIds).catch(() => {});
+        }
+      }
     }
   }
   lastDropActive = isDrop;
@@ -1242,8 +1307,15 @@ function renderLiveSceneTriggerSelects(){
   renderBoxGroup(dBox, 'drop', 'dropScene', 'Default (Boost)');
   renderBoxGroup(hBox, 'hit', 'hitScene', 'None');
   syncAutoEnergyUI();
+  if(typeof window.renderLiveHitSettingsUI === 'function') window.renderLiveHitSettingsUI();
+  if(typeof window.renderMasterHits === 'function') window.renderMasterHits();
 }
 window.renderLiveSceneTriggerSelects = renderLiveSceneTriggerSelects;
+window.getHitSceneLabel = function(zoneId){
+  const sid = getSceneTriggerEntry(zoneId)?.hitScene;
+  if(!sid || !scenesCache[sid]) return '';
+  return scenesCache[sid].name || sid;
+};
 $('#liveAutoBreakBtn')?.addEventListener('click', () => {
   hypeState.autoBreakdown = !hypeState.autoBreakdown;
   if(!hypeState.autoBreakdown && autoBreakEngaged && breakActive) endBreak();
@@ -1508,10 +1580,13 @@ function renderLivePackEditor(){
       const on = g.items.some(p => packDraft.palettes.has(p.name));
       const rep = g.items[0] || {};
       const isGrp = g.items.length > 1;
+      const isParam = rep.kind === 'parametric';
       const tip = isGrp
         ? `${g.displayName} (${g.items.length} variants: ${g.items.map(p => p.variant_label || p.name).join(', ')})`
-        : g.displayName;
-      const badge = isGrp ? `<span style="opacity:.65;font-size:10px;margin-left:2px">&times;${g.items.length}</span>` : '';
+        : (isParam ? `${g.displayName} (Parametric recipe)` : g.displayName);
+      const badge = isGrp
+        ? `<span style="opacity:.65;font-size:10px;margin-left:2px">&times;${g.items.length}</span>`
+        : (isParam ? `<span style="opacity:.65;font-size:10px;margin-left:3px" title="Parametric">&#8734;</span>` : '');
       return `<button type="button" class="pack-pal-chip ${on ? 'on' : ''}" data-pack-grp="${gi}" title="${escHtml(tip)}">
         <span class="pack-pal-strip">${(rep.colors || []).map(c => `<span style="background:${c}"></span>`).join('')}</span>
         <span>${escHtml(g.displayName)}${badge}</span>

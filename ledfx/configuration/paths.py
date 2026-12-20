@@ -58,7 +58,21 @@ def get_default_config_directory() -> str:
     repo_config_dir = os.path.abspath(
         os.path.join(os.path.dirname(__file__), "..", "..", "config")
     )
-    if os.path.isfile(os.path.join(repo_config_dir, "config.json")):
+    repo_marker_files = (
+        "config.json",
+        "scenes.json",
+        "layouts.json",
+        "palettes.json",
+        "virtuals.json",
+        "devices.json",
+        "genre_packs.json",
+        "live_settings.json",
+        "dmx.json",
+    )
+    if any(
+        os.path.isfile(os.path.join(repo_config_dir, fname))
+        for fname in repo_marker_files
+    ):
         return repo_config_dir
 
     base_dir = os.getenv("APPDATA") if os.name == "nt" else os.path.expanduser("~")
