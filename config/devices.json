@@ -240,7 +240,7 @@
             "ip_address": "wled-bb08.local",
             "name": "WLEDBB08",
             "pixel_count": 36,
-            "refresh_rate": 62,
+            "refresh_rate": 45,
             "rgbw_led": true,
             "sync_mode": "DDP",
             "timeout": 1
@@ -256,7 +256,7 @@
             "ip_address": "wled-bb09.local",
             "name": "WLEDBB09",
             "pixel_count": 36,
-            "refresh_rate": 62,
+            "refresh_rate": 45,
             "rgbw_led": true,
             "sync_mode": "DDP",
             "timeout": 1
