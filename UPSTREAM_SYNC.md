@@ -50,10 +50,10 @@ Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstre
 - [x] **`P1a`** `50892825` (2026-12-18) — `fix(audio): start the beat tracker afresh when sound returns after silence (#2229)` — cleaner recovery after quiet intros/breakdowns.
 
 ### Lower Latency & Better Onset Detection
-- [ ] **`P1b`** `f38e7e08` (2026-12-18) — `fix(deps): bump aubio-ledfx to 0.5.1 (#2218)` *(superseded by `539c415a` if jumping straight to `0.6.0`)*.
-- [ ] **`P1b`** `539c415a` (2026-12-19) — `build(deps): require aubio-ledfx 0.6.0 (#2279)`
-- [ ] **`P1b`** `c1be351c` (2026-12-18) — `feat(audio): offer the superflux onset method and a low-latency picker toggle (#2180)` — **prerequisite for `ac984d75`** (introduces `onset_low_latency`).
-- [ ] **`P1b`** `ac984d75` (2026-12-19) — `fix(audio): use aubio's low-latency onset picker for hfc by default (#2280)` — **requires `c1be351c` first**.
+- [x] **`P1b`** `f38e7e08` (2026-12-18) — `fix(deps): bump aubio-ledfx to 0.5.1 (#2218)` *(superseded by `539c415a` — locked `aubio-ledfx 1.0.0`)*.
+- [x] **`P1b`** `539c415a` (2026-12-19) — `build(deps): require aubio-ledfx 0.6.0 (#2279)`
+- [x] **`P1b`** `c1be351c` (2026-12-18) — `feat(audio): offer the superflux onset method and a low-latency picker toggle (#2180)` — **prerequisite for `ac984d75`** (introduces `onset_low_latency`).
+- [x] **`P1b`** `ac984d75` (2026-12-19) — `fix(audio): use aubio's low-latency onset picker for hfc by default (#2280)` — **requires `c1be351c` first**.
 - [ ] **`P2`** `e5eb2e5d` (2026-12-18) — `fix(audio): faster onsets, retired weak pitch methods, and accurate melbank labels (#2167)`
 
 ### Audio Stream Recovery, Hotplug & Stability
@@ -73,13 +73,13 @@ Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstre
 - [ ] **`P3`** `1c9b5a72` (2026-12-20) — `perf(audio): compute audio analysis only when something reads it (#2127)` — **caution:** must count `/control` `GRAPH_UPDATE` / HUD telemetry as demand so spectrum, Breakdown Gate & BPM don't freeze when no audio effect is active.
 
 ### Melbank & Normalization Fixes
-- [ ] **`P1b`** `92f336bd` (2026-12-23) — `fix(audio): hear the highs up to 13 kHz (#2891)` — switches resampler `sinc_fastest` → `sinc_medium` (requires `samplerate-ledfx 0.5.1`). **Helps** our 15 kHz high band (fixes `-12 dB` roll-off at 13 kHz) and lowers resampler CPU.
-- [ ] **`P1b`** `7928d4a8` (2026-12-20) — `fix(audio): let the lows through for melbank types other than matt_mel (#2326)` — **caution:** preserve our custom `log_bass` pairing with `matt_mel` in `ledfx/effects/audio.py`!
-- [ ] **`P1b`** `59f30e4a` (2026-12-21) — `fix(audio): read the top band for a range above it, not the whole melbank (#2496)` — fixes `_melbank_min_idx` fallback `0` bug in our `audio.py`.
-- [ ] **`P1b`** `6616af71` (2026-12-21) — `fix(melbank): keep the bands finite at the highest peak isolation (#2445)`
-- [ ] **`P1b`** `7131b9e6` (2026-12-20) — `fix(melbank): follow min_volume changes without a restart (#2310)`
-- [ ] **`P1b`** `fd83ebd0` (2026-12-17) — `fix(audio): keep melbank coefficients finite when a band is empty (#2179)`
-- [ ] **`P1b`** `2aa7b1eb` (2026-12-22) — `fix(audio): keep the beat when "Silence up to" changes (#2867)`
+- [x] **`P1b`** `92f336bd` (2026-12-23) — `fix(audio): hear the highs up to 13 kHz (#2891)` — switches resampler `sinc_fastest` → `sinc_medium` (requires `samplerate-ledfx 0.5.1`). **Helps** our 15 kHz high band (fixes `-12 dB` roll-off at 13 kHz) and lowers resampler CPU.
+- [x] **`P1b`** `7928d4a8` (2026-12-20) — `fix(audio): let the lows through for melbank types other than matt_mel (#2326)` — **caution:** preserve our custom `log_bass` pairing with `matt_mel` in `ledfx/effects/audio.py`!
+- [x] **`P1b`** `59f30e4a` (2026-12-21) — `fix(audio): read the top band for a range above it, not the whole melbank (#2496)` — fixes `_melbank_min_idx` fallback `0` bug in our `audio.py`.
+- [x] **`P1b`** `6616af71` (2026-12-21) — `fix(melbank): keep the bands finite at the highest peak isolation (#2445)`
+- [x] **`P1b`** `7131b9e6` (2026-12-20) — `fix(melbank): follow min_volume changes without a restart (#2310)`
+- [x] **`P1b`** `fd83ebd0` (2026-12-17) — `fix(audio): keep melbank coefficients finite when a band is empty (#2179)`
+- [x] **`P1b`** `2aa7b1eb` (2026-12-22) — `fix(audio): keep the beat when "Silence up to" changes (#2867)`
 - [ ] **`P1c`** `a4a2a48a` (2026-12-20) — `fix(melbank): apply changed settings between two audio blocks (#2334)` — *(touches skipped `audio_service.py`; adapt lock/swap directly into `audio.py`)*.
 - [ ] **`P1c`** `48505379` (2026-12-21) — `fix(audio): report no volume when nothing is heard (#2481)` — *(touches skipped `audio_service.py`; adapt directly into `audio.py`)*.
 - [ ] **`P2`** `e6a946f2` (2026-12-18) — `feat(audio): optional PCEN melbank normalisation (#2178)`

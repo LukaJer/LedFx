@@ -411,7 +411,6 @@ def test_melbank_respects_live_min_volume_and_preserves_mel_gain_on_null_frames(
     mbs._audio = audio
     mbs._ledfx = SimpleNamespace(events=SimpleNamespace(has_listeners=_no_listeners))
     mbs.dev_enabled = False
-    mbs.minimum_volume = 0.20
     mbs.melbank_processors = [proc]
     mbs.melbanks = (np.ones(16, dtype=np.float64),)
     mbs.melbanks_filtered = (np.ones(16, dtype=np.float64),)

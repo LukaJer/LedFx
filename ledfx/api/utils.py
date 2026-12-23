@@ -10,6 +10,7 @@ PERMITTED_KEYS = {
         "delay_ms",
         "pitch_method",
         "onset_method",
+        "onset_low_latency",
         "pitch_tolerance",
         "beat_min_freq",
         "beat_max_freq",

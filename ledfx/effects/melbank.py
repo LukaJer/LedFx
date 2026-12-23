@@ -61,6 +61,37 @@ FREQUENCY_RANGES_SIMPLE = {
 _LOGGER = logging.getLogger(__name__)
 
 
+def fill_empty_bands(coeffs: np.ndarray) -> np.ndarray:
+    """Fill each all-zero filterbank row from its nearest non-empty rows.
+
+    A band narrower than the FFT bin spacing can hold no bin (aubio-ledfx
+    0.5.0 leaves such a triangle all zeros, as librosa does), so it would
+    stay dark whatever the music. Each empty row becomes the linear
+    interpolation, by band index, of the nearest non-empty rows below and
+    above it, or a copy of the only one there is. Since the filterbank is
+    linear, the band then reads between its neighbours, as an effect
+    interpolating the melbank to more pixels would.
+
+    Changes coeffs (bands x bins) in place and returns the filled row indexes.
+    """
+    live = np.max(coeffs, axis=-1) > 0
+    empty = np.flatnonzero(~live)
+    rows = np.flatnonzero(live)
+    if not len(empty) or not len(rows):
+        return empty[:0]
+    for row in empty:
+        above = np.searchsorted(rows, row)
+        if above == 0:
+            coeffs[row] = coeffs[rows[0]]
+        elif above == len(rows):
+            coeffs[row] = coeffs[rows[-1]]
+        else:
+            low, high = rows[above - 1], rows[above]
+            t = (row - low) / (high - low)
+            coeffs[row] = (1 - t) * coeffs[low] + t * coeffs[high]
+    return empty
+
+
 class MelbankProcessorConfig(MelbankConfig):
     """One melbank's config with the global melbanks settings applied.
 
@@ -325,25 +356,27 @@ class Melbank:
 
         self.melbank_frequencies = self.melbank_frequencies.astype(int)
 
+        coeffs = self.filterbank.get_coeffs().copy()
+        peaks = np.max(coeffs, axis=-1)
+        changed = False
         # Normalize the filterbank triangles to a consistent height, the
         # default coeffs (for types other than legacy) will be normalized
-        # by the triangles area which results in an uneven melbank
+        # by the triangles area which results in an uneven melbank.
+        # An empty band has a peak of 0 and is left alone, not divided into NaN.
         if self._config.coeffs_type not in (
             "scott",
             "scott_mel",
             "matt_mel",
             "log_bass",
         ):
-            coeffs = self.filterbank.get_coeffs()
-            coeffs /= np.maximum(np.max(coeffs, axis=-1)[:, None], 1e-6)
-            self.filterbank.set_coeffs(coeffs)
+            np.divide(coeffs, peaks[:, None], out=coeffs, where=peaks[:, None] > 0)
+            changed = True
         elif self._config.coeffs_type in ("matt_mel", "log_bass"):
             # Area-normalized triangle bands can under-sample or miss FFT bins
             # at the low end (especially at fft_size=1024 where bin spacing is
             # 29.3 Hz), leaving dead gaps or sawtooth gain ripples. Smoothly
             # interpolate narrow (<2-bin) low-end bands across their two
             # bracketing FFT bins and equalize row sums to the median band area.
-            coeffs = self.filterbank.get_coeffs().copy()
             row_sums = coeffs.sum(axis=-1)
             pos_sums = row_sums[row_sums > 0]
             if pos_sums.size > 0:
@@ -366,7 +399,21 @@ class Melbank:
                             coeffs[i, hi] = target_sum * frac
                     elif row_sums[i] > 0:
                         coeffs[i, :] *= target_sum / row_sums[i]
-                self.filterbank.set_coeffs(coeffs.astype(np.float32))
+                changed = True
+        filled = fill_empty_bands(coeffs)
+        if len(filled):
+            _LOGGER.debug(
+                "Melbank %s-%sHz, %s %s bands: bands %s hold no FFT bin; "
+                "each follows its neighbours.",
+                self._config.min_frequency,
+                self._config.max_frequency,
+                self._config.samples,
+                self._config.coeffs_type,
+                filled.tolist(),
+            )
+            changed = True
+        if changed:
+            self.filterbank.set_coeffs(coeffs.astype(np.float32))
 
         # Find the indexes for each of the frequency ranges
         self.lows_index = self.mids_index = self.highs_index = 1
@@ -394,6 +441,42 @@ class Melbank:
         self.common_filter = ExpFilter(alpha_decay=0.99, alpha_rise=0.01)
         self.diff_filter = ExpFilter(alpha_decay=0.15, alpha_rise=0.99)
 
+        # The gain path raises energies to power_factor (127 at peak_isolation
+        # 0.99), which overflows for a band louder than this. They are measured
+        # in a unit that keeps them below it: 1 until one is louder.
+        self._energy_limit: float = 1e300 ** (1.0 / self.power_factor)
+        self._energy_unit = 1.0
+
+    def _raise_energy_unit(self, unit: float) -> None:
+        """Measure the energies in this larger unit, and the gain with them, so
+        the bands read what they would if the power had not overflowed."""
+        if self.mel_gain.value is not None:
+            self.mel_gain.value *= (self._energy_unit / unit) ** self.power_factor
+        self._energy_unit = unit
+
+    def _apply_gain(self, bands: np.ndarray) -> None:
+        """The gain path, in place: band energies to the peak_isolation power,
+        divided by the gain."""
+        loudest = float(np.max(bands))
+        if loudest > self._energy_limit * self._energy_unit:
+            self._raise_energy_unit(2.0 * loudest / self._energy_limit)
+        bands /= self._energy_unit
+        np.power(bands, self.power_factor, out=bands)
+        # Avoid decaying mel_gain on null/all-zero frames (e.g. during silence
+        # or min_volume transitions), which would otherwise amplify the next
+        # faint noise blip to full scale.
+        peak = float(np.max(fast_blur_array(bands, sigma=1.0)))
+        if math.isfinite(peak) and peak > 0.0:
+            gain = self.mel_gain.update(peak)
+            # The gain is 0 only when every band is 0 (silence from the first
+            # frame, or for long enough that its decay underflows): leave them
+            # at 0 instead of dividing into NaN, which the smoothing filters
+            # would then keep for good.
+            if gain > 0:
+                bands /= gain
+        else:
+            bands[:] = 0.0
+
     def __call__(self, frequency_domain, filter_banks, filter_banks_filtered):
         """
         computes the melbank curve for frequency domain .
@@ -407,24 +490,7 @@ class Melbank:
 
         # Compute the filterbank from the frequency information.
         filter_banks[:] = self.filterbank(frequency_domain)
-
-        np.power(
-            filter_banks,
-            self.power_factor,
-            out=filter_banks,
-        )
-
-        # Avoid decaying mel_gain on null/all-zero frames (e.g. during silence
-        # or min_volume transitions), which would otherwise amplify the next
-        # faint noise blip to full scale.
-        peak = float(np.max(fast_blur_array(filter_banks, sigma=1.0)))
-        if math.isfinite(peak) and peak > 1e-12:
-            self.mel_gain.update(peak)
-            mg_val = self.mel_gain.value
-            gain = max(float(mg_val), 1e-6) if mg_val is not None else 1e-6
-            filter_banks /= gain
-        else:
-            filter_banks[:] = 0.0
+        self._apply_gain(filter_banks)
         filter_banks[:] = self.mel_smoothing.update(filter_banks)
 
         self.common_filter.update(filter_banks)
@@ -526,7 +592,6 @@ class Melbanks:
         # these are stored as numpy arrays in a tuple to allow direct access to the buffers
         melbanks = tuple(np.zeros(mel_len) for _ in range(mel_count))
         melbanks_filtered = tuple(np.zeros(mel_len) for _ in range(mel_count))
-        minimum_volume = self._audio._config.min_volume
 
         with self._lock:
             self.melbanks_config = melbanks_config
@@ -540,7 +605,6 @@ class Melbanks:
             self.mel_len = mel_len
             self.melbanks = melbanks
             self.melbanks_filtered = melbanks_filtered
-            self.minimum_volume = minimum_volume
             if getattr(self._audio, "melbanks", None) is self:
                 update_mels = getattr(
                     self._audio, "_update_melbank_freq_indexes", None
@@ -565,6 +629,13 @@ class Melbanks:
                     if callable(clear_props):
                         clear_props()
 
+    @property
+    def minimum_volume(self) -> float:
+        """The source's min_volume as it is now: below it the melbanks are
+        zeroed. Read each frame, since a change to the audio config keeps
+        the melbanks (it rebuilds them only for a melbanks change)."""
+        return self._audio._config.min_volume
+
     def __call__(self):
         # fastest way i could think of.
         # melbank function is directly referenced by the self.melbanks tuple.
@@ -576,13 +647,7 @@ class Melbanks:
                 return
             mels = self.melbanks
             mels_filtered = self.melbanks_filtered
-            # Read audio.min_volume live so slider changes take effect
-            # immediately and stay in lockstep with AudioInputSource.
-            audio_cfg = getattr(self._audio, "_config", None)
-            min_vol = float(
-                getattr(audio_cfg, "min_volume", self.minimum_volume)
-            )
-            self.minimum_volume = min_vol
+            min_vol = self.minimum_volume
 
             frequency_domain = self._audio._frequency_domain
             null_fd = getattr(self._audio, "_frequency_domain_null", None)

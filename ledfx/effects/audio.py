@@ -6,7 +6,7 @@ import queue
 import threading
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import cache, cached_property, lru_cache
 from typing import ClassVar
 
@@ -42,6 +42,31 @@ OVERFLOW_WARNING_SECONDS = 60.0
 TEMPO_RESTART_SILENCE_S = 1.0
 
 _LOGGER = logging.getLogger(__name__)
+
+# The shelf's corners in pre_emphasis_filter.
+SHELF_ZERO_HZ = 700
+SHELF_POLE_HZ = 2000
+
+
+def pre_emphasis_filter(coeffs_type: str) -> aubio.digital_filter:
+    """The filter ahead of the melbanks, which keeps bass, the loudest part of
+    most music, from hiding the higher bands.
+
+    matt_mel, scott_mel, and log_bass also scale each band by its width, so
+    their narrow low bands read highest and need a stronger cut than the other
+    types' do.
+    """
+    emphasis = aubio.digital_filter(3)
+    if coeffs_type in ("matt_mel", "scott_mel", "log_bass"):
+        # First-order high-pass: -3 dB at 1972 Hz, 6 dB less per octave below.
+        emphasis.set_biquad(0.8268, -1.6536, 0.8268, -1.6536, 0.6536)
+    else:
+        # First-order shelf: -9 dB in the bass, rising to 0 dB at the top.
+        zero = math.exp(-2 * math.pi * SHELF_ZERO_HZ / MIC_RATE)
+        pole = math.exp(-2 * math.pi * SHELF_POLE_HZ / MIC_RATE)
+        gain = (1 + pole) / (1 + zero)
+        emphasis.set_biquad(gain, -gain * zero, 0.0, -pole, 0.0)
+    return emphasis
 
 _LOG_EQ_BAND_FREQS = np.log10(
     np.array([60.0, 250.0, 1000.0, 4000.0, 12000.0], dtype=np.float64)
@@ -127,6 +152,8 @@ class AudioInputSource:
     _device_list_cache = None  # Cache for device list
     _class_lock = threading.Lock()  # Class-level lock for shared state
     _activating = False  # Re-entry guard for activate()
+    # Set when a stream starts; the analysis runs without one when it is None.
+    pre_emphasis: aubio.digital_filter | None
 
     @staticmethod
     def refresh_device_list():
@@ -841,19 +868,9 @@ class AudioInputSource:
                 )
             device_idx = default_device
 
-        # Setup a pre-emphasis filter to balance the input volume of lows to highs
-        self.pre_emphasis = aubio.digital_filter(3)
-        # depending on the coeffs type, we need to use different pre_emphasis values to make em work better. allegedly.
-        selected_coeff = self._ledfx.config.melbanks.coeffs_type
-        if selected_coeff in ("matt_mel", "log_bass"):
-            _LOGGER.debug("Using %s settings for pre-emphasis.", selected_coeff)
-            self.pre_emphasis.set_biquad(0.8268, -1.6536, 0.8268, -1.6536, 0.6536)
-        elif selected_coeff == "scott_mel":
-            _LOGGER.debug("Using scott_mel settings for pre-emphasis.")
-            self.pre_emphasis.set_biquad(1.3662, -1.9256, 0.5621, -1.9256, 0.9283)
-        else:
-            _LOGGER.debug("Using generic settings for pre-emphasis")
-            self.pre_emphasis.set_biquad(0.85870, -1.71740, 0.85870, -1.71605, 0.71874)
+        self.pre_emphasis = pre_emphasis_filter(
+            self._ledfx.config.melbanks.coeffs_type
+        )
 
         freq_domain_length = (self._config.fft_size // 2) + 1
 
@@ -904,7 +921,7 @@ class AudioInputSource:
             - Detects if the device is a Windows WASAPI Loopback device and logs its name and channel count.
             - If the device is a WEB AUDIO device, initializes a WebAudioStream and sets it as the active audio stream.
             - For other devices, initializes an InputStream with the device's default sample rate and other parameters.
-            - Initializes a resampler with the "sinc_fastest" algorithm that downmixes the source to a single-channel.
+            - Initializes a resampler with the "sinc_medium" algorithm that downmixes the source to a single-channel.
             - Logs the name of the opened audio source.
             - Starts the audio stream and sets the audio stream active flag to True.
             """
@@ -960,7 +977,10 @@ class AudioInputSource:
                 )
 
             try:
-                self.resampler = samplerate.Resampler("sinc_fastest", channels=1)
+                # Flat to 13 kHz. sinc_fastest falls off from 11 kHz, which costs
+                # the high melbank's top band more than half its level. sinc_best
+                # would hold the sound back 5 ms; this one holds it back 1.5 ms.
+                self.resampler = samplerate.Resampler("sinc_medium", channels=1)
 
                 _LOGGER.info(
                     "Audio source opened: %s: %s",
@@ -1357,6 +1377,110 @@ class AudioInputSource:
         return self._volume
 
 
+# superflux is never run with a shorter window: at 1024 samples no threshold
+# kept it quiet on sustained pads without losing most drum onsets (2026-12-17).
+SUPERFLUX_MIN_WINDOW = 4096
+
+# Thresholds for the low-latency peak picker, by onset window and method. Its
+# own defaults report up to 600 onsets a minute on sustained pads (detuned
+# chords, no drums) at the shorter windows. Each value is the one with the best
+# F (reports within -10/+100 ms) on five MDB Drums full mixes among those that
+# report at most 5 a minute on the pads; hfc 0.15 and specflux 0.3 at 1024 were
+# also checked on an LED matrix with a camera. A method missing for a window
+# keeps aubio's own threshold, which already meets that. Offline at 30 kHz,
+# hop 500, aubio-ledfx 0.5.0 (2026-12-17).
+LOW_LATENCY_THRESHOLDS: dict[int, dict[str, float]] = {
+    1024: {
+        "hfc": 0.15,
+        "specflux": 0.3,
+        "energy": 0.6,
+        "complex": 0.12,
+        "kl": 0.2,
+        "mkl": 0.12,
+        "phase": 0.25,
+        "wphase": 0.6,
+        "specdiff": 0.4,
+    },
+    2048: {
+        "hfc": 0.1,
+        "specflux": 0.2,
+        "energy": 0.6,
+        "complex": 0.08,
+        "kl": 0.1,
+        "mkl": 0.08,
+        "phase": 0.25,
+        "wphase": 0.6,
+        "specdiff": 0.25,
+    },
+    4096: {
+        "hfc": 0.12,
+        "specflux": 0.15,
+        "superflux": 0.2,
+        "energy": 0.6,
+        "complex": 0.05,
+        "kl": 0.08,
+        "phase": 0.1,
+        "wphase": 0.6,
+        "specdiff": 0.3,
+    },
+}
+
+
+def low_latency_threshold(method: str, window: int) -> float | None:
+    """The low-latency picker's threshold for method at window, or None for
+    aubio's own. A window not in the table uses the nearest one that is."""
+    nearest = min(LOW_LATENCY_THRESHOLDS, key=lambda w: abs(math.log2(w / window)))
+    return LOW_LATENCY_THRESHOLDS[nearest].get(method)
+
+
+# Methods that keep aubio's default peak picker on "auto", as aubio-ledfx
+# 0.6.0 does (src/onset/onset.c, aubio_onset_set_default_parameters): the
+# low-latency picker gained nothing for energy and wphase. Every other method
+# gets the low-latency picker; with it, hfc at LedFx's settings went from F
+# 0.28 to 0.68 (within 50 ms) on 45 annotated recordings (LedFx#2242).
+DEFAULT_PICKER_METHODS = frozenset({"energy", "wphase"})
+
+
+def low_latency_on_auto(method: str) -> bool:
+    """Whether "auto" runs method with the low-latency peak picker."""
+    return method not in DEFAULT_PICKER_METHODS
+
+
+def create_onset(
+    method: str,
+    low_latency: str,
+    window: int,
+    hop: int,
+    samplerate: int,
+    thresholds: Mapping[str, float] | None = None,
+):
+    """aubio's onset detector for method, with the low-latency peak picker on
+    or off as low_latency says ("auto": low_latency_on_auto).
+
+    With the low-latency picker on, the threshold comes from
+    LOW_LATENCY_THRESHOLDS for the method actually built and its window. With
+    aubio's default picker, it comes from thresholds (by method) when given,
+    else aubio's own. The threshold is set last, since set_low_latency resets it.
+    """
+    if method == "superflux":
+        window = max(window, SUPERFLUX_MIN_WINDOW)
+    onset = aubio.onset(method, window, hop, samplerate)
+    # set_low_latency resets the threshold and delay to the mode's defaults.
+    if low_latency == "auto":
+        on = low_latency_on_auto(method)
+        if bool(onset.get_low_latency()) != on:
+            onset.set_low_latency(int(on))
+    else:
+        onset.set_low_latency(int(low_latency == "on"))
+    if onset.get_low_latency():
+        threshold = low_latency_threshold(method, window)
+    else:
+        threshold = (thresholds or {}).get(method)
+    if threshold is not None:
+        onset.set_threshold(threshold)
+    return onset
+
+
 class AudioAnalysisSource(AudioInputSource):
     # Fallback upper-edge frequencies (Hz) for beat, bass, low_mids, high_mids, high.
     # Live band cutoffs are unified with melbanks.max_frequencies.
@@ -1421,7 +1545,9 @@ class AudioAnalysisSource(AudioInputSource):
         self._stable_bpm: float | None = None
         self._bpm_last_sample_ts: float = 0.0
         self._bpm_outlier_count: int = 0
-        self._onset = aubio.onset(self._config.onset_method, *fft_params)
+        self._onset = create_onset(
+            self._config.onset_method, self._config.onset_low_latency, *fft_params
+        )
         self._pitch = aubio.pitch(self._config.pitch_method, *fft_params)
         self._pitch.set_unit("midi")
         self._pitch.set_tolerance(self._config.pitch_tolerance)
@@ -1658,6 +1784,7 @@ class AudioAnalysisSource(AudioInputSource):
         "sample_rate",
         "tempo_method",
         "onset_method",
+        "onset_low_latency",
         "pitch_method",
         "pitch_tolerance",
     )
@@ -2877,13 +3004,14 @@ class AudioReactiveEffect(Effect):
         if not procs:
             return 0
         mb_idx = min(self._selected_melbank, len(procs) - 1)
+        frequencies = procs[mb_idx].melbank_frequencies
         return next(
             (
                 idx
-                for idx, freq in enumerate(procs[mb_idx].melbank_frequencies)
+                for idx, freq in enumerate(frequencies)
                 if freq >= self._virtual.frequency_range.min
             ),
-            0,  # Default to 0 if no frequency >= min
+            max(0, len(frequencies) - 1),  # none reaches that high: the top band is nearest
         )
 
     @cached_property
