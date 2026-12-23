@@ -231,6 +231,8 @@ class WLEDDevice(NetworkedDevice):
             destination = await device_api.resolve_destination(
                 self._ledfx.loop, self._ledfx.thread_executor, address
             )
+            if destination is None:
+                raise ValueError(f"Could not resolve WLED address: {address}")
             await WLED._wled_request(
                 "GET", destination, "json/info", timeout=timeout
             )

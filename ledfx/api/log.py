@@ -182,13 +182,15 @@ class LogWebsocket:
         finally:
             remove_listeners()
 
-            # Close the connection
-            await close_socket(self._ledfx, request, socket)
-            # It may be waiting for the next log record. gather, as it raises
-            # CancelledError if it never started: the stop can begin while
-            # this websocket is opening.
+            # Cancel and drain the sender before closing the socket so it
+            # cannot call send_json() concurrently with socket.close().
+            # gather, as it raises CancelledError if it never started: the
+            # stop can begin while this websocket is opening.
             sender_task.cancel()
             await asyncio.gather(sender_task, return_exceptions=True)
+
+            # Close the connection
+            await close_socket(self._ledfx, request, socket)
 
             _LOGGER.info("Logging websocket closed")
 

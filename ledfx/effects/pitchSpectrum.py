@@ -54,7 +54,7 @@ class PitchSpectrumAudioEffect(AudioReactiveEffect, GradientEffect):
     def render(self):
         # If the melbanks are empty, then we can't render anything yet
         # This also catches avg_midi being None
-        if self.filtered_melbank is None:
+        if self.filtered_melbank is None or self.pixels is None:
             return
 
         # Calculate the note color based on where it falls in the midi range

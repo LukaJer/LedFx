@@ -171,9 +171,34 @@ def test_events_may_have_listeners_filters_metadata():
 
 
 def test_call_on_stop_runs_immediately_when_stopping():
+    from ledfx.events import LedFxShutdownEvent
+
     ev = Events(SimpleNamespace(loop=None))
     ledfx = SimpleNamespace(events=ev, stopping=True)
     called: list[bool] = []
     remove = call_on_stop(ledfx, lambda: called.append(True))
     assert called == [True]
+    # Firing LEDFX_SHUTDOWN afterward must not invoke the callback a second time.
+    ev.fire_event(LedFxShutdownEvent())
+    assert called == [True]
     remove()
+
+
+def test_config_backup_dedupe_ignores_split_domain_backups(tmp_path):
+    from ledfx.configuration.store import backup_config_file
+
+    cfg = tmp_path / "config.json"
+    scenes = tmp_path / "scenes.json"
+    cfg.write_text('{"a": 1}\n', encoding="utf-8")
+    scenes.write_text('{"scenes": {}}\n', encoding="utf-8")
+
+    b_cfg = backup_config_file(str(tmp_path), "DECODE")
+    b_scenes = backup_config_file(
+        str(tmp_path), "DECODE", source_filename="scenes.json"
+    )
+    assert b_cfg is not None and b_scenes is not None and b_cfg != b_scenes
+
+    # A second backup of unchanged config.json must reuse b_cfg, not be
+    # confused by config_backup_DECODE_scenes_*.json sorting higher.
+    b_cfg_again = backup_config_file(str(tmp_path), "DECODE")
+    assert b_cfg_again == b_cfg

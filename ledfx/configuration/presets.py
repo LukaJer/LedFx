@@ -1,8 +1,14 @@
 """Preset lookup and effect-config comparison (ignoring UI-only keys)."""
 
-from collections.abc import Mapping
+from collections.abc import Container, Mapping
+from typing import Protocol, runtime_checkable
 
 from ledfx.configuration.models import Preset
+
+
+@runtime_checkable
+class _HasTypes(Protocol):
+    def types(self) -> Container[str]: ...
 from ledfx.configuration.plugin import PluginConfig
 from ledfx.presets import ledfx_presets
 from ledfx.utils import generate_defaults
@@ -81,7 +87,7 @@ def find_matching_preset(
     if not isinstance(effect_config, dict):
         return None, None
 
-    if effect_type not in ledfx_effects.types():
+    if isinstance(ledfx_effects, _HasTypes) and effect_type not in ledfx_effects.types():
         return None, None
 
     # Check ledfx_presets first

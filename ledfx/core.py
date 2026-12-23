@@ -546,7 +546,8 @@ class LedFxCore:
         try:
             self.loop.run_forever()
         except KeyboardInterrupt:
-            self._stop_task = self.loop.create_task(self.async_stop(exit_code=2))
+            if self._stop_task is None:
+                self._stop_task = self.loop.create_task(self.async_stop(exit_code=2))
             try:
                 self.loop.run_forever()
             except KeyboardInterrupt:
@@ -691,6 +692,11 @@ class LedFxCore:
         if recovery_outcome == StartupRecoveryOutcome.NO_RECOVERY:
             self._activate_startup_scene()
             await self._handle_startup_playlist()
+            if self._stopping:
+                _LOGGER.debug(
+                    "LedFx is stopping: skipping silence monitoring after playlist start."
+                )
+                return
         if silence_scene.state in ("normal", "recovery_failed"):
             silence_scene.start_monitoring()
 
@@ -736,20 +742,30 @@ class LedFxCore:
         """Whether LedFx has begun stopping."""
         return self._stopping
 
-    def stop(self, exit_code):
+    def stop(self, exit_code: int) -> None:
         if self._stopping:
             return
         self._stopping = True
-        self._stop_task = async_fire_and_forget(
-            self.async_stop(exit_code), self.loop
-        )
 
-    async def async_stop(self, exit_code):
+        def _start_stop_task() -> None:
+            if self._stop_task is None:
+                self._stop_task = self.loop.create_task(self.async_stop(exit_code))
+
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is self.loop:
+            _start_stop_task()
+        else:
+            self.loop.call_soon_threadsafe(_start_stop_task)
+
+    async def async_stop(self, exit_code: int) -> int:
         if not self.loop:
-            return
+            return exit_code
         if getattr(self, "_async_stop_started", False):
             _LOGGER.debug("LedFx is already stopping (exit code %s).", exit_code)
-            return
+            return exit_code
         self._async_stop_started = True
         self._stopping = True
 
@@ -757,8 +773,11 @@ class LedFxCore:
         try:
             try:
                 _LOGGER.info(self.EXIT_CODES.get(exit_code, "Unknown exit code."))
-                # Fire a shutdown event
+                # Fire a shutdown event and yield once so loop-scheduled
+                # listeners (e.g. Virtuals._on_shutdown) run even if
+                # subsequent shutdown steps do not suspend.
                 self.events.fire_event(LedFxShutdownEvent())
+                await asyncio.sleep(0)
 
                 # Stop audio device monitor
                 if self.audio_device_monitor:

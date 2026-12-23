@@ -200,6 +200,7 @@ class Device(BaseRegistry):
     def update_pixels(self, virtual_id, data):
         frame = None
         should_flush = False
+        blackouts_in_frame = 0
         with self.lock:
             # update each segment from this virtual
             if not self._active or self._pixels is None:
@@ -250,7 +251,8 @@ class Device(BaseRegistry):
 
         if should_flush and frame is not None:
             self.flush(frame)
-            self._blackouts_sent = blackouts_in_frame
+            with self.lock:
+                self._blackouts_sent = max(self._blackouts_sent, blackouts_in_frame)
             if self._ledfx.events.has_listeners(Event.DEVICE_UPDATE):
                 self._ledfx.events.fire_event(DeviceUpdateEvent(self.id, frame))
 
@@ -524,13 +526,15 @@ class Device(BaseRegistry):
         and no renderer is left to send it. A virtual whose clear_frame
         already flushed black leaves nothing unsent.
         """
-        if self._blackouts_sent == self._blackouts:
-            return
-        self._blackouts_sent = self._blackouts
-        if not self.is_active():
-            return
+        with self.lock:
+            if self._blackouts_sent == self._blackouts:
+                return
+            self._blackouts_sent = self._blackouts
+            if not self.is_active():
+                return
+            pixel_count = self.pixel_count
         try:
-            self.flush(np.zeros((self.pixel_count, 3)))
+            self.flush(np.zeros((pixel_count, 3)))
         except Exception:
             _LOGGER.warning(
                 "Device %s: could not send black before deactivating",

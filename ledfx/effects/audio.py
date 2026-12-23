@@ -204,8 +204,8 @@ class AudioInputSource:
     _autogain_env = 0.1
     _breakdown_hold = False
     _subscriber_threshold = 0
-    _timer = None
     _last_active = None
+    _PIPELINE_KEYS: ClassVar[tuple[str, ...]] = ("delay_ms", "sample_rate", "fft_size")
     # Track device by name, not index (indices can change)
     _last_device_name = None
     _device_list_cache = None  # Cache for device list
@@ -750,9 +750,9 @@ class AudioInputSource:
         if hasattr(self, "_config"):
             old_config = self._config
             # Pipeline-affecting keys require rebuilding internal audio objects even when the audio stream should stay active.
-            _PIPELINE_KEYS = ("delay_ms", "sample_rate", "fft_size")
             pipeline_changing = any(
-                getattr(old_config, k) != getattr(new_config, k) for k in _PIPELINE_KEYS
+                getattr(old_config, k) != getattr(new_config, k)
+                for k in self._PIPELINE_KEYS
             )
 
             if old_config.audio_device != new_config.audio_device:
@@ -838,14 +838,14 @@ class AudioInputSource:
 
     def _activate_inner(self):
 
-        portaudio_was_down = sd is None
+        portaudio_was_down = self._audio is None
         if self._audio is None:
             # None while PortAudio cannot start: only web audio and Sendspin
             # devices are listed then, so no PortAudio stream is opened.
             self._audio = _load_sounddevice()
         # PortAudio's devices are listed first, so if it has just started,
         # every saved index may now point at a different device.
-        portaudio_started = portaudio_was_down and sd is not None
+        portaudio_started = portaudio_was_down and self._audio is not None
 
         # Enumerate all of the input devices and find the one matching the
         # configured host api and device name
@@ -1188,7 +1188,9 @@ class AudioInputSource:
             )
         if should_activate:
             self.activate()
-        _call_on_loop(getattr(self._ledfx, "loop", None), self._cancel_idle_stop)
+        _call_on_loop(
+            getattr(self._ledfx, "loop", None), self._cancel_idle_stop_if_active
+        )
 
     def unsubscribe(self, callback):
         """Unregisters a callback with the input source. Safe from any
@@ -1232,6 +1234,13 @@ class AudioInputSource:
             self._idle_stop.cancel()
             self._idle_stop = None
 
+    def _cancel_idle_stop_if_active(self) -> None:
+        """Loop only. Cancel any armed idle stop only if subscribers remain."""
+        with self.lock:
+            if self._is_idle():
+                return
+        self._cancel_idle_stop()
+
     def _stop_if_idle(self, idle_gen: int) -> None:
         """Loop only. Hands check_and_deactivate to the executor, for the
         idle period the stop was armed in: closing a stream blocks."""
@@ -1239,7 +1248,11 @@ class AudioInputSource:
         loop = getattr(self._ledfx, "loop", None)
         executor = getattr(self._ledfx, "thread_executor", None)
         if loop is not None and not loop.is_closed():
-            loop.run_in_executor(executor, self._stop_if_still_idle, idle_gen)
+            try:
+                loop.run_in_executor(executor, self._stop_if_still_idle, idle_gen)
+            except RuntimeError:
+                # Executor already shut down during exit.
+                _LOGGER.debug("Skipping idle audio stop: executor is shut down.")
 
     def _stop_if_still_idle(self, idle_gen: int) -> None:
         """In the executor: check_and_deactivate, unless a subscribe or an
@@ -1258,13 +1271,22 @@ class AudioInputSource:
     def check_and_deactivate(self):
         """Stop the stream if nothing but the analysis listens and Sendspin's
         always-on does not keep it open. Blocks while the stream closes."""
+        stream_to_close = None
         with self.lock:
             if self._should_always_keep_active():
                 _LOGGER.debug("Sendspin always-on active, skipping deactivate")
                 return
-            should_deactivate = self._is_idle()
-        if should_deactivate:
-            self.deactivate()
+            if not self._is_idle():
+                return
+            with AudioInputSource._class_lock:
+                if AudioInputSource._stream:
+                    stream_to_close = AudioInputSource._stream
+                    AudioInputSource._stream = None
+                AudioInputSource._audio_stream_active = False
+        if stream_to_close:
+            stream_to_close.stop()
+            stream_to_close.close()
+            _LOGGER.info("Audio source closed.")
 
     def get_device_index_by_name(self, device_name: str):
         """
@@ -1428,11 +1450,15 @@ class AudioInputSource:
         # Apply manual input gain and optional RMS autogain before volume/FFT
         gain = float(getattr(self._config, "input_gain", 1.0) or 1.0)
         if gain != 1.0:
-            self._raw_audio_sample = self._raw_audio_sample * gain
+            self._raw_audio_sample = np.asarray(
+                self._raw_audio_sample * np.float32(gain), dtype=np.float32
+            )
         if bool(getattr(self._config, "autogain", False)):
             if bool(getattr(self, "_breakdown_hold", False)):
                 auto_scale = float(getattr(self, "_auto_scale", 1.0))
-                self._raw_audio_sample = self._raw_audio_sample * auto_scale
+                self._raw_audio_sample = np.asarray(
+                    self._raw_audio_sample * np.float32(auto_scale), dtype=np.float32
+                )
             else:
                 rms = float(np.sqrt(np.mean(self._raw_audio_sample ** 2)))
                 if rms > 5e-4:
@@ -1456,14 +1482,20 @@ class AudioInputSource:
                         0.25, min(6.0, target / max(1e-4, self._autogain_env))
                     )
                     self._auto_scale = auto_scale
-                    self._raw_audio_sample = self._raw_audio_sample * auto_scale
+                    self._raw_audio_sample = np.asarray(
+                        self._raw_audio_sample * np.float32(auto_scale),
+                        dtype=np.float32,
+                    )
                 else:
                     self._auto_scale = 1.0
         else:
             self._auto_scale = 1.0
 
+        raw_f32 = np.asarray(self._raw_audio_sample, dtype=np.float32)
+        self._raw_audio_sample = raw_f32
+
         # Calculate the current volume for silence detection
-        self._volume = 1 + aubio.db_spl(self._raw_audio_sample) / 100
+        self._volume = 1 + aubio.db_spl(raw_f32) / 100
         self._volume = max(0, min(1, self._volume))
         self._volume_filter.update(self._volume)
         self._has_volume_measurement = True
@@ -1475,14 +1507,15 @@ class AudioInputSource:
         if silence_controller is not None:
             silence_controller.report_volume(volume)
         if volume is not None and volume > self._config.min_volume:
-            self._processed_audio_sample = self._raw_audio_sample
+            processed_f32 = raw_f32
 
             # Perform a pre-emphasis to balance the highs and lows
             if self.pre_emphasis:
-                self._processed_audio_sample = self.pre_emphasis(self._raw_audio_sample)
+                processed_f32 = self.pre_emphasis(raw_f32)
+            self._processed_audio_sample = processed_f32
 
             # Pass into the phase vocoder to get a windowed FFT
-            self._frequency_domain = self._phase_vocoder(self._processed_audio_sample)
+            self._frequency_domain = self._phase_vocoder(processed_f32)
             eq_curve = self._eq_curve
             if eq_curve is not None and len(eq_curve) == len(
                 self._frequency_domain.norm
@@ -2078,6 +2111,23 @@ class AudioAnalysisSource(AudioInputSource):
         "pitch_method",
         "pitch_tolerance",
     )
+    _PIPELINE_KEYS: ClassVar[tuple[str, ...]] = (
+        "delay_ms",
+        "sample_rate",
+        "fft_size",
+        "tempo_method",
+        "onset_method",
+        "onset_low_latency",
+        "pitch_method",
+        "pitch_tolerance",
+    )
+
+    def _get_analysis_lock(self) -> threading.RLock:
+        lock = getattr(self, "_analysis_lock", None)
+        if lock is None:
+            lock = threading.RLock()
+            self._analysis_lock = lock
+        return lock
 
     def _on_pipeline_config_updated(
         self, old_config: AudioConfig | None
@@ -2085,13 +2135,17 @@ class AudioAnalysisSource(AudioInputSource):
         """Rebuild melbanks and analysis objects while stream is deactivated."""
         if (
             old_config is not None
-            and old_config.fft_size != self._config.fft_size
+            and (
+                old_config.fft_size != self._config.fft_size
+                or old_config.sample_rate != self._config.sample_rate
+            )
             and hasattr(self, "melbanks")
         ):
             self.melbanks.update_config(
                 self._ledfx.config.melbanks.model_dump()
             )
-        self.initialise_analysis()
+        with self._get_analysis_lock():
+            self.initialise_analysis()
         self._pipeline_rebuilt = True
 
     def update_config(self, config):
@@ -2104,16 +2158,18 @@ class AudioAnalysisSource(AudioInputSource):
             getattr(old_config, k) != getattr(self._config, k)
             for k in self._ANALYSIS_REBUILD_KEYS
         ):
-            self.initialise_analysis()
+            with self._get_analysis_lock():
+                self.initialise_analysis()
             return
         if hasattr(self, "_tempo"):
             # Keep the running tracker when only live tempo/oscillator keys change.
-            apply_tempo_prior(self._tempo, self._config)
-            phase = phase_oscillator_enabled(self._config)
-            if phase != getattr(self, "_phase_oscillator", False):
-                self._phase_oscillator = phase
-                self._last_phase = None
-                self._phase_shown = None
+            with self._get_analysis_lock():
+                apply_tempo_prior(self._tempo, self._config)
+                phase = phase_oscillator_enabled(self._config)
+                if phase != getattr(self, "_phase_oscillator", False):
+                    self._phase_oscillator = phase
+                    self._last_phase = None
+                    self._phase_shown = None
         if (
             old_config.beat_min_freq != self._config.beat_min_freq
             or old_config.beat_max_freq != self._config.beat_max_freq
@@ -2362,38 +2418,41 @@ class AudioAnalysisSource(AudioInputSource):
     def _drums_frame(self) -> None:
         """Per frame: feed the drums detector while an effect reads it, so it
         sees every frame; drop it DRUMS_IDLE_S after the last read."""
-        if self._drums is None:
-            return
-        self._drums_idle_frames += 1
-        if self._drums_idle_frames > DRUMS_IDLE_S * self._config.sample_rate:
-            self._drums = None
-            self._drums_pvoc = None
-            return
-        self._drums_step()
+        with self._get_analysis_lock():
+            if self._drums is None:
+                return
+            self._drums_idle_frames += 1
+            if self._drums_idle_frames > DRUMS_IDLE_S * self._config.sample_rate:
+                self._drums = None
+                self._drums_pvoc = None
+                return
+            self._drums_step()
 
     @cache  # noqa: B019
     def _drums_step(self) -> bool:
         """Run the drums detector on this frame's raw sample, once a frame:
         its spectrum, and the samples themselves for the kick classifier.
         Whether it ran; its getters then read this frame's values."""
-        drums, pvoc = self._drums, self._drums_pvoc
-        if drums is None or pvoc is None:
-            return False
-        sample = self.audio_sample(raw=True)
-        try:
-            drums.do_kick(pvoc(sample), sample)
-        except ValueError as e:
-            _LOGGER.warning("%s", e)
-            return False
-        return True
+        with self._get_analysis_lock():
+            drums, pvoc = self._drums, self._drums_pvoc
+            if drums is None or pvoc is None:
+                return False
+            sample = self.audio_sample(raw=True)
+            try:
+                drums.do_kick(pvoc(sample), sample)
+            except ValueError as e:
+                _LOGGER.warning("%s", e)
+                return False
+            return True
 
     def _read_drums(self) -> aubio.drums | None:
         """The drums detector after this frame's step, or None if the step
         failed. The first read starts the detector."""
-        if self._drums is None:
-            self._build_drums()
-        self._drums_idle_frames = 0
-        return self._drums if self._drums_step() else None
+        with self._get_analysis_lock():
+            if self._drums is None:
+                self._build_drums()
+            self._drums_idle_frames = 0
+            return self._drums if self._drums_step() else None
 
     def drums(self) -> NDArray[np.float32]:
         """This frame's kick, snare and hi-hat hit strengths (0 for no hit),
@@ -2451,30 +2510,31 @@ class AudioAnalysisSource(AudioInputSource):
         waits for sound, and after TEMPO_RESTART_SILENCE_S of silence the
         tracker is replaced by a new one. A shorter gap keeps the beat found.
         """
-        volume = self._volume_filter.value
-        if volume is not None and volume > self._config.min_volume:
-            self._silent_frames = 0
-            self._tempo_waiting = False
-        else:
-            self._silent_frames += 1
-            if (
-                not self._tempo_waiting
-                and self._silent_frames >= self._tempo_restart_frames
-            ):
-                self._restart_tempo()
-            if self._tempo_waiting:
+        with self._get_analysis_lock():
+            volume = self._volume_filter.value
+            if volume is not None and volume > self._config.min_volume:
+                self._silent_frames = 0
+                self._tempo_waiting = False
+            else:
+                self._silent_frames += 1
+                if (
+                    not self._tempo_waiting
+                    and self._silent_frames >= self._tempo_restart_frames
+                ):
+                    self._restart_tempo()
+                if self._tempo_waiting:
+                    return False
+            try:
+                sample = self.audio_sample(raw=True)
+                # beatnn expects full-spectrum audio; only low-pass the classic tracker.
+                if self._tempo_method != "beatnn":
+                    lpf = getattr(self, "_tempo_lpf", None)
+                    if lpf is not None:
+                        sample = lpf(sample)
+                return bool(self._tempo(sample)[0])
+            except ValueError as e:
+                _LOGGER.warning("%s", e)
                 return False
-        try:
-            sample = self.audio_sample(raw=True)
-            # beatnn expects full-spectrum audio; only low-pass the classic tracker.
-            if self._tempo_method != "beatnn":
-                lpf = getattr(self, "_tempo_lpf", None)
-                if lpf is not None:
-                    sample = lpf(sample)
-            return bool(self._tempo(sample)[0])
-        except ValueError as e:
-            _LOGGER.warning("%s", e)
-            return False
 
     def _effective_bpm(self) -> float:
         """Return active controller BPM if set, else smoothed auto-detected BPM (or 0.0)."""
@@ -2681,7 +2741,18 @@ class AudioAnalysisSource(AudioInputSource):
                     and bass_share < gate_thresh * 0.65
                 ):
                     return False
-                self._last_beat_ts = time_now
+                # When the gate is already open in Groove (hybrid) mode and
+                # bass_share is below gate_thresh with no rhythmic groove, do
+                # not let a stray beat refresh _last_beat_ts and keep
+                # resetting _gate_want_close_since for 1.6s.
+                bass_punch = float(getattr(self, "_bass_punch", 0.0))
+                if (
+                    was_gated
+                    or gate_mode != "hybrid"
+                    or bass_share >= gate_thresh
+                    or bass_punch >= 0.20
+                ):
+                    self._last_beat_ts = time_now
                 # Only snap-reopen a *closed* gate here; when the gate is already
                 # open, let _update_gate_state_locked() enforce beat_gate_delay
                 # instead of letting stray beats wipe _gate_want_close_since while
@@ -2701,6 +2772,10 @@ class AudioAnalysisSource(AudioInputSource):
                 ):
                     self._gate_is_open = True
                     self._gate_want_close_since = 0.0
+                    if strong_iir_drop:
+                        # Give the 4096-sample FFT melbank ~120ms to catch up
+                        # so beat_gate_delay == 0 doesn't re-close on the next frame.
+                        self._iir_drop_grace_until = time_now + 0.12
             self.beat_prev_time = time_now
             return not (
                 was_gated
@@ -3004,7 +3079,8 @@ class AudioAnalysisSource(AudioInputSource):
             )
 
         if getattr(self, "_gate_is_open", True):
-            if keep_open:
+            in_iir_drop_grace = cur_now < getattr(self, "_iir_drop_grace_until", 0.0)
+            if keep_open or in_iir_drop_grace:
                 self._gate_want_close_since = 0.0
             elif mode == "beat_timer" and gate_delay > 0.0:
                 # beat_timer_recent already enforced the full gate_delay window
@@ -3333,39 +3409,40 @@ class AudioAnalysisSource(AudioInputSource):
         is followed; across 0 it takes the count back too, so the oscillator
         never jumps by a whole beat.
         """
-        phase = float(self._tempo.get_phase())
-        if phase == 0.0 and self._tempo.get_pulse() == 0.0:
-            # aubio reports a phase of 0 with a pulse of 0 only when it has
-            # none: on the beat (phase 0) the pulse is 1.
-            self._last_phase = None
-            self._phase_shown = None
-            return None
-        # Wraps are counted on _phase_count from the previous frame's phase,
-        # holds from the value shown, so a re-sync after a hold is not read as
-        # a wrap. beat_counter and beat_timestamp follow only what is shown,
-        # so the counting fallback carries on from there.
-        last = self._last_phase
-        if last is None:
-            self._phase_count = self.beat_counter
-        elif last - phase > 0.5:
-            self._phase_count = (self._phase_count + 1) % 4
-        elif phase - last > 0.5:
-            self._phase_count = (self._phase_count - 1) % 4
-        self._last_phase = phase
-        position = self._phase_count + phase
-        shown = self._phase_shown
-        if shown is not None:
-            step = (position - shown + 2.0) % 4.0 - 2.0
-            if -self._PHASE_HOLD < step < 0.0:
-                # The counting fallback goes on from the held value, now.
-                self.beat_timestamp = time.time() - (shown % 1.0) * self.beat_period
-                return shown
-        self._phase_shown = position
-        self.beat_counter = self._phase_count
-        # Where the counting fallback starts from if the phase drops out.
-        self.beat_period = self._tempo.get_period_s()
-        self.beat_timestamp = time.time() - phase * self.beat_period
-        return position
+        with self._get_analysis_lock():
+            phase = float(self._tempo.get_phase())
+            if phase == 0.0 and self._tempo.get_pulse() == 0.0:
+                # aubio reports a phase of 0 with a pulse of 0 only when it has
+                # none: on the beat (phase 0) the pulse is 1.
+                self._last_phase = None
+                self._phase_shown = None
+                return None
+            # Wraps are counted on _phase_count from the previous frame's phase,
+            # holds from the value shown, so a re-sync after a hold is not read as
+            # a wrap. beat_counter and beat_timestamp follow only what is shown,
+            # so the counting fallback carries on from there.
+            last = self._last_phase
+            if last is None:
+                self._phase_count = self.beat_counter
+            elif last - phase > 0.5:
+                self._phase_count = (self._phase_count + 1) % 4
+            elif phase - last > 0.5:
+                self._phase_count = (self._phase_count - 1) % 4
+            self._last_phase = phase
+            position = self._phase_count + phase
+            shown = self._phase_shown
+            if shown is not None:
+                step = (position - shown + 2.0) % 4.0 - 2.0
+                if -self._PHASE_HOLD < step < 0.0:
+                    # The counting fallback goes on from the held value, now.
+                    self.beat_timestamp = time.time() - (shown % 1.0) * self.beat_period
+                    return shown
+            self._phase_shown = position
+            self.beat_counter = self._phase_count
+            # Where the counting fallback starts from if the phase drops out.
+            self.beat_period = self._tempo.get_period_s()
+            self.beat_timestamp = time.time() - phase * self.beat_period
+            return position
 
     def beat_oscillator(self):
         """

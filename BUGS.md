@@ -137,6 +137,15 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
 - **Problem:** Mobile media query targets `.pack-slider-row` instead of `.pack-range-row`; removed `.lprev-card` `[data-deck-out]`/`spd`/`sns` inputs left dead listeners and CSS; `renderTubeCanvas()` stays on `'Loading devices…'` when connected with 0 devices; `Number(s.blinderFadeMs) ?? 220` yields `NaN` on non-numeric values; `btn.querySelector('[data-hit-bloom-color]')` is dead code; inline burst color picker doesn't sync sibling strips sharing `'__default__'`; and `Z` hotkey on Main falls through to hidden `#hits` (bypassing Master `visiblePads` and `hitSync`).
 - **Fix:** Rename `.pack-slider-row` → `.pack-range-row`, prune dead listeners/CSS, use `Number.isFinite(...)` for `blinderFadeMs`, sync sibling `[data-burst-group]` strips, and gate `Z` on visible Master/Layout strip.
 
+### L26. Upstream-sync Waves 1–4 remaining minor polish & fork interactions
+- **Where:** `ledfx/effects/random_flash.py:68-71`, `ledfx/effects/temporal.py:61-65`, `ledfx/effects/audio.py:1516-1526, 1766-1771, 2738-2788`, `ledfx/effects/melbank.py:584-605, 622`, `ledfx/dmx_universe.py:94-108`, `openapi/ledfx-v2.json`.
+- **Problem:**
+  - `RandomFlashEffect` inherits `TemporalEffect`, which overrides `steps_passed` to always return `1.0`, making `(1 - self.probability_per_run) ** self.steps_passed` a no-op under `TemporalEffect`.
+  - Under `normalization="pcen"`, `Melbank.__call__()` takes `max(pcen, gain_path)`, so `_update_energy_envelope()` in `energy` Breakdown Gate mode can see PCEN-equalized band ratios (~0.5) during quiet breakdowns before `mel_gain` decays.
+  - `DmxUniverseManager.stop()` is not called during `LedFxCore.async_stop()`, so on very fast exit the `dmx-universe-sender` daemon thread can terminate before transmitting the final zeroed DMX frame over serial.
+  - Minor cleanups: `tempo_methods()` caches a mutable `list[str]` (should return `tuple[str, ...]`); `AudioAnalysisSource.__init__` runs `initialise_analysis()` twice on startup; unquoted `aubio.drums`/`aubio.pvoc` class annotations assume `aubio >= 0.6.0`; `GRAPH_BROADCAST_MIN_INTERVAL = 0.0` leaves the rate-limit branch in `send_melbank_event()` inactive unless overridden; `openapi/ledfx-v2.json` needs regeneration when syncing v2 schemas (including `EffectConfig_real_strobe-*`).
+- **Fix:** Address as follow-up polish (or during Wave 5 / OpenAPI v2 refresh).
+
 ## Open (Upstream / Core Codebase)
 
 Remaining open findings from the full-codebase review (`28ad9d51`, excluding items already fixed in `da1af616`):

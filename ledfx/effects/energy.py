@@ -74,10 +74,11 @@ class EnergyAudioEffect(AudioReactiveEffect):
         self.beat_now = self.beat_now or data.volume_beat_now()
 
     def render(self):
-        if self.config.color_cycler and self.beat_now:
+        beat_now = self.beat_now
+        self.beat_now = False
+        if self.config.color_cycler and beat_now:
             # Cycle between 0,1,2 for lows, mids and highs
             self.color_cycler = (self.color_cycler + 1) % 3
-            self.beat_now = False
 
             color_raw = self._ledfx.colors.get_all(merged=False)
             if len(color_raw[1]) > 0:  # if there are user colors, use them

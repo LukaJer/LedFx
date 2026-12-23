@@ -29,17 +29,24 @@ def call_on_stop(
 ) -> Callable[[], None]:
     """Call ``callback`` when LedFx stops, or now if it already is stopping.
 
+    Guarantees ``callback`` is invoked at most once even if ``ledfx.stopping``
+    became ``True`` before ``Event.LEDFX_SHUTDOWN`` was fired.
     Returns what cancels that. Loop only.
     """
+    if getattr(ledfx, "stopping", False) is True:
+        callback()
+        return lambda: None
+
+    called = False
 
     def on_shutdown(event: Event) -> None:
+        nonlocal called
+        if called:
+            return
+        called = True
         callback()
 
-    remove_listener = ledfx.events.add_listener(on_shutdown, Event.LEDFX_SHUTDOWN)
-    if getattr(ledfx, "stopping", False) is True:
-        # The event has already fired.
-        callback()
-    return remove_listener
+    return ledfx.events.add_listener(on_shutdown, Event.LEDFX_SHUTDOWN)
 
 
 class _StopLimit:
@@ -52,6 +59,8 @@ class _StopLimit:
         self._remove_listener = call_on_stop(ledfx, self._start)
 
     def _start(self) -> None:
+        if self._timer is not None:
+            return
         self._timer = asyncio.get_running_loop().call_later(
             STOP_CLOSE_TIMEOUT, self._drop
         )
@@ -66,6 +75,7 @@ class _StopLimit:
         self._remove_listener()
         if self._timer is not None:
             self._timer.cancel()
+            self._timer = None
 
 
 async def _flushed(request: web.Request) -> None:

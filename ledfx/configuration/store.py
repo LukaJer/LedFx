@@ -67,12 +67,20 @@ def _newest_backup_if_same(
     # The names hold the time, so they sort from old to new.
     if source_filename:
         stem = os.path.splitext(os.path.basename(source_filename))[0]
-        prefix = os.path.join(
-            glob.escape(config_dir), f"config_backup_{reason}_{stem}_"
-        )
+        base_prefix = f"config_backup_{reason}_{stem}_"
+        prefix = os.path.join(glob.escape(config_dir), base_prefix)
+        candidates = glob.glob(f"{prefix}*.json")
     else:
-        prefix = os.path.join(glob.escape(config_dir), f"config_backup_{reason}_")
-    newest = max(glob.glob(f"{prefix}*.json"), default=None)
+        base_prefix = f"config_backup_{reason}_"
+        prefix = os.path.join(glob.escape(config_dir), base_prefix)
+        # Exclude split portable domain backups (config_backup_{reason}_{stem}_{stamp}.json),
+        # whose suffix after base_prefix begins with the domain stem rather than a timestamp digit.
+        candidates = [
+            p
+            for p in glob.glob(f"{prefix}*.json")
+            if os.path.basename(p)[len(base_prefix) : len(base_prefix) + 1].isdigit()
+        ]
+    newest = max(candidates, default=None)
     if newest is None:
         return None
     try:
