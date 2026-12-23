@@ -43,10 +43,10 @@ Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstre
 ## 1. High Value — Audio, Beat Detection & Melbank
 
 ### Beat Prediction, DnB Tempo & Neural Beat Tracking
-- [ ] **`P2`** `113f23bb` (2026-12-21) — `feat(audio): add beat_advance_ms to show beats early, off by default (#2263)` — latency-compensating early beat trigger. *(Note: add permitted key in `ledfx/api/utils.py`, not `permitted_keys.py`.)*
-- [ ] **`P2`** `a6b854f0` (2026-12-18) — `feat(audio): tempo range hint and beat phase from aubio (#2193)` — live `tempo_range` (`auto`/`slow`/`house`/`fast`/`custom`) and `beat_oscillator_source` (`beats` | `phase`).
-- [ ] **`P2`** `7724cb21` (2026-12-18) — `fix(audio): tell drum and bass users when to pick the fast tempo range (#2235)` — **docs/help-text only** paired with `a6b854f0` (`0.70` → `0.856` DnB F-measure).
-- [ ] **`P2`** `3bbb9d99` (2026-12-21) — `feat(audio): offer the tempo method in the settings, with beatnn where aubio has it (#2407)` — adds selectable tempo method incl. `beatnn`. *(Note: add permitted key in `ledfx/api/utils.py`.)*
+- [x] **`P2`** `113f23bb` (2026-12-21) — `feat(audio): add beat_advance_ms to show beats early, off by default (#2263)` — latency-compensating early beat trigger. *(Note: add permitted key in `ledfx/api/utils.py`, not `permitted_keys.py`.)*
+- [x] **`P2`** `a6b854f0` (2026-12-18) — `feat(audio): tempo range hint and beat phase from aubio (#2193)` — live `tempo_range` (`auto`/`slow`/`house`/`fast`/`custom`) and `beat_oscillator_source` (`beats` | `phase`).
+- [x] **`P2`** `7724cb21` (2026-12-18) — `fix(audio): tell drum and bass users when to pick the fast tempo range (#2235)` — **docs/help-text only** paired with `a6b854f0` (`0.70` → `0.856` DnB F-measure).
+- [x] **`P2`** `3bbb9d99` (2026-12-21) — `feat(audio): offer the tempo method in the settings, with beatnn where aubio has it (#2407)` — adds selectable tempo method incl. `beatnn`. *(Note: add permitted key in `ledfx/api/utils.py`.)*
 - [x] **`P1a`** `50892825` (2026-12-18) — `fix(audio): start the beat tracker afresh when sound returns after silence (#2229)` — cleaner recovery after quiet intros/breakdowns.
 
 ### Lower Latency & Better Onset Detection
@@ -54,7 +54,7 @@ Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstre
 - [x] **`P1b`** `539c415a` (2026-12-19) — `build(deps): require aubio-ledfx 0.6.0 (#2279)`
 - [x] **`P1b`** `c1be351c` (2026-12-18) — `feat(audio): offer the superflux onset method and a low-latency picker toggle (#2180)` — **prerequisite for `ac984d75`** (introduces `onset_low_latency`).
 - [x] **`P1b`** `ac984d75` (2026-12-19) — `fix(audio): use aubio's low-latency onset picker for hfc by default (#2280)` — **requires `c1be351c` first**.
-- [ ] **`P2`** `e5eb2e5d` (2026-12-18) — `fix(audio): faster onsets, retired weak pitch methods, and accurate melbank labels (#2167)`
+- [x] **`P2`** `e5eb2e5d` (2026-12-18) — `fix(audio): faster onsets, retired weak pitch methods, and accurate melbank labels (#2167)`
 
 ### Audio Stream Recovery, Hotplug & Stability
 - [x] **`P1a`** `d03fd9e8` (2026-12-20) — `fix(audio): keep the stream going when one effect fails (#2330)` — live-show safety net.
@@ -82,8 +82,8 @@ Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstre
 - [x] **`P1b`** `2aa7b1eb` (2026-12-22) — `fix(audio): keep the beat when "Silence up to" changes (#2867)`
 - [ ] **`P1c`** `a4a2a48a` (2026-12-20) — `fix(melbank): apply changed settings between two audio blocks (#2334)` — *(touches skipped `audio_service.py`; adapt lock/swap directly into `audio.py`)*.
 - [ ] **`P1c`** `48505379` (2026-12-21) — `fix(audio): report no volume when nothing is heard (#2481)` — *(touches skipped `audio_service.py`; adapt directly into `audio.py`)*.
-- [ ] **`P2`** `e6a946f2` (2026-12-18) — `feat(audio): optional PCEN melbank normalisation (#2178)`
-- [ ] **`P2`** `06c03f19` (2026-12-21) — `fix(melbank): keep loud bands' height and the volume beat under pcen normalisation (#2253)`
+- [x] **`P2`** `e6a946f2` (2026-12-18) — `feat(audio): optional PCEN melbank normalisation (#2178)`
+- [x] **`P2`** `06c03f19` (2026-12-21) — `fix(melbank): keep loud bands' height and the volume beat under pcen normalisation (#2253)`
 
 ---
 

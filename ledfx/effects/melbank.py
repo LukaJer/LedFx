@@ -3,15 +3,19 @@ import math
 import threading
 import time
 from collections import namedtuple
+from collections.abc import Callable
 from math import exp, log
+from typing import Protocol
 
 import aubio
 import numpy as np
 
 # import sounddevice as sd
 from ledfx.configuration.models import (
+    AudioInputConfig,
     MelbankCollectionEntry,
     MelbankConfig,
+    MelbankNormalization,
     MelbanksConfig,
     replace_model,
 )
@@ -58,6 +62,22 @@ FREQUENCY_RANGES_SIMPLE = {
     HIGH_RANGE: FrequencyRange(MEL_MAX_FREQS[1], MEL_MAX_FREQS[2]),
 }
 
+# normalization="pcen" (aubio-ledfx 0.5.0+). aubio.pcen keeps librosa's defaults
+# (gain 0.98, bias 2, power 0.5), which assume int32-scaled audio; LedFx's
+# samples are in [-1, 1], so the band energies are scaled up first.
+PCEN_INPUT_SCALE = 2.0**31
+# PCEN output that maps to 1 before the peak_isolation power: about its 99th
+# percentile on music, which gives the same spread of values as the gain path
+# (median 99th percentile 0.83 vs 0.89 over five clips).
+PCEN_FULL_SCALE = 1.75
+# The gain path tops out near 2.5 (a lone band over its sigma-1 blurred peak).
+# PCEN overshoots for about half a second when the music gets much louder;
+# capping it there keeps effects and the downstream filters in today's range.
+PCEN_MAX_VALUE = 2.5
+# 0-d arrays: a Python or numpy scalar operand makes numpy allocate per call.
+_PCEN_INPUT_SCALE = np.array(PCEN_INPUT_SCALE, dtype=np.float32)
+_PCEN_OUTPUT_SCALE = np.array(1.0 / PCEN_FULL_SCALE, dtype=np.float32)
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -92,6 +112,30 @@ def fill_empty_bands(coeffs: np.ndarray) -> np.ndarray:
     return empty
 
 
+class _Pcen(Protocol):
+    """The part of aubio.pcen (aubio-ledfx 0.5.0+) that LedFx uses."""
+
+    n_channels: int
+    hop_size: int
+    samplerate: int
+
+    def __call__(self, energies: np.ndarray, /) -> np.ndarray: ...
+
+    def set_time_constant(self, time_constant: float, /) -> None: ...
+
+    def get_time_constant(self) -> float: ...
+
+
+def _hop_size(audio: object) -> int:
+    """Samples per audio frame: the PCEN smoother runs once per frame."""
+    sample_rate: int = getattr(
+        getattr(audio, "_config", None),
+        "sample_rate",
+        AudioInputConfig.model_fields["sample_rate"].default,
+    )
+    return MIC_RATE // sample_rate
+
+
 class MelbankProcessorConfig(MelbankConfig):
     """One melbank's config with the global melbanks settings applied.
 
@@ -103,10 +147,15 @@ class MelbankProcessorConfig(MelbankConfig):
     samples: int
     peak_isolation: float
     coeffs_type: str
+    normalization: MelbankNormalization = "gain"
+    pcen_time_constant: float = 0.4
 
 
 class Melbank:
     """A single melbank"""
+
+    # One warning per process when pcen is asked for and aubio lacks it.
+    _pcen_fallback_warned = False
 
     def __init__(self, audio, config):
         """Initialize all the melbank related variables"""
@@ -187,16 +236,16 @@ class Melbank:
                 self._config.min_frequency,
                 self._config.max_frequency,
             )
-
-            # Frequencies wil be linearly spaced in the mel scale
+            # The labels are the band centres aubio uses: samples + 2 edges
+            # spaced evenly on Slaney's mel scale, band i peaking at edge i + 1.
             melbank_mel = np.linspace(
                 aubio.hztomel(self._config.min_frequency),
                 aubio.hztomel(self._config.max_frequency),
-                self._config.samples,
+                self._config.samples + 2,
             )
             self.melbank_frequencies = np.array(
-                [aubio.meltohz(mel) for mel in melbank_mel]
-            )
+                [aubio.meltohz(mel) for mel in melbank_mel[1:-1]]
+            ).astype(np.float32)
 
         # HTK mel coefficients
         if self._config.coeffs_type == "htk":
@@ -206,16 +255,16 @@ class Melbank:
                 self._config.min_frequency,
                 self._config.max_frequency,
             )
-
-            # Frequencies wil be linearly spaced in the mel scale
+            # The labels are the band centres aubio uses: samples + 2 edges
+            # spaced evenly on the HTK mel scale, band i peaking at edge i + 1.
             melbank_mel = np.linspace(
-                aubio.hztomel(self._config.min_frequency),
-                aubio.hztomel(self._config.max_frequency),
-                self._config.samples,
+                aubio.hztomel(self._config.min_frequency, htk=True),
+                aubio.hztomel(self._config.max_frequency, htk=True),
+                self._config.samples + 2,
             )
             self.melbank_frequencies = np.array(
-                [aubio.meltohz(mel) for mel in melbank_mel]
-            )
+                [aubio.meltohz(mel, htk=True) for mel in melbank_mel[1:-1]]
+            ).astype(np.float32)
 
         # Coefficients based on Scott's audio reactive led project
         if self._config.coeffs_type == "scott":
@@ -447,6 +496,49 @@ class Melbank:
         self._energy_limit: float = 1e300 ** (1.0 / self.power_factor)
         self._energy_unit = 1.0
 
+        self._pcen: _Pcen | None = None
+        self.normalization: str = self._config.normalization
+        if self.normalization == "pcen":
+            self._setup_pcen(audio)
+
+    def _setup_pcen(self, audio: object) -> None:
+        """Build this melbank's PCEN, or fall back to gain without aubio.pcen."""
+        pcen: Callable[[int, int, int], _Pcen] | None = getattr(aubio, "pcen", None)
+        if pcen is None:
+            self.normalization = "gain"
+            if not Melbank._pcen_fallback_warned:
+                Melbank._pcen_fallback_warned = True
+                _LOGGER.warning(
+                    "Melbank normalization 'pcen' needs aubio-ledfx 0.5.0 or "
+                    "later (installed: %s); using 'gain'.",
+                    getattr(aubio, "version", "unknown"),
+                )
+            return
+        self._pcen = pcen(self._config.samples, _hop_size(audio), MIC_RATE)
+        self._pcen.set_time_constant(self._config.pcen_time_constant)
+        self._pcen_buffer = np.zeros(self._config.samples, dtype=np.float32)
+        self._pcen_power = np.array(self.power_factor, dtype=np.float64)
+        # Capping before the power keeps it finite at any peak_isolation, and
+        # caps the result at PCEN_MAX_VALUE.
+        self._pcen_cap = np.array(
+            PCEN_MAX_VALUE ** (1.0 / self.power_factor), dtype=np.float64
+        )
+        self._gain_path_buffer = np.zeros(self._config.samples, dtype=np.float64)
+
+    def _normalize_pcen(
+        self, pcen: _Pcen, energies: np.ndarray, filter_banks: np.ndarray
+    ) -> None:
+        """PCEN, then the peak_isolation power, written into filter_banks.
+
+        Every step writes into a buffer made in _setup_pcen and aubio reuses
+        its output vector, so a frame allocates nothing here.
+        """
+        np.multiply(energies, _PCEN_INPUT_SCALE, out=self._pcen_buffer)
+        np.multiply(pcen(self._pcen_buffer), _PCEN_OUTPUT_SCALE, out=self._pcen_buffer)
+        np.copyto(filter_banks, self._pcen_buffer)
+        np.minimum(filter_banks, self._pcen_cap, out=filter_banks)
+        np.power(filter_banks, self._pcen_power, out=filter_banks)
+
     def _raise_energy_unit(self, unit: float) -> None:
         """Measure the energies in this larger unit, and the gain with them, so
         the bands read what they would if the power had not overflowed."""
@@ -489,8 +581,22 @@ class Melbank:
             return
 
         # Compute the filterbank from the frequency information.
-        filter_banks[:] = self.filterbank(frequency_domain)
-        self._apply_gain(filter_banks)
+        energies = self.filterbank(frequency_domain)
+        pcen = self._pcen
+        if pcen is not None:
+            # PCEN: each band is normalised by its own recent level.
+            self._normalize_pcen(pcen, energies, filter_banks)
+            # PCEN alone reads a loud band about as high as a quiet one, so
+            # loud bands lose their height and the lows lose the pulse the
+            # volume beat reads (#2250). Each band takes the larger of PCEN
+            # and the gain path below: loud bands read as they do with gain,
+            # quiet bands and quiet passages keep PCEN's level.
+            self._gain_path_buffer[:] = energies
+            self._apply_gain(self._gain_path_buffer)
+            np.maximum(filter_banks, self._gain_path_buffer, out=filter_banks)
+        else:
+            filter_banks[:] = energies
+            self._apply_gain(filter_banks)
         filter_banks[:] = self.mel_smoothing.update(filter_banks)
 
         self.common_filter.update(filter_banks)
@@ -528,7 +634,13 @@ class Melbanks:
         # Global settings every melbank is built with; not editable per melbank,
         # so they are stripped from the melbank_collection config below.
         global_settings = melbanks_config.model_dump(
-            include={"samples", "peak_isolation", "coeffs_type"}
+            include={
+                "samples",
+                "peak_isolation",
+                "coeffs_type",
+                "normalization",
+                "pcen_time_constant",
+            }
         )
         with self._lock:
             existing_collection = [
