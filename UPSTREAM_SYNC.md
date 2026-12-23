@@ -60,12 +60,12 @@ Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstre
 - [x] **`P1a`** `d03fd9e8` (2026-12-20) — `fix(audio): keep the stream going when one effect fails (#2330)` — live-show safety net.
 - [x] **`P1a`** `249a39f7` (2026-12-20) — `fix(audio): keep delayed audio when the driver reuses its buffer (#2325)` — **`[clean apply]`**.
 - [x] **`P1a`** `81eba760` (2026-12-20) — `fix(audio): warn when the input loses audio (#2327)`
-- [ ] **`P1c`** `b1cd6568` (2026-12-23) — `fix(audio): open the input again when its stream stalls or ends (#3066)` — **heavy port** *(depends on skipped `audio_service.py`, `audio_inputs.py`, `pipewire_watch.py`)*.
-- [ ] **`P1c`** `e6475a22` (2026-12-22) — `fix(audio): hear again after PipeWire restarts, and keep memory in check (#2653)` — **heavy port** *(depends on skipped `audio_service.py`)*.
-- [ ] **`P1c`** `9a6d4829` (2026-12-22) — `fix(audio): reopen the right input after PortAudio restarts (#2620)` — **heavy port** *(depends on skipped `audio_inputs.py`)*.
-- [ ] **`P1c`** `a76a5d72` (2026-12-22) — `feat(audio): find the chosen input by an id that survives a replug (#2482)` — **heavy port** *(depends on skipped `audio_service.py`, `settings.py`)*.
-- [ ] **`P1c`** `99ea5764` (2026-12-22) — `fix(audio): open an input that comes after LedFx started (#2703)`
-- [ ] **`P1c`** `61cf0cfe` (2026-12-23) — `fix(deps): update dependency audio-hotplug to >=0.2.1 (#2899)`
+- [x] **`P1c`** `b1cd6568` (2026-12-23) — `fix(audio): open the input again when its stream stalls or ends (#3066)` — **heavy port** *(adapted into `ledfx/stall_watch.py`, `ledfx/pipewire_route.py`, `ledfx/effects/audio.py`)*.
+- [x] **`P1c`** `e6475a22` (2026-12-22) — `fix(audio): hear again after PipeWire restarts, and keep memory in check (#2653)` — **heavy port** *(adapted into `ledfx/pipewire_watch.py`, `ledfx/core.py`, `ledfx/effects/audio.py`)*.
+- [x] **`P1c`** `9a6d4829` (2026-12-22) — `fix(audio): reopen the right input after PortAudio restarts (#2620)` — **heavy port** *(adapted into `ledfx/audio_inputs.py`, `ledfx/effects/audio.py`)*.
+- [x] **`P1c`** `a76a5d72` (2026-12-22) — `feat(audio): find the chosen input by an id that survives a replug (#2482)` — **heavy port** *(adapted into `ledfx/audio_inputs.py`, `ledfx/configuration/models.py`, `ledfx/effects/audio.py`)*.
+- [x] **`P1c`** `99ea5764` (2026-12-22) — `fix(audio): open an input that comes after LedFx started (#2703)`
+- [x] **`P1c`** `61cf0cfe` (2026-12-23) — `fix(deps): update dependency audio-hotplug to >=0.2.1 (#2899)`
 - [ ] **`P2`** `aeda7f0d` (2026-12-21) — `fix(audio): keep the loop free while the stream or the device list changes (#2464)` — **heavy port** *(depends on skipped `audio_service.py`, `loop_thread.py`, `settings.py`)*.
 - [ ] **`P2`** `789fc539` (2026-12-21) — `fix(audio): stream changes take turns without waiting for a close (#2360)` — **heavy port** *(depends on skipped `audio_service.py`)*.
 - [x] **`P2`** `8d416747` (2026-12-18) — `fix: let LedFx exit promptly after an audio effect ran (#2238)`
@@ -80,8 +80,8 @@ Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstre
 - [x] **`P1b`** `7131b9e6` (2026-12-20) — `fix(melbank): follow min_volume changes without a restart (#2310)`
 - [x] **`P1b`** `fd83ebd0` (2026-12-17) — `fix(audio): keep melbank coefficients finite when a band is empty (#2179)`
 - [x] **`P1b`** `2aa7b1eb` (2026-12-22) — `fix(audio): keep the beat when "Silence up to" changes (#2867)`
-- [ ] **`P1c`** `a4a2a48a` (2026-12-20) — `fix(melbank): apply changed settings between two audio blocks (#2334)` — *(touches skipped `audio_service.py`; adapt lock/swap directly into `audio.py`)*.
-- [ ] **`P1c`** `48505379` (2026-12-21) — `fix(audio): report no volume when nothing is heard (#2481)` — *(touches skipped `audio_service.py`; adapt directly into `audio.py`)*.
+- [x] **`P1c`** `a4a2a48a` (2026-12-20) — `fix(melbank): apply changed settings between two audio blocks (#2334)` — *(adapted directly into `ledfx/effects/audio.py` and `ledfx/api/config.py`)*.
+- [x] **`P1c`** `48505379` (2026-12-21) — `fix(audio): report no volume when nothing is heard (#2481)` — *(adapted directly into `ledfx/effects/audio.py` and `ledfx/silence_scene.py`)*.
 - [x] **`P2`** `e6a946f2` (2026-12-18) — `feat(audio): optional PCEN melbank normalisation (#2178)`
 - [x] **`P2`** `06c03f19` (2026-12-21) — `fix(melbank): keep loud bands' height and the volume beat under pcen normalisation (#2253)`
 
@@ -113,7 +113,7 @@ Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstre
 - [x] **`P2`** `af3b5744` (2026-12-18) — `fix(devices): send black when the last active virtual stops (#2171)` — *(preserve DMX universe zeroing & layout-disable deactivation)*.
 - [x] **`P2`** `1426841c` (2026-12-18) — `fix: turn LEDs off on shutdown and stop cleanly on SIGTERM (#2165)` — *(preserve DMX universe zeroing & shutdown order)*.
 - [x] **`P2`** `9226c7f7` (2026-12-22) — `fix(core): light the lights without waiting for the update check (#2852)` — faster startup.
-- [ ] **`P2`** `735125a0` (2026-12-22) — `fix(core): exit without waiting for a silent DNS server (#2838)` — clean shutdown on offline gig networks *(touches skipped `addresses.py`/`context.py`/`loop_thread.py`; port the DNS/update timeout parts only)*.
+- [x] **`P2`** `735125a0` (2026-12-22) — `fix(core): exit without waiting for a silent DNS server (#2838)` — clean shutdown on offline gig networks *(ported `ledfx/name_lookup.py` `LedFxLoop`/`look_up_blocking`/`lookups_given_up`, `check_for_updates.py` 3 s timeout, and `security_utils.py`)*.
 - [ ] **`P2`** `d13612c6` (2026-12-18) — `fix(devices): device I/O and ownership fixes that need no supervisor (#2219)`
 - [ ] **`P3`** `4ffb5c9b` (2026-12-21) & `6c215c35` (2026-12-22) — keep why a device is offline, and since when (`#2457`, `#2564`) *(depends on skipped `output_supervisor.py` / `session_watch.py`)*.
 - [ ] **`P3`** `25608b58` (2026-12-21) / `717a46ae` (2026-12-22) / `d5c2a3b6` (2026-12-22) — WLED discovery & address fallback fixes (`#2485`, `#2623`, `#2609`).

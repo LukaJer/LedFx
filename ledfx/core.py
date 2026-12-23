@@ -3,6 +3,7 @@ import gc
 import logging
 import os
 import signal
+import sys
 import threading
 import time
 import uuid
@@ -40,9 +41,11 @@ from ledfx.events import (
 from ledfx.http_manager import HttpServer
 from ledfx.integrations import Integrations
 from ledfx.mdns_manager import ZeroConfRunner
+from ledfx.name_lookup import LedFxLoop, lookups_given_up
 from ledfx.nowplaying import NowPlayingService
 from ledfx.nowplaying.providers.mpris import MPRISNowPlayingProvider
 from ledfx.nowplaying.providers.smtc import SMTCNowPlayingProvider
+from ledfx.pipewire_watch import PipeWireWatch, pipewire_socket
 from ledfx.playlists import PlaylistManager
 from ledfx.scenes import Scenes
 from ledfx.sendspin.config import eager_start as sendspin_eager_start
@@ -131,7 +134,7 @@ class LedFxCore:
         self.ci_testing = ci_testing
         self.offline_mode = offline_mode
 
-        self.loop = asyncio.new_event_loop()
+        self.loop: asyncio.AbstractEventLoop = LedFxLoop()
         _LOGGER.info("Using standard asyncio loop")
 
         self.thread_executor = ThreadPoolExecutor()
@@ -142,6 +145,7 @@ class LedFxCore:
 
         # Audio device monitor will be started after loop is running
         self.audio_device_monitor = None
+        self._pipewire_watch: PipeWireWatch | None = None
         self._mpris_now_playing = None
         self._smtc_now_playing = None
 
@@ -245,6 +249,26 @@ class LedFxCore:
                 "Device list will not update automatically when devices are added/removed.",
                 e,
             )
+        if sys.platform == "linux":
+            self._pipewire_watch = PipeWireWatch(
+                pipewire_socket(), self._on_pipewire_restart
+            )
+            self._pipewire_watch.start()
+
+    def pipewire_is_away(self) -> bool:
+        """Whether PipeWire has stopped and is not yet back (Linux only)."""
+        return self._pipewire_watch is not None and self._pipewire_watch.is_away
+
+    def _on_pipewire_restart(self) -> None:
+        """Loop-side callback when PipeWire restarts or stays down too long."""
+        if self._stopping:
+            return
+        try:
+            self.loop.run_in_executor(
+                self.thread_executor, self._on_audio_devices_changed
+            )
+        except RuntimeError:
+            _LOGGER.debug("Skipping PipeWire recovery: executor is shut down.")
 
     def _on_audio_devices_changed(self):
         """
@@ -760,6 +784,30 @@ class LedFxCore:
         else:
             self.loop.call_soon_threadsafe(_start_stop_task)
 
+    async def _shut_down_executor(self) -> None:
+        """Wait until the executor's work has finished and its threads have
+        ended, with the loop still running: that work may itself be waiting
+        on the loop.
+
+        The shutdown runs on a thread of its own. It cannot run in the
+        executor itself (asyncio.to_thread would put it there, as the
+        executor is the loop's default): a worker cannot join itself.
+        """
+        shutdown_thread = ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="executor-shutdown"
+        )
+        try:
+            shutdown = asyncio.get_running_loop().run_in_executor(
+                shutdown_thread, self.thread_executor.shutdown
+            )
+            try:
+                await asyncio.shield(shutdown)
+            except asyncio.CancelledError:
+                await shutdown
+                raise
+        finally:
+            shutdown_thread.shutdown(wait=False)
+
     async def async_stop(self, exit_code: int) -> int:
         if not self.loop:
             return exit_code
@@ -769,6 +817,12 @@ class LedFxCore:
         self._async_stop_started = True
         self._stopping = True
 
+        # Abort any blocking DNS lookups immediately so HTTP requests and
+        # executor tasks do not hold up exit on an offline/silent DNS network.
+        with lookups_given_up():
+            return await self._stop_everything(exit_code)
+
+    async def _stop_everything(self, exit_code: int) -> int:
         _LOGGER.info("Stopping LedFx.")
         try:
             try:
@@ -785,6 +839,13 @@ class LedFxCore:
                         self.audio_device_monitor.stop()
                     except Exception as e:  # noqa: BLE001
                         _LOGGER.warning("Error stopping audio device monitor: %s", e)
+
+                if self._pipewire_watch is not None:
+                    try:
+                        await self._pipewire_watch.stop()
+                    except Exception as e:  # noqa: BLE001
+                        _LOGGER.warning("Error stopping PipeWire watch: %s", e)
+                    self._pipewire_watch = None
 
                 if self._smtc_now_playing is not None:
                     try:
@@ -838,7 +899,10 @@ class LedFxCore:
                 self.config_store.flush_sync()
             except Exception:  # must not skip loop.stop() below
                 _LOGGER.exception("Failed to flush config on shutdown")
-            self.thread_executor.shutdown(wait=False, cancel_futures=True)
+            try:
+                await self._shut_down_executor()
+            except asyncio.CancelledError:
+                _LOGGER.debug("Stopped waiting for the executor to shut down")
             if self._logqueue_handler is not None:
                 logging.getLogger().removeHandler(self._logqueue_handler)
                 self._logqueue_handler.close()

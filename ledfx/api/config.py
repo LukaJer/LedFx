@@ -657,6 +657,11 @@ class ConfigEndpoint(RestEndpoint):
                 audio["audio_device_name"] = (
                     names.get(device, "") if isinstance(device, int) else ""
                 )
+                audio["audio_device_id"] = (
+                    AudioInputSource.input_id(device)
+                    if isinstance(device, int)
+                    else None
+                )
             candidate.audio = AudioConfig.model_validate(
                 {**cfg.audio.model_dump(), **audio}
             )
@@ -699,7 +704,7 @@ class ConfigEndpoint(RestEndpoint):
                         "audio_config_updated"
                     )
             if melbanks and getattr(self._ledfx, "audio", None) is not None:
-                self._ledfx.audio.melbanks.update_config(cfg.melbanks.model_dump())
+                self._ledfx.audio.change_melbanks(cfg.melbanks)
             self._ledfx.events.fire_event(
                 BaseConfigUpdateEvent(
                     {

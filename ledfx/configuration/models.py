@@ -143,6 +143,13 @@ class AudioInputConfig(LedFxModel):
     min_volume: CoercedFloat = Field(0.2, ge=0.0, le=1.0)
     audio_device: AudioDeviceIndex = None
     audio_device_name: str = Field("", json_schema_extra=_RO)
+    # Stable input id (ledfx/audio_inputs.py) so replugged USB/ALSA cards and
+    # duplicate names stay matched across restarts and hotplug events.
+    audio_device_id: str | None = Field(
+        None,
+        description="Stable audio input id (ledfx/audio_inputs.py), or null for the default one",
+        json_schema_extra=_RO,
+    )
     delay_ms: CoercedInt = Field(
         0,
         ge=0,

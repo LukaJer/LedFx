@@ -34,6 +34,7 @@ exclude-newer-span = "P14D"
 
 [options.exclude-newer-package]
 aubio-ledfx = false
+audio-hotplug = false
 ledfx-senders = false
 pyfastnoiselite-ledfx = false
 samplerate-ledfx = false
@@ -339,17 +340,18 @@ wheels = [
 
 [[package]]
 name = "audio-hotplug"
-version = "0.1.0"
+version = "0.2.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "comtypes", marker = "sys_platform == 'win32'" },
     { name = "pycaw", marker = "sys_platform == 'win32'" },
     { name = "pyobjc-framework-coreaudio", marker = "sys_platform == 'darwin'" },
     { name = "pyudev", marker = "sys_platform == 'linux'" },
+    { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/63/8f/ff69a4e1986e295e9de126f82372a5b168f388cb97fdce54948bd38e2d40/audio_hotplug-0.1.0.tar.gz", hash = "sha256:e720f05289118217dee440fc8ebdf366ffe6009390448b17f6083b318a284e19", size = 8080, upload-time = "2026-03-07T00:53:57.671Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f9/b5/16ee2d0fef8567395f973fbd907d4e0dd36818d4541dafa919837438da74/audio_hotplug-0.2.1.tar.gz", hash = "sha256:1e0abfc283c319848cec3da3121d14023ca9e893dd55e9dbfc3fb13e826c39f3", size = 15372, upload-time = "2026-12-16T08:26:31.155Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ab/e3/b81c33d402983e52268fb2183190194a5fef4f84eece3d06aa05c4493fc5/audio_hotplug-0.1.0-py3-none-any.whl", hash = "sha256:dfe36dd1bff94b581efd5bee67caa82d87d448bf4f30318e3a7230e424fda78d", size = 11650, upload-time = "2026-03-07T00:53:56.096Z" },
+    { url = "https://files.pythonhosted.org/packages/74/f4/3cb6f6970df32d8ef34de0337e5f3c464983d94ba91e0c13885ef29a39ce/audio_hotplug-0.2.1-py3-none-any.whl", hash = "sha256:1db8d0b1a09815f63834c3c7234bef84b7455eb4b16bfeeb5b133c37d482a12d", size = 16431, upload-time = "2026-12-16T08:26:30.127Z" },
 ]
 
 [[package]]
@@ -1498,7 +1500,7 @@ requires-dist = [
     { name = "aiohttp", specifier = ">=3.9.1,<4.0.0" },
     { name = "aiosendspin", marker = "python_full_version >= '3.12'", specifier = ">=9.1.1,<9.2.0" },
     { name = "aubio-ledfx", specifier = ">=0.6.0" },
-    { name = "audio-hotplug", specifier = ">=0.1.0" },
+    { name = "audio-hotplug", specifier = ">=0.2.1" },
     { name = "certifi", specifier = ">=2023.11.17" },
     { name = "cffi", specifier = ">=0.16.0" },
     { name = "cython", specifier = ">=3.0.7" },

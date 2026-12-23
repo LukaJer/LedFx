@@ -5,9 +5,11 @@ import os
 from aiohttp import web
 
 from ledfx.api import RestEndpoint
+from ledfx.name_lookup import on_a_daemon_thread
 from ledfx.utils import UpdateChecker
 
 _LOGGER = logging.getLogger(__name__)
+UPDATE_CHECK_TIMEOUT_S = 3.0
 
 
 class CheckLedFxUpdatesEndPoint(RestEndpoint):
@@ -27,7 +29,16 @@ class CheckLedFxUpdatesEndPoint(RestEndpoint):
                 message="This instance of LedFx is not an official release - happy developing!",
             )
         _LOGGER.info("Checking for updates...")
-        if await asyncio.to_thread(UpdateChecker.get_release_information):
+        try:
+            has_info = await asyncio.wait_for(
+                on_a_daemon_thread(
+                    UpdateChecker.get_release_information, "update check"
+                ),
+                timeout=UPDATE_CHECK_TIMEOUT_S,
+            )
+        except TimeoutError:
+            has_info = False
+        if has_info:
             latest_version = UpdateChecker.get_latest_version()
             release_age = UpdateChecker.get_release_age()
             release_url = UpdateChecker.get_release_url()

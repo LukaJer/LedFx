@@ -37,7 +37,7 @@ dependencies = [
     "packaging>=21.0",
     "xled>=0.7.0",
     "samplerate-ledfx>=0.5.1",
-    "audio-hotplug>=0.1.0",
+    "audio-hotplug>=0.2.1",
     "aiosendspin>=9.1.1,<9.2.0; python_version >= '3.12'",
     "pyflac>=2.2.0; python_version >= '3.12'",
     "winrt-Windows.Foundation>=2.0.0; sys_platform == \"win32\"",
@@ -124,7 +124,7 @@ required-version = ">=0.12.12"
 # security fix newer than this, exempt the package below until it ages in.
 exclude-newer = "14 days"
 # Our own packages: released and reviewed by us, so no wait.
-exclude-newer-package = { ledfx-senders = false, aubio-ledfx = false, pyfastnoiselite-ledfx = false, samplerate-ledfx = false }
+exclude-newer-package = { ledfx-senders = false, aubio-ledfx = false, pyfastnoiselite-ledfx = false, samplerate-ledfx = false, audio-hotplug = false }
 # We want to use copy here, since symlink mode means we can't use our own portaudio dll
 # A bit slower, but it works for our use case
 link-mode = "copy"
