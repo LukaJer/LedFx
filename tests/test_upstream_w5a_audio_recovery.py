@@ -409,3 +409,133 @@ def test_portaudio_restart_relists_devices_and_opens_new_index():
         AudioInputSource._stream = None
         AudioInputSource._audio_stream_active = False
         ledfx.loop.close()
+
+
+@pytest.mark.asyncio
+async def test_pipewire_watch_calls_on_away_on_timeout_then_on_restart():
+    """PipeWireWatch fires on_away at LONGEST_WAIT_SECONDS and on_restart when back."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        sock_path = os.path.join(tmpdir, "pipewire-0")
+        server1 = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server1.bind(sock_path)
+        server1.listen(1)
+        server1.setblocking(False)
+
+        away_event = asyncio.Event()
+        restarted_event = asyncio.Event()
+
+        with (
+            patch("ledfx.pipewire_watch.RETRY_SECONDS", 0.02),
+            patch("ledfx.pipewire_watch.SETTLE_SECONDS", 0.05),
+            patch("ledfx.pipewire_watch.LONGEST_WAIT_SECONDS", 0.06),
+        ):
+            watch = PipeWireWatch(
+                sock_path, restarted_event.set, on_away=away_event.set
+            )
+            watch.start()
+            loop = asyncio.get_running_loop()
+            conn1, _ = await asyncio.wait_for(loop.sock_accept(server1), timeout=2.0)
+
+            # Drop PipeWire and wait past LONGEST_WAIT_SECONDS
+            conn1.close()
+            server1.close()
+            os.unlink(sock_path)
+
+            await asyncio.wait_for(away_event.wait(), timeout=2.0)
+            assert not restarted_event.is_set()
+            assert watch.is_away is True
+
+            # Bring PipeWire back -> on_restart fires
+            server2 = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            server2.bind(sock_path)
+            server2.listen(1)
+            server2.setblocking(False)
+            conn2, _ = await asyncio.wait_for(loop.sock_accept(server2), timeout=2.0)
+
+            await asyncio.wait_for(restarted_event.wait(), timeout=2.0)
+            await watch.stop()
+            assert watch._connection is None
+            conn2.close()
+            server2.close()
+
+
+def test_only_chosen_verifies_device_by_name_even_without_list_again():
+    """activate(only_chosen=True, list_again=False) still checks stable id/name."""
+    ledfx = _make_dummy_ledfx()
+    try:
+        hostapis = ({"name": "ALSA"},)
+        # USB Mic moved from index 1 to index 0; index 1 is now Other
+        devs = (
+            {"hostapi": 0, "name": "USB Mic (hw:5,0)", "max_input_channels": 1, "default_samplerate": 44100},
+            {"hostapi": 0, "name": "Other (hw:0,0)", "max_input_channels": 1, "default_samplerate": 44100},
+        )
+        opened: list[int] = []
+
+        class FakeStream:
+            def __init__(self, device, **kwargs):
+                opened.append(device)
+                self.active = True
+
+            def start(self):
+                pass
+
+            def stop(self):
+                pass
+
+            def close(self):
+                pass
+
+        fake_sd = SimpleNamespace(
+            PortAudioError=OSError,
+            InputStream=FakeStream,
+            _terminate=lambda: None,
+            _initialize=lambda: None,
+            query_hostapis=lambda: hostapis,
+            query_devices=lambda: devs,
+            default=SimpleNamespace(device={"input": 1, "output": -1}),
+        )
+
+        with patch("ledfx.effects.audio.sd", fake_sd):
+            src = AudioInputSource(
+                ledfx,
+                {
+                    **AudioConfig().model_dump(),
+                    "audio_device": 1,
+                    "audio_device_name": "ALSA: USB Mic (hw:2,0)",
+                    "audio_device_id": input_id("ALSA: USB Mic (hw:2,0)"),
+                },
+            )
+            # Simulate index drift after init without list_again=True
+            src._set_config(audio_device=1)
+            src._audio = fake_sd
+            src.activate(only_chosen=True, list_again=False)
+            assert opened == [0]
+            src.deactivate()
+    finally:
+        AudioInputSource._stream = None
+        AudioInputSource._audio_stream_active = False
+        ledfx.loop.close()
+
+
+def test_deactivate_survives_close_error_and_clears_volume_timestamp():
+    """deactivate() logs and ignores stream close errors and clears _volume_measured_at."""
+    ledfx = _make_dummy_ledfx()
+    try:
+        src = AudioInputSource.__new__(AudioInputSource)
+        src._ledfx = ledfx
+        src._volume_measured_at = time.monotonic()
+
+        broken_stream = MagicMock()
+        broken_stream.stop.side_effect = OSError("PortAudio device unplugged")
+        AudioInputSource._stream = broken_stream
+        AudioInputSource._audio_stream_active = True
+
+        # Must not raise
+        src.deactivate()
+        assert AudioInputSource._stream is None
+        assert AudioInputSource._audio_stream_active is False
+        assert src._volume_measured_at is None
+    finally:
+        AudioInputSource._stream = None
+        AudioInputSource._audio_stream_active = False
+        ledfx.loop.close()

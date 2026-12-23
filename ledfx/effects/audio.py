@@ -246,7 +246,6 @@ class AudioInputSource:
     _blocks_done: int = 0
     _in_callback: bool = False
     _may_pause: bool = False
-    _input_away: bool = False
     _choices: int = 0
     _portaudio_stream: object | None = None
     _stall_watch: StallWatch | None = None
@@ -414,7 +413,8 @@ class AudioInputSource:
         was_active = self.refresh_device_list(
             stop_stream=not self._pipewire_is_away()
         )
-        self._input_away = False
+        self._portaudio_stream = None
+        self._volume_measured_at = None
 
         # The preferred name wins over the last active name, which may belong
         # to a temporary fallback used while that preference was unavailable.
@@ -767,7 +767,6 @@ class AudioInputSource:
         self._blocks_done: int = 0
         self._in_callback: bool = False
         self._may_pause: bool = False
-        self._input_away: bool = False
         self._choices: int = 0
         self._portaudio_stream: object | None = None
         loop = getattr(ledfx, "loop", None)
@@ -903,7 +902,6 @@ class AudioInputSource:
             ):
                 device_changing = True
                 self._choices += 1
-                self._input_away = False
         else:
             old_config = None
 
@@ -1051,6 +1049,7 @@ class AudioInputSource:
         elif configured_name and (
             portaudio_started
             or list_again
+            or only_chosen
             or configured_name.startswith("WEB AUDIO:")
         ):
             # Web audio devices follow PortAudio's in the list, and any saved
@@ -1249,7 +1248,7 @@ class AudioInputSource:
             self._autogain_env = 0.1
             self._auto_scale = 1.0
             self._breakdown_hold = False
-            self._input_away = False
+            self._volume_measured_at = None
             if is_portaudio:
                 self._portaudio_stream = opened_stream
                 self._may_pause = is_loopback or not is_stalled_when_quiet(
@@ -1347,13 +1346,17 @@ class AudioInputSource:
                 AudioInputSource._stream = None
             AudioInputSource._audio_stream_active = False
         self._portaudio_stream = None
+        self._volume_measured_at = None
 
         # Stop/close outside the lock; skip stop() if PipeWire is away so
         # PortAudio cannot hang or leak memory on a dead server connection.
         if stream_to_close:
-            _close_stream(
-                stream_to_close, stop=not self._pipewire_is_away()
-            )
+            try:
+                _close_stream(
+                    stream_to_close, stop=not self._pipewire_is_away()
+                )
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("Error closing audio stream: %s", err)
             _LOGGER.info("Audio source closed.")
 
     def _should_always_keep_active(self):
@@ -1539,7 +1542,6 @@ class AudioInputSource:
             _call_on_loop(
                 getattr(self._ledfx, "loop", None), self._stall_watch.tried
             )
-        self._input_away = True
         self.deactivate()
         self.activate(
             only_chosen=True,
@@ -1570,10 +1572,14 @@ class AudioInputSource:
                     AudioInputSource._stream = None
                 AudioInputSource._audio_stream_active = False
             self._portaudio_stream = None
+            self._volume_measured_at = None
         if stream_to_close:
-            _close_stream(
-                stream_to_close, stop=not self._pipewire_is_away()
-            )
+            try:
+                _close_stream(
+                    stream_to_close, stop=not self._pipewire_is_away()
+                )
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("Error closing audio stream: %s", err)
             _LOGGER.info("Audio source closed.")
 
     @staticmethod

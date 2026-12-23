@@ -71,12 +71,19 @@ class _Connection(asyncio.Protocol):
 
 
 class PipeWireWatch:
-    """Calls on_restart on the loop each time PipeWire has restarted, and also
-    when it has stopped and is not back in time."""
+    """Calls on_restart on the loop each time PipeWire has restarted, and
+    on_away (or on_restart if not given) when it has stopped and is not back
+    in time."""
 
-    def __init__(self, socket: str, on_restart: Callable[[], object]) -> None:
+    def __init__(
+        self,
+        socket: str,
+        on_restart: Callable[[], object],
+        on_away: Callable[[], object] | None = None,
+    ) -> None:
         self._socket = socket
         self._on_restart = on_restart
+        self._on_away = on_away
         self._connection: _Connection | None = None
         self._watching: asyncio.Task[None] | None = None
         # Whether PipeWire has stopped, until it is back and on_restart has been
@@ -100,6 +107,7 @@ class PipeWireWatch:
         self.is_away = False
         if self._connection is not None:
             self._connection.close()
+            self._connection = None
 
     async def _watch(self) -> None:
         # LedFx may have opened its stream already. So the first connection
@@ -117,15 +125,17 @@ class PipeWireWatch:
             try:
                 await asyncio.wait({connecting}, timeout=LONGEST_WAIT_SECONDS)
                 if not connecting.done():
-                    self._tell()
+                    self._tell(self._on_away or self._on_restart)
                 connection = await connecting
             finally:
                 connecting.cancel()
-            self._tell()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await connecting
+            self._tell(self._on_restart)
 
-    def _tell(self) -> None:
+    def _tell(self, callback: Callable[[], object]) -> None:
         try:
-            self._on_restart()
+            callback()
         except Exception:
             _LOGGER.exception("LedFx could not open its audio input again")
 

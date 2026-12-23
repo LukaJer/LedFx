@@ -251,7 +251,9 @@ class LedFxCore:
             )
         if sys.platform == "linux":
             self._pipewire_watch = PipeWireWatch(
-                pipewire_socket(), self._on_pipewire_restart
+                pipewire_socket(),
+                self._on_pipewire_restart,
+                on_away=self._on_pipewire_away,
             )
             self._pipewire_watch.start()
 
@@ -259,8 +261,21 @@ class LedFxCore:
         """Whether PipeWire has stopped and is not yet back (Linux only)."""
         return self._pipewire_watch is not None and self._pipewire_watch.is_away
 
+    def _on_pipewire_away(self) -> None:
+        """Loop-side callback when PipeWire stays down past LONGEST_WAIT_SECONDS.
+        Closes the dead stream without probing PortAudio until PipeWire returns."""
+        if self._stopping:
+            return
+        audio = getattr(self, "audio", None)
+        if audio is None:
+            return
+        try:
+            self.loop.run_in_executor(self.thread_executor, audio.deactivate)
+        except RuntimeError:
+            _LOGGER.debug("Skipping PipeWire stream close: executor is shut down.")
+
     def _on_pipewire_restart(self) -> None:
-        """Loop-side callback when PipeWire restarts or stays down too long."""
+        """Loop-side callback when PipeWire restarts."""
         if self._stopping:
             return
         try:

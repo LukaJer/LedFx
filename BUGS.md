@@ -146,6 +146,11 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
   - Minor cleanups: `tempo_methods()` caches a mutable `list[str]` (should return `tuple[str, ...]`); `AudioAnalysisSource.__init__` runs `initialise_analysis()` twice on startup; unquoted `aubio.drums`/`aubio.pvoc` class annotations assume `aubio >= 0.6.0`; `GRAPH_BROADCAST_MIN_INTERVAL = 0.0` leaves the rate-limit branch in `send_melbank_event()` inactive unless overridden; `openapi/ledfx-v2.json` needs regeneration when syncing v2 schemas (including `EffectConfig_real_strobe-*`).
 - **Fix:** Address as follow-up polish (or during Wave 5 / OpenAPI v2 refresh).
 
+### L27. Upstream-sync Wave 5a minor polish
+- **Where:** `ledfx/api/config.py:656-664`, `ledfx/api/audio_devices.py:75-78`, `ledfx/effects/audio.py:275-286`.
+- **Problem:** `ConfigEndpoint` and `AudioDevicesEndpoint` call `AudioInputSource.input_devices()` followed by `AudioInputSource.input_id(index)` (which re-queries PortAudio a second time); `AudioInputSource.refresh_device_list()`'s 10 s `_activating` wait loop does not break early during shutdown.
+- **Fix:** Pass the already-fetched device dict to a helper for `input_id`, and allow `refresh_device_list()` to abort early when shutting down.
+
 ## Open (Upstream / Core Codebase)
 
 Remaining open findings from the full-codebase review (`28ad9d51`, excluding items already fixed in `da1af616`):
