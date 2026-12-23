@@ -464,6 +464,91 @@ def test_first_iir_drop_kick_snaps_gate_open_before_fft_catches_up() -> None:
     assert src.bass_present() is True
 
 
+def test_open_gate_closes_when_bass_share_below_threshold_despite_iir_beats() -> None:
+    """An open gate whose Bass Share stays below Gate TRH must finish closing even if IIR beats hit."""
+    from types import SimpleNamespace
+
+    from ledfx.effects.math import ExpFilter
+
+    src = _make_stub_analysis(
+        beat_bass_gate=True,
+        beat_gate_mode="hybrid",
+        beat_gate_threshold=0.85,
+        beat_gate_delay=3.5,
+        beat_threshold=0.70,
+        min_volume=0.20,
+    )
+    mb_bass = np.full(16, 0.30, dtype=np.float32)
+    src.__dict__["melbanks"] = SimpleNamespace(melbanks=(mb_bass,))
+    src.beat_min_mel_index = 0
+    src.beat_max_mel_index = 8
+    src.__dict__["_volume"] = 0.9
+    src._volume_filter = ExpFilter(0.9, alpha_decay=0.5, alpha_rise=0.5)
+    src.beat_prev_time = 0.0
+
+    src._gate_is_open = True
+    src._energy_long = 0.20
+    src._bass_energy_raw = 0.20
+    src._bass_ratio = 1.0
+    src._bass_env_fast = 0.10
+    src._bass_punch = 0.45
+    src._bass_share = 0.42
+    src._raw_bass_share = 0.42
+    src._iir_kick_rms = 0.20
+    src._iir_kick_norm = 0.90
+    src._iir_kick_diff = 1.6
+
+    t0 = 200.0
+    with src._get_energy_lock():
+        src._update_gate_state_locked(t0)
+    assert src._gate_want_close_since == t0
+
+    # A strong beat fires mid-countdown while Bass Share is still 42% (< 85%):
+    # it must NOT wipe _gate_want_close_since.
+    src.volume_beat_now.cache_clear()
+    src.volume_beat_now()
+    assert src._gate_want_close_since == t0
+
+    # Once beat_gate_delay (3.5s) elapses, the gate closes cleanly.
+    with src._get_energy_lock():
+        src._update_gate_state_locked(t0 + 3.6)
+    assert src.bass_present() is False
+
+
+def test_energy_mode_closed_gate_ignores_iir_drop_when_share_below_threshold() -> None:
+    """In Bass Share (energy) mode, an IIR hit must not reopen a closed gate below Gate TRH."""
+    from types import SimpleNamespace
+
+    from ledfx.effects.math import ExpFilter
+
+    src = _make_stub_analysis(
+        beat_bass_gate=True,
+        beat_gate_mode="energy",
+        beat_gate_threshold=0.80,
+        beat_threshold=0.70,
+        min_volume=0.20,
+    )
+    mb_bass = np.full(16, 0.30, dtype=np.float32)
+    src.__dict__["melbanks"] = SimpleNamespace(melbanks=(mb_bass,))
+    src.beat_min_mel_index = 0
+    src.beat_max_mel_index = 8
+    src.__dict__["_volume"] = 0.9
+    src._volume_filter = ExpFilter(0.9, alpha_decay=0.5, alpha_rise=0.5)
+    src.beat_prev_time = 0.0
+
+    src._gate_is_open = False
+    src._energy_long = 0.20
+    src._bass_energy_raw = 0.20
+    src._bass_share = 0.40
+    src._raw_bass_share = 0.40
+    src._iir_kick_rms = 0.25
+    src._iir_kick_norm = 0.95
+    src._iir_kick_diff = 2.0
+
+    src.volume_beat_now()
+    assert src.bass_present() is False
+
+
 def test_hybrid_gate_hysteresis_does_not_reopen_below_keep_open() -> None:
     """Closed hybrid gate must not reopen on a weak stray beat below keep_open threshold."""
     src = _make_stub_analysis(

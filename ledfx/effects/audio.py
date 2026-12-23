@@ -2229,7 +2229,11 @@ class AudioAnalysisSource(AudioInputSource):
                 getattr(self._config, "beat_gate_mode", "hybrid")
             )
             strong_iir_drop = (
-                iir_beat_hit and iir_norm >= max(beat_thresh, 0.72)
+                was_gated
+                and gate_mode == "hybrid"
+                and iir_beat_hit
+                and iir_norm >= max(beat_thresh, 0.85)
+                and iir_diff >= 1.2
             )
             with self._get_energy_lock():
                 energy_long = float(getattr(self, "_energy_long", 0.0))
@@ -2264,10 +2268,22 @@ class AudioAnalysisSource(AudioInputSource):
                 ):
                     return False
                 self._last_beat_ts = time_now
-                if real_drop_hit and (
-                    strong_iir_drop
-                    or raw_share >= gate_thresh * 0.65
-                    or bass_share >= gate_thresh
+                # Only snap-reopen a *closed* gate here; when the gate is already
+                # open, let _update_gate_state_locked() enforce beat_gate_delay
+                # instead of letting stray beats wipe _gate_want_close_since while
+                # bass_share is below gate_thresh.
+                if (
+                    was_gated
+                    and real_drop_hit
+                    and (
+                        strong_iir_drop
+                        or (
+                            gate_mode == "hybrid"
+                            and raw_share >= gate_thresh * 0.65
+                        )
+                        or raw_share >= gate_thresh
+                        or bass_share >= gate_thresh
+                    )
                 ):
                     self._gate_is_open = True
                     self._gate_want_close_since = 0.0
