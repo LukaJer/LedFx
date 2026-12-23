@@ -4,7 +4,7 @@ import time
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, fields
 from functools import cached_property
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 from pydantic import ValidationError
@@ -26,6 +26,7 @@ from ledfx.configuration.models import (
     VirtualConfig,
     VirtualEntry,
     replace_model,
+    segment_format_problem,
 )
 from ledfx.configuration.plugin import PluginConfig
 from ledfx.configuration.randomize import randomize_effect_config
@@ -48,11 +49,15 @@ from ledfx.events import (
 )
 from ledfx.transitions import Transitions
 from ledfx.utils import (
+    GAP,
     Teleplot,
     fps_to_sleep_interval,
     generate_id,
     is_gap_device,
 )
+
+if TYPE_CHECKING:
+    from ledfx.devices import Devices
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -62,6 +67,9 @@ RESERVED_IDS = frozenset({"oneshot", "force-color"})
 
 # The longest id Virtuals.add makes (the v2 id parameters accept no more).
 MAX_ID_LENGTH = 128
+# The most pixels a virtual's gaps may take together in a request: a matrix
+# of 512 x 512. No device bounds a gap, and the effect draws its pixels too.
+MAX_GAP_PIXELS = 512 * 512
 
 # The most one-shots (flashes) a virtual runs at once. Each runs on every
 # frame inside the virtual's lock, so a flood of them slows the render thread
@@ -125,20 +133,29 @@ def unknown_device(device_id: str) -> str:
     return f"Unknown device: {device_id}"
 
 
+def is_gap(devices: "Devices", device_id: str) -> bool:
+    """Whether a segment with this device id is a gap: pixels of the effect
+    that go to no device. Its id is GAP, or "gap-<virtual id>" as the 2.1.9
+    and 2.2.0 frontends send it, with or without the dummy device they make.
+    Any other device that has such an id is a device."""
+    device = devices.get(device_id)
+    if device is not None:
+        return is_gap_device(device)
+    return device_id == GAP or device_id.startswith("gap-")
+
+
 def segment_problem(
     devices, device_id: str, start: int, end: int, *, exempt_gaps: bool = True
 ) -> tuple[str, str] | None:
     """The first thing wrong with a run of a device's pixels: (field, reason),
-    or None. Gap devices (placeholders) are exempt from the checks unless
-    exempt_gaps is False (a highlight lights real pixels). The one rule behind
-    the strict request checks (segments, highlight) and the load path's repair."""
-    if exempt_gaps and device_id.startswith("gap-"):
+    or None. Gaps (see is_gap) are exempt from the checks unless exempt_gaps
+    is False (a highlight lights real pixels). The one rule behind the strict
+    request checks (segments, highlight) and the load path's repair."""
+    if exempt_gaps and is_gap(devices, device_id):
         return None
     device = devices.get(device_id)
     if device is None:
         return "device_id", unknown_device(device_id)
-    if exempt_gaps and is_gap_device(device):
-        return None
     last = device.pixel_count - 1
     if start > end:
         return "start", "start must not be after end"
@@ -258,10 +275,7 @@ class Virtual:
         # Group segments by device for batch adding
         segments_by_device = {}
         for device_id, start_pixel, end_pixel, _invert in segments:
-            # Skip gap devices - they are configuration placeholders, never
-            # registered in the device registry (so device will be None)
-            if device_id.startswith("gap-"):
-                continue
+            # A gap lights nothing, so there is no device to activate.
             device = self._ledfx.devices.get(device_id)
             if device is None or is_gap_device(device):
                 continue
@@ -281,16 +295,10 @@ class Virtual:
             device.clear_virtual_segments(self.id)
 
     def validate_segment(self, segment):
-        if not (
-            isinstance(segment, (list, tuple))
-            and len(segment) == 4
-            and isinstance(segment[0], str)
-            and isinstance(segment[1], int)
-            and isinstance(segment[2], int)
-        ):
-            msg = f"Invalid segment format: {segment}, should be [device_id, start, end, invert]"
-            _LOGGER.warning(msg)
-            raise ValueError(msg)
+        format_problem = segment_format_problem(segment)
+        if format_problem is not None:
+            _LOGGER.warning(format_problem)
+            raise ValueError(format_problem)
 
         device_id, start_pixel, end_pixel, invert = segment
 
@@ -299,12 +307,18 @@ class Virtual:
         )
         if problem is None:
             return segment
-        if problem[0] == "device_id":
-            msg = f"Invalid device id: {device_id}"
-            _LOGGER.warning(msg)
-            raise ValueError(msg)
 
         device = self._ledfx.devices.get(device_id)
+        if device is None:
+            # Kept as it is, so that the other segments keep their pixels of
+            # the effect, and nothing is lost if the device comes back.
+            _LOGGER.warning(
+                "Virtual '%s': its segment on %s lights nothing, as there is no "
+                "such device",
+                self.name,
+                device_id,
+            )
+            return segment
         _LOGGER.warning(
             "Invalid segment pixels in Virtual '%s': segment('%s' (%s, %s)) valid pixels between (0, %s)",
             self.name,
@@ -462,10 +476,9 @@ class Virtual:
         for device_id, device_start, device_end, reverse in self._segments:
             segment_width = device_end - device_start + 1
 
-            # Skip gap devices - they are placeholders for empty space
+            # Skip gaps - they are placeholders for empty space
             # But still advance virtual_offset to consume those pixels from the virtual's buffer
-            device = self._ledfx.devices.get(device_id)
-            if is_gap_device(device):
+            if is_gap(self._ledfx.devices, device_id):
                 virtual_offset += segment_width
                 continue
 
@@ -790,37 +803,35 @@ class Virtual:
             self._fire_update_event()
 
     def _fire_update_event(self, frame=None):
-        events = self._ledfx.events
-        has_listeners = getattr(events, "has_listeners", None)
-        has_other = getattr(events, "has_other_listeners", None)
-        vis_cb = getattr(self._ledfx, "visualisation_update_listener", None)
-        if (
-            callable(has_listeners)
-            and not has_listeners(Event.VISUALISATION_UPDATE)
-            and vis_cb is not None
-            and callable(has_other)
-            and not has_other(Event.VIRTUAL_UPDATE, vis_cb)
-        ):
+        sampler = getattr(self._ledfx, "preview_sampler", None)
+        wants_preview = sampler is not None and sampler.wants(False, self.id)
+        wants_raw = self._ledfx.events.has_listeners(Event.VIRTUAL_UPDATE)
+        if not wants_preview and not wants_raw:
             return
 
         if frame is None:
             frame = self.assembled_frame
 
         phys = self._effective_to_physical_pixels(frame)
+        copied = False
         if self._oneshots:
             phys = phys.copy()
+            copied = True
             stop = len(phys)
             for oneshot in tuple(self._oneshots):
                 if oneshot.active:
                     oneshot.apply(phys, 0, stop)
 
-        self._ledfx.events.fire_event(
-            VirtualUpdateEvent(
-                self.id,
-                phys,
-                rows=self.rows,
+        if wants_preview and sampler is not None:
+            sampler.submit(False, self.id, phys if copied else phys.copy(), self.rows)
+        if wants_raw:
+            self._ledfx.events.fire_event(
+                VirtualUpdateEvent(
+                    self.id,
+                    phys,
+                    rows=self.rows,
+                )
             )
-        )
 
     def set_calibration(self, calibration):
         self._calibration = calibration
@@ -1393,10 +1404,9 @@ class Virtual:
         for device_id, device_start, device_end, inverse in self._segments:
             segment_width = device_end - device_start + 1
 
-            # Skip gap devices - they are placeholders for empty space
+            # Skip gaps - they are placeholders for empty space
             # But still advance data_start to consume those pixels from the virtual's buffer
-            device = self._ledfx.devices.get(device_id)
-            if is_gap_device(device):
+            if is_gap(self._ledfx.devices, device_id):
                 data_start += segment_width
                 continue
 
@@ -1430,7 +1440,7 @@ class Virtual:
         return [
             self._ledfx.devices.get(device_id)
             for device_id in {segment[0] for segment in self._segments}
-            if not device_id.startswith("gap-")
+            if not is_gap(self._ledfx.devices, device_id)
             and self._ledfx.devices.get(device_id) is not None
         ]
 
@@ -1883,6 +1893,9 @@ class Virtuals:
         if id not in self._virtuals:
             raise AttributeError(f"Object with id '{id}' does not exist.")
         del self._virtuals[id]
+        sampler = getattr(self._ledfx, "preview_sampler", None)
+        if sampler is not None:
+            sampler.forget(False, id)
 
     def __iter__(self):
         return iter(self._virtuals)
@@ -1976,7 +1989,7 @@ class Virtuals:
         """
         ensure_writable(self._ledfx)
         virtual = self.get_or_raise(virtual_id)
-        self._check_segments(segments)
+        self._check_segments(segments, virtual.segments)
         self._apply_segments(virtual, segments)
         self._ledfx.config_store.request_save()
         return virtual
@@ -2035,9 +2048,13 @@ class Virtuals:
         old_config = virtual.config
         # Every request input is checked before the first change.
         if changes.segments is not None:
-            self._check_segments(changes.segments)
+            self._check_segments(changes.segments, virtual.segments)
         if changes.config is not None:
             self._check_config(changes.config, old_config)
+        # A new transition is shared to every other virtual.
+        shared = (
+            self._snapshot_transitions(virtual) if changes.config is not None else []
+        )
         attempted: list[str] = []
         try:
             if changes.segments is not None:
@@ -2064,9 +2081,50 @@ class Virtuals:
                     _LOGGER.exception(
                         "Could not undo %s of virtual %s", step, virtual.id
                     )
+            # After the config undo, which shares this virtual's old
+            # transition: the others get their own back.
+            if "config" in attempted:
+                self._restore_transitions(shared)
             raise
         self._ledfx.config_store.request_save()
         return virtual
+
+    def _snapshot_transitions(
+        self, changed: Virtual
+    ) -> list[tuple[Virtual, str, float]]:
+        """The transitions a change to changed's can overwrite: every other
+        virtual that runs transitions (see Virtual._share_transition)."""
+        snapshots: list[tuple[Virtual, str, float]] = []
+        for virtual in self.values():
+            if virtual is changed or not hasattr(virtual, "frame_transitions"):
+                continue
+            snapshots.append(
+                (
+                    virtual,
+                    virtual.config.transition_mode,
+                    virtual.config.transition_time,
+                )
+            )
+        return snapshots
+
+    def _restore_transitions(
+        self, snapshots: list[tuple[Virtual, str, float]]
+    ) -> None:
+        """Put back each virtual's transition, at runtime and in its entry.
+        Any other change made to its config meanwhile stays."""
+        for virtual, transition_mode, transition_time in snapshots:
+            try:
+                virtual.frame_transitions = virtual.transitions[transition_mode]
+                virtual._config = replace_model(
+                    virtual._config,
+                    transition_mode=transition_mode,
+                    transition_time=transition_time,
+                )
+                virtual._sync_entry()
+            except Exception:
+                _LOGGER.exception(
+                    "Could not undo the transition of virtual %s", virtual.id
+                )
 
     def remove(self, virtual_id: VirtualIdStr) -> None:
         """Delete a virtual, its device if it is one, and its scene entries."""
@@ -2139,13 +2197,34 @@ class Virtuals:
         """Apply config as it is; callers check request input first."""
         virtual.replace_config(config)
 
-    def _check_segments(self, segments: list[Segment]) -> None:
+    def _check_segments(
+        self, segments: list[Segment], current: Sequence[Sequence[object]] = ()
+    ) -> None:
         """Invalid for a segment on an unknown device or outside its pixels
-        (see segment_problem)."""
+        (see segment_problem), and for a gap that ends before it starts or
+        takes the virtual's gaps past MAX_GAP_PIXELS. One of the virtual's
+        current segments may stay as it is when its device is missing."""
+        devices = self._ledfx.devices
+        may_stay = [
+            segment for segment in current if devices.get(str(segment[0])) is None
+        ]
+        gap_pixels = 0
         for index, segment in enumerate(segments):
             problem = segment_problem(
-                self._ledfx.devices, segment.device_id, segment.start, segment.end
+                devices, segment.device_id, segment.start, segment.end
             )
+            if list(segment) in may_stay:
+                may_stay.remove(list(segment))
+                problem = None
+            if is_gap(devices, segment.device_id):
+                gap_pixels += segment.end - segment.start + 1
+                if segment.start > segment.end:
+                    problem = "start", "start must not be after end"
+                elif gap_pixels > MAX_GAP_PIXELS:
+                    problem = (
+                        "end",
+                        f"a virtual's gaps take at most {MAX_GAP_PIXELS} pixels",
+                    )
             if problem is not None:
                 field, reason = problem
                 raise Invalid(reason, loc=("body", "segments", index, field))
@@ -2736,7 +2815,8 @@ class Virtuals:
         for virtual in self.values():
             if virtual.active:
                 for device_id, _, _, _ in virtual.segments:
-                    active_devices.add(device_id)
+                    if self._ledfx.devices.get(device_id) is not None:
+                        active_devices.add(device_id)
 
         for device in self._ledfx.devices.values():
             if device.id not in active_devices and device.is_activation_requested():

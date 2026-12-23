@@ -10,10 +10,13 @@ from pydantic import (
     ConfigDict,
     Field,
     JsonValue,
+    ValidationInfo,
+    field_validator,
     model_validator,
 )
 from pydantic.fields import ComputedFieldInfo, FieldInfo
 from pydantic.json_schema import JsonDict
+from pydantic_core import PydanticCustomError
 from typing_extensions import override
 
 from ledfx.color import validate_color
@@ -39,6 +42,7 @@ from ledfx.configuration.fields import (
     VirtualId,
     coerce,
 )
+from ledfx.configuration.lenient import MALFORMED_ENTRY
 from ledfx.errors import Invalid
 from ledfx.utils import generate_title
 
@@ -415,8 +419,19 @@ class MelbankConfig(LedFxModel):
     model_config = ConfigDict(extra="allow", frozen=True)
 
     name: str | None = Field(None, json_schema_extra={X_OMIT_DEFAULT: True})
-    min_frequency: CoercedInt = Field(20, ge=0, le=15000)
-    max_frequency: CoercedInt = Field(15000, ge=1, le=15000)
+    # Below the highest maximum, so that a bad max_frequency can always go back
+    # to its default.
+    min_frequency: CoercedInt = Field(20, ge=20, le=14999)
+    max_frequency: CoercedInt = Field(15000, ge=20, le=15000)
+
+    @field_validator("max_frequency")
+    @classmethod
+    def _above_min_frequency(cls, value: int, info: ValidationInfo) -> int:
+        # No filterbank can be built without a range.
+        lowest = info.data.get("min_frequency")
+        if lowest is not None and value <= lowest:
+            raise ValueError(f"max_frequency must be above min_frequency ({lowest})")
+        return value
 
 
 class MelbanksConfig(LedFxModel):
@@ -430,11 +445,8 @@ class MelbanksConfig(LedFxModel):
     ] = "matt_mel"
     # A tuple, so the frozen, shared model can't be changed in place either.
     # 4-band split: Bass, Low-Mid, High-Mid, High upper frequency bounds (Hz).
-    max_frequencies: tuple[Annotated[int, Field(ge=0, le=15000), coerce(int)], ...] = (
-        250,
-        1000,
-        3500,
-        15000,
+    max_frequencies: tuple[Annotated[int, Field(ge=21, le=15000), coerce(int)], ...] = (
+        Field((250, 1000, 3500, 15000), min_length=3)
     )
     min_frequency: CoercedInt = Field(20, ge=0, le=15000)
     normalization: MelbankNormalization = Field(
@@ -584,10 +596,33 @@ class DeviceEntry(LedFxModel):
     config: dict[str, object]
 
 
+def segment_format_problem(segment: object) -> str | None:
+    """What to say when segment is not [device_id, start, end, invert], as
+    config.json and v1 hold one; None when it is."""
+    if (
+        isinstance(segment, (list, tuple))
+        and len(segment) == 4
+        and isinstance(segment[0], str)
+        and isinstance(segment[1], int)
+        and isinstance(segment[2], int)
+    ):
+        return None
+    return (
+        f"Invalid segment format: {segment}, should be [device_id, start, end, invert]"
+    )
+
+
+def _well_formed_segment(segment: object) -> object:
+    problem = segment_format_problem(segment)
+    if problem is not None:
+        raise PydanticCustomError(MALFORMED_ENTRY, "{problem}", {"problem": problem})
+    return segment
+
+
 class VirtualEntry(LedFxModel):
     id: str
     config: VirtualConfig
-    segments: list[list[object]] = []
+    segments: list[Annotated[list[object], BeforeValidator(_well_formed_segment)]] = []
     is_device: DeviceId | Literal[False] = False
     auto_generated: bool = False
     # None (never toggled) is not written, so a save never pauses virtuals.
@@ -1013,6 +1048,19 @@ class LedFxConfig(LedFxModel):
         list[MelbankCollectionEntry](),
         json_schema_extra={X_RESTART: True, **_legacy_type("array", [])},
     )
+
+    @field_validator("melbank_collection")
+    @classmethod
+    def _none_or_enough_melbanks(
+        cls, value: list[MelbankCollectionEntry]
+    ) -> list[MelbankCollectionEntry]:
+        # The same three as in MelbanksConfig.max_frequencies.
+        if 0 < len(value) < 3:
+            raise ValueError(
+                "melbank_collection needs 3 or more melbanks, for the bass, the mids"
+                " and the highs, or none, to build them from melbanks.max_frequencies"
+            )
+        return value
     melbanks: MelbanksConfig = Field(
         MelbanksConfig(), json_schema_extra=_legacy_type("dict", {})
     )

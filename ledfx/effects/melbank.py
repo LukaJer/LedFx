@@ -20,6 +20,7 @@ from ledfx.configuration.models import (
     replace_model,
 )
 from ledfx.effects import fast_blur_array, mel
+from ledfx.effects.demand import Demand
 from ledfx.effects.math import ExpFilter
 from ledfx.events import Event, GraphUpdateEvent
 from ledfx.utils import generate_id
@@ -546,7 +547,7 @@ class Melbank:
             self.mel_gain.value *= (self._energy_unit / unit) ** self.power_factor
         self._energy_unit = unit
 
-    def _apply_gain(self, bands: np.ndarray) -> None:
+    def _apply_gain(self, bands: np.ndarray, blocks: int = 1) -> None:
         """The gain path, in place: band energies to the peak_isolation power,
         divided by the gain."""
         loudest = float(np.max(bands))
@@ -559,7 +560,7 @@ class Melbank:
         # faint noise blip to full scale.
         peak = float(np.max(fast_blur_array(bands, sigma=1.0)))
         if math.isfinite(peak) and peak > 0.0:
-            gain = self.mel_gain.update(peak)
+            gain = self.mel_gain.update(peak, blocks)
             # The gain is 0 only when every band is 0 (silence from the first
             # frame, or for long enough that its decay underflows): leave them
             # at 0 instead of dividing into NaN, which the smoothing filters
@@ -569,11 +570,20 @@ class Melbank:
         else:
             bands[:] = 0.0
 
-    def __call__(self, frequency_domain, filter_banks, filter_banks_filtered):
+    def __call__(
+        self,
+        frequency_domain,
+        filter_banks,
+        filter_banks_filtered,
+        blocks: int = 1,
+    ):
         """
         computes the melbank curve for frequency domain .
         this function has been modified a bit to make sure all operations
         are applied to filter_banks in place
+
+        blocks: how many audio blocks have passed since the last call. The
+        gain and the smoothing move on by that many; PCEN by one.
         """
 
         # Guard against transient size mismatch during live fft_size switches.
@@ -592,16 +602,16 @@ class Melbank:
             # and the gain path below: loud bands read as they do with gain,
             # quiet bands and quiet passages keep PCEN's level.
             self._gain_path_buffer[:] = energies
-            self._apply_gain(self._gain_path_buffer)
+            self._apply_gain(self._gain_path_buffer, blocks)
             np.maximum(filter_banks, self._gain_path_buffer, out=filter_banks)
         else:
             filter_banks[:] = energies
-            self._apply_gain(filter_banks)
-        filter_banks[:] = self.mel_smoothing.update(filter_banks)
+            self._apply_gain(filter_banks, blocks)
+        filter_banks[:] = self.mel_smoothing.update(filter_banks, blocks)
 
-        self.common_filter.update(filter_banks)
+        self.common_filter.update(filter_banks, blocks)
         filter_banks_filtered[:] = self.diff_filter.update(
-            filter_banks - self.common_filter.value
+            filter_banks - self.common_filter.value, blocks
         )
 
 
@@ -713,10 +723,19 @@ class Melbanks:
             self._ledfx.config.melbank_collection = validated_collection
             # Shared, not copied: MelbanksConfig is frozen.
             self._ledfx.config.melbanks = melbanks_config
-            self.mel_count = mel_count
+            self.mel_count = len(melbank_processors)
+            # Where each melbank ends. melbanks_config.max_frequencies can say
+            # something else, as a stored melbank_collection goes before it.
+            self.max_frequencies = tuple(
+                processor._config.max_frequency for processor in melbank_processors
+            )
             self.mel_len = mel_len
             self.melbanks = melbanks
             self.melbanks_filtered = melbanks_filtered
+            # New melbanks have had no reader yet: each reader asks on every read.
+            self._demand = [Demand() for _ in melbank_processors]
+            self._blocks_behind = [0 for _ in melbank_processors]
+            self._loud = False
             if getattr(self._audio, "melbanks", None) is self:
                 update_mels = getattr(
                     self._audio, "_update_melbank_freq_indexes", None
@@ -748,6 +767,30 @@ class Melbanks:
         the melbanks (it rebuilds them only for a melbanks change)."""
         return self._audio._config.min_volume
 
+    # A melbank that nothing reads is computed for one block in this many.
+    # Its gain then still follows the music: left alone, it would make the
+    # next reader's lights dark for seconds if the music got quieter.
+    UNREAD_INTERVAL = 4
+
+    def want(self, index: int) -> None:
+        """Say that this melbank is about to be read, and bring it up to this
+        block. Call it before every read, on the audio thread."""
+        with self._lock:
+            if not 0 <= index < len(self._demand):
+                return
+            self._demand[index].read()
+            if self._loud and self._blocks_behind[index]:
+                self._catch_up(index)
+
+    def _catch_up(self, index: int) -> None:
+        self.melbank_processors[index](
+            self._audio._frequency_domain,
+            self.melbanks[index],
+            self.melbanks_filtered[index],
+            self._blocks_behind[index],
+        )
+        self._blocks_behind[index] = 0
+
     def __call__(self):
         # fastest way i could think of.
         # melbank function is directly referenced by the self.melbanks tuple.
@@ -766,22 +809,21 @@ class Melbanks:
             # Only do the melbank processing if the volume is above the threshold
             # and the FFT frame is non-null.
             vol = self._audio.volume(filtered=True)
-            volume_threshold = (
+            self._loud = (
                 vol is not None
                 and math.isfinite(vol)
                 and vol > min_vol
                 and frequency_domain is not null_fd
             )
 
-            if volume_threshold:
-                for i, proc in enumerate(procs):
+            if self._loud:
+                for i, demand in enumerate(self._demand):
                     if i >= len(mels) or i >= len(mels_filtered):
                         break
-                    proc(
-                        frequency_domain,
-                        mels[i],
-                        mels_filtered[i],
-                    )
+                    self._blocks_behind[i] += 1
+                    due = self._blocks_behind[i] >= self.UNREAD_INTERVAL
+                    if demand.next_block() or due:
+                        self._catch_up(i)
             else:
                 for melbank in mels:
                     melbank[:] = 0
@@ -818,6 +860,7 @@ class Melbanks:
                 return
 
         with self._lock:
+            self.want(i)
             drop_now_fn = getattr(self._audio, "drop_now", None)
             drop_now = bool(drop_now_fn()) if callable(drop_now_fn) else False
             min_dt = self.GRAPH_BROADCAST_MIN_INTERVAL

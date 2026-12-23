@@ -1,6 +1,6 @@
 # Upstream Sync Notes (`LedFx/LedFx`)
 
-Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstream commit **`717e8916`** (`chore(deps): update dependency setuptools to v84.1.0 [security] (#2122)`, **2026-11-14**), reviewed up to **`9bc9bd31`** (**2026-12-23**, **729 commits** total: 132 from Nov 14–Dec 20 + 597 from Dec 20–Dec 23).
+Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstream commit **`717e8916`** (`chore(deps): update dependency setuptools to v84.1.0 [security] (#2122)`, **2026-11-14**), reviewed up to **`24c5fc2e`** (**2026-12-23**, **732 commits** total: 132 from Nov 14–Dec 20 + 600 from Dec 20–Dec 23).
 
 > **Strategy:** A full merge would be extremely conflict-heavy because upstream did sweeping refactors (`DeviceContext`, `*Manager` renames, `audio_service.py`, `output_supervisor.py`, single-thread `drawing.py` render loop, schema v5/v6, breaking effect/API v2 renames). Selectively **cherry-pick or manually port** individual fixes instead.
 >
@@ -70,7 +70,7 @@ Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstre
 - [ ] **`P2`** `789fc539` (2026-12-21) — `fix(audio): stream changes take turns without waiting for a close (#2360)` — **heavy port** *(depends on skipped `audio_service.py`)*.
 - [x] **`P2`** `8d416747` (2026-12-18) — `fix: let LedFx exit promptly after an audio effect ran (#2238)`
 - [x] **`P2`** `5f08a623` (2026-12-16) — `fix(audio): start without local audio input when PortAudio cannot (#2147)`
-- [ ] **`P3`** `1c9b5a72` (2026-12-20) — `perf(audio): compute audio analysis only when something reads it (#2127)` — **caution:** must count `/control` `GRAPH_UPDATE` / HUD telemetry as demand so spectrum, Breakdown Gate & BPM don't freeze when no audio effect is active.
+- [x] **`P3`** `1c9b5a72` (2026-12-20) — `perf(audio): compute audio analysis only when something reads it (#2127)` — *(ported `Demand` + lazy `pitch()` + 1-in-4 unread melbank decay; `volume_beat_now()`, `freq_power()`, and `GRAPH_UPDATE` keep `/control` HUD melbanks live)*.
 
 ### Melbank & Normalization Fixes
 - [x] **`P1b`** `92f336bd` (2026-12-23) — `fix(audio): hear the highs up to 13 kHz (#2891)` — switches resampler `sinc_fastest` → `sinc_medium` (requires `samplerate-ledfx 0.5.1`). **Helps** our 15 kHz high band (fixes `-12 dB` roll-off at 13 kHz) and lowers resampler CPU.
@@ -100,7 +100,7 @@ Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstre
 - [x] **`P2`** `ce0a8b95` (2026-12-23) — `fix(effects): don't flash for a hit from before a pause (#2957)` — *(mostly skipped `effect_builder/`; only port the `virtuals.py` / `blender.py` idea)*.
 - [x] **`P2`** `7fed4bf2` (2026-12-22) — `fix(effects): Random Flash flashes as often on a busy machine (#2751)` — **`[clean apply]`**.
 - [x] **`P2`** `ed7182c0` (2026-12-23) — `fix(effects): Random Flash flashes on a light with few LEDs (#3018)` — **`[clean apply]`**.
-- [ ] **`P3`** `733cc043` (2026-12-22) — `feat(effects): Drop Pulse, an effect that follows song sections and builds up with Energy's level bars (#2358)`
+- [x] **`P3`** `733cc043` (2026-12-22) — `feat(effects): Drop Pulse, an effect that follows song sections and builds up with Energy's level bars (#2358)`
 
 ### Hung-Device Protection, WLED & Shutdown Behavior
 - [x] **`P1a`** `de294812` (2026-12-17) — `fix(wled): validate the sync mode without assert (#2128)` — **`[clean apply]`**.
@@ -108,7 +108,7 @@ Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstre
 - [ ] **`P1a`** `0706a410` (2026-12-17) — `build(deps): require ledfx-senders 0.5.1 (#2161)` — **`[clean apply]`** *(superseded by `d0dea154` if jumping straight to `0.6.1`)*.
 - [ ] **`P1c`** `d0dea154` (2026-12-20) — `feat(devices): ledfx-senders 0.6.1, and show a device offline when its receiver is gone (#2316)` — **heavy port** *(coupled to skipped `DeviceContext`/`output_supervisor`; adapt to our `NativePacketDevice`/`DDP`/`UDP`/`WLED` and preserve `auto_reconnect_devices`)*.
 - [ ] **`P1c`** `7e5bdb75` (2026-12-22) — `fix(devices): keep an offline device offline until it answers again (#2583)` — **redesign** *(upstream commit edits only skipped `output_supervisor.py`; apply the same idea to our `WLED`/`NativePacketDevice` reconnect path if needed)*.
-- [ ] **`P1c`** `c3702efb` (2026-12-23) — `fix(core): a new effect for a light that hangs no longer stops the API (#3095)` — **redesign** *(depends on skipped `drawing.py` single-thread renderer)*.
+- [ ] **`P1c`** `c3702efb` (2026-12-23) & `b563f914` (2026-12-23) — `fix(core): a new effect for a light that hangs no longer stops the API (#3095)` & `#3101` — **redesign** *(depends on skipped `drawing.py` single-thread renderer)*.
 - [ ] **`P1c`** `3418b4b9` (2026-12-22) — `fix(core): stop, restart and pause while a light's frame hangs (#2727)` — **redesign** *(depends on skipped `drawing.py` single-thread renderer)*.
 - [x] **`P2`** `af3b5744` (2026-12-18) — `fix(devices): send black when the last active virtual stops (#2171)` — *(preserve DMX universe zeroing & layout-disable deactivation)*.
 - [x] **`P2`** `1426841c` (2026-12-18) — `fix: turn LEDs off on shutdown and stop cleanly on SIGTERM (#2165)` — *(preserve DMX universe zeroing & shutdown order)*.
@@ -122,8 +122,8 @@ Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstre
 - [x] **`P1a`** `1b19961a` (2026-12-21) — `fix(websocket): let the web UI reconnect after a restart (#2338)` — **`[clean apply]`**.
 - [x] **`P1a`** `e2469656` (2026-12-20) — `fix(config): back up an unchanged config.json once (#2344)` — *(port only the byte-comparison dedupe into our custom `backup_config_file()` in `store.py`)*.
 - [x] **`P1a`** `82a4d4f3` (2026-12-16) — `fix(events): revoke queued listener callbacks and isolate listener failures (#2102)`
-- [ ] **`P2`** `8b09ba12` (2026-12-16) — `feat(preview): sample visualisation previews on one loop-side tick (#2104)` — **prerequisite for `2adde129`**; preserve our `_oneshots` Sim View overlay in `Virtual._fire_update_event()`.
-- [ ] **`P2`** `2adde129` (2026-12-21) — `feat(websocket): opt-in binary frames for visualisation_update (#2130)` — **requires `8b09ba12` first** (patches `ledfx/preview.py`); lower CPU live previews in `/control`.
+- [x] **`P2`** `8b09ba12` (2026-12-16) — `feat(preview): sample visualisation previews on one loop-side tick (#2104)` — *(preserved `_oneshots` Sim View overlay in `Virtual._fire_update_event()`)*.
+- [x] **`P2`** `2adde129` (2026-12-21) — `feat(websocket): opt-in binary frames for visualisation_update (#2130)` — *(opt-in binary WS frames for `visualisation_update`)*.
 - [x] **`P2`** `82f1d7bc` (2026-12-21) — `fix(api): keep websocket clients from holding up a stop (#2350)`
 - [x] **`P2`** `8e808b2c` (2026-12-16) — `perf(events): skip graph and diagnostic payloads nobody subscribed to (#2103)` — compare with our existing `has_listeners()` gating in `Melbanks.send_melbank_event()` (keep our 30 Hz throttle + `drop_now` bypass).
 - [ ] **`P2`** `6e4952e1` (2026-12-19) — `fix: MQTT client stop, websocket locks, executor shutdown, image loading off the render thread (#2224)`
@@ -134,10 +134,10 @@ Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstre
 
 ### Resilient Config & Data Integrity (Deletes & Unique Names)
 - [x] **`P1a`** `86232821` (2026-12-21) — `fix(scenes): one gone effect type no longer hides every scene (#2397)`
-- [ ] **`P3`** `d80c2f89` (2026-12-21) — `fix(config): start with melbank settings that LedFx can't use, and refuse them (#2414)`
-- [ ] **`P3`** `ea3bcd55` (2026-12-21) — `fix(config): drop only the malformed segments of a virtual (#2438)`
-- [ ] **`P3`** `932781bb` (2026-12-21) — `fix(virtuals): keep segments whose device is missing (#2398)`
-- [ ] **`P3`** `7115afd1` (2026-12-20) — `feat(virtuals): a deleted virtual leaves no reference behind (#2320)` *(must also clean/respect our `layout_profiles`, `live_settings`, `dmx.json`)*
+- [x] **`P3`** `d80c2f89` (2026-12-21) — `fix(config): start with melbank settings that LedFx can't use, and refuse them (#2414)`
+- [x] **`P3`** `ea3bcd55` (2026-12-21) — `fix(config): drop only the malformed segments of a virtual (#2438)`
+- [x] **`P3`** `932781bb` (2026-12-21) — `fix(virtuals): keep segments whose device is missing (#2398)`
+- [ ] **`P3`** `7115afd1` (2026-12-20) & `24c5fc2e` (2026-12-23) — `feat(virtuals): a deleted virtual leaves no reference behind (#2320)` & silence-scene automated delete (`#3105`) *(must also clean/respect our `layout_profiles`, `live_settings`, `dmx.json`)*
 - [ ] **`P3`** `7c09d1a9` (2026-12-20) — `feat(scenes): a deleted scene leaves no reference behind (#2319)` *(must also clean `live_settings` Break/Drop/Hit scene mappings)*
 - [ ] **`P3`** `b6ab91a6` (2026-12-20) — `feat(config): a deleted playlist or preset leaves no reference behind (#2318)`
 - [ ] **`P3`** `690964a7` (2026-12-20) — `feat(config): references name live items when the API writes them (#2317)`
@@ -146,16 +146,16 @@ Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstre
 - [ ] **`P3`** `9fb50b44` (2026-12-20) — `feat(presets): unique preset names; a save never overwrites another (#2313)`
 
 ### Virtuals & API
-- [ ] **`P3`** `c3c858ef` (2026-12-20) — `feat(virtuals): a "gap" segment needs no device, and gaps have a limit (#2332)`
-- [ ] **`P3`** `673c9541` (2026-12-23) — `fix(virtuals): a light without an effect takes a new grouping (#3001)`
-- [ ] **`P3`** `38dc7749` (2026-12-20) — `fix(api): answer GET /api/config and /api/schema with the keys asked for (#2340)`
-- [ ] **`P3`** `72c8655d` (2026-12-18) — `fix(virtuals): undo transitions a failed PATCH shared to others (#2169)`
+- [x] **`P3`** `c3c858ef` (2026-12-20) — `feat(virtuals): a "gap" segment needs no device, and gaps have a limit (#2332)`
+- [x] **`P3`** `673c9541` (2026-12-23) — `fix(virtuals): a light without an effect takes a new grouping (#3001)` *(already handled in our `Virtual.replace_config()`)*
+- [x] **`P3`** `38dc7749` (2026-12-20) — `fix(api): answer GET /api/config and /api/schema with the keys asked for (#2340)`
+- [x] **`P3`** `72c8655d` (2026-12-18) — `fix(virtuals): undo transitions a failed PATCH shared to others (#2169)`
 
 ### Security & Dependency Bumps
-- [ ] **`P3`** `d1bcecf1` (2026-12-16) — `chore(deps): update dependency pillow to v13 [security] (#2113)` — **`[clean apply]`**.
-- [ ] **`P3`** `ea4026b3` (2026-12-16) — `chore(deps): update dependency tornado to v6.6.1 [security] (#2136)` — **`[clean apply]`**.
-- [ ] **`P3`** `c4baefec` (2026-12-16) — `chore(deps): update dependency filelock to v4.3.0 [security] (#2139)` — **`[clean apply]`**.
-- [ ] **`P3`** `80a3ee9b` (2026-12-19) — `chore(deps): replace netifaces2 with psutil.net_if_addrs (#2267)`
+- [x] **`P3`** `d1bcecf1` (2026-12-16) — `chore(deps): update dependency pillow to v13 [security] (#2113)` — **`[clean apply]`** *(locked `pillow 13.0.0`)*.
+- [x] **`P3`** `ea4026b3` (2026-12-16) — `chore(deps): update dependency tornado to v6.6.1 [security] (#2136)` — **`[clean apply]`** *(locked `tornado 6.6.2`)*.
+- [x] **`P3`** `c4baefec` (2026-12-16) — `chore(deps): update dependency filelock to v4.3.0 [security] (#2139)` — **`[clean apply]`** *(locked `filelock 4.4.1`)*.
+- [x] **`P3`** `80a3ee9b` (2026-12-19) — `chore(deps): replace netifaces2 with psutil.net_if_addrs (#2267)`
 
 ---
 

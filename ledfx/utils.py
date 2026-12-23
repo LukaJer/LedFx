@@ -39,8 +39,8 @@ from platform import (
 from typing import TYPE_CHECKING, ClassVar
 
 import aiohttp
-import netifaces
 import numpy as np
+import psutil
 import requests
 from dotenv import load_dotenv
 from PIL import Image, ImageFont
@@ -179,32 +179,52 @@ def get_local_ip():
             return "127.0.0.1"
 
 
-def check_if_ip_is_broadcast(thisip):
+def check_if_ip_is_broadcast(thisip: str) -> bool:
     """
     Check if provided IP is the broadcast address of
     one of the network interfaces
+
+    Each interface's broadcast address is worked out from its address and
+    netmask, so the answer is the same on every OS: psutil reports none on
+    Windows. A broadcast address the OS reports counts too.
 
     Returns:
         True if IP is a broadcast address, False otherwise.
 
     """
     try:
-        # iterate over all interfaces
-        for iface in netifaces.interfaces():
-            iface = netifaces.ifaddresses(iface)
-            # iterate over all ipv4 address (if available) for this interface
-            if netifaces.AF_INET in iface:
-                for ip in iface[netifaces.AF_INET]:
-                    # check if a broadcast address is set and compare
-                    if "broadcast" in ip and ip["broadcast"] == thisip:
-                        return True
-
-        # no matching broadcast address found
-        return False
-
-    except OSError as e:
+        interfaces = psutil.net_if_addrs()
+    except (OSError, RuntimeError) as e:  # psutil raises RuntimeError on Windows
         _LOGGER.warning("Unable to check if ip is a broadcast address: %s", e)
         return False
+
+    for addresses in interfaces.values():
+        for address in addresses:
+            if address.family != socket.AF_INET:
+                continue
+            if address.broadcast == thisip:
+                return True
+            # A point-to-point link names its peer and has no broadcast.
+            if address.ptp is not None:
+                continue
+            if subnet_broadcast(address.address, address.netmask) == thisip:
+                return True
+    return False
+
+
+def subnet_broadcast(address: str, netmask: str | None) -> str | None:
+    """The broadcast address of the IPv4 subnet address is on, or None when
+    it has none: no netmask, a loopback, a /31 or /32 (point-to-point) or an
+    address or netmask that does not parse."""
+    if netmask is None:
+        return None
+    try:
+        network = ipaddress.IPv4Interface(f"{address}/{netmask}").network
+    except ValueError:
+        return None
+    if network.is_loopback or network.prefixlen >= 31:
+        return None
+    return str(network.broadcast_address)
 
 
 def async_fire_and_return(coro, callback, timeout=10):
@@ -735,6 +755,11 @@ def generate_title(id):
 
     """
     return re.sub("[^a-zA-Z0-9]", " ", id).title()
+
+
+# The device id of a segment that is a gap: pixels of the effect that go to
+# no device (see ledfx.virtuals.is_gap).
+GAP = "gap"
 
 
 def is_gap_device(device) -> bool:
@@ -2436,8 +2461,6 @@ def get_sorted_physical_ips() -> list[str]:
     Logs interface decisions and IPs for triage.
     """
     try:
-        import psutil
-
         ip_usage_list = []
 
         # Heuristics for physical interfaces

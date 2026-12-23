@@ -12,6 +12,7 @@ import serial
 import serial.tools.list_ports
 from ledfx_senders.e131_packet import DEFAULT_PORT
 from pydantic import Field
+from typing_extensions import override
 
 from ledfx.configuration.fields import (
     RUNTIME_CONTEXT,
@@ -31,6 +32,7 @@ from ledfx.events import (
 )
 from ledfx.utils import (
     AVAILABLE_FPS,
+    GAP,
     WLED,
     BaseRegistry,
     RegistryLoader,
@@ -250,6 +252,11 @@ class Device(BaseRegistry):
                 _LOGGER.warning("Flush skipped as %s has no priority_virtual", self.id)
 
         if should_flush and frame is not None:
+            sampler = getattr(self._ledfx, "preview_sampler", None)
+            if sampler is not None and sampler.wants(True, self.id):
+                virtual = self._ledfx.virtuals.get(self.id)
+                rows = virtual.rows if virtual else 1
+                sampler.submit(True, self.id, frame.copy(), rows)
             self.flush(frame)
             with self.lock:
                 self._blackouts_sent = max(self._blackouts_sent, blackouts_in_frame)
@@ -864,6 +871,13 @@ class Devices(RegistryLoader):
                 # be very prolific on ignoring devices if they are bad
                 _LOGGER.warning("Failed to load device %s: %s", device.id, e)
 
+    @override
+    def destroy(self, id: str) -> None:
+        super().destroy(id)
+        sampler = getattr(self._ledfx, "preview_sampler", None)
+        if sampler is not None:
+            sampler.forget(True, id)
+
     def deactivate_devices(self):
         for device in self.values():
             device.deactivate()
@@ -992,6 +1006,9 @@ class Devices(RegistryLoader):
             device_config, context=RUNTIME_CONTEXT
         )
         device_id = generate_id(device_config["name"])
+        if device_id == GAP:
+            # That id in a segment means no device.
+            device_id = "device-gap"
 
         # Create the device
         _LOGGER.info(

@@ -8,6 +8,7 @@ import time
 import timeit
 from collections import deque
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from functools import cache, cached_property, lru_cache
 from typing import Any, ClassVar, Protocol, cast
 
@@ -47,6 +48,7 @@ from ledfx.configuration.fields import (
 )
 from ledfx.configuration.models import AudioConfig, MelbanksConfig, replace_model
 from ledfx.effects import Effect
+from ledfx.effects.demand import Demand
 from ledfx.effects.math import ExpFilter
 from ledfx.effects.melbank import FFT_SIZE, MIC_RATE, Melbanks
 from ledfx.events import AudioDeviceChangeEvent, AudioSourceErrorEvent, Event
@@ -1871,6 +1873,21 @@ class AudioInputSource:
 AUBIO_DEFAULT_TEMPO_PRIOR_BPM = 120.0
 TEMPO_RANGE_BPM: dict[str, float] = {"slow": 90.0, "house": 128.0, "fast": 170.0}
 
+# Song sections, as aubio.sections reports them (SongSection.section).
+SECTION_OTHER, SECTION_BUILDUP, SECTION_DROP, SECTION_BREAKDOWN = 0, 1, 2, 3
+# aubio.sections' model is trained on 1024-point windows.
+SECTIONS_WIN = 1024
+
+
+@dataclass(frozen=True)
+class SongSection:
+    """One audio block's reading of aubio-ledfx's section tracker."""
+
+    section: int  # SECTION_OTHER, SECTION_BUILDUP, SECTION_DROP or SECTION_BREAKDOWN
+    intensity: float  # 0 (breakdown) to 1 (drop)
+    riser: float  # 0 to 1: rises over the beats before an expected drop
+    drop_start: bool  # a drop starts on this block
+
 
 @cache
 def tempo_methods() -> list[str]:
@@ -2132,12 +2149,13 @@ class AudioAnalysisSource(AudioInputSource):
         # Subscribe functions to be run on every frame of audio
         self.subscribe(self._update_iir_kick_and_bass)
         self.subscribe(self._update_melbanks)
-        self.subscribe(self.pitch)
+        self.subscribe(self._pitch_tick)
         self.subscribe(self.onset)
         self.subscribe(self.bar_oscillator)
         self.subscribe(self._update_energy_envelope)
         self.subscribe(self.volume_beat_now)
         self.subscribe(self.freq_power)
+        self.subscribe(self._sections_tick)
         self.subscribe(self._drums_frame)
 
         # ensure any new analysis callbacks are above this line
@@ -2181,6 +2199,9 @@ class AudioAnalysisSource(AudioInputSource):
         self._stable_bpm: float | None = None
         self._bpm_last_sample_ts: float = 0.0
         self._bpm_outlier_count: int = 0
+        self._pitch_demand = Demand()
+        self._sections_demand = Demand()
+        self._sections: object | None = None
         # Onsets use a short window of their own: with the 4096-sample one,
         # most onsets were reported more than 100 ms late. ONSET_THRESHOLDS
         # applies with aubio's default peak picker only; create_onset picks the
@@ -2528,21 +2549,70 @@ class AudioAnalysisSource(AudioInputSource):
         super()._invalidate_caches()
 
         self.pitch.cache_clear()
+        self._pitch_compute.cache_clear()
         self.onset.cache_clear()
         self._drums_step.cache_clear()
         self.block_time.cache_clear()
+        self.sections.cache_clear()
+        self._sections_compute.cache_clear()
         self.bpm_beat_now.cache_clear()
         self.volume_beat_now.cache_clear()
         self.bar_oscillator.cache_clear()
 
+    def _sections_tick(self) -> None:
+        """Keep aubio's section tracker fed while something reads sections()."""
+        if self._sections_demand.next_block():
+            self._sections_compute()
+
     @cache  # noqa: B019
-    def pitch(self):
+    def _sections_compute(self) -> "SongSection | None":
+        finder = self._sections
+        if finder is None:
+            return None
+        self.bpm_beat_now()  # the tracker has run on this block: sections reads its beats
+        try:
+            finder(self.audio_sample(raw=True), self._tempo)  # type: ignore[operator]
+        except (ValueError, TypeError) as e:
+            _LOGGER.warning("%s", e)
+            return None
+        drop_start = getattr(finder, "get_drop_start", None)
+        return SongSection(
+            section=int(finder.get_section()),  # type: ignore[union-attr]
+            intensity=float(finder.get_intensity()),  # type: ignore[union-attr]
+            riser=float(finder.get_riser()),  # type: ignore[union-attr]
+            drop_start=bool(drop_start()) if drop_start is not None else False,
+        )
+
+    @cache  # noqa: B019
+    def sections(self) -> "SongSection | None":
+        """Where the song is, from aubio-ledfx's section tracker (aubio.sections)."""
+        if self._sections is None:
+            make = getattr(aubio, "sections", None)
+            hop = MIC_RATE // self._config.sample_rate
+            if make is None or hop > SECTIONS_WIN:
+                return None
+            self._sections = make(SECTIONS_WIN, hop, MIC_RATE)
+        self._sections_demand.read()
+        return self._sections_compute()
+
+    def _pitch_tick(self):
+        """Keep aubio's pitch detector fed while something reads pitch()."""
+        if self._pitch_demand.next_block():
+            self._pitch_compute()
+
+    @cache  # noqa: B019
+    def _pitch_compute(self):
         # If our audio handler is returning null, then we just return 0 for midi_value and wait for the device starts sending audio.
         try:
             return self._pitch(self.audio_sample(raw=True))[0]
         except ValueError as e:
             _LOGGER.warning("%s", e)
             return 0
+
+    @cache  # noqa: B019
+    def pitch(self):
+        self._pitch_demand.read()
+        return self._pitch_compute()
 
     @cache  # noqa: B019
     def onset(self):
@@ -2967,6 +3037,9 @@ class AudioAnalysisSource(AudioInputSource):
         """
 
         time_now = time.monotonic()
+        want = getattr(self.melbanks, "want", None)
+        if callable(want):
+            want(0)
         mels = self.melbanks.melbanks
         if not mels:
             return False
@@ -3544,6 +3617,10 @@ class AudioAnalysisSource(AudioInputSource):
         if mel_lock is not None:
             with mel_lock:
                 mels = self.melbanks.melbanks
+                if mels:
+                    want = getattr(self.melbanks, "want", None)
+                    if callable(want):
+                        want(len(mels) - 1)
                 melbank = mels[-1].copy() if mels else None
                 pack = getattr(self, "_band_weight_pack", None)
                 indexes = self.freq_mel_indexes
@@ -3895,15 +3972,20 @@ class AudioReactiveEffect(Effect):
                 "_melbank_max_idx",
                 "_input_mel_length",
             ]:
-                if hasattr(self, prop):
-                    delattr(self, prop)
+                # Not hasattr: it would work the value out first.
+                self.__dict__.pop(prop, None)
 
             self._melbank_interp_linspaces.cache_clear()
             self._melbank_cache.clear()
 
     @cached_property
     def _selected_melbank(self):
-        max_freqs = self.audio.melbanks.melbanks_config.max_frequencies
+        assert self.audio is not None
+        max_freqs = getattr(
+            self.audio.melbanks,
+            "max_frequencies",
+            self.audio.melbanks.melbanks_config.max_frequencies,
+        )
         return next(
             (
                 i
@@ -4001,6 +4083,9 @@ class AudioReactiveEffect(Effect):
                 return result.copy()
 
             mb = audio.melbanks
+            want = getattr(mb, "want", None)
+            if callable(want):
+                want(self._selected_melbank)
             mels_tuple = mb.melbanks_filtered if filtered else mb.melbanks
             if not mels_tuple:
                 result = np.zeros(max(1, int(size)), dtype=np.float64)
