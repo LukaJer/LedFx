@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Mapping, Sequence
+from functools import cache
 
 from pydantic import BaseModel
 from pydantic.json_schema import JsonSchemaValue
@@ -45,6 +46,16 @@ def strip_backend_keys(node: object) -> object:
     return node
 
 
+@cache
+def _generated_schema(model: type[BaseModel]) -> JsonSchemaValue:
+    """model.model_json_schema(), generated once: pydantic leaves thousands of
+    objects in reference cycles each time, and collecting them stops every
+    light. A choice that changes while LedFx runs is only named in it
+    (X_ENUM_SOURCE, X_LEGACY_SOURCE). Callers must not change the result."""
+    return model.model_json_schema()
+
+
+@cache
 def export_schema(model: type[BaseModel]) -> JsonSchemaValue:
     """model.model_json_schema() as draft 2020-12, minus the legacy-only markers.
 
@@ -52,7 +63,7 @@ def export_schema(model: type[BaseModel]) -> JsonSchemaValue:
     Fields holding a live instance carry x-ledfx-enum-source, and the frontend
     reads their options from that instance's endpoint.
     """
-    return {"$schema": DRAFT, **_obj(strip_backend_keys(model.model_json_schema()))}
+    return {"$schema": DRAFT, **_obj(strip_backend_keys(_generated_schema(model)))}
 
 
 # ---- legacy (pre-overhaul convertToJsonSchema) shape --------------------------
@@ -187,7 +198,7 @@ def legacy_schema(
     extra_properties: Mapping[str, dict[str, object]] | None = None,
 ) -> JsonSchemaValue:
     """The pre-overhaul /api/schema shape for model (see convertToJsonSchema)."""
-    schema = model.model_json_schema()
+    schema = _generated_schema(model)
     return _legacy_object(
         schema, schema.get("$defs", {}), order, extra_properties, model
     )

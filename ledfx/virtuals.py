@@ -63,6 +63,11 @@ RESERVED_IDS = frozenset({"oneshot", "force-color"})
 # The longest id Virtuals.add makes (the v2 id parameters accept no more).
 MAX_ID_LENGTH = 128
 
+# The most one-shots (flashes) a virtual runs at once. Each runs on every
+# frame inside the virtual's lock, so a flood of them slows the render thread
+# and then the API, which takes the same lock to add one (#2040).
+MAX_ONESHOTS_PER_VIRTUAL = 64
+
 
 class EffectRejected(Conflict):
     """The virtual cannot run an effect (no segments, a device error)."""
@@ -1316,13 +1321,20 @@ class Virtual:
 
             data.append((pattern, self._hl_start, self._hl_end))
 
-    def add_oneshot(self, oneshot: Oneshot):
+    def add_oneshot(self, oneshot: Oneshot) -> bool:
+        """Start a one-shot. False if the virtual is not active, or already
+        runs MAX_ONESHOTS_PER_VIRTUAL of them."""
         if not self._active:
             return False
 
         oneshot.pixel_count = self.pixel_count
         oneshot.init()
         with self.lock:
+            # Without frames (paused, preview only) nothing else drops the
+            # flashes that have ended.
+            self._update_oneshots()
+            if len(self._oneshots) >= MAX_ONESHOTS_PER_VIRTUAL:
+                return False
             self._oneshots.append(oneshot)
         return True
 
@@ -2525,14 +2537,19 @@ class Virtuals:
         return SetEffectAllResult(applied, blocked, failed)
 
     def oneshot(self, virtual_id: VirtualIdStr | None, params: OneshotParams) -> None:
-        """Flash one virtual (Conflict if it is not active), or every active one."""
+        """Flash one virtual (Conflict if it is not active, or already runs
+        MAX_ONESHOTS_PER_VIRTUAL flashes), or every active one that has room."""
         if virtual_id is None:
             for virtual in self.values():
                 virtual.add_oneshot(_flash(params))
             return
         virtual = self.get_or_raise(virtual_id)
-        if virtual.add_oneshot(_flash(params)) is False:
+        if not virtual.active:
             raise Conflict(f"Virtual {virtual_id} is not active")
+        if virtual.add_oneshot(_flash(params)) is False:
+            raise Conflict(
+                f"Virtual {virtual_id} already runs {MAX_ONESHOTS_PER_VIRTUAL} flashes"
+            )
 
     def clear_oneshots(self, virtual_id: VirtualIdStr | None) -> bool:
         """End the flashes on one virtual or all; False if none were running."""

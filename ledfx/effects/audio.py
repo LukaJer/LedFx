@@ -1,3 +1,4 @@
+import asyncio
 import contextlib
 import logging
 import math
@@ -33,6 +34,13 @@ from ledfx.sendspin.config import is_always_on as is_sendspin_always_on
 # Sendspin server configurations discovered or configured
 SENDSPIN_SERVERS = {}
 
+# Lost input audio is warned about at most once in this time.
+OVERFLOW_WARNING_SECONDS = 60.0
+
+# Seconds of silence (volume at or below min_volume) after which the beat
+# tracker starts afresh with the next sound.
+TEMPO_RESTART_SILENCE_S = 1.0
+
 _LOGGER = logging.getLogger(__name__)
 
 _LOG_EQ_BAND_FREQS = np.log10(
@@ -66,6 +74,38 @@ MIN_MIDI = 21
 MAX_MIDI = 108
 
 
+class InputOverflows:
+    """Counts the times the input lost audio because LedFx read it too late.
+
+    count_one runs on the audio thread, so it only counts, and now and then
+    hands the count to the loop, which writes the warning.
+    """
+
+    def __init__(self, loop: asyncio.AbstractEventLoop | None) -> None:
+        self._loop = loop
+        self._not_warned_about = 0
+        self._next_warning_at = time.monotonic()
+
+    def count_one(self) -> None:
+        self._not_warned_about += 1
+        now = time.monotonic()
+        if now < self._next_warning_at:
+            return
+        if self._loop is not None and not self._loop.is_closed():
+            with contextlib.suppress(RuntimeError):
+                self._loop.call_soon_threadsafe(self._warn, self._not_warned_about)
+        self._not_warned_about = 0
+        self._next_warning_at = now + OVERFLOW_WARNING_SECONDS
+
+    @staticmethod
+    def _warn(count: int) -> None:
+        _LOGGER.warning(
+            "LedFx read the audio input too late and lost audio %s time(s), so "
+            "it can miss beats and onsets. The computer may be too busy.",
+            count,
+        )
+
+
 class AudioInputSource:
     _audio_stream_active = False
     _audio = None
@@ -73,8 +113,10 @@ class AudioInputSource:
     _callbacks: ClassVar[list[Callable[[], None]]] = []
     _audioWindowSize = 4
     _processed_audio_sample = None
-    _volume = -90
-    _volume_filter = ExpFilter(-90, alpha_decay=0.99, alpha_rise=0.99)
+    # Volume is 0 (silence) to 1. A start of -90 (dB, from before it was
+    # scaled) kept the first frame's filtered volume below min_volume.
+    _volume = 0.0
+    _volume_filter = ExpFilter(0.0, alpha_decay=0.99, alpha_rise=0.99)
     _autogain_env = 0.1
     _breakdown_hold = False
     _subscriber_threshold = 0
@@ -481,6 +523,9 @@ class AudioInputSource:
         self._has_volume_measurement = False
         # We must not inherit legacy _callbacks from prior instances
         self._callbacks = []
+        self._input_overflows = InputOverflows(getattr(ledfx, "loop", None))
+        # The callbacks that failed on the last block.
+        self._failing_callbacks: set[Callable[[], None]] = set()
         self._eq_curve: NDArray[np.float32] | None = None
         self._autogain_env = 0.1
         self._auto_scale = 1.0
@@ -1046,6 +1091,7 @@ class AudioInputSource:
         with self.lock:
             if callback in self._callbacks:
                 self._callbacks.remove(callback)
+            self._failing_callbacks.discard(callback)
             if (
                 len(self._callbacks) <= self._subscriber_threshold
                 and AudioInputSource._audio_stream_active
@@ -1115,6 +1161,10 @@ class AudioInputSource:
         """Callback for when a new audio sample is acquired"""
         # time_start = time.time()
         # self._raw_audio_sample = np.frombuffer(in_data, dtype=np.float32)
+        # Web audio and Sendspin have no status: only PortAudio reports one.
+        if status and status.input_overflow:
+            self._input_overflows.count_one()
+
         raw_sample = np.frombuffer(in_data, dtype=np.float32)
 
         in_sample_len = len(raw_sample)
@@ -1141,11 +1191,14 @@ class AudioInputSource:
 
         # handle delaying the audio with the queue
         if self.delay_queue:
+            # A block that needed no resampling is a view of PortAudio's
+            # buffer, which the next block overwrites.
+            delayed_sample = processed_audio_sample.copy()
             try:
-                self.delay_queue.put_nowait(processed_audio_sample)
+                self.delay_queue.put_nowait(delayed_sample)
             except queue.Full:
                 self._raw_audio_sample = self.delay_queue.get_nowait()
-                self.delay_queue.put_nowait(processed_audio_sample)
+                self.delay_queue.put_nowait(delayed_sample)
                 self.pre_process_audio()
                 self._invalidate_caches()
                 self._invoke_callbacks()
@@ -1159,11 +1212,23 @@ class AudioInputSource:
         # return self._raw_audio_sample
 
     def _invoke_callbacks(self):
-        """Notifies all clients of the new data"""
+        """Tell every subscriber about the new block.
+
+        One that fails is logged and skipped: PortAudio ends a stream whose
+        callback raises. It is logged again only once it has worked since,
+        or a broken effect would fill the log 60 times a second.
+        """
         with self.lock:
             callbacks = list(self._callbacks)
         for callback in callbacks:
-            callback()
+            try:
+                callback()
+            except Exception:
+                if callback not in self._failing_callbacks:
+                    self._failing_callbacks.add(callback)
+                    _LOGGER.exception("Audio subscriber %r failed", callback)
+            else:
+                self._failing_callbacks.discard(callback)
         cond = getattr(self, "_audio_hop_cond", None)
         if cond is not None:
             with cond:
@@ -1334,7 +1399,23 @@ class AudioAnalysisSource(AudioInputSource):
         )
 
         # pitch, tempo, onset
-        self._tempo = aubio.tempo(self._config.tempo_method, *fft_params)
+        self._tempo_method = self._config.tempo_method
+        try:
+            self._tempo = aubio.tempo(self._tempo_method, *fft_params)
+        except RuntimeError as err:
+            _LOGGER.warning(
+                "Unknown tempo method %r (%s); falling back to default",
+                self._config.tempo_method,
+                err,
+            )
+            self._tempo_method = "default"
+            self._tempo = aubio.tempo(self._tempo_method, *fft_params)
+        # A new tracker waits for sound: it hears no silence before it.
+        self._tempo_waiting = True
+        self._silent_frames = 0
+        self._tempo_restart_frames = max(
+            1, round(TEMPO_RESTART_SILENCE_S * self._config.sample_rate)
+        )
         self._tempo_lpf = self._make_lowpass_biquad(160.0, MIC_RATE)
         self._bpm_history: deque[float] = deque(maxlen=24)
         self._stable_bpm: float | None = None
@@ -1812,11 +1893,38 @@ class AudioAnalysisSource(AudioInputSource):
                 raw_mod - punch_prev
             )
 
+    def _restart_tempo(self):
+        """A new beat tracker, with the same method, that waits for sound."""
+        fft_params = (
+            self._config.fft_size,
+            MIC_RATE // self._config.sample_rate,
+            MIC_RATE,
+        )
+        self._tempo = aubio.tempo(self._tempo_method, *fft_params)
+        self._tempo_waiting = True
+
     @cache  # noqa: B019
     def bpm_beat_now(self):
         """
         Returns True if a beat is expected now based on BPM data
+
+        A tracker hears no silence before the sound it follows: a new one
+        waits for sound, and after TEMPO_RESTART_SILENCE_S of silence the
+        tracker is replaced by a new one. A shorter gap keeps the beat found.
         """
+        volume = self._volume_filter.value
+        if volume is not None and volume > self._config.min_volume:
+            self._silent_frames = 0
+            self._tempo_waiting = False
+        else:
+            self._silent_frames += 1
+            if (
+                not self._tempo_waiting
+                and self._silent_frames >= self._tempo_restart_frames
+            ):
+                self._restart_tempo()
+            if self._tempo_waiting:
+                return False
         try:
             sample = self.audio_sample(raw=True)
             lpf = getattr(self, "_tempo_lpf", None)

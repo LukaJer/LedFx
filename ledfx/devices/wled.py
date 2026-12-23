@@ -4,7 +4,6 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import ClassVar, Literal
 
-import requests
 from pydantic import Field
 from typing_extensions import override
 
@@ -233,7 +232,7 @@ class WLEDDevice(NetworkedDevice):
                 self._ledfx.loop, self._ledfx.thread_executor, address
             )
             await WLED._wled_request(
-                requests.get, destination, "json/info", timeout=timeout
+                "GET", destination, "json/info", timeout=timeout
             )
         except ValueError as error:
             should_notify = False

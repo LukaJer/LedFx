@@ -1,4 +1,5 @@
 import asyncio
+import gc
 import logging
 import os
 import time
@@ -60,6 +61,22 @@ _LOGGER = logging.getLogger(__name__)
 
 if currently_frozen():
     warnings.filterwarnings("ignore")
+
+
+def freeze_what_stays() -> None:
+    """Take everything there is now out of the garbage collector's sight.
+
+    A full collection looks at every object it knows, and no thread runs
+    meanwhile. The modules, schemas and settings of a started LedFx are
+    hundreds of thousands of objects that stay until it stops: looking at
+    them stopped the lights for up to 180 ms, again and again.
+
+    An in-place restart leaves the LedFx before it, frozen, as garbage. So
+    this first makes everything collectable again, and collects.
+    """
+    gc.unfreeze()
+    gc.collect()
+    gc.freeze()
 
 
 class LedFxCore:
@@ -615,6 +632,8 @@ class LedFxCore:
             # pause at the virtuals level
             self.virtuals.pause_all()
 
+        freeze_what_stays()
+
     def _activate_startup_scene(self) -> None:
         """Activate the configured startup scene, if any (skipped in safe mode)."""
         if self.config.startup_scene_id == "":
@@ -647,6 +666,11 @@ class LedFxCore:
                     "startup_playlist_id: %s could not be started.",
                     pid,
                 )
+
+    @property
+    def stopping(self) -> bool:
+        """Whether LedFx has begun stopping."""
+        return self._stopping
 
     def stop(self, exit_code):
         if self._stopping:
