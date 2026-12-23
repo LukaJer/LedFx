@@ -1,4 +1,3 @@
-import queue
 import time
 
 import numpy as np
@@ -10,6 +9,7 @@ from ledfx.effects import smooth
 from ledfx.effects.audio import AudioReactiveEffect
 from ledfx.effects.hsv_effect import HSVEffect
 from ledfx.effects.math import triangle
+from ledfx.effects.waiting import WaitingHits
 
 
 class MeltSparkle(AudioReactiveEffect, HSVEffect):
@@ -59,7 +59,7 @@ class MeltSparkle(AudioReactiveEffect, HSVEffect):
 
     def __init__(self, ledfx, config):
         super().__init__(ledfx, config)
-        self.onsets_queue = queue.Queue()
+        self.hits = WaitingHits()
 
     def on_activate(self, pixel_count):
         # This initial wave depends only on pixel count. Cache its exact
@@ -76,7 +76,7 @@ class MeltSparkle(AudioReactiveEffect, HSVEffect):
         self.dt = 0
 
         self.strobe_overlay = np.zeros(self.pixel_count)
-        self.onsets_queue = queue.Queue()
+        self.hits = WaitingHits()
 
     def config_updated(self, config):
         # lows power seems to be on a 0-1 scale
@@ -115,9 +115,8 @@ class MeltSparkle(AudioReactiveEffect, HSVEffect):
             data.onset()
             and currentTime - self.last_strobe_time > self.strobe_wait_time
             and intensities[2] > self.strobe_cutoff
-            and self.onsets_queue is not None
         ):
-            self.onsets_queue.put(True)
+            self.hits.add(data.block_time())
             self.last_strobe_time = currentTime
 
     def render_hsv(self):
@@ -167,8 +166,7 @@ class MeltSparkle(AudioReactiveEffect, HSVEffect):
         np.multiply(self.v, self.bg_bright, out=self.v)
 
         # Update strobe overlay array.
-        if self.onsets_queue and not self.onsets_queue.empty():
-            self.onsets_queue.get()
+        if self.hits.take(self.now):
             # If the config is at 0, we still clip to a minimum of 1 pixel.
             strobe_width = np.clip(
                 int(self.config.strobe_width**3 * self.pixel_count),
@@ -188,6 +186,8 @@ class MeltSparkle(AudioReactiveEffect, HSVEffect):
         self.hsv_array[:, 1] = self.s
         self.hsv_array[:, 2] = self.v
 
-        # Blur and decay the strobe
-        self.strobe_overlay *= self.strobe_decay_rate
-        self.strobe_overlay = smooth(self.strobe_overlay, self.strobe_blur)
+        # Blur and decay the strobe. The squares of blurs add up.
+        self.strobe_overlay *= self.still_there(self.strobe_decay_rate)
+        self.strobe_overlay = smooth(
+            self.strobe_overlay, self.strobe_blur * np.sqrt(self.steps_passed)
+        )

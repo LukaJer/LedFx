@@ -2,11 +2,15 @@ import asyncio
 import gc
 import logging
 import os
+import signal
+import threading
 import time
 import uuid
 import warnings
 import webbrowser
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from types import FrameType
 from typing import ClassVar
 
 import numpy as np
@@ -86,7 +90,10 @@ class LedFxCore:
         3: "Shutdown request via API - Shutting down.",
         4: "Restart request via API - Restarting.",
         5: "Shutdown request via CI testing flag - Shutting down.",
+        6: "Termination signal (SIGTERM) - Shutting down.",
     }
+    # Set once async_stop starts, so a second stop request is ignored.
+    _stopping = False
 
     def __init__(
         self,
@@ -489,12 +496,52 @@ class LedFxCore:
             )
             self.stop(1)
 
+    def _on_sigterm(self) -> None:
+        _LOGGER.info("Received SIGTERM.")
+        self.stop(6)
+
+    def _install_sigterm_handler(self) -> Callable[[], None]:
+        """Stop cleanly on SIGTERM (systemctl stop, docker stop, kill).
+
+        Returns a function that restores the previous handler.
+        """
+        previous = signal.getsignal(signal.SIGTERM)
+
+        def restore() -> None:
+            if previous is not None:
+                signal.signal(signal.SIGTERM, previous)
+
+        try:
+            self.loop.add_signal_handler(signal.SIGTERM, self._on_sigterm)
+        except NotImplementedError:
+            # Windows event loops have no add_signal_handler.
+            def on_sigterm(signum: int, frame: FrameType | None) -> None:
+                self.loop.call_soon_threadsafe(self._on_sigterm)
+
+            try:
+                signal.signal(signal.SIGTERM, on_sigterm)
+            except ValueError:  # not the main thread
+                return lambda: None
+            return restore
+        except (RuntimeError, ValueError):
+            # Only the main thread can handle signals; the tray runs LedFx
+            # in another thread.
+            _LOGGER.debug("No SIGTERM handler: LedFx is not in the main thread")
+            return lambda: None
+
+        def remove() -> None:
+            self.loop.remove_signal_handler(signal.SIGTERM)
+            restore()
+
+        return remove
+
     def start(self, open_ui=False, pause_all=False):
         async_fire_and_forget(
             self.async_start(open_ui=open_ui, pause_all=pause_all),
             self.loop,
             exc_handler=self._startup_done,
         )
+        remove_sigterm_handler = self._install_sigterm_handler()
 
         try:
             self.loop.run_forever()
@@ -511,6 +558,7 @@ class LedFxCore:
             # LedFx will cleanly shutdown.
             self.loop.run_until_complete(self.async_stop(exit_code=1))
         finally:
+            remove_sigterm_handler()
             self.loop.stop()
             if not self.loop.is_closed():
                 self.loop.close()
@@ -616,23 +664,39 @@ class LedFxCore:
             await asyncio.sleep(5)
             self.stop(5)
         if not self.offline_mode:
-            # The check makes a blocking HTTP request; run in background so startup scene/playlist aren't delayed.
-            async_fire_and_forget(
-                asyncio.to_thread(self.check_and_notify_updates), self.loop
-            )
+            # Run the update check on a daemon thread so a slow/silent DNS server
+            # neither delays startup lights nor holds up exit.
+            threading.Thread(
+                target=self.check_and_notify_updates,
+                name="LedFx-update-check",
+                daemon=True,
+            ).start()
 
-        recovery_outcome = await self.silence_scene.recover_startup()
+        await self._start_output(pause_all)
+
+        freeze_what_stays()
+
+    async def _start_output(self, pause_all: bool) -> None:
+        """Bring back the output: recovery, or the startup scene and playlist."""
+        silence_scene = self.silence_scene
+        if silence_scene is None:
+            return
+        recovery_outcome = await silence_scene.recover_startup()
+        if self._stopping:
+            # A stop began while recovery read its journal. Its shutdown
+            # listeners have already blanked the LEDs; starting a scene now
+            # would light them again and leave a render thread running.
+            _LOGGER.debug("LedFx is stopping: not starting the startup output.")
+            return
         if recovery_outcome == StartupRecoveryOutcome.NO_RECOVERY:
             self._activate_startup_scene()
             await self._handle_startup_playlist()
-        if self.silence_scene.state in ("normal", "recovery_failed"):
-            self.silence_scene.start_monitoring()
+        if silence_scene.state in ("normal", "recovery_failed"):
+            silence_scene.start_monitoring()
 
         if pause_all:
             # pause at the virtuals level
             self.virtuals.pause_all()
-
-        freeze_what_stays()
 
     def _activate_startup_scene(self) -> None:
         """Activate the configured startup scene, if any (skipped in safe mode)."""
@@ -683,6 +747,10 @@ class LedFxCore:
     async def async_stop(self, exit_code):
         if not self.loop:
             return
+        if getattr(self, "_async_stop_started", False):
+            _LOGGER.debug("LedFx is already stopping (exit code %s).", exit_code)
+            return
+        self._async_stop_started = True
         self._stopping = True
 
         _LOGGER.info("Stopping LedFx.")

@@ -68,8 +68,8 @@ Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstre
 - [ ] **`P1c`** `61cf0cfe` (2026-12-23) — `fix(deps): update dependency audio-hotplug to >=0.2.1 (#2899)`
 - [ ] **`P2`** `aeda7f0d` (2026-12-21) — `fix(audio): keep the loop free while the stream or the device list changes (#2464)` — **heavy port** *(depends on skipped `audio_service.py`, `loop_thread.py`, `settings.py`)*.
 - [ ] **`P2`** `789fc539` (2026-12-21) — `fix(audio): stream changes take turns without waiting for a close (#2360)` — **heavy port** *(depends on skipped `audio_service.py`)*.
-- [ ] **`P2`** `8d416747` (2026-12-18) — `fix: let LedFx exit promptly after an audio effect ran (#2238)`
-- [ ] **`P2`** `5f08a623` (2026-12-16) — `fix(audio): start without local audio input when PortAudio cannot (#2147)`
+- [x] **`P2`** `8d416747` (2026-12-18) — `fix: let LedFx exit promptly after an audio effect ran (#2238)`
+- [x] **`P2`** `5f08a623` (2026-12-16) — `fix(audio): start without local audio input when PortAudio cannot (#2147)`
 - [ ] **`P3`** `1c9b5a72` (2026-12-20) — `perf(audio): compute audio analysis only when something reads it (#2127)` — **caution:** must count `/control` `GRAPH_UPDATE` / HUD telemetry as demand so spectrum, Breakdown Gate & BPM don't freeze when no audio effect is active.
 
 ### Melbank & Normalization Fixes
@@ -93,13 +93,13 @@ Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstre
 - [x] **`P1a`** `992102c6` (2026-12-22) — `perf(core): keep garbage collections from stopping the lights (#2518)` — eliminates Python GC micro-stutters on tubes + caches v1 `/api/schema`.
 - [x] **`P1a`** `303e1df0` (2026-12-21) — `perf(effects): apply the output filters outside the effect's lock (#2355)` — lowers render lock contention.
 - [x] **`P1a`** `7a471936` (2026-12-19) — `fix(virtuals): cap a virtual's running flashes at 64 (#2264)`
-- [ ] **`P2`** `302a3791` (2026-12-22) — `fix(effects): no catching up after a pause, and gradients that roll as fast at any frame rate (#2668)` — **required prerequisite for `be1cd57f`** (introduces `self.still_there()`).
-- [ ] **`P2`** `be1cd57f` (2026-12-22) — `fix(effects): Fire, Water, Strobe and other strip effects look the same at any frame rate (#2669)` — **requires `302a3791` first**; preserve our custom `speed` slider in `ledfx/effects/rain.py`.
-- [ ] **`P2`** `3d71028d` (2026-12-21) — `feat(effects): choose what fires each Real Strobe strobe (#2255)` — **caution:** port `aubio.drums` + `real_strobe.py` only; **skip** upstream's schema v6 migration (`migrations/real_strobe.py`).
-- [ ] **`P2`** `554a0dd4` (2026-12-22) — `fix(effects): don't strobe through the hits of a pause (#2821)`
-- [ ] **`P2`** `ce0a8b95` (2026-12-23) — `fix(effects): don't flash for a hit from before a pause (#2957)` — *(mostly skipped `effect_builder/`; only port the `virtuals.py` / `blender.py` idea)*.
-- [ ] **`P2`** `7fed4bf2` (2026-12-22) — `fix(effects): Random Flash flashes as often on a busy machine (#2751)` — **`[clean apply]`**.
-- [ ] **`P2`** `ed7182c0` (2026-12-23) — `fix(effects): Random Flash flashes on a light with few LEDs (#3018)` — **`[clean apply]`**.
+- [x] **`P2`** `302a3791` (2026-12-22) — `fix(effects): no catching up after a pause, and gradients that roll as fast at any frame rate (#2668)` — **required prerequisite for `be1cd57f`** (introduces `self.still_there()`).
+- [x] **`P2`** `be1cd57f` (2026-12-22) — `fix(effects): Fire, Water, Strobe and other strip effects look the same at any frame rate (#2669)` — **requires `302a3791` first**; preserve our custom `speed` slider in `ledfx/effects/rain.py`.
+- [x] **`P2`** `3d71028d` (2026-12-21) — `feat(effects): choose what fires each Real Strobe strobe (#2255)` — **caution:** port `aubio.drums` + `real_strobe.py` only; **skip** upstream's schema v6 migration (`migrations/real_strobe.py`).
+- [x] **`P2`** `554a0dd4` (2026-12-22) — `fix(effects): don't strobe through the hits of a pause (#2821)`
+- [x] **`P2`** `ce0a8b95` (2026-12-23) — `fix(effects): don't flash for a hit from before a pause (#2957)` — *(mostly skipped `effect_builder/`; only port the `virtuals.py` / `blender.py` idea)*.
+- [x] **`P2`** `7fed4bf2` (2026-12-22) — `fix(effects): Random Flash flashes as often on a busy machine (#2751)` — **`[clean apply]`**.
+- [x] **`P2`** `ed7182c0` (2026-12-23) — `fix(effects): Random Flash flashes on a light with few LEDs (#3018)` — **`[clean apply]`**.
 - [ ] **`P3`** `733cc043` (2026-12-22) — `feat(effects): Drop Pulse, an effect that follows song sections and builds up with Energy's level bars (#2358)`
 
 ### Hung-Device Protection, WLED & Shutdown Behavior
@@ -110,9 +110,9 @@ Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstre
 - [ ] **`P1c`** `7e5bdb75` (2026-12-22) — `fix(devices): keep an offline device offline until it answers again (#2583)` — **redesign** *(upstream commit edits only skipped `output_supervisor.py`; apply the same idea to our `WLED`/`NativePacketDevice` reconnect path if needed)*.
 - [ ] **`P1c`** `c3702efb` (2026-12-23) — `fix(core): a new effect for a light that hangs no longer stops the API (#3095)` — **redesign** *(depends on skipped `drawing.py` single-thread renderer)*.
 - [ ] **`P1c`** `3418b4b9` (2026-12-22) — `fix(core): stop, restart and pause while a light's frame hangs (#2727)` — **redesign** *(depends on skipped `drawing.py` single-thread renderer)*.
-- [ ] **`P2`** `af3b5744` (2026-12-18) — `fix(devices): send black when the last active virtual stops (#2171)` — *(preserve DMX universe zeroing & layout-disable deactivation)*.
-- [ ] **`P2`** `1426841c` (2026-12-18) — `fix: turn LEDs off on shutdown and stop cleanly on SIGTERM (#2165)` — *(preserve DMX universe zeroing & shutdown order)*.
-- [ ] **`P2`** `9226c7f7` (2026-12-22) — `fix(core): light the lights without waiting for the update check (#2852)` — faster startup.
+- [x] **`P2`** `af3b5744` (2026-12-18) — `fix(devices): send black when the last active virtual stops (#2171)` — *(preserve DMX universe zeroing & layout-disable deactivation)*.
+- [x] **`P2`** `1426841c` (2026-12-18) — `fix: turn LEDs off on shutdown and stop cleanly on SIGTERM (#2165)` — *(preserve DMX universe zeroing & shutdown order)*.
+- [x] **`P2`** `9226c7f7` (2026-12-22) — `fix(core): light the lights without waiting for the update check (#2852)` — faster startup.
 - [ ] **`P2`** `735125a0` (2026-12-22) — `fix(core): exit without waiting for a silent DNS server (#2838)` — clean shutdown on offline gig networks *(touches skipped `addresses.py`/`context.py`/`loop_thread.py`; port the DNS/update timeout parts only)*.
 - [ ] **`P2`** `d13612c6` (2026-12-18) — `fix(devices): device I/O and ownership fixes that need no supervisor (#2219)`
 - [ ] **`P3`** `4ffb5c9b` (2026-12-21) & `6c215c35` (2026-12-22) — keep why a device is offline, and since when (`#2457`, `#2564`) *(depends on skipped `output_supervisor.py` / `session_watch.py`)*.
@@ -124,8 +124,8 @@ Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstre
 - [x] **`P1a`** `82a4d4f3` (2026-12-16) — `fix(events): revoke queued listener callbacks and isolate listener failures (#2102)`
 - [ ] **`P2`** `8b09ba12` (2026-12-16) — `feat(preview): sample visualisation previews on one loop-side tick (#2104)` — **prerequisite for `2adde129`**; preserve our `_oneshots` Sim View overlay in `Virtual._fire_update_event()`.
 - [ ] **`P2`** `2adde129` (2026-12-21) — `feat(websocket): opt-in binary frames for visualisation_update (#2130)` — **requires `8b09ba12` first** (patches `ledfx/preview.py`); lower CPU live previews in `/control`.
-- [ ] **`P2`** `82f1d7bc` (2026-12-21) — `fix(api): keep websocket clients from holding up a stop (#2350)`
-- [ ] **`P2`** `8e808b2c` (2026-12-16) — `perf(events): skip graph and diagnostic payloads nobody subscribed to (#2103)` — compare with our existing `has_listeners()` gating in `Melbanks.send_melbank_event()` (keep our 30 Hz throttle + `drop_now` bypass).
+- [x] **`P2`** `82f1d7bc` (2026-12-21) — `fix(api): keep websocket clients from holding up a stop (#2350)`
+- [x] **`P2`** `8e808b2c` (2026-12-16) — `perf(events): skip graph and diagnostic payloads nobody subscribed to (#2103)` — compare with our existing `has_listeners()` gating in `Melbanks.send_melbank_event()` (keep our 30 Hz throttle + `drop_now` bypass).
 - [ ] **`P2`** `6e4952e1` (2026-12-19) — `fix: MQTT client stop, websocket locks, executor shutdown, image loading off the render thread (#2224)`
 
 ---

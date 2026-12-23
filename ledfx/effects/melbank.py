@@ -804,9 +804,18 @@ class Melbanks:
         procs: list[Melbank] | tuple[Melbank, ...] | None = None,
         mels_filtered: tuple[np.ndarray, ...] | None = None,
     ) -> None:
-        has_listeners = getattr(self._ledfx.events, "has_listeners", None)
-        if callable(has_listeners) and not has_listeners(Event.GRAPH_UPDATE):
+        graph_id = f"melbank_{i}"
+        events = self._ledfx.events
+        if not getattr(self._audio, "_audio_stream_active", True):
             return
+        may_have = getattr(events, "may_have_listeners", None)
+        if callable(may_have):
+            if not may_have(Event.GRAPH_UPDATE, {"graph_id": graph_id}):
+                return
+        else:
+            has_listeners = getattr(events, "has_listeners", None)
+            if callable(has_listeners) and not has_listeners(Event.GRAPH_UPDATE):
+                return
 
         with self._lock:
             drop_now_fn = getattr(self._audio, "drop_now", None)

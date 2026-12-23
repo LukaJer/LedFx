@@ -58,6 +58,12 @@ class TemporalEffect(Effect):
         any additional effect modifiers
         """
 
+    @property
+    def steps_passed(self) -> float:
+        """One for each effect_loop: how often that runs is up to the speed, not
+        to the frame rate of the light."""
+        return 1.0
+
     def on_activate(self, pixel_count):
         self._thread_active = True
         self._thread = Thread(name=f"Effect: {self.name}", target=self.thread_function)
