@@ -244,9 +244,11 @@ class Scenes:
         action = scene_action(virtual_config)
 
         if action == "stop":
+            self._apply_scene_virtual_config(virtual_id, None)
             virtuals.clear_effect(virtual_id, store=persist)
 
         elif action == "forceblack":
+            self._apply_scene_virtual_config(virtual_id, None)
             self._start(
                 virtual_id, "singleColor", {"color": "#000000"}, persist=persist
             )
@@ -371,8 +373,9 @@ class Scenes:
                 continue
 
             # If the scene has an effect entry for this virtual, clear it
-            if not is_empty(virtual_config):
+            if not is_empty(virtual_config) and scene_action(virtual_config) != "ignore":
                 try:
+                    self._apply_scene_virtual_config(VirtualIdStr(target_vid), None)
                     self._ledfx.virtuals.clear_effect(VirtualIdStr(target_vid))
                 except (Invalid, NotFound, Conflict) as exc:
                     _LOGGER.warning("Scene %s: %s", scene_id, exc)

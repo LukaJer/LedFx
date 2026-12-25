@@ -557,6 +557,24 @@ class LedFxCore:
             self._mpris_now_playing.start()
 
         self.devices.create_from_config(self.config.devices)
+        # Initialize shared USB-to-DMX512 universe from config so smoke/strobe-only
+        # rigs (without dmx_usb color devices) are ready immediately at boot.
+        dmx_cfg = getattr(self.config, "dmx", None)
+        if dmx_cfg is not None and (
+            getattr(dmx_cfg, "transport", "sim") != "sim"
+            or getattr(dmx_cfg, "com_port", "")
+            or getattr(dmx_cfg, "fixtures", None)
+        ):
+            try:
+                from ledfx.dmx_universe import get_dmx_universe
+
+                get_dmx_universe().configure(
+                    transport=str(getattr(dmx_cfg, "transport", "sim")),
+                    com_port=str(getattr(dmx_cfg, "com_port", "")),
+                    refresh_rate=int(getattr(dmx_cfg, "refresh_rate", 40)),
+                )
+            except Exception as exc:  # noqa: BLE001
+                _LOGGER.warning("Failed to configure DMX universe on startup: %s", exc)
         # Run the single startup device initialization in the background so
         # offline .local mDNS timeouts do not block HTTP server & /control boot.
         async_fire_and_forget(self.devices.async_initialize_devices(), self.loop)
@@ -793,6 +811,18 @@ class LedFxCore:
                 devices = getattr(self, "devices", None)
                 if devices is not None:
                     await devices.async_shutdown_devices()
+                try:
+                    from ledfx.dmx_universe import get_dmx_universe
+
+                    get_dmx_universe().stop()
+                except Exception as exc:  # noqa: BLE001
+                    _LOGGER.debug("Error stopping DMX universe: %s", exc)
+                audio = getattr(self, "audio", None)
+                if audio is not None:
+                    try:
+                        audio.deactivate()
+                    except Exception as exc:  # noqa: BLE001
+                        _LOGGER.debug("Error stopping audio source: %s", exc)
 
             # Cancel all the remaining task and wait
             tasks = [

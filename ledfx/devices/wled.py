@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import threading
 from collections.abc import Callable, Iterator
@@ -61,6 +62,7 @@ class WLEDDevice(NetworkedDevice):
         self._online = False
         self._generation = 0
         self._requested = False
+        self._retry_handle: asyncio.TimerHandle | None = None
         self.subdevice: NativePacketDevice | E131Device | None = None
 
         # moved DEVICE_CONFIGS class var to device_configs instance var as it is manipulated in seperate instances
@@ -94,6 +96,10 @@ class WLEDDevice(NetworkedDevice):
         }
 
     @override
+    def _output_lock(self) -> threading.RLock:
+        return self.device_lock
+
+    @override
     @contextmanager
     def _config_update_context(self, config: dict[str, object]) -> Iterator[None]:
         # Device.update_config releases this boundary before virtual callbacks.
@@ -120,6 +126,8 @@ class WLEDDevice(NetworkedDevice):
             config["pixel_count"] = self.pixel_count
             config["refresh_rate"] = self.config.refresh_rate
             candidate = device(self._ledfx, device.Config.model_validate(config))
+            if getattr(self, "_id", None) is not None:
+                candidate._id = self._id
             candidate._destination = self._destination
             try:
                 if self._requested and self._destination is not None:
@@ -134,12 +142,62 @@ class WLEDDevice(NetworkedDevice):
             if old is not None:
                 old.deactivate()
 
+    def _cancel_retry(self) -> None:
+        handle = self._retry_handle
+        self._retry_handle = None
+        if handle is not None:
+            loop = self._ledfx.loop
+            if not loop.is_closed():
+                loop.call_soon_threadsafe(handle.cancel)
+
+    def _schedule_retry(
+        self,
+        address: str,
+        generation: int,
+        success_callback: Callable[[], object] | None = None,
+    ) -> None:
+        if not getattr(self._ledfx.config, "auto_reconnect_devices", True):
+            return
+        loop = self._ledfx.loop
+        if loop.is_closed():
+            return
+
+        def _arm() -> None:
+            with self.device_lock:
+                if (
+                    not self._requested
+                    or generation != self._generation
+                    or address != self.config.ip_address
+                ):
+                    return
+                if self._retry_handle is not None:
+                    self._retry_handle.cancel()
+                self._retry_handle = loop.call_later(
+                    NativePacketDevice.RETRY_INTERVAL_SECONDS,
+                    lambda: (
+                        loop.create_task(
+                            self.resolve_address(success_callback=success_callback)
+                        )
+                        if self._requested
+                        and generation == self._generation
+                        and address == self.config.ip_address
+                        else None
+                    ),
+                )
+
+        loop.call_soon_threadsafe(_arm)
+
     def _schedule_wled_resolution(self) -> None:
         loop = self._ledfx.loop
         if not loop.is_closed():
             loop.call_soon_threadsafe(
                 lambda: loop.create_task(self.resolve_address(success_callback=self.activate))
             )
+
+    @override
+    def is_activation_requested(self) -> bool:
+        with self.device_lock:
+            return self.is_active() or self._requested
 
     @override
     def is_online(self) -> bool:
@@ -162,6 +220,7 @@ class WLEDDevice(NetworkedDevice):
         with self.device_lock:
             self._requested = False
             self._generation += 1
+            self._cancel_retry()
             if self.subdevice is not None:
                 self.subdevice.deactivate()
             super().deactivate()
@@ -177,32 +236,17 @@ class WLEDDevice(NetworkedDevice):
                 self._ledfx.loop, self._ledfx.thread_executor, address
             )
         except ValueError as error:
-            retry = False
             with self.device_lock:
                 if generation == self._generation and address == self.config.ip_address:
                     self._online = False
                     _LOGGER.warning("Device %s: %s", self.name, error)
-                    retry = (
-                        self._requested
-                        and self._ledfx.config.auto_reconnect_devices
-                    )
-            if retry and not self._ledfx.loop.is_closed():
-                self._ledfx.loop.call_later(
-                    NativePacketDevice.RETRY_INTERVAL_SECONDS,
-                    lambda: (
-                        self._ledfx.loop.create_task(
-                            self.resolve_address(success_callback=success_callback)
-                        )
-                        if self._requested
-                        and generation == self._generation
-                        and address == self.config.ip_address
-                        else None
-                    ),
-                )
+                    if self._requested:
+                        self._schedule_retry(address, generation, success_callback)
             return
         with self.device_lock:
             if generation != self._generation or address != self.config.ip_address:
                 return
+            self._cancel_retry()
             child = self.subdevice
             if child is not None:
                 # Parent ownership precedes child ownership and its sender lock.
@@ -220,6 +264,8 @@ class WLEDDevice(NetworkedDevice):
                     child._online = True
             self._destination = destination
             self._online = True
+            if self._requested and not self.is_active():
+                super().activate()
         if success_callback is not None:
             success_callback()
 
@@ -240,6 +286,8 @@ class WLEDDevice(NetworkedDevice):
             should_notify = False
             with self.device_lock:
                 if generation == self._generation and address == self.config.ip_address:
+                    self._generation += 1
+                    self._cancel_retry()
                     self._destination = None
                     self._online = False
                     self._requested = False
@@ -259,6 +307,7 @@ class WLEDDevice(NetworkedDevice):
         with self.device_lock:
             if generation != self._generation or address != self.config.ip_address:
                 return False
+            self._cancel_retry()
             child = self.subdevice
             if child is not None:
                 with child.device_lock:
@@ -275,6 +324,8 @@ class WLEDDevice(NetworkedDevice):
                     child._online = True
             self._destination = destination
             self._online = True
+            if self._requested and not self.is_active():
+                super().activate()
         return True
 
     def flush(self, data):

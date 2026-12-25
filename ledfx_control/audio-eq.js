@@ -246,7 +246,11 @@ $('#connOfflineBtn').addEventListener('click', async e => {
   }
 });
 
-async function loadAudioConfig(){
+async function loadAudioConfig(forceClearDirty = false){
+  if(forceClearDirty){
+    dirtyEqKeys.clear();
+    dirtyMelbanksKeys.clear();
+  }
   try{
     const [cfg, devRes] = await Promise.all([api('/config'), api('/audio/devices').catch(()=>null)]);
     if(typeof cfg.auto_reconnect_devices === 'boolean'){
@@ -320,10 +324,11 @@ $('#audioDevSel').addEventListener('change', async ()=>{
 });
 
 function scheduleEqSave(...keys){
+  if(!HOST) return;
   for(const k of keys) dirtyEqKeys.add(k);
   clearTimeout(eqSaveTimer);
   eqSaveTimer = setTimeout(async ()=>{
-    if(!HOST) return;
+    if(!HOST){ dirtyEqKeys.clear(); return; }
     const patch = {};
     const sendKeys = dirtyEqKeys.size ? [...dirtyEqKeys] : Object.keys(eqState);
     for(const k of sendKeys) patch[k] = eqState[k];
@@ -333,6 +338,7 @@ function scheduleEqSave(...keys){
         if(eqState[k] === patch[k]) dirtyEqKeys.delete(k);
       }
     }catch(e){
+      for(const k of sendKeys) dirtyEqKeys.delete(k);
       toast('EQ update failed: '+e.message, true);
     }
   }, 60);
@@ -663,10 +669,11 @@ function updateBassGateBadge(active){
   scheduleSpectrumDraw();
 }
 function scheduleMelbanksSave(...keys){
+  if(!HOST) return;
   for(const k of keys) dirtyMelbanksKeys.add(k);
   clearTimeout(melbanksSaveTimer);
   melbanksSaveTimer = setTimeout(async () => {
-    if(!HOST) return;
+    if(!HOST){ dirtyMelbanksKeys.clear(); return; }
     const patch = {};
     const sendKeys = dirtyMelbanksKeys.size ? [...dirtyMelbanksKeys] : Object.keys(melbanksState);
     for(const k of sendKeys) patch[k] = melbanksState[k];
@@ -675,7 +682,10 @@ function scheduleMelbanksSave(...keys){
       for(const k of sendKeys){
         if(melbanksState[k] === patch[k]) dirtyMelbanksKeys.delete(k);
       }
-    }catch(e){ toast('Melbanks update failed: ' + e.message, true); }
+    }catch(e){
+      for(const k of sendKeys) dirtyMelbanksKeys.delete(k);
+      toast('Melbanks update failed: ' + e.message, true);
+    }
   }, 80);
 }
 $('#onsetMethodSel')?.addEventListener('change', e => { eqState.onset_method = e.target.value; scheduleEqSave('onset_method'); });
@@ -904,17 +914,16 @@ let _lastHdrSpecDraw = 0;
 let _hdrSpecThrottleT = 0;
 function scheduleHeaderSpectrumDraw(){
   if(hdrSpecRaf || document.hidden) return;
-  if(window.innerWidth <= 680){
-    const elapsed = performance.now() - _lastHdrSpecDraw;
-    if(elapsed < 33){
-      if(!_hdrSpecThrottleT){
-        _hdrSpecThrottleT = setTimeout(()=>{
-          _hdrSpecThrottleT = 0;
-          scheduleHeaderSpectrumDraw();
-        }, Math.max(4, 33 - elapsed));
-      }
-      return;
+  const minInterval = (window.innerWidth <= 680) ? 50 : 33;
+  const elapsed = performance.now() - _lastHdrSpecDraw;
+  if(elapsed < minInterval){
+    if(!_hdrSpecThrottleT){
+      _hdrSpecThrottleT = setTimeout(()=>{
+        _hdrSpecThrottleT = 0;
+        scheduleHeaderSpectrumDraw();
+      }, Math.max(4, minInterval - elapsed));
     }
+    return;
   }
   hdrSpecRaf = requestAnimationFrame(()=>{
     hdrSpecRaf = 0;
@@ -1417,11 +1426,13 @@ async function applyBlackoutToVirtuals(ids){
   return errs;
 }
 async function toggleBlackout(){
-  if(guardLock() || blackoutBusy) return;
+  if(guardLock() || blackoutBusy || whiteoutBusy) return;
   blackoutBusy = true;
   try{
+    let fromWhiteoutSnap = null;
     if(!blackoutOn && whiteoutOn){
       whiteoutOn = false;
+      fromWhiteoutSnap = whiteoutSnap;
       whiteoutSnap = null;
       syncWhiteoutUI();
     }
@@ -1431,7 +1442,29 @@ async function toggleBlackout(){
       savedBri = curSlider > 0 ? curSlider : (savedBri || 80);
       blackoutBriSnap = {};
       syncBlackoutUI();
-      const errs = await applyBlackoutToVirtuals();
+      let errs = [];
+      if(fromWhiteoutSnap){
+        const handled = new Set();
+        const fallbackBri = savedBri / 100;
+        await Promise.all(Object.entries(fromWhiteoutSnap).map(async ([id, v]) => {
+          if(!v?.active || !v?.effect?.type) return;
+          handled.add(id);
+          const origB = typeof v.effect.config?.brightness === 'number' ? v.effect.config.brightness : fallbackBri;
+          blackoutBriSnap[id] = origB;
+          const cfg = { ...(v.effect.config || {}), brightness: 0 };
+          try{ await api(`/virtuals/${id}/effects`, {method:'POST', body: JSON.stringify({type: v.effect.type, config: cfg})}); }
+          catch(e){ errs.push(e.message); }
+        }));
+        const remaining = Object.keys(virtualsCache || {}).filter(id => virtualsCache[id]?.active && !handled.has(id));
+        if(remaining.length){
+          errs = errs.concat(await applyBlackoutToVirtuals(remaining));
+        }else{
+          saveBlackoutState();
+        }
+        if(typeof loadVirtuals === 'function') loadVirtuals().catch(()=>{});
+      }else{
+        errs = await applyBlackoutToVirtuals();
+      }
       if(errs.length) toast(`Blackout ON (${errs.length} virtual(s) failed: ${errs[0]})`, true);
       else toast('Blackout ON');
     }else{
@@ -1460,7 +1493,7 @@ $('#stBlackoutBtn')?.addEventListener('click', toggleBlackout);
 
 let whiteoutOn = false, whiteoutBusy = false, whiteoutSnap = null;
 async function toggleWhiteout(){
-  if(guardLock() || whiteoutBusy) return;
+  if(guardLock() || whiteoutBusy || blackoutBusy) return;
   whiteoutBusy = true;
   try{
     const wasBlackout = blackoutOn;
@@ -1671,7 +1704,7 @@ function loadArrangerFromVirtual(vid){
     });
   }
   Object.entries(devicesCache).forEach(([devId, d]) => {
-    if(devSegs.has(devId) || d?.type === 'dummy') return;
+    if(devSegs.has(devId) || d?.type === 'dummy' || d?.type === 'dmx_usb') return;
     next.push({
       deviceId: devId,
       name: d.config?.name || devId,

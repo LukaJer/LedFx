@@ -111,7 +111,7 @@ class RainAudioEffect(AudioReactiveEffect):
             :,
             self.frame_side_lengths : self.frame_side_lengths + self.pixel_count,
         ].T
-        self.pixels += self.pulse_pixels
+        self.pixels = np.clip(self.pixels + self.pulse_pixels, 0.0, 255.0)
         # Decay the pulse pixels
         self.pulse_pixels = self.pulse_pixels * self.still_there(0.9)
 
@@ -126,6 +126,8 @@ class RainAudioEffect(AudioReactiveEffect):
         self.pulse_pixels = np.array([color])
 
     def audio_data_updated(self, data):
+        if self.pixel_count <= 0:
+            return
         # Calculate the low, mids, and high indexes scaling based on the pixel
         # count
         intensities = np.fromiter((i.max() for i in self.melbank_thirds()), float)

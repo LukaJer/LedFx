@@ -45,6 +45,10 @@ class NativePacketDevice(NetworkedDevice):
         self._last_reconnect_attempt: float = 0.0
 
     @override
+    def _output_lock(self) -> threading.RLock:
+        return self.device_lock
+
+    @override
     @contextmanager
     def _config_update_context(self, config: dict[str, object]) -> Iterator[None]:
         with self.device_lock, super()._config_update_context(config):
@@ -194,6 +198,11 @@ class NativePacketDevice(NetworkedDevice):
     @override
     async def async_initialize(self) -> None:
         await self.resolve_address()
+
+    @override
+    def is_activation_requested(self) -> bool:
+        with self.device_lock:
+            return self.is_active() or self._requested
 
     @override
     def activate(self, *args: object, **kwargs: object) -> None:

@@ -1231,11 +1231,20 @@ function renderDesignerVirtualCards(){
       const clipMeta = getEffectMeta(clip.type);
       sdLastEditedVid = vid;
       if(e.shiftKey && draft.type !== clip.type){
-        const props = (typeof effectSchema !== 'undefined' && effectSchema[draft.type]?.properties) || {};
+        const props = (typeof effectsSchema !== 'undefined' && effectsSchema[draft.type]?.schema?.properties) || {};
         const nextCfg = { ...(draft.config || {}) };
         let count = 0;
         for(const [k, v] of Object.entries(clip.config || {})){
-          if(k === 'palette_slots' || Object.prototype.hasOwnProperty.call(props, k)){
+          if(k === 'palette_slots' && v && typeof v === 'object'){
+            const filteredSlots = {};
+            for(const [sk, sv] of Object.entries(v)){
+              if(Object.prototype.hasOwnProperty.call(props, sk)) filteredSlots[sk] = sv;
+            }
+            if(Object.keys(filteredSlots).length){
+              nextCfg.palette_slots = filteredSlots;
+              count++;
+            }
+          }else if(Object.prototype.hasOwnProperty.call(props, k)){
             nextCfg[k] = JSON.parse(JSON.stringify(v));
             count++;
           }
@@ -1454,9 +1463,18 @@ async function saveDesignerScene(){
 
   const scene_notes = ($('#sdNotesIn')?.value || '').trim();
   const payload = { name, scene_tags: tags, scene_notes, virtuals: mergedVirtuals };
-  const existingEntry = Object.entries(scenesCache || {}).find(
-    ([, sc]) => (sc?.name || '').trim().toLowerCase() === name.toLowerCase()
-  );
+  let existingEntry = null;
+  if(sdSceneId && scenesCache[sdSceneId] && (scenesCache[sdSceneId]?.name || '').trim().toLowerCase() === name.toLowerCase()){
+    existingEntry = [sdSceneId, scenesCache[sdSceneId]];
+  }else{
+    existingEntry = Object.entries(scenesCache || {}).find(([, sc]) => {
+      if((sc?.name || '').trim().toLowerCase() !== name.toLowerCase()) return false;
+      if(sdLayoutId && typeof sceneMatchesLayoutFor === 'function'){
+        return sceneMatchesLayoutFor(sc, sdLayoutId);
+      }
+      return true;
+    });
+  }
   if(existingEntry){
     const [existingId, existingSc] = existingEntry;
     if(!(await uiConfirm(`Overwrite existing scene "${existingSc.name || existingId}"?`, { title: 'Overwrite Scene', okText: 'Overwrite' }))) return;
@@ -1697,16 +1715,18 @@ function syncDesignerQuickTags(){
 }
 
 let _sdTagsSaveT = null;
-async function autoSaveDesignerTags(){
-  if(!sdSceneId || !scenesCache[sdSceneId]) return;
-  const sc = scenesCache[sdSceneId];
+async function autoSaveDesignerTags(targetSceneId, rawTags){
+  const sid = targetSceneId || sdSceneId;
+  if(!sid || !scenesCache[sid]) return;
+  const sc = scenesCache[sid];
+  const src = rawTags !== undefined ? rawTags : ($('#sdTagsIn')?.value || '');
   const tags = [...new Set(
-    ($('#sdTagsIn')?.value || '').split(',').map(t => t.trim().toLowerCase()).filter(Boolean)
+    String(src).split(',').map(t => t.trim().toLowerCase()).filter(Boolean)
   )].join(',');
   if((sc.scene_tags || '') === tags) return;
   const payload = {
-    id: sdSceneId,
-    name: sc.name || sdSceneId,
+    id: sid,
+    name: sc.name || sid,
     scene_tags: tags,
     virtuals: sc.virtuals || {},
   };
@@ -1724,10 +1744,12 @@ async function autoSaveDesignerTags(){
   }
 }
 
-$('#sdTagsIn')?.addEventListener('input', () => {
+$('#sdTagsIn')?.addEventListener('input', e => {
   syncDesignerQuickTags();
+  const sid = sdSceneId;
+  const val = e.target.value;
   clearTimeout(_sdTagsSaveT);
-  _sdTagsSaveT = setTimeout(autoSaveDesignerTags, 400);
+  _sdTagsSaveT = setTimeout(() => autoSaveDesignerTags(sid, val), 400);
 });
 
 $('#sdQuickTags')?.addEventListener('click', e => {
@@ -1752,12 +1774,12 @@ $('#sdAllScenesChk')?.addEventListener('change', () => {
 $('#sdShowAllVirtChk')?.addEventListener('change', renderDesignerVirtChips);
 
 let _sdNotesSaveT = null;
-async function autoSaveDesignerNotes(targetSceneId, text){
+async function autoSaveDesignerNotes(targetSceneId, text, force = false){
   const sid = targetSceneId || sdSceneId;
   if(!sid || !scenesCache[sid]) return;
   const sc = scenesCache[sid];
   const notes = String(text !== undefined ? text : ($('#sdNotesIn')?.value || '')).trim();
-  if((sc.scene_notes || '').trim() === notes) return;
+  if(!force && (sc.scene_notes || '').trim() === notes) return;
   const payload = {
     id: sid,
     name: sc.name || sid,
@@ -1805,7 +1827,7 @@ window.migrateLocalSceneNotesToConfig = migrateLocalSceneNotesToConfig;
       setLocalSceneNotes(sid, val);
       renderDesignerSceneList();
       clearTimeout(_sdNotesSaveT);
-      _sdNotesSaveT = setTimeout(() => autoSaveDesignerNotes(sid, val), 500);
+      _sdNotesSaveT = setTimeout(() => autoSaveDesignerNotes(sid, val, true), 500);
     }
   });
 })();

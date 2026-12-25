@@ -105,7 +105,7 @@ window.uiConfirm = uiConfirm;
 window.uiPrompt = uiPrompt;
 
 async function refreshAfterConfigReload(){
-  await Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadDevices(), typeof loadAudioConfig === 'function' ? loadAudioConfig() : null, typeof loadGenrePacks === 'function' ? loadGenrePacks() : null, typeof loadPalettes === 'function' ? loadPalettes() : null, typeof loadLiveSettings === 'function' ? loadLiveSettings() : null, loadConfigFiles(), loadConfigBackups()]);
+  await Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadDevices(), typeof loadAudioConfig === 'function' ? loadAudioConfig(true) : null, typeof loadGenrePacks === 'function' ? loadGenrePacks() : null, typeof loadPalettes === 'function' ? loadPalettes() : null, typeof loadLiveSettings === 'function' ? loadLiveSettings() : null, loadConfigFiles(), loadConfigBackups()]);
   if(typeof loadDmxState === 'function') await loadDmxState();
   if(typeof renderDmxVirtuals === 'function') renderDmxVirtuals();
   if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
@@ -710,7 +710,7 @@ async function connect(silent){
     setConnected(true); wsSeen=0; connectWS();
     const hr = new Date().getHours();
     toast((hr >= 3 && hr < 6) ? `Connected to ${info.name} ${info.version} — Still going strong 🌙` : `Connected to ${info.name} ${info.version}`);
-    await Promise.all([loadSchema(), loadGradients(), loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null, typeof loadPalettes === 'function' ? loadPalettes() : null, typeof loadLiveSettings === 'function' ? loadLiveSettings() : null, loadConfigFiles(), loadConfigBackups()]);
+    await Promise.all([loadSchema(), loadGradients(), loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(true), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null, typeof loadPalettes === 'function' ? loadPalettes() : null, typeof loadLiveSettings === 'function' ? loadLiveSettings() : null, loadConfigFiles(), loadConfigBackups()]);
     if(typeof migrateLocalSceneNotesToConfig === 'function') migrateLocalSceneNotesToConfig().catch(()=>{});
     if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
     renderDeckTabs();
@@ -1009,7 +1009,7 @@ function renderDeckTabs(){
   const zoneBar = $('#mainZoneBar');
   if(zoneBar){
     if(!activeDeckId && enabled.length){
-      if(mainTargetZone && !layoutsCache[mainTargetZone]) mainTargetZone = '';
+      if(mainTargetZone && (!layoutsCache[mainTargetZone] || layoutsCache[mainTargetZone].enabled === false)) mainTargetZone = '';
       zoneBar.hidden = false;
       zoneBar.innerHTML = `<span class="status">CONTROL ZONE</span><div class="seg" id="zoneSeg"><button data-z="" class="${!mainTargetZone?'on':''}">All Zones</button>` +
         enabled.map(([id, p]) => `<button data-z="${escHtml(id)}" class="${mainTargetZone===id?'on':''}">${escHtml(p.name || id)}</button>`).join('') + `</div>`;
@@ -1081,7 +1081,12 @@ function renderLayoutsOverview(){
     }
     try{
       await api('/layouts', {method:'POST', body:JSON.stringify({id, enabled: nextEnabled, snapshot: false})});
-      if(!nextEnabled && activeDeckId === id) activeDeckId = '';
+      if(!nextEnabled){
+        if(activeDeckId === id) activeDeckId = '';
+        if(typeof variantCycleState !== 'undefined' && variantCycleState[id]) variantCycleState[id].on = false;
+        if(typeof deckSceneCycleState !== 'undefined' && deckSceneCycleState[id]) deckSceneCycleState[id].on = false;
+        if(typeof deckCycleState !== 'undefined' && deckCycleState[id]) deckCycleState[id].on = false;
+      }
       await loadLayouts();
       if(typeof loadVirtuals === 'function') await loadVirtuals();
       toast(`${p.name} ${nextEnabled ? 'activated' : 'deactivated'}`);
@@ -1397,7 +1402,8 @@ $('#saveLayoutBtn').addEventListener('click', async ()=>{
       activeLayoutId = res.layout.id;
       layoutEditingId = res.layout.id;
     }
-    if(provision_from_parent && typeof loadVirtuals === 'function') await loadVirtuals();
+    if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
+    if(typeof loadVirtuals === 'function') await loadVirtuals();
     closeLayoutEditor();
     await loadLayouts();
     toast(provision_from_parent ? `Provisioned pair "${name}"` : `Saved layout "${name}"`);

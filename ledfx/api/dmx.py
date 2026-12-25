@@ -12,11 +12,31 @@ from ledfx.configuration.models import (
     DmxConfig,
     DmxFixtureInstance,
     DmxFixtureTemplate,
+    Segment,
+    VirtualConfig,
 )
 from ledfx.dmx_universe import get_dmx_universe, list_serial_ports
+from ledfx.errors import ensure_writable
 from ledfx.utils import generate_id
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _unique_id(name: str, existing: dict[str, dict]) -> str:
+    base = generate_id(name)
+    if base not in existing:
+        return base
+    idx = 2
+    while f"{base}-{idx}" in existing:
+        idx += 1
+    return f"{base}-{idx}"
+
+
+def _fixture_span(fixture: dict, templates: dict[str, dict]) -> int:
+    tpl = templates.get(str(fixture.get("template_id", "")), {})
+    ch_len = max(1, len(tpl.get("channels", ["r", "g", "b"])))
+    px_cnt = max(1, int(tpl.get("pixel_count", 1)))
+    return ch_len * px_cnt
 
 
 def _compute_overlaps(
@@ -63,10 +83,27 @@ class DmxEndpoint(RestEndpoint):
         return DmxConfig().model_dump()
 
     def _save_dmx_dict(self, dmx_dict: dict) -> dict:
+        ensure_writable(self._ledfx)
         validated = DmxConfig.model_validate(dmx_dict)
         self._ledfx.config.dmx = validated
         self._ledfx.config_store.request_save()
         return validated.model_dump()
+
+    def _sync_device_config_entry(self, device_id: str, dev: object) -> None:
+        """Persist updated linked dmx_usb device config into config.devices."""
+        cfg_model = getattr(dev, "config_model", None)
+        dev_cfg = getattr(dev, "config", None)
+        if dev_cfg is None:
+            return
+        for entry in self._ledfx.config.devices:
+            if entry.id == device_id:
+                if hasattr(dev_cfg, "model_dump"):
+                    entry.config = dev_cfg.model_dump()
+                elif isinstance(dev_cfg, dict):
+                    entry.config = dict(dev_cfg)
+                elif callable(cfg_model):
+                    entry.config = dict(dev_cfg)
+                break
 
     async def get(self) -> web.Response:
         dmx_dict = self._get_dmx_dict()
@@ -89,6 +126,7 @@ class DmxEndpoint(RestEndpoint):
         )
 
     async def put(self, request: web.Request) -> web.Response:
+        ensure_writable(self._ledfx)
         try:
             data = await request.json()
         except JSONDecodeError:
@@ -121,10 +159,12 @@ class DmxEndpoint(RestEndpoint):
         universe = get_dmx_universe()
 
         if action == "save_template":
+            ensure_writable(self._ledfx)
             name = str(data.get("name", "")).strip()
             if not name:
                 return await self.invalid_request("Template name is required")
-            tpl_id = str(data.get("id") or generate_id(name)).strip()
+            raw_id = str(data.get("id") or "").strip()
+            tpl_id = raw_id if raw_id else _unique_id(name, templates)
             channels_raw = data.get("channels", ["r", "g", "b"])
             if isinstance(channels_raw, str):
                 channels = [c.strip().lower() for c in channels_raw.split(",") if c.strip()]
@@ -141,6 +181,24 @@ class DmxEndpoint(RestEndpoint):
                 pixel_count=int(data.get("pixel_count", 1)),
             ).model_dump()
             templates[tpl_id] = tpl
+            # Keep linked dmx_usb devices in sync if template channels/pixel_count changed
+            for f in fixtures.values():
+                if f.get("template_id") != tpl_id:
+                    continue
+                dev_id = f.get("device_id")
+                dev = self._ledfx.devices.get(dev_id) if dev_id else None
+                if dev is not None:
+                    try:
+                        dev.update_config(
+                            {
+                                "pixel_count": int(tpl.get("pixel_count", 1)),
+                                "channels": ",".join(tpl.get("channels", ["r", "g", "b"])),
+                                "template_id": tpl_id,
+                            }
+                        )
+                        self._sync_device_config_entry(dev_id, dev)
+                    except Exception as exc:
+                        _LOGGER.debug("Failed to sync linked dmx_usb device %s on template edit: %s", dev_id, exc)
             dmx_dict["templates"] = templates
             saved = self._save_dmx_dict(dmx_dict)
             return await self.request_success(
@@ -152,6 +210,7 @@ class DmxEndpoint(RestEndpoint):
             )
 
         if action == "delete_template":
+            ensure_writable(self._ledfx)
             tpl_id = str(data.get("id", "")).strip()
             if tpl_id not in templates:
                 return await self.invalid_request(f"Template '{tpl_id}' not found")
@@ -166,17 +225,29 @@ class DmxEndpoint(RestEndpoint):
             return await self.request_success(data={"dmx": saved})
 
         if action == "save_fixture":
+            ensure_writable(self._ledfx)
             name = str(data.get("name", "")).strip()
             tpl_id = str(data.get("template_id", "")).strip()
             if not name:
                 return await self.invalid_request("Fixture name is required")
             if tpl_id not in templates:
                 return await self.invalid_request(f"Parent template '{tpl_id}' not found")
-            fid = str(data.get("id") or generate_id(name)).strip()
+            raw_fid = str(data.get("id") or "").strip()
+            fid = raw_fid if raw_fid else _unique_id(name, fixtures)
             start_address = int(data.get("start_address", 1))
             existing = fixtures.get(fid, {})
             device_id = existing.get("device_id")
             tpl = templates[tpl_id]
+
+            # Zero old channel range if fixture moved or changed template
+            if existing and (
+                int(existing.get("start_address", 1)) != start_address
+                or existing.get("template_id") != tpl_id
+            ):
+                universe.zero_range(
+                    int(existing.get("start_address", 1)),
+                    _fixture_span(existing, templates),
+                )
 
             # Auto-create a LedFx dmx_usb device + virtual for color fixtures
             if (
@@ -197,19 +268,23 @@ class DmxEndpoint(RestEndpoint):
                     device_id = device.id
                 except Exception as exc:
                     _LOGGER.warning("Could not auto-create dmx_usb device for %s: %s", name, exc)
-            elif device_id and device_id in self._ledfx.devices:
-                # Keep linked dmx_usb device start_address & template_id in sync
-                try:
-                    dev = self._ledfx.devices[device_id]
-                    dev.update_config(
-                        {
-                            "start_address": start_address,
-                            "template_id": tpl_id,
-                            "channels": ",".join(tpl.get("channels", ["r", "g", "b"])),
-                        }
-                    )
-                except Exception as exc:
-                    _LOGGER.debug("Failed to sync linked dmx_usb device %s: %s", device_id, exc)
+            elif device_id:
+                dev = self._ledfx.devices.get(device_id)
+                if dev is not None:
+                    # Keep linked dmx_usb device start_address, pixel_count, name & template_id in sync
+                    try:
+                        dev.update_config(
+                            {
+                                "name": name,
+                                "pixel_count": int(tpl.get("pixel_count", 1)),
+                                "start_address": start_address,
+                                "template_id": tpl_id,
+                                "channels": ",".join(tpl.get("channels", ["r", "g", "b"])),
+                            }
+                        )
+                        self._sync_device_config_entry(device_id, dev)
+                    except Exception as exc:
+                        _LOGGER.debug("Failed to sync linked dmx_usb device %s: %s", device_id, exc)
 
             inst = DmxFixtureInstance(
                 name=name,
@@ -230,16 +305,30 @@ class DmxEndpoint(RestEndpoint):
             )
 
         if action == "delete_fixture":
+            ensure_writable(self._ledfx)
             fid = str(data.get("id", "")).strip()
             if fid not in fixtures:
                 return await self.invalid_request(f"Fixture '{fid}' not found")
             removed = fixtures.pop(fid)
+            # Zero fixture DMX channels for all kinds so deleted fixtures don't stay stuck ON
+            universe.zero_range(
+                int(removed.get("start_address", 1)),
+                _fixture_span(removed, templates),
+            )
             dev_id = removed.get("device_id")
-            if dev_id and data.get("delete_device", True) and dev_id in self._ledfx.devices:
-                try:
-                    self._ledfx.devices.destroy(dev_id)
-                except Exception as exc:
-                    _LOGGER.debug("Failed to destroy linked device %s: %s", dev_id, exc)
+            if dev_id and data.get("delete_device", True):
+                dev = self._ledfx.devices.get(dev_id)
+                if dev is not None:
+                    try:
+                        dev.deactivate()
+                        dev.remove_from_virtuals()
+                        self._ledfx.devices.destroy(dev_id)
+                    except Exception as exc:
+                        _LOGGER.debug("Failed to destroy linked device %s: %s", dev_id, exc)
+                # Remove persisted device entry so it doesn't resurrect on restart
+                self._ledfx.config.devices = [
+                    d for d in self._ledfx.config.devices if d.id != dev_id
+                ]
             dmx_dict["fixtures"] = fixtures
             saved = self._save_dmx_dict(dmx_dict)
             return await self.request_success(
@@ -250,12 +339,14 @@ class DmxEndpoint(RestEndpoint):
             )
 
         if action == "group_virtual":
+            ensure_writable(self._ledfx)
             v_name = str(data.get("name", "DMX Group")).strip() or "DMX Group"
             tpl_filter = str(data.get("template_id", "")).strip()
             sorted_fix = sorted(
                 fixtures.values(), key=lambda x: int(x.get("start_address", 1))
             )
-            segments = []
+            seg_objs: list[Segment] = []
+            segments_raw: list[list[object]] = []
             for f in sorted_fix:
                 if tpl_filter and f.get("template_id") != tpl_filter:
                     continue
@@ -263,30 +354,21 @@ class DmxEndpoint(RestEndpoint):
                 if tpl.get("kind") != "color":
                     continue
                 dev_id = f.get("device_id")
-                if dev_id and dev_id in self._ledfx.devices:
-                    dev = self._ledfx.devices[dev_id]
+                dev = self._ledfx.devices.get(dev_id) if dev_id else None
+                if dev is not None:
                     px = max(1, int(getattr(dev, "pixel_count", 1)))
-                    segments.append([dev_id, 0, px - 1, False])
-            if not segments:
+                    seg_objs.append(
+                        Segment(device_id=dev_id, start=0, end=px - 1, inverse=False)
+                    )
+                    segments_raw.append([dev_id, 0, px - 1, False])
+            if not seg_objs:
                 return await self.invalid_request(
                     "No color DMX fixtures with active devices found to group"
                 )
-            v_id = generate_id(v_name)
-            virtual = self._ledfx.virtuals.create(
-                id=v_id,
-                config={"name": v_name},
-                ledfx=self._ledfx,
-            )
-            virtual.update_segments(segments)
-            self._ledfx.config.virtuals[virtual.id] = {
-                "config": dict(virtual.config),
-                "segments": segments,
-                "is_device": False,
-                "auto_generated": False,
-            }
-            self._ledfx.config_store.request_save()
+            virtual = self._ledfx.virtuals.add(VirtualConfig(name=v_name))
+            self._ledfx.virtuals.set_segments(virtual.id, seg_objs)
             return await self.request_success(
-                data={"virtual_id": virtual.id, "segments": segments}
+                data={"virtual_id": virtual.id, "segments": segments_raw}
             )
 
         if action == "trigger":
@@ -307,7 +389,8 @@ class DmxEndpoint(RestEndpoint):
                     chs = list(tpl.get("channels", []))
                     px = int(tpl.get("pixel_count", 1))
                     if kind_target == "strobe":
-                        universe.set_fixture_trigger(int(f["start_address"]), chs, "dimmer", 255 if val > 0 else 0, px)
+                        dim_val = int(data.get("dimmer", 255)) if val > 0 else 0
+                        universe.set_fixture_trigger(int(f["start_address"]), chs, "dimmer", dim_val, px)
                         universe.set_fixture_trigger(int(f["start_address"]), chs, "strobe", val, px)
                     else:
                         universe.set_fixture_trigger(int(f["start_address"]), chs, kind_target, val, px)

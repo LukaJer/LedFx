@@ -465,6 +465,9 @@ class Melbank:
         if changed:
             self.filterbank.set_coeffs(coeffs.astype(np.float32))
 
+        self.melbank_frequencies_list: list[float] = (
+            self.melbank_frequencies.tolist()
+        )
         # Find the indexes for each of the frequency ranges
         self.lows_index = self.mids_index = self.highs_index = 1
         for i in range(len(self.melbank_frequencies)):
@@ -625,11 +628,10 @@ class Melbanks:
 
     DEFAULT_MELBANK_CONFIG = MelbankConfig().model_dump()
 
-    # Broadcast every audio hop (60 Hz) when a UI listener is attached;
-    # WebSocketConnection coalesces GRAPH_UPDATE via a latest-value-wins mailbox
-    # so slow clients never build a backlog, and has_listeners() skips all work
-    # when no UI is connected.
-    GRAPH_BROADCAST_MIN_INTERVAL = 0.0
+    # Throttle UI GraphUpdateEvent broadcasts to ~30 Hz (internal audio
+    # analysis, beat detection, and breakdown gate continue at full hop rate,
+    # and drop_now bypasses the throttle immediately).
+    GRAPH_BROADCAST_MIN_INTERVAL = 1.0 / 30.0
 
     def __init__(self, ledfx, audio, config):
         self._ledfx = ledfx
@@ -886,7 +888,9 @@ class Melbanks:
                 mel_filtered = np.nan_to_num(
                     mel_filtered, nan=0.0, posinf=0.0, neginf=0.0
                 )
-            mel_freqs = proc.melbank_frequencies
+            mel_freqs = getattr(
+                proc, "melbank_frequencies_list", proc.melbank_frequencies
+            )
             mel_gain_obj = getattr(proc, "mel_gain", None)
             mel_gain_val = getattr(mel_gain_obj, "value", None)
 

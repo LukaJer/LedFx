@@ -137,7 +137,7 @@
   .scene-pip:hover{background:rgba(255,255,255,.7);transform:scaleY(1.4)}
   .scene-pip.on{background:var(--amber);box-shadow:0 0 6px rgba(240,163,54,.65)}
   .scene .cyc-pick{position:absolute;top:6px;right:6px;opacity:0;transition:opacity .15s,background .15s,border-color .15s,color .15s}
-  .scene:hover .cyc-pick,.scene .cyc-pick:hover{opacity:1}
+  .scene:hover .cyc-pick,.scene .cyc-pick:hover,.scene .cyc-pick.on{opacity:1}
   .scene-ico{width:14px;height:14px;flex:none;color:var(--sc-c1,var(--muted));opacity:.82;transition:opacity .14s,transform .14s}
   .scene:hover .scene-ico,.scene.cur .scene-ico{opacity:1}
   .scene.cur .scene-ico{color:var(--amber)}
@@ -482,7 +482,7 @@
   .layout-card-tubes{display:flex;flex-wrap:wrap;gap:4px}
   .layout-pill{font-size:10px;padding:2px 7px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);color:var(--muted)}
   .top-energy{height:5px;width:100%;background:var(--panel2);overflow:hidden}
-  .top-energy i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#45d483 0%,#45d483 70%,#f0a336 70%,#f0a336 90%,#ff5a7a 90%,#ff5a7a 100%);background-size:100vw 100%;transition:width 60ms linear}
+  .top-energy i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#45d483 0%,#45d483 70%,#f0a336 70%,#f0a336 90%,#ff5a7a 90%,#ff5a7a 100%);background-size:100vw 100%;clip-path:inset(0 100% 0 0);transition:clip-path 60ms linear;will-change:clip-path}
   .fold{display:inline-flex;align-items:center;gap:7px;cursor:pointer;user-select:none}
   .fold:hover{color:var(--text)}
   .fold .tri{display:inline-block;font-size:11px;line-height:1;transition:transform .15s ease;color:var(--amber)}

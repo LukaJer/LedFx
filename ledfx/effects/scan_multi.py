@@ -180,6 +180,7 @@ class ScanMultiAudioEffect(AudioReactiveEffect, GradientEffect):
         self._beat_flip_pending: bool = False
         self._last_beat_flip: float = 0.0
         super().__init__(ledfx, config)
+        self.background_mode = "overwrite"
         self.flip_was = self.config.flip
         self._direction_was = self.config.direction
 
@@ -296,10 +297,13 @@ class ScanMultiAudioEffect(AudioReactiveEffect, GradientEffect):
         for scan in self.scans:
             if not scan.enabled:
                 continue
+            if not np.isfinite(scan.power):
+                scan.power = 0.0
             if graph_dump:
                 scan.graph.append_by_key("p_in", scan.power)
             if self.config.filter and scan._p_filter is not None:
-                scan.power = scan._p_filter.update(scan.power)
+                filtered_p = scan._p_filter.update(scan.power)
+                scan.power = float(filtered_p) if np.isfinite(filtered_p) else 0.0
             if graph_dump:
                 scan.graph.append_by_key("p_out", scan.power)
 
