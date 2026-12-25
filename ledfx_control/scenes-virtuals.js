@@ -659,7 +659,7 @@ $('#updateSceneBtn').addEventListener('click', async ()=>{
 
 // ---- Layout Tab Scene / Effect Settings Editor ----
 let editingSceneId = '', sceneDraftVirtuals = {}, sceneDraftSourceVid = {}, sceneReplacedVirtuals = new Set();
-const SE_SKIP_KEYS = new Set(['diag', 'test', 'dump', 'advanced']);
+const SE_SKIP_KEYS = new Set(['diag', 'test', 'dump', 'advanced', 'palette_slots']);
 
 function resolveGradientCss(val){
   if(typeof val !== 'string') return 'linear-gradient(90deg, #ff0000, #0000ff)';
@@ -1944,7 +1944,7 @@ function updateSeFieldSliderValue(field, rawVal){
   }
 }
 
-function renderSingleEffectField(vid, k, def, val, labelText, condKey, isDim, explicitHints){
+function renderSingleEffectField(vid, k, def, val, labelText, condKey, isDim, explicitHints, slotCtx){
   const dispLbl = labelText || k.replace(/_/g, ' ');
   const tipAttr = def.description ? ` title="${escHtml(def.description)}"` : '';
   const condAttr = condKey ? ` data-se-cond="${escHtml(condKey)}"` : '';
@@ -2023,12 +2023,31 @@ function renderSingleEffectField(vid, k, def, val, labelText, condKey, isDim, ex
   const isColor = !isGrad && (def.type === 'color' || def.format === 'color' || (typeof val === 'string' && (k.includes('color') || /^#[0-9a-f]{6}$/i.test(val))));
   if(isColor){
     const hex = /^#[0-9a-f]{6}$/i.test(String(val)) ? String(val).toLowerCase() : '#ffffff';
+    const rawSlot = String(slotCtx?.slotOverrides?.[k] || '').toLowerCase().trim();
+    const isLocked = rawSlot === 'fixed' || rawSlot === 'locked';
+    const validNonFixed = (rawSlot === 'bg' || rawSlot === 'low' || rawSlot === 'low_mid' || rawSlot === 'high_mid' || rawSlot === 'high') ? rawSlot : '';
+    const autoSlot = slotCtx?.autoSlotMap?.[k] || '';
+    const autoLbl = typeof formatAutoPaletteSlotLabel === 'function' ? formatAutoPaletteSlotLabel(autoSlot) : 'Auto';
+    const selCls = validNonFixed ? ' is-custom' : '';
+    const lockCls = isLocked ? ' is-locked' : '';
+    const lockTitle = isLocked
+      ? 'Locked — protected from palette changes (click to unlock)'
+      : 'Unlocked — follows palette slot (click to lock this color)';
+    const opt = (v, lbl) => `<option value="${v}"${validNonFixed === v ? ' selected' : ''}>${escHtml(lbl)}</option>`;
     return `<div class="se-field${dimCls}" data-vid="${escHtml(vid)}" data-key="${escHtml(k)}"${condAttr}>
       <label${tipAttr}><span>${escHtml(dispLbl)}</span></label>
       <div class="se-color-row">
         <input type="hidden" data-se-input value="${escHtml(hex)}" />
-        <button type="button" class="se-color-btn" data-se-color-btn style="background:${escHtml(hex)}" title="Open Color Picker"></button>
-        <span class="se-color-hex">${escHtml(hex)}</span>
+        <button type="button" class="se-color-btn" data-se-color-btn style="background:${escHtml(hex)}" title="${escHtml(hex)} — Open Color Picker"></button>
+        <select class="se-slot-sel${selCls}" data-se-slot-sel aria-label="Palette slot for ${escHtml(dispLbl)}" title="Palette slot mapping"${isLocked ? ' disabled' : ''}>
+          <option value=""${!validNonFixed ? ' selected' : ''} data-se-slot-auto>${escHtml(autoLbl)}</option>
+          ${opt('bg', 'BG')}
+          ${opt('low', 'Low')}
+          ${opt('low_mid', 'Low-Mid')}
+          ${opt('high_mid', 'High-Mid')}
+          ${opt('high', 'High')}
+        </select>
+        <button type="button" class="se-lock-btn${lockCls}" data-se-lock-btn data-prev-slot="${escHtml(validNonFixed)}" aria-pressed="${isLocked ? 'true' : 'false'}" title="${escHtml(lockTitle)}">${isLocked ? '🔒' : '🔓'}</button>
       </div>
     </div>`;
   }
@@ -2048,9 +2067,16 @@ function buildEffectFieldsHtml(vid, type, mergedCfg){
   ]);
   const keys = Object.keys(schemaProps).length ? Object.keys(schemaProps) : Object.keys(mergedCfg);
   const activeKeys = keys.filter(k => !SE_SKIP_KEYS.has(k) && !hiddenKeys.has(k) && k in mergedCfg);
+  const autoSlotMap = typeof resolveAutoPaletteSlotMap === 'function'
+    ? resolveAutoPaletteSlotMap(type, mergedCfg)
+    : {};
+  const slotOverrides = (mergedCfg?.palette_slots && typeof mergedCfg.palette_slots === 'object')
+    ? mergedCfg.palette_slots
+    : {};
+  const slotCtx = { autoSlotMap, slotOverrides };
 
   if(!layout){
-    return activeKeys.map(k => renderSingleEffectField(vid, k, schemaProps[k] || {}, mergedCfg[k])).join('');
+    return activeKeys.map(k => renderSingleEffectField(vid, k, schemaProps[k] || {}, mergedCfg[k], '', '', false, null, slotCtx)).join('');
   }
 
   const activeSet = new Set(activeKeys);
@@ -2067,7 +2093,7 @@ function buildEffectFieldsHtml(vid, type, mergedCfg){
       if(!activeSet.has(k)) continue;
       used.add(k);
       const isDim = !!(condKey && !mergedCfg[condKey]);
-      grpHtml.push(renderSingleEffectField(vid, k, schemaProps[k] || {}, mergedCfg[k], labels[k], condKey, isDim, hintsMap[k]));
+      grpHtml.push(renderSingleEffectField(vid, k, schemaProps[k] || {}, mergedCfg[k], labels[k], condKey, isDim, hintsMap[k], slotCtx));
     }
     if(grpHtml.length){
       parts.push(`<div class="se-group-head"><span>${escHtml(grp.title)}</span>${grp.sub ? `<span class="se-group-sub">— ${escHtml(grp.sub)}</span>` : ''}</div>`);
@@ -2077,7 +2103,7 @@ function buildEffectFieldsHtml(vid, type, mergedCfg){
 
   const extraHtml = activeKeys
     .filter(k => !used.has(k))
-    .map(k => renderSingleEffectField(vid, k, schemaProps[k] || {}, mergedCfg[k], labels[k], '', false, hintsMap[k]));
+    .map(k => renderSingleEffectField(vid, k, schemaProps[k] || {}, mergedCfg[k], labels[k], '', false, hintsMap[k], slotCtx));
   if(extraHtml.length){
     parts.push(`<div class="se-group-head"><span>Other</span></div>`);
     parts.push(...extraHtml);
@@ -2086,23 +2112,48 @@ function buildEffectFieldsHtml(vid, type, mergedCfg){
 }
 
 function wireEffectFields(container, draftMap, livePush){
+  const refreshAutoSlotLabels = (targetVid) => {
+    if(typeof resolveAutoPaletteSlotMap !== 'function' || typeof formatAutoPaletteSlotLabel !== 'function') return;
+    const draft = draftMap[targetVid];
+    if(!draft) return;
+    const autoMap = resolveAutoPaletteSlotMap(draft.type, draft.config || {});
+    container.querySelectorAll(`.se-field[data-vid="${CSS.escape(targetVid)}"]`).forEach(f => {
+      const autoOpt = f.querySelector('[data-se-slot-auto]');
+      if(!autoOpt) return;
+      autoOpt.textContent = formatAutoPaletteSlotLabel(autoMap[f.dataset.key] || '');
+    });
+  };
+  const getPreviewPaletteForDraft = (draft) => {
+    let pal = null;
+    if(draft?._paletteName && typeof PALETTES !== 'undefined'){
+      pal = PALETTES.find(p => p.name === draft._paletteName) || null;
+    }
+    if(!pal && typeof curPalette !== 'undefined' && curPalette) pal = curPalette;
+    if(pal && pal.kind === 'parametric' && typeof resolveParametricPalette === 'function'){
+      const zoneKey = (typeof activeDeckId === 'string' && activeDeckId) ? activeDeckId : '';
+      const hue = typeof getParamBaseHue === 'function' ? getParamBaseHue(zoneKey, pal.default_hue) : pal.default_hue;
+      pal = resolveParametricPalette(pal, hue);
+    }
+    return pal;
+  };
   container.querySelectorAll('.se-field[data-vid][data-key]').forEach(field => {
     const vid = field.dataset.vid, key = field.dataset.key;
     const inp = field.querySelector('[data-se-input]');
     const gradCanvas = field.querySelector('[data-se-grad-canvas]');
     let sendT = null;
-    const pushUpdate = (newVal, immediate) => {
-      if(!draftMap[vid]) return;
-      draftMap[vid].config[key] = newVal;
-      const shouldPush = typeof livePush === 'function' ? livePush(vid, key, newVal) : !!livePush;
+    const pushConfigPatch = (patchObj, immediate) => {
+      if(!draftMap[vid] || !patchObj || !Object.keys(patchObj).length) return;
+      Object.assign(draftMap[vid].config, patchObj);
+      const firstKey = Object.keys(patchObj)[0];
+      const shouldPush = typeof livePush === 'function' ? livePush(vid, firstKey, patchObj[firstKey]) : !!livePush;
       if(!shouldPush) return;
-      if(virtualsCache[vid]?.effect?.config) virtualsCache[vid].effect.config[key] = newVal;
+      if(virtualsCache[vid]?.effect?.config) Object.assign(virtualsCache[vid].effect.config, patchObj);
       const send = () => {
         const draft = draftMap[vid];
         if(!draft) return;
         const isLiveActive = !!(virtualsCache[vid]?.active && virtualsCache[vid]?.effect?.type === draft.type);
         const req = isLiveActive
-          ? api(`/virtuals/${vid}/effects`, {method:'PUT', body: JSON.stringify({type: draft.type, config:{[key]: newVal}})})
+          ? api(`/virtuals/${vid}/effects`, {method:'PUT', body: JSON.stringify({type: draft.type, config: patchObj})})
               .catch(() => api(`/virtuals/${vid}/effects`, {method:'POST', body: JSON.stringify({type: draft.type, config: draft.config})}))
           : api(`/virtuals/${vid}/effects`, {method:'POST', body: JSON.stringify({type: draft.type, config: draft.config})});
         return req
@@ -2120,6 +2171,7 @@ function wireEffectFields(container, draftMap, livePush){
       if(immediate){ clearTimeout(sendT); send(); }
       else{ clearTimeout(sendT); sendT = setTimeout(send, 100); }
     };
+    const pushUpdate = (newVal, immediate) => pushConfigPatch({ [key]: newVal }, immediate);
     if(gradCanvas && inp){
       let dragStopIdx = -1, hoverStopIdx = -1;
       let stopHsMem = [];
@@ -2327,6 +2379,8 @@ function wireEffectFields(container, draftMap, livePush){
     }else if(inp.type === 'color' || field.querySelector('[data-se-color-btn]')){
       const colBtn = field.querySelector('[data-se-color-btn]');
       const hexEl = field.querySelector('.se-color-hex');
+      const slotSel = field.querySelector('[data-se-slot-sel]');
+      const lockBtn = field.querySelector('[data-se-lock-btn]');
       if(colBtn){
         colBtn.addEventListener('click', e => {
           e.stopPropagation();
@@ -2334,6 +2388,7 @@ function wireEffectFields(container, draftMap, livePush){
           openPureColorPopover(colBtn, inp.value || '#ffffff', (hx, isLive) => {
             inp.value = hx;
             colBtn.style.background = hx;
+            colBtn.title = `${hx} — Open Color Picker`;
             if(hexEl) hexEl.textContent = hx;
             pushUpdate(hx, !isLive);
           });
@@ -2344,6 +2399,66 @@ function wireEffectFields(container, draftMap, livePush){
           pushUpdate(inp.value, false);
         });
         inp.addEventListener('change', () => pushUpdate(inp.value, true));
+      }
+      if(slotSel){
+        slotSel.addEventListener('change', () => {
+          const draft = draftMap[vid];
+          if(!draft) return;
+          const nextSlot = slotSel.value || '';
+          const nextSlots = { ...(draft.config?.palette_slots && typeof draft.config.palette_slots === 'object' ? draft.config.palette_slots : {}) };
+          if(nextSlot) nextSlots[key] = nextSlot;
+          else delete nextSlots[key];
+          slotSel.classList.toggle('is-custom', !!nextSlot);
+          if(lockBtn) lockBtn.dataset.prevSlot = nextSlot;
+          const patchToSend = { palette_slots: nextSlots };
+          const previewPal = getPreviewPaletteForDraft(draft);
+          if(previewPal && typeof buildColorPatch === 'function'){
+            const tempCfg = { ...(draft.config || {}), palette_slots: nextSlots };
+            const colorPatch = buildColorPatch(draft.type, tempCfg, previewPal.colors || [], previewPal);
+            if(typeof colorPatch[key] === 'string'){
+              patchToSend[key] = colorPatch[key];
+              inp.value = colorPatch[key];
+              if(colBtn){
+                colBtn.style.background = colorPatch[key];
+                colBtn.title = `${colorPatch[key]} — Open Color Picker`;
+              }
+              if(hexEl) hexEl.textContent = colorPatch[key];
+            }
+          }
+          pushConfigPatch(patchToSend, true);
+        });
+      }
+      if(lockBtn){
+        lockBtn.addEventListener('click', () => {
+          const draft = draftMap[vid];
+          if(!draft) return;
+          const wasLocked = lockBtn.classList.contains('is-locked');
+          const nextSlots = { ...(draft.config?.palette_slots && typeof draft.config.palette_slots === 'object' ? draft.config.palette_slots : {}) };
+          if(!wasLocked){
+            const curNonFixed = slotSel ? slotSel.value : '';
+            lockBtn.dataset.prevSlot = curNonFixed;
+            nextSlots[key] = 'fixed';
+            lockBtn.classList.add('is-locked');
+            lockBtn.setAttribute('aria-pressed', 'true');
+            lockBtn.textContent = '🔒';
+            lockBtn.title = 'Locked — protected from palette changes (click to unlock)';
+            if(slotSel) slotSel.disabled = true;
+          }else{
+            const prevSlot = lockBtn.dataset.prevSlot || '';
+            if(prevSlot) nextSlots[key] = prevSlot;
+            else delete nextSlots[key];
+            lockBtn.classList.remove('is-locked');
+            lockBtn.setAttribute('aria-pressed', 'false');
+            lockBtn.textContent = '🔓';
+            lockBtn.title = 'Unlocked — follows palette slot (click to lock this color)';
+            if(slotSel){
+              slotSel.disabled = false;
+              slotSel.value = prevSlot;
+              slotSel.classList.toggle('is-custom', !!prevSlot);
+            }
+          }
+          pushConfigPatch({ palette_slots: nextSlots }, true);
+        });
       }
     }else if(field.querySelector('[data-se-dd]')){
       const dd = field.querySelector('[data-se-dd]');
@@ -2388,6 +2503,7 @@ function wireEffectFields(container, draftMap, livePush){
           });
           dd.classList.remove('open', 'flip-up');
           pushUpdate(nextVal, true);
+          refreshAutoSlotLabels(vid);
         });
       });
     }else if(inp.type === 'checkbox'){
@@ -2396,6 +2512,7 @@ function wireEffectFields(container, draftMap, livePush){
           dep.classList.toggle('se-field-dim', !inp.checked);
         });
         pushUpdate(inp.checked, true);
+        refreshAutoSlotLabels(vid);
       });
     }else{
       inp.addEventListener('change', () => {

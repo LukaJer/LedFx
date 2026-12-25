@@ -356,7 +356,7 @@ let sdPalMatchIdx = [];
 
 function effectSupportsPalette(effType, effCfg){
   if(typeof buildColorPatch !== 'function') return false;
-  return Object.keys(buildColorPatch(effType, effCfg || {}, ['#ff0000', '#00ff00', '#0000ff'], {})).length > 0;
+  return Object.keys(buildColorPatch(effType, effCfg || {}, ['#ff0000', '#00ff00', '#0000ff'], { ignoreSlotOverrides: true })).length > 0;
 }
 
 function paletteGradientCss(p){
@@ -495,7 +495,10 @@ async function applyDesignerPalette(vid, pal){
   if(!draft || !pal || typeof buildColorPatch !== 'function') return;
   const patch = buildColorPatch(draft.type, draft.config || {}, pal.colors || [], pal);
   if(!Object.keys(patch).length){
-    toast('Effect has no palette-compatible color fields', true);
+    const msg = effectSupportsPalette(draft.type, draft.config)
+      ? 'All colors on this virtual are locked'
+      : 'Effect has no palette-compatible color fields';
+    toast(msg, true);
     return;
   }
   sdLastEditedVid = vid;

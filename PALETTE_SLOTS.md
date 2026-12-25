@@ -1,5 +1,7 @@
 # Per-Scene Effect Color Palette Slot Mapping & Lock
 
+> **Status: Implemented** (`ledfx_control/palettes.js`, `ledfx_control/scenes-virtuals.js`, `ledfx_control/scene-designer.js`, `ledfx_control/control.css`, `ledfx-control.html`).
+
 Implementation plan for allowing individual effect color fields in Scene Designer / effect settings to choose which semantic palette slot they read from (`Auto`, `BG`, `Low`, `Low-Mid`, `High-Mid`, `High`) or lock (`Fixed`) against palette changes.
 
 ## Motivation
@@ -30,7 +32,7 @@ Currently, `buildColorPatch()` in `ledfx_control/performance.js` maps each effec
 - Valid values: `'bg'`, `'low'`, `'low_mid'`, `'high_mid'`, `'high'`, `'fixed'`. Absent key = `Auto`.
 - Always send the full updated `palette_slots` dict on `PUT /virtuals/{id}/effects` (including `{}` when all overrides are cleared) so removed overrides are cleared on the running virtual.
 
-### 2. Palette Resolution (`ledfx_control/performance.js`)
+### 2. Palette Resolution (`ledfx_control/palettes.js`)
 - **`buildColorPatch(effType, effConfig, colors, opts)`**:
   - After computing the default patch (unless `opts?.ignoreSlotOverrides` is true), apply `effConfig.palette_slots`:
     - `'fixed'` / `'locked'` → `delete patch[colorKey]` (protected from palette clicks, Palette Cycler, `Keep Palette`, Hue Shift, and Scene Designer palette bar).

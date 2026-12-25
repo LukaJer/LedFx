@@ -953,7 +953,81 @@ function buildColorPatch(effType, effConfig, colors, opts){
     patch.pulse_color = cLowMid;
     patch.grain_color = cHigh;
   }
+
+  // Per-scene / per-virtual palette_slots overrides (bg, low, low_mid, high_mid, high, fixed)
+  const slotOverrides = (!opts?.ignoreSlotOverrides && effConfig?.palette_slots && typeof effConfig.palette_slots === 'object')
+    ? effConfig.palette_slots
+    : null;
+  if(slotOverrides){
+    for(const [colorKey, rawSlot] of Object.entries(slotOverrides)){
+      if(!has(colorKey)) continue;
+      const slot = String(rawSlot || '').toLowerCase().trim();
+      if(!slot || slot === 'auto') continue;
+      if(slot === 'fixed' || slot === 'locked'){
+        delete patch[colorKey];
+      }else if(slot === 'bg'){
+        if(applyBg) patch[colorKey] = cBg;
+        else delete patch[colorKey];
+      }else if(slot === 'low' || slot === 'low_mid' || slot === 'high_mid' || slot === 'high'){
+        patch[colorKey] = pickBandColor(pal, slot, roleMap);
+      }
+    }
+  }
   return patch;
+}
+
+const PALETTE_SLOT_LABELS = {
+  bg: 'BG',
+  low: 'Low',
+  low_mid: 'Low-Mid',
+  high_mid: 'High-Mid',
+  high: 'High',
+  low_alt: 'Low Alt',
+  low_mid_alt: 'Low-Mid Alt',
+  high_mid_alt: 'High-Mid Alt',
+  high_alt: 'High Alt',
+};
+const SENTINEL_PALETTE_SLOTS = {
+  '#010101': 'bg',
+  '#020202': 'low',
+  '#030303': 'low_mid',
+  '#040404': 'high_mid',
+  '#050505': 'high',
+  '#121212': 'low_alt',
+  '#131313': 'low_mid_alt',
+  '#141414': 'high_mid_alt',
+  '#151515': 'high_alt',
+};
+function resolveAutoPaletteSlotMap(effType, effConfig){
+  const sentinelPal = {
+    bg: '#010101',
+    low: '#020202',
+    low_mid: '#030303',
+    high_mid: '#040404',
+    high: '#050505',
+    alt: {
+      low: '#121212',
+      low_mid: '#131313',
+      high_mid: '#141414',
+      high: '#151515',
+    },
+  };
+  const patch = buildColorPatch(effType, effConfig || {}, null, {
+    ...sentinelPal,
+    applyBg: true,
+    ignoreSlotOverrides: true,
+  });
+  const out = {};
+  for(const [k, v] of Object.entries(patch)){
+    if(typeof v !== 'string') continue;
+    const slot = SENTINEL_PALETTE_SLOTS[v.toLowerCase()];
+    if(slot) out[k] = slot;
+  }
+  return out;
+}
+function formatAutoPaletteSlotLabel(slotKey){
+  const lbl = slotKey && PALETTE_SLOT_LABELS[slotKey];
+  return lbl ? `Auto (${lbl})` : 'Auto (None)';
 }
 
 const paletteApplyTokens = {};
@@ -1251,7 +1325,10 @@ async function applyPalette(p, quiet, zoneOverride, opts){
             drawGradCanvas(gc, parseGradientStops(String(v)), -1, -1);
           }
           const colBtn = field.querySelector('.se-color-btn');
-          if(colBtn) colBtn.style.background = String(v);
+          if(colBtn){
+            colBtn.style.background = String(v);
+            colBtn.title = `${String(v)} — Open Color Picker`;
+          }
           const hexEl = field.querySelector('.se-color-hex');
           if(hexEl) hexEl.textContent = String(v);
         }
