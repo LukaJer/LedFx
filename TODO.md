@@ -28,10 +28,15 @@
 - [ ] **Support for APC40 controller (WebMIDI)** *(Medium–High)* — map Akai APC40 pads, faders, and knobs via browser WebMIDI (`navigator.requestMIDIAccess()`)
 - [ ] **Transparent Overlay Effects (persistent `Virtual._oneshots` layers)** *(Medium–High)* — extend `Virtual._oneshots` into persistent toggleable/momentary composited overlay layers (Sparkles, Strobe/Blackout Gate, Build Riser, Dim/Tint) that blend additively or alpha-blended on top of any active scene without restarting it, optionally replacing or augmenting Break/Build-up scenes
 - [ ] **Separate Palette / Speed / Brightness controls per layer (Main, Background, Flash)** *(High)* — independent controls for Main elements, Background (`background_color`, `background_brightness`, `bg_reactive_*`), and Flash/Beat (`beat_flash`, `flash_color`, `strobe_color`, `sparks_color`, `hit_color`)
+- [ ] **Quick Command Palette (`Ctrl+K` / `/`)** *(Low–Medium)* — fuzzy search overlay from anywhere in `/control` to jump to any scene, palette, genre pack, layout, or live action (`blackout`, `live mode`, etc.)
+- [ ] **Setlist / Cue Stack (Ordered Performance Flow)** *(Medium)* — drag-to-order cue list pairing optional Scene + Palette + Master Energy % per cue, stepped through with a single **Next Cue** button (or hotkey/MIDI pad)
+- [ ] **Touch / iPad Kiosk Layout ("Performance Deck")** *(Medium–High)* — dedicated compact full-screen touch view (large Scene pads, Palette swatches, Master Energy fader, Break/Drop/Hits, Smoke/Strobe) for running `/control` on a tablet next to the decks
+- [ ] **Palette Harmony / Contrast Audit in Palette Lab** *(Low)* — live OKLCH contrast (`ΔL`) indicator between `BG` and each band (`Low`/`Lo-Mid`/`Hi-Mid`/`High`), flagging bands that blend into the background or adjacent bands
 
 ## Scenes, Layouts & Setups
 - [ ] **Finish Tubes tab redesign (WIP)** *(Medium)* — Graphical Stage Grid physical layout view polish and tube/segment order indicators
-- [ ] **DMX Stage Positioning in Layout Editor** *(Medium–High)* — visual 2D stage placement for DMX PARs, washers, strobes, and smoke machines inside the Layout Editor (feeding into the live DMX preview)
+- [ ] **DMX Stage Positioning in Layout Editor & 2D Stage Preview in Main View** *(Medium–High)* — visual 2D stage placement (with angles/rotation) for tubes and DMX PARs, washers, strobes, and smoke machines inside the Layout Editor, feeding into a spatial 2D preview on Main
+- [ ] **Scene Designer "Hold to A/B" & Live Parameter Undo (`Ctrl+Z`)** *(Low–Medium)* — hold an A/B button in Scene Designer to preview the last saved version vs. current draft, plus parameter-level Undo for effect tweaks
 - [ ] **Rank Variants by Energy (`I → II → III` = Chill → Groove → Peak)** *(Medium)* — order scene variants from lowest to highest energy with an optional Master Energy toggle that auto-selects the matching variant when Energy crosses Chill/Groove/Peak thresholds
 - [ ] **Combine similar `Libelle` `tube_beat_flash` scenes** *(Low)* — consolidate redundant Libelle `tube_beat_flash` variations into cleaner energy-ranked `I / II / III` variants
 - [ ] **"Port / Adapt Scene to Layout" in Scene Designer** *(Medium)* — pick any existing scene (e.g. from `Libelle` or `Pair`) and auto-map its virtuals/effects onto another layout's virtuals with smart role/geometry matching
@@ -45,6 +50,8 @@
 
 ## Audio, BPM & Effects
 - [ ] **Audio source profile / input filter (Mic vs. Mixer Booth / Line-In) (TBD)** *(Low–Medium)* — selectable input source profile (e.g. `Booth / Line-In` vs. `Room Mic` vs. `System Loopback`) that adjusts pre-filtering (sub-rumble high-pass / crowd-noise handling), noise floor / AGC behavior, and Breakdown Gate & beat transient sensitivity for live room mics vs. clean direct mixer feeds
+- [ ] **Audio Clipping (`CLIP`) warning badge on VU bar** *(Low)* — peak-level clip indicator on the top VU / EQ header so a hot mixer booth / line-in feed is immediately visible
+- [ ] **Offline / Synthetic Audio Test Mode ("Demo Beat" toggle)** *(Low–Medium)* — reuse the synthetic audio generator from `ledfx/api/scene_preview.py` as an optional **Test Beat** (`128` / `140` / `174` BPM) toggle in EQ & Spectrum / Scene Designer for designing scenes and tuning gates in silence
 - [ ] **Audio-reactive & energy-driven color / hue shift** *(Medium)* — optionally rotate effect/palette hue or shift color intensity subtly in response to mid/high band energy or Master Energy without manual slider moves
 - [ ] **Live hardware verification (AGC transitions, sound-to-light, Target & Hit pads)** *(Low–Medium · needs live rig testing)* — verify AGC tuning during live transitions, sound-to-light feel, and Hold-to-FX Target/Hit controls on physical hardware
 - [ ] **Fix effects that struggle with fast music** *(Medium)*
