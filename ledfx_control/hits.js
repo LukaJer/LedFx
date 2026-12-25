@@ -11,7 +11,7 @@ const HITS = [
   { id:'hit-scene',     name:'Hit Scene',     short:'Hit Scene',kind:'hit-scene',    cls:'hit-scene',   holdable:true },
 ];
 const HIT_LATCH_SVG = '<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M9.8 2.2l4 4-1.2 1.2-.9-.4-2.7 2.7.5 1.8-1.1 1.1-2.5-2.5-3.4 3.4-.9-.9 3.4-3.4-2.5-2.5 1.1-1.1 1.8.5 2.7-2.7-.4-.9 1.2-1.2z" fill="currentColor"/></svg>';
-const DEFAULT_MASTER_VISIBLE_PADS = ['hold-blinder', 'bloom', 'punch', 'hold-strobe', 'buildup', 'hit-scene'];
+const DEFAULT_MASTER_VISIBLE_PADS = ['hold-blackout', 'hold-blinder', 'bloom', 'punch', 'hold-strobe', 'buildup', 'hit-scene'];
 const DEFAULT_LAYOUT_VISIBLE_PADS = ['hold-blackout', 'hold-dim', 'hold-blinder', 'bloom', 'punch', 'hold-strobe', 'hit-scene'];
 const DEFAULT_VISIBLE_PADS = [...DEFAULT_MASTER_VISIBLE_PADS];
 const DEFAULT_FX_SETTINGS = {
