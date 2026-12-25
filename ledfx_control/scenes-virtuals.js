@@ -264,6 +264,10 @@ function syncVariantBars(){
 function stepVariantCycler(scopeKey){
   const vc = getVariantCycle(scopeKey);
   if(vc.busy) return;
+  if(scopeKey !== '__main__' && (!layoutsCache[scopeKey] || layoutsCache[scopeKey].enabled === false)){
+    vc.on = false;
+    return;
+  }
   const deckId = scopeKey === '__main__' ? (activeDeckId || '') : scopeKey;
   const visibleIds = getVisibleSceneIdsForScope(deckId);
   const activeSid = getActiveSceneForScope(deckId);
@@ -288,6 +292,10 @@ function stepVariantCycler(scopeKey){
 function tickVariantCyclers(now){
   for(const [scopeKey, vc] of Object.entries(variantCycleState)){
     if(!vc.on || vc.busy) continue;
+    if(scopeKey !== '__main__' && (!layoutsCache[scopeKey] || layoutsCache[scopeKey].enabled === false)){
+      vc.on = false;
+      continue;
+    }
     const interval = typeof sceneIntervalMs === 'function' ? sceneIntervalMs(vc.div) : 8000;
     if(now >= vc.nextAt){
       vc.nextAt = now + interval;
@@ -446,6 +454,7 @@ async function loadScenes(){
       if(pruned) saveHiddenScenes();
     }
     multiPreviewKey = '';
+    if(typeof window.clearSceneHoverPreviewCache === 'function') window.clearSceneHoverPreviewCache();
     renderScenes();
   }catch(e){ el.innerHTML = `<div class="empty">Failed to load scenes: ${e.message}</div>`; }
 }

@@ -102,6 +102,19 @@ function syncLabUI(){
     else{ rvEl.textContent = `${Math.round((rv / 10) * 100)}%`; rvEl.title = `Raw: ${rv.toFixed(1)} (0–10)`; }
   }
 }
+function setLabStops(colors, bg, alt){
+  if(Array.isArray(colors) && colors.length >= 4){
+    labBaseColors = [colors[0], colors[1], colors[2], colors[3]];
+  }
+  if(typeof bg === 'string' && bg) labBgColor = bg;
+  labAltColors = (alt && typeof alt === 'object') ? { ...alt } : {};
+  if($('#labHue')) $('#labHue').value = 0;
+  if($('#labSat')) $('#labSat').value = 100;
+  if($('#labLight')) $('#labLight').value = 100;
+  if($('#labRoll')) $('#labRoll').value = -1;
+  syncLabUI();
+}
+
 let labSelectedIdx = -1;
 function loadPaletteIntoLab(idx){
   const p = PALETTES[idx];

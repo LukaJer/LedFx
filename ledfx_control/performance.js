@@ -471,8 +471,8 @@ $('#macroSaveBtn')?.addEventListener('click', async () => {
   const mapped = (typeof getHypeMappedPcts === 'function' && typeof hypeState === 'object' && hypeState)
     ? getHypeMappedPcts(hypeState.hype)
     : null;
-  const sp = $('#speedSlider') ? Number($('#speedSlider').value) / 100 : (mapped && Number.isFinite(mapped.speed) ? mapped.speed / 100 : 0.5);
-  const se = $('#sensSlider') ? Number($('#sensSlider').value) / 100 : (mapped && Number.isFinite(mapped.sens) ? mapped.sens / 100 : 0.5);
+  const sp = $('#speedSlider') ? Number($('#speedSlider').value) / 100 : (mapped && Number.isFinite(mapped.spdPct) ? mapped.spdPct / 100 : 0.5);
+  const se = $('#sensSlider') ? Number($('#sensSlider').value) / 100 : (mapped && Number.isFinite(mapped.snsPct) ? mapped.snsPct / 100 : 0.5);
   const name = await uiPrompt('Name for this Vibe Macro:', `${palName} ${Math.round(sp*100)}%`, { title: 'Save Vibe Macro', okText: 'Save' });
   if(!name || !name.trim()) return;
   MACROS.push({ n: name.trim(), pal: palName, sp, se });
@@ -585,7 +585,7 @@ function shiftPaletteColors(zoneOverride){
   if(guardLock()) return;
   const deckId = zoneOverride !== undefined ? zoneOverride : (activeDeckId || '');
   const dc = deckId ? getDeckCycle(deckId) : null;
-  const sid = deckId ? lastDeckScene[deckId] : (lastDeckScene[''] || activeSceneId);
+  const sid = deckId ? lastDeckScene[deckId] : (lastDeckScene[''] || (typeof lastScene !== 'undefined' ? lastScene : ''));
   const sceneCols = sid && typeof extractSceneColors === 'function' ? extractSceneColors(scenesCache[sid]) : null;
   const base = (dc && dc.pal) || (sceneCols && sceneCols.length > 1 ? { name: scenesCache[sid]?.name || sid, colors: sceneCols } : null) || curPalette || PALETTES[0];
   const nextPal = rotatePaletteBands(base);

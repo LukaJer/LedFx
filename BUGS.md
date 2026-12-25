@@ -8,66 +8,6 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
 
 ### High
 
-### H26. `ReferenceError: activeSceneId is not defined` in `shiftPaletteColors()`
-- **Where:** `ledfx_control/performance.js:584-595`.
-- **Problem:** Line 588 reads `lastDeckScene[''] || activeSceneId`, but `activeSceneId` is never declared anywhere (only `lastScene` exists), throwing an uncaught `ReferenceError` when clicking `↻ Shift` on Main (`activeDeckId === ''`).
-- **Fix:** Replace `activeSceneId` with `(lastScene && lastScene !== '—' ? lastScene : '')`.
-
-### H27. Whiteout → Blackout permanently discards `whiteoutSnap` and restores 100% solid white
-- **Where:** `ledfx_control/audio-eq.js:1419-1506`.
-- **Problem:** `toggleBlackout()` clears `whiteoutSnap = null` without restoring original effects before setting `brightness: 0` on `singleColor` `#ffffff` (snapshotting `brightness: 1.0`). Separate `blackoutBusy`/`whiteoutBusy` flags also allow interleaved toggles.
-- **Fix:** Restore original effects from `whiteoutSnap` at `brightness: 0` (recording original brightness in `blackoutBriSnap`) and share a single busy lock.
-
-### H28. `collectMomentarySceneJobs()` references undefined `activeLayoutIds`, firing Break/Drop/Hit scenes on disabled layouts
-- **Where:** `ledfx_control/hype-drop.js:843-845`.
-- **Problem:** `activeLayoutIds` does not exist, so All Zones falls back to `Object.keys(layoutsCache || {})` including `enabled === false` layouts.
-- **Fix:** Filter `layoutsCache` by `p && p.enabled !== false` (or `getOrderedLayoutEntries(true)`).
-
-### H29. Auto Drop is a no-op on Main (`All Zones`) with layouts, and Auto Breakdown → Drop races `endBreak()` against `activateScene()`
-- **Where:** `ledfx_control/hype-drop.js:1150-1175, 1314-1318`.
-- **Problem:** Live Settings saves triggers per layout ID (`sceneTriggerMap[lid]`), not under `'__all__'`, yet `handleEnergyTelemetry()` calls `getSceneTriggerEntry(undefined)` on Main (same in `getHitSceneLabel('')`). On Breakdown → Drop, unawaited `endBreak()` restores pre-break effects *after* `activateScene()` fires the Drop/queued scene.
-- **Fix:** Use `collectMomentarySceneJobs(z, 'dropScene')`; when dropping directly into a queued/auto-drop scene from Auto Breakdown, clear break state and await `breakInFlight` without restoring pre-break effects before calling `activateScene()`.
-
-### H30. `startDrop()` / `endDrop()` async release race discards inherited Break restore snapshot
-- **Where:** `ledfx_control/hype-drop.js:962-990, 1041-1057`.
-- **Problem:** `startDrop()` clears `breakFullRestore`/`breakRestoreMap` into local variables before `await pendingBreak`/`breakDropRestoreInFlight`, but only assigns `dropFullRestore`/`dropBoostRestoreMap` afterward. Releasing Drop during those awaits discards the snapshot and strands lights in the Break state.
-- **Fix:** Assign `dropFullRestore`/`dropBoostRestoreMap` before awaiting (or restore them on the `!dropBoostActive` early exit).
-
-### H31. `Build Up` with `Fire Queue` ON overwrites the newly-fired queued scene with old `baseVirt` config
-- **Where:** `ledfx_control/hits.js:644-654, 699-724, 844-847`.
-- **Problem:** On 100% completion (`st.dropped = true`), release leaves `firedQueued = false` and sends old `baseVirt.restoreCfg` over the newly activated scene. On multi-layout Master early release (`>= 25%`), only `idx === 0` sets `firedQueued = true`, so sibling layouts overwrite their queued scene virtuals.
-- **Fix:** Track `st.firedQueued = true` on completion fire, and coordinate `fireQueuedScene()` once at the Master level across all synced zones.
-
-### H32. Shift+click `Paste FX` (matching keys only) is broken (`effectSchema` typo + missing `.schema`)
-- **Where:** `ledfx_control/scene-designer.js:1233-1243`.
-- **Problem:** Reads `effectSchema[draft.type]?.properties` instead of `effectsSchema[draft.type]?.schema?.properties`, so `props` is always `{}` (pastes 0 settings), and copies `palette_slots` keys that don't exist on `draft.type`.
-- **Fix:** Use `effectsSchema[draft.type]?.schema?.properties || {}` and filter `palette_slots` keys against `props`.
-
-### H33. Scene Designer `autoSaveDesignerNotes()` never persists edits/deletions to the backend
-- **Where:** `ledfx_control/scene-designer.js:36-45, 1755-1760, 1800-1810`.
-- **Problem:** `setLocalSceneNotes()` mutates `scenesCache[sid].scene_notes = val` immediately on input, so when the 500 ms timer runs `autoSaveDesignerNotes()`, `(sc.scene_notes || '').trim() === notes` is always true and `POST /api/scenes` is skipped.
-- **Fix:** Only update `scenesCache[sid].scene_notes` after `POST /api/scenes` succeeds.
-
-### H34. `saveDesignerScene()` overwrites the wrong layout's scene when two layouts share a scene name
-- **Where:** `ledfx_control/scene-designer.js:1457-1464`.
-- **Problem:** Searches `Object.entries(scenesCache)` globally by name, picking the first match instead of preferring `sdSceneId` or scoping to `sdLayoutId`.
-- **Fix:** Prefer `sdSceneId` when its name matches; otherwise search `sceneIdsForLayout(sdLayoutId)` before falling back globally.
-
-### H35. Undefined `setLabStops` breaks "Clone to Color" and unsaved "Move to Color" in Palette Lab
-- **Where:** `ledfx_control/palette-lab.js:1219-1221, 1258-1260`.
-- **Problem:** Both handlers call `setLabStops(...)` behind a `typeof` guard, but `setLabStops` does not exist anywhere, leaving the previous color palette's stops in the editor.
-- **Fix:** Implement `setLabStops(cols, bg, alt)` updating `labBaseColors`/`labBgColor`/`labAltColors`, resetting HSL sliders, and calling `syncLabUI()`.
-
-### H36. Variant Cycler keeps firing `activateScene()` on disabled or deleted layouts
-- **Where:** `ledfx_control/scenes-virtuals.js:158-176, 264-297`, `ledfx_control/core.js:1070-1089, 1294-1307`.
-- **Problem:** Layout disable/delete never stops `variantCycleState[id]`, and `stepVariantCycler()` never checks `layoutsCache[deckId]?.enabled !== false` (for deleted layouts, `sceneMatchesLayoutFor()` matches all scenes).
-- **Fix:** Stop/delete `variantCycleState[id]` on disable/delete and guard `stepVariantCycler()` on enabled layouts.
-
-### H37. Scene Hover Preview `buildKeepPaletteOverrides()` drops `pal.bg`, `pal.alt`, and `pal.roll`
-- **Where:** `ledfx_control/previews.js:1448-1462`.
-- **Problem:** Passes `{ applyBg, roleMap }` as the 4th `opts` argument to `buildColorPatch()`, omitting `bg`/`low`/`alt`/`roll` so `normalizePaletteObj` uses `colors[0]` (`low`) as `bg` and drops `alt` splits.
-- **Fix:** Pass `{ ...pal, applyBg, roleMap }`.
-
 ### H38. `DmxEndpoint` crashes on `self._ledfx.devices[...]` (`save_fixture` sync broken; `group_virtual` 100% broken & indexes `list` `config.virtuals` with `str`)
 - **Where:** `ledfx/api/dmx.py:200-212, 266-287`.
 - **Problem:** `Devices` implements `.get(id)`, not `__getitem__`. `save_fixture` swallows the `TypeError` (moved color fixtures keep old DMX address); `group_virtual` always crashes and line 281 assigns `config.virtuals[virtual.id] = {...}` on a `list[VirtualEntry]`, leaving an unsaved phantom virtual in memory.
@@ -186,32 +126,10 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
   - `tests/test_house_pack_scenes.py` reads monolithic `config/config.json` instead of split `config/scenes.json` (currently failing with `KeyError: 'back-candle-shimmer'`), and lacks `Scene.model_validate`, `rows > 1`, `layout_profiles`, and unique-virtual-ID assertions.
 - **Fix:** Clean up `deep-house-duo`/`*-minimal-afterglow`/`wledbb06`–`09`/`pair-ii-copy`, and update `tests/test_house_pack_scenes.py` to load via `ConfigStore.load("config")` with full assertions.
 
-### M45. Scene Hover Preview BPM, lifecycle, animation, and cache bugs
-- **Where:** `ledfx_control/previews.js:1381, 1527-1673`, `ledfx-control.html:1465-1473`, `ledfx/api/scene_preview.py:368-413, 496-508`.
-- **Problem:**
-  - `previews.js:1592` reads undefined `activeBpm` instead of `bpm` (always 128 BPM).
-  - `openForTile()` doesn't call `stopAnim()` on `.scene-pip` switch; `'Preview unavailable'` never resets to `'Rendering preview…'`; missing `tile.isConnected`/`document.hidden` checks leak `#sceneHoverPop` + RAF on DOM rebuild; frontend `previewCache` never invalidates on `loadScenes()`; leaving a `.scene-pip` back to `.scene` stays stuck on the pip variant.
-  - `ledfx-control.html:1465` still loads stale `core.js?v=sd97` (missing `AbortError` guard from `00ad59c9`) and has duplicate `</script></script>` tags (`:1466, 1473`).
-  - Backend `_make_cache_key()` omits virtual geometry (`pixel_count`, `rows`, `grouping`, `mapping`), serving stale frames for 5 min after layout changes; `TemporalEffect` previews (`rainbow`, `fade`, `singleColor`, `random_flash`, `pixels`) spawn real wall-clock threads causing black/frozen previews and up to 1 s executor stalls.
-- **Fix:** Use `bpm`, harden `openForTile()`/`hidePop()`/`previewCache`, bump `core.js?v=sd98` + fix `</script>`, include virtual geometry in `_make_cache_key()`, and step `TemporalEffect.effect_loop()` deterministically without spawning threads.
-
-### M46. Layout/Deck/Scene Designer UI bugs (`mainTargetZone`, `Vert/Horiz Fit`, `[data-scyc-all]`, `autoSaveDesignerTags`, `.cyc-pick.on`)
-- **Where:** `ledfx_control/core.js:1012, 1394-1402`, `ledfx_control/previews.js:211-214, 642-647`, `ledfx_control/scene-designer.js:1699-1731`, `ledfx_control/control.css:139-140`.
-- **Problem:** `mainTargetZone` doesn't clear when its layout is disabled; `deckOrientFilter[id]` in `multiPreviewKey` triggers full `#multiPreviewGrid` rebuild + `cancelActiveHits()` on `Vert/Horiz Fit`, while `#saveLayoutBtn` fails to clear `multiPreviewKey`/call `loadVirtuals()`; `[data-scyc-all]` omits Roman variants `II`/`III`+ (`dataset.id` vs `dataset.groupIds`); `autoSaveDesignerTags()` reads live `sdSceneId`/`#sdTagsIn` in a 400 ms timer and drops edits on quick scene switch; `.scene .cyc-pick.on` is invisible when not hovered.
-- **Fix:** Check `enabled !== false` on `mainTargetZone`, drop `deckOrientFilter` from `multiPreviewKey`, expand `dataset.groupIds`, capture `sid`/`rawTags` in `#sdTagsIn`, and add `.scene .cyc-pick.on{opacity:1}`.
-
-### M47. Live Controls, Palettes & Hype/Drop medium bugs (`getHypeMappedPcts`, `triggerOneshotFlash`, grouped pack pool, `palette_slots` restore, `paramHueTimers`, Hits races, Palette Lab indices)
-- **Where:** `ledfx_control/performance.js:471-475`, `ledfx_control/hits.js:483-486, 550-553, 633, 725-738, 1134-1163`, `ledfx_control/hype-drop.js:715-722, 750-759, 877-915, 986-1036, 1644-1664`, `ledfx_control/palettes.js:414-418, 725-736, 1119-1125, 1357-1389`, `ledfx_control/palette-lab.js:721`.
-- **Problem:**
-  - `getHypeMappedPcts()` returns `spdPct`/`snsPct`, not `speed`/`sens` (Vibe Macros save `0.5/0.5`; Build Up starts at `0.55`).
-  - `triggerOneshotFlash` is undefined (manual Drop never fires `Auto Drop Flash`).
-  - Grouped palettes can't be unchecked from Cycler pool when a Genre Pack is active; `restoreFullVirtualEffects()` strips `palette_slots`; `resetPaletteHueState()` doesn't clear `paramHueTimers[z]`; `Build Up` omits `baseCfg` in `buildSpeedPatch()`; `Hold Blinder` fires DMX Strobe when `Hold Strobe`'s `linkDmxStrobe` is ON; rapid `Hold Blinder` re-press lets Release 1's fade `POST` kill Press 2; `keyup` hotkey leaves `#hits` stuck when latched on `#masterHitsBar`; `startHitSceneHold`/`endHitSceneHold` lack `restoreInFlight` serialization; `labSelectedIdx`/`plabSelectedIdx` drift across `replacePalettesList()`; `loadGenrePacks()` vs `loadLiveSettings()` startup race desyncs Pack Mood palette pool.
-- **Fix:** Fix property names, extract `triggerOneshotFlash(z)`, delete group item names on uncheck, preserve `palette_slots`, clear `paramHueTimers[z]`, pass `baseCfg`, decouple `blinderLinkDmx`, guard fade `POST` with press token, serialize `hitSceneStates`, reconcile Lab indices, and re-sync pool in `loadLiveSettings()`.
-
-### M48. Audio-EQ & Tubes Arranger medium bugs (`dmx_usb` leak, stuck `dirty*Keys`)
-- **Where:** `ledfx_control/audio-eq.js:257-293, 322-339, 1673-1686`.
-- **Problem:** `loadArrangerFromVirtual()` doesn't exclude `dmx_usb` devices (`Include All` adds DMX spotlights to tube virtuals); `dirtyEqKeys`/`dirtyMelbanksKeys` permanently block `loadAudioConfig()` after offline edits, failed saves, or config reloads.
-- **Fix:** Exclude `d?.type === 'dmx_usb'` and clear/skip dirty keys when `!HOST` or on explicit reload.
+### M45. Scene Hover Preview backend cache & `TemporalEffect` bugs *(frontend parts fixed in Wave 1)*
+- **Where:** `ledfx/api/scene_preview.py:368-413, 496-508`.
+- **Problem:** Backend `_make_cache_key()` omits virtual geometry (`pixel_count`, `rows`, `grouping`, `mapping`), serving stale frames for 5 min after layout changes; `TemporalEffect` previews (`rainbow`, `fade`, `singleColor`, `random_flash`, `pixels`) spawn real wall-clock threads causing black/frozen previews and up to 1 s executor stalls.
+- **Fix:** Include virtual geometry in `_make_cache_key()`, and step `TemporalEffect.effect_loop()` deterministically without spawning threads.
 
 ### M49. DMX UI & Backend medium bugs (Address Map overlaps, Push bounds, fader release race, 0-fixture poll reset, Auto-Puff click kill, Strobe Dimmer unused, Startup/SafeMode/Persistence)
 - **Where:** `ledfx_control/dmx.js:162-170, 353-376, 437-473, 839-873, 942-985, 1056-1070, 1109-1138`, `ledfx/api/dmx.py:91-230, 309-311`, `ledfx/dmx_universe.py:69-108`, `ledfx/core.py:549-565`.
@@ -418,6 +336,7 @@ Remaining open findings from the full-codebase review (`28ad9d51`, excluding ite
   - **`ledfx/effects/tube_beat_flash.py`, `ledfx/effects/tube_echo.py`, `ledfx/effects/tube_tide.py`:** Scaled overlay blend weights by `*_brightness` and skipped disabled (`<= 0.0`) overlays so triggers at `0.0` brightness no longer punch black holes into underlying layers.
   - **`ledfx_control/audio-eq.js`, `ledfx_control/performance.js`, `ledfx_control/scenes-virtuals.js`, `ledfx_control/core.js`, `ledfx-control.html`:** Cleared stale `specFreqs`/`specPeaks` on scale/bin switches and mismatched frame lengths, added `if(!draft) return;` in `wireEffectFields()` debounced `send()`, normalized `#rgb` and `rgb()`/`rgba()` stops in `toGradientString()`, debounced live `Full Color` drag inputs without clearing `multiPreviewKey`, serialized `loadSchema()` before `loadScenes()` on connect/reconnect, and added `<option value="scott">Scott</option>` (`?v=sd19`).
 - **Fork / DJ Controller, Tube Effects & Audio:**
+  - **Wave 1 Frontend Bugfixes (`H26`–`H37`, `M45` frontend, `M46`–`M48` in `ledfx-control.html`, `ledfx_control/*`):** Fixed `ReferenceError: activeSceneId` in `shiftPaletteColors()` (`H26`); preserved `whiteoutSnap` across Whiteout → Blackout and shared busy guard (`H27`); filtered `collectMomentarySceneJobs()` to enabled layouts (`H28`); routed Auto Drop through `collectMomentarySceneJobs()` and eliminated Auto Breakdown → Drop `endBreak()` race (`H29`); attached inherited Break snapshots synchronously in `startDrop()` before awaiting (`H30`); coordinated `Build Up` + `Fire Queue` completion/Master release so queued scenes aren't overwritten (`H31`); fixed Shift+click `Paste FX` `effectsSchema` lookup + `palette_slots` key filtering (`H32`); forced `autoSaveDesignerNotes()` saves on user input (`H33`); scoped `saveDesignerScene()` overwrite lookup to `sdSceneId`/`sdLayoutId` (`H34`); implemented `setLabStops()` in Palette Lab (`H35`); stopped/guarded Variant & Deck Cyclers on disabled layouts (`H36`); passed full palette object (`bg`/`alt`/`roll`) in `buildKeepPaletteOverrides()` (`H37`); hardened Scene Hover Preview (`bpm`, `stopAnim`, `isConnected`/`document.hidden`, pip-to-tile switch, `previewCache` invalidation on `loadScenes`, duplicate `</script>` removal + cache-busters, `M45` frontend); fixed `mainTargetZone`, `deckOrientFilter`, `[data-scyc-all]` Roman variants, `autoSaveDesignerTags()` closure, and `.cyc-pick.on` opacity (`M46`); fixed `getHypeMappedPcts` callers, extracted `triggerOneshotFlash()`, fixed grouped pack pool uncheck, preserved `palette_slots` in `restoreFullVirtualEffects()`, cleared `paramHueTimers`, passed `baseCfg` in `Build Up`, decoupled `blinderLinkDmx`, guarded `Hold Blinder` fade release token, fixed `keyup` latched `#hits` release, serialized `hitSceneStates`, reconciled Lab indices, and synced pack pool in `loadLiveSettings()` (`M47`); excluded `dmx_usb` in Tubes Arranger and fixed stuck `dirtyEqKeys`/`dirtyMelbanksKeys` (`M48`).
   - **`H12`–`H21` (`ledfx/effects/audio.py`, `ledfx/virtuals.py`, `ledfx_control/performance.js`, `ledfx_control/scenes-virtuals.js`, `ledfx_control/hype-drop.js`):** Guarded `None` volume in `detected_bpm()` (`H12`); synchronized `_update_energy_envelope()`, `reset_energy_envelope()`, `energy_state()`, `drop_now()`, and `bass_ratio()` with `_energy_lock` (`H13`); copied `seg` in `Virtual._flush_simple_segments()` `copy` mode when `_oneshots` is active, checked `oneshot.active` across flush paths, and locked `Virtuals.clear_oneshots()` and `Virtual.force_frame()` with `float64` pixels (`H14`); captured Hold-to-FX zone/targets on `hitDown()`, normalized `zoneHoldSet` keys across cards/main/keyboard holds, and cancelled holds on `#tabs` switches (`H15`); guarded `Hold Strobe` `PUT` clear on `zoneHoldSet(...).size === 0` so active `Hold Blackout`/`Hold Blinder` overlays remain (`H16`); synced `virtualsCache[id].effect.config` on slider/hold `PUT`s (`H17`); isolated global Palette/Scene Cycler JS state from Deck tab DOM overwrites and passed explicit global scope (`H18`); passed `{ forceNow: true }` from Scene Cyclers and called `clearDropQueue()` when toggling `Cue on Drop` OFF (`H19`); prioritized `boolean`/`enum`/`number`/`integer` schema checks before `isColor` in `buildEffectFieldsHtml()` (`H20`); and cleared `sceneDraftVirtuals`/`sceneReplacedVirtuals` in all early-return paths of `renderSceneEditor()`, including empty scenes (`H21`).
   - **`M3`, `M7`, `M19`, `L1`, `L2`, `L12` (`ledfx/scenes.py`, `ledfx/api/scenes.py`, `ledfx/api/device.py`, `ledfx/core.py`, `ledfx/effects/tube_kick_strobe.py`, `ledfx-control.html`, `ledfx_control/*`):** Tracked `active_scene_id` on `Scenes.activate()` and exposed it on `GET /api/scenes` (`M3`); hid unused `TubeKickStrobeEffect` inherited keys via `HIDDEN_KEYS` (`M7`); required `virt?.active` in `getTubePixelsFromVirtuals` and added `mapping === 'copy'` handling in both tube/layout previews (`M19`); returned `online` from `POST /api/devices/{id}` and surfaced offline status in UI (`L1`); re-armed `resolve_address()` for offline `_requested` devices when `auto_reconnect_devices` is re-enabled (`L2`); removed duplicate `#mainZoneBar`, defined `--warn`, fixed per-deck `Rotate Colors` fallback to deck scene colors, pruned deleted `hiddenScenes`, and preserved `sceneDraftVirtuals` on `.cyc-pick` clicks (`L12`).
   - **`H2`, `H3`, `H4` (`ledfx/api/layouts.py`, `tests/test_layouts.py`):** Added `SafeMode` (`ensure_writable()`) and non-blocking `request_save()` across `POST`/`PUT`/`DELETE`, defaulted `snapshot=False` when updating an existing layout by `id`, and added rollback in `PUT` on partial virtual failures.

@@ -137,7 +137,7 @@
   .scene-pip:hover{background:rgba(255,255,255,.7);transform:scaleY(1.4)}
   .scene-pip.on{background:var(--amber);box-shadow:0 0 6px rgba(240,163,54,.65)}
   .scene .cyc-pick{position:absolute;top:6px;right:6px;opacity:0;transition:opacity .15s,background .15s,border-color .15s,color .15s}
-  .scene:hover .cyc-pick,.scene .cyc-pick:hover{opacity:1}
+  .scene:hover .cyc-pick,.scene .cyc-pick:hover,.scene .cyc-pick.on{opacity:1}
   .scene-ico{width:14px;height:14px;flex:none;color:var(--sc-c1,var(--muted));opacity:.82;transition:opacity .14s,transform .14s}
   .scene:hover .scene-ico,.scene.cur .scene-ico{opacity:1}
   .scene.cur .scene-ico{color:var(--amber)}

@@ -208,7 +208,7 @@ function drawTubePreview(){
   if(!activeDeckId && enabledLayouts.length && multiGrid && singleCanvas){
     singleCanvas.hidden = true;
     multiGrid.hidden = false;
-    const key = enabledLayouts.map(([id, p]) => `${id}:${p.name}:${p.scene_tag||''}:${p.parent_layout_id||''}:${p.orientation||''}:${deckOrientFilter[id]?'1':'0'}`).join('|') + '::' + Object.keys(scenesCache).map(k => `${k}=${scenesCache[k]?.scene_tags||''}`).join(',');
+    const key = enabledLayouts.map(([id, p]) => `${id}:${p.name}:${p.scene_tag||''}:${p.parent_layout_id||''}:${p.orientation||''}`).join('|') + '::' + Object.keys(scenesCache).map(k => `${k}=${scenesCache[k]?.scene_tags||''}`).join(',');
     if(key !== multiPreviewKey){
       multiPreviewKey = key;
       if(typeof cancelActiveHits === 'function') cancelActiveHits();
@@ -642,7 +642,12 @@ function drawTubePreview(){
         card.querySelector('[data-scyc-all]')?.addEventListener('click', e => {
           e.stopPropagation();
           const scyc = getDeckSceneCycle(deckId);
-          scyc.pool = new Set([...card.querySelectorAll('.lprev-scenes .scene')].map(b => b.dataset.id));
+          const allIds = [];
+          card.querySelectorAll('.lprev-scenes .scene').forEach(b => {
+            const gids = (b.dataset.groupIds || b.dataset.id || '').split(',').filter(Boolean);
+            for(const gid of gids) allIds.push(gid);
+          });
+          scyc.pool = new Set(allIds);
           card.querySelectorAll('.lprev-scenes .cyc-pick').forEach(pk => { pk.classList.add('on'); pk.textContent = '✓'; });
         });
         card.querySelector('[data-scyc-none]')?.addEventListener('click', e => {
@@ -1455,7 +1460,7 @@ if(HOST) connect();
     const overrides = {};
     for(const [vid, eff] of Object.entries(scene?.virtuals || {})){
       if(!eff || !eff.type || eff.action === 'stop' || eff.action === 'ignore' || eff.action === 'forceblack') continue;
-      const patch = buildColorPatch(eff.type, eff.config || {}, pal.colors, { applyBg, roleMap });
+      const patch = buildColorPatch(eff.type, eff.config || {}, pal.colors, { ...pal, applyBg, roleMap });
       if(patch && Object.keys(patch).length) overrides[vid] = patch;
     }
     return { overrides, keptPalName: pal.name || '' };
@@ -1525,7 +1530,10 @@ if(HOST) connect();
     animCtx = { canvas, deckLayout, deckId, preferredVids, overridesArg, mappedVirtuals, frames: decoded.frames || 24, fps: decoded.fps || 15 };
 
     const tick = (now) => {
-      if(!animCtx || !popEl || popEl.hidden) return;
+      if(!animCtx || !popEl || popEl.hidden || document.hidden || (activeTile && !activeTile.isConnected)){
+        hidePop();
+        return;
+      }
       const elapsedSec = (now - animStart) / 1000;
       const frameIdx = Math.floor(elapsedSec * animCtx.fps) % Math.max(1, animCtx.frames);
       const frameMap = {};
@@ -1543,6 +1551,8 @@ if(HOST) connect();
   }
 
   async function openForTile(tile, pip){
+    if(!tile || !tile.isConnected) return;
+    stopAnim();
     const sid = resolveTargetSceneId(tile, pip);
     const scene = scenesCache[sid];
     if(!scene) return;
@@ -1589,8 +1599,8 @@ if(HOST) connect();
     pop.hidden = false;
     positionPop(tile);
 
-    const bpm = (typeof activeBpm === 'number' && activeBpm >= 60 && activeBpm <= 200) ? Math.round(activeBpm) : 128;
-    const cacheKey = JSON.stringify([sid, deckId, bpm, overrides]);
+    const curBpm = (typeof bpm === 'number' && bpm >= 60 && bpm <= 200) ? Math.round(bpm) : 128;
+    const cacheKey = JSON.stringify([sid, deckId, curBpm, overrides]);
     const cached = previewCache.get(cacheKey);
     if(cached){
       if(loadingEl) loadingEl.hidden = true;
@@ -1598,7 +1608,10 @@ if(HOST) connect();
       return;
     }
 
-    if(loadingEl) loadingEl.hidden = false;
+    if(loadingEl){
+      loadingEl.textContent = 'Rendering preview…';
+      loadingEl.hidden = false;
+    }
     const ctx = canvas.getContext('2d');
     if(ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
 
@@ -1609,7 +1622,7 @@ if(HOST) connect();
     try{
       const data = await api(`/scenes/${encodeURIComponent(sid)}/preview`, {
         method: 'POST',
-        body: JSON.stringify({ frames: 24, fps: 15, bpm, config_overrides: overrides }),
+        body: JSON.stringify({ frames: 24, fps: 15, bpm: curBpm, config_overrides: overrides }),
         signal: ctrl.signal,
       });
       if(ctrl.signal.aborted || activeTile !== tile) return;
@@ -1646,17 +1659,24 @@ if(HOST) connect();
     }
   }
 
+  let activePip = null;
+  window.clearSceneHoverPreviewCache = () => {
+    previewCache.clear();
+    hidePop();
+  };
+
   document.addEventListener('pointerover', e => {
     if(e.pointerType === 'touch') return;
     const tile = e.target?.closest?.('.scene');
     if(!tile) return;
     if(e.target.closest('.cyc-pick')) return;
-    const pip = e.target.closest('.scene-pip[data-var-id]');
-    if(tile === activeTile && !pip) return;
+    const pip = e.target.closest('.scene-pip[data-var-id]') || null;
+    if(tile === activeTile && pip === activePip) return;
     clearTimeout(hoverTimer);
     activeTile = tile;
+    activePip = pip;
     hoverTimer = setTimeout(() => {
-      if(activeTile === tile) openForTile(tile, pip);
+      if(activeTile === tile && activePip === pip && tile.isConnected) openForTile(tile, pip);
     }, HOVER_DELAY_MS);
   });
 
@@ -1664,8 +1684,11 @@ if(HOST) connect();
     if(!activeTile) return;
     const related = e.relatedTarget;
     if(related && activeTile.contains(related)) return;
+    activePip = null;
     hidePop();
   });
+
+  document.addEventListener('visibilitychange', () => { if(document.hidden){ activePip = null; hidePop(); } });
 
   document.addEventListener('pointerdown', hidePop, true);
   window.addEventListener('scroll', hidePop, true);

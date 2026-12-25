@@ -482,7 +482,7 @@ function readHitSpeed(btn){
   if($('#speedSlider')) return Number($('#speedSlider').value) / 100;
   if(typeof getHypeMappedPcts === 'function' && typeof hypeState === 'object' && hypeState){
     const mapped = getHypeMappedPcts(hypeState.hype);
-    if(mapped && Number.isFinite(mapped.speed)) return mapped.speed / 100;
+    if(mapped && Number.isFinite(mapped.spdPct)) return mapped.spdPct / 100;
   }
   return 0.55;
 }
@@ -547,7 +547,7 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
     meta.blinderColor = col;
     meta.blinderBri = bri;
     meta.blinderFadeMs = isBlinder ? Math.max(0, Number(fxs.blinderFadeMs) || 0) : 0;
-    if(isBlinder && (fxs.blinderLinkDmx || fxs.linkDmxStrobe)){
+    if(isBlinder && fxs.blinderLinkDmx){
       meta.linkedDmxStrobe = true;
       api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 255 }) }).catch(()=>{});
     }
@@ -591,7 +591,7 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
         if(k in cfg) restoreCfg[k] = cfg[k];
       }
       if('brightness' in cfg) restoreCfg.brightness = cfg.brightness;
-      baseVirt[id] = { type: eff.type, restoreCfg };
+      baseVirt[id] = { type: eff.type, restoreCfg, baseCfg: { ...cfg } };
     }
     const st = buildUpState[key] = {
       startAt: Date.now(),
@@ -630,7 +630,7 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
         if(!st.busy){
           st.busy = true;
           const reqs = Object.entries(st.baseVirt).map(([id, info]) => {
-            const patch = { ...buildSpeedPatch(info.type, spd), brightness: Number(bri.toFixed(3)) };
+            const patch = { ...buildSpeedPatch(info.type, spd, info.baseCfg), brightness: Number(bri.toFixed(3)) };
             return api(`/virtuals/${id}/effects`, { method:'PUT', body: JSON.stringify({ config: patch }) })
               .then(()=>{ patchVirtualConfigCache(id, patch); })
               .catch(()=>{});
@@ -649,7 +649,10 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
             tool({ tool:'oneshot', color:'white', ramp:5, hold:160, fade:450 }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
           }
           if(st.buildFireQueue && isPrimaryProgress && typeof fireQueuedScene === 'function'){
-            fireQueuedScene().catch(()=>{});
+            st.fireQueuePromise = fireQueuedScene().then(ok => {
+              st.firedQueued = !!ok;
+              return st.firedQueued;
+            }).catch(() => false);
           }
         }
       }
@@ -677,7 +680,7 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
   }
 }
 
-async function hitUpSingleZone(h, key, btn, effZone, isPrimaryProgress){
+async function hitUpSingleZone(h, key, btn, effZone, isPrimaryProgress, sharedFiredQueued){
   const meta = activeHoldMeta[key] || (() => {
     const effTarget = S.target || 'All';
     const useGlobalAll = !effZone && effTarget === 'All';
@@ -696,18 +699,20 @@ async function hitUpSingleZone(h, key, btn, effZone, isPrimaryProgress){
   if(h.kind !== 'oneshot' && h.kind !== 'punch'){
     hitPressTokens[key] = (hitPressTokens[key] || 0) + 1;
   }
+  const releaseTok = hitPressTokens[key];
   if(h.kind === 'buildup'){
     if(hitIntervals[key]){ clearInterval(hitIntervals[key]); delete hitIntervals[key]; }
     const st = buildUpState[key];
     delete buildUpState[key];
     if(st){
       if(st.pending){ try{ await st.pending; }catch(_){} }
-      let firedQueued = false;
+      if(st.fireQueuePromise){ try{ await st.fireQueuePromise; }catch(_){} }
+      let firedQueued = !!(sharedFiredQueued || st.firedQueued);
       if(!st.dropped && st.pct >= 0.25){
         if(st.buildDropFlash){
           tool({ tool:'oneshot', color:'white', ramp:5, hold:160, fade:450 }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
         }
-        if(st.buildFireQueue && isPrimaryProgress && typeof fireQueuedScene === 'function'){
+        if(!firedQueued && st.buildFireQueue && isPrimaryProgress && typeof fireQueuedScene === 'function'){
           firedQueued = await fireQueuedScene().catch(()=>false);
         }
       }
@@ -729,9 +734,9 @@ async function hitUpSingleZone(h, key, btn, effZone, isPrimaryProgress){
       try{ await hitHoldPending[key]; }catch(_){}
       delete hitHoldPending[key];
     }
-    if(holdSet.size === 0){
+    if(holdSet.size === 0 && hitPressTokens[key] === releaseTok){
       await tool({ tool:'oneshot' }, 'PUT', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
-      if(h.id === 'hold-blinder' && meta.blinderFadeMs > 0){
+      if(h.id === 'hold-blinder' && meta.blinderFadeMs > 0 && holdSet.size === 0 && hitPressTokens[key] === releaseTok){
         await tool({ tool:'oneshot', color:meta.blinderColor || '#fff5e4', ramp:1, hold:1, fade:meta.blinderFadeMs, brightness:meta.blinderBri ?? 1.0 }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
       }
     }
@@ -841,9 +846,23 @@ async function hitUp(h, btn, zoneOverride, forceRelease){
     }
     const zones = masterActiveZones[key] || getSyncedHitZones();
     delete masterActiveZones[key];
+    let masterFiredQueued = false;
+    if(h.kind === 'buildup' && zones.length){
+      const firstSubKey = `${key}::${zones[0] || 'all'}`;
+      const st0 = buildUpState[firstSubKey];
+      if(st0){
+        if(st0.fireQueuePromise){
+          try{ masterFiredQueued = !!(await st0.fireQueuePromise); }catch(_){}
+        }else if(st0.firedQueued){
+          masterFiredQueued = true;
+        }else if(!st0.dropped && st0.pct >= 0.25 && st0.buildFireQueue && typeof fireQueuedScene === 'function'){
+          masterFiredQueued = await fireQueuedScene().catch(()=>false);
+        }
+      }
+    }
     await Promise.all(zones.map((zid, idx) => {
       const subKey = `${key}::${zid || 'all'}`;
-      return hitUpSingleZone(h, subKey, btn, zid, idx === 0);
+      return hitUpSingleZone(h, subKey, btn, zid, idx === 0, masterFiredQueued);
     }));
     return;
   }
@@ -1157,9 +1176,9 @@ document.addEventListener('keyup', e => {
   if(idx < 0) return;
   const h = HITS[idx];
   const mBtn = document.querySelector(`#masterHitsBar .hit-btn[data-hit-id="${h.id}"]`);
-  if(mBtn && mBtn.classList.contains('active')){ hitUp(h, mBtn, '__master__'); return; }
+  if(mBtn && mBtn.classList.contains('active')) hitUp(h, mBtn, '__master__');
   const btn = document.querySelector(`#hits .hit-btn[data-hit-id="${h.id}"]`);
-  if(btn) hitUp(h, btn);
+  if(btn && btn.classList.contains('active')) hitUp(h, btn);
 });
 
 // Initial hit UI render deferred until after curPalette/deckCycleState initialize

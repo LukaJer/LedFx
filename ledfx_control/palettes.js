@@ -727,8 +727,15 @@ function renderPalettes(){
     const gk = el.dataset.cycGroup;
     if(!gk) return;
     const targetPool = activeDeckId ? getDeckCycle(activeDeckId).pool : palCycleSelected;
-    if(targetPool.has(gk)) targetPool.delete(gk);
-    else targetPool.add(gk);
+    const grp = getPaletteGroups().find(g => g.key === gk);
+    if(grp ? isGroupInPool(grp, targetPool) : targetPool.has(gk)){
+      targetPool.delete(gk);
+      if(grp){
+        for(const item of grp.items) targetPool.delete(item.name);
+      }
+    }else{
+      targetPool.add(gk);
+    }
     if(activeDeckId) multiPreviewKey = '';
     else savePalCyclePool();
     renderPalettes();
@@ -1120,6 +1127,8 @@ function resetPaletteHueState(zoneKey){
   const z = zoneKey || '';
   clearTimeout(paletteHueTimers[z]);
   delete paletteHueTimers[z];
+  clearTimeout(paramHueTimers[z]);
+  delete paramHueTimers[z];
   paletteHueShiftByZone[z] = 0;
   delete paletteHueBaseByZone[z];
 }
@@ -1363,6 +1372,15 @@ function replacePalettesList(rawList){
     if(norm) PALETTES.push(norm);
   }
   sortPalettes();
+  // Reconcile Palette Lab selection indices after list reload/sort
+  if(typeof labSelectedIdx === 'number' && labSelectedIdx >= 0){
+    const orig = (typeof labEditingOrigName === 'string' && labEditingOrigName) ? labEditingOrigName.toLowerCase() : '';
+    labSelectedIdx = orig ? PALETTES.findIndex(p => p.kind !== 'parametric' && p.name.toLowerCase() === orig) : -1;
+  }
+  if(typeof plabSelectedIdx === 'number' && plabSelectedIdx >= 0){
+    const orig = (typeof plabEditingOrigName === 'string' && plabEditingOrigName) ? plabEditingOrigName.toLowerCase() : '';
+    plabSelectedIdx = orig ? PALETTES.findIndex(p => p.kind === 'parametric' && p.name.toLowerCase() === orig) : -1;
+  }
   // Ensure newly added groups are in the cycle pool by default (unless a Genre Pack owns the pool)
   const packDriven = typeof activeGenrePackId !== 'undefined' && typeof hypeState !== 'undefined'
     && hypeState?.packDrivePalettes && activeGenrePackId
