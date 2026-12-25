@@ -241,6 +241,7 @@ class Virtual:
         self._os_active = False
         self.lock = threading.Lock()
         self.clear_handle = None
+        self._clear_generation = 0
         self.fallback_effect_type = None
         self.fallback_active = False
         self.fallback_fire = False
@@ -599,7 +600,9 @@ class Virtual:
             _LOGGER.info("%s fallback_fire_set", self.name)
             self.fallback_fire = True
 
-    def set_effect(self, effect, fallback: float | None = None):
+    def set_effect(
+        self, effect, fallback: float | None = None, *, activate: bool = True
+    ):
         """
         Sets the active effect for the virtual device.
 
@@ -678,11 +681,12 @@ class Virtual:
                 self._streaming,
             )
         self._ledfx.events.fire_event(set_event)
-        try:
-            self.active = True
-        except RuntimeError:
-            self.active = False
-            raise
+        if activate:
+            try:
+                self.active = True
+            except RuntimeError:
+                self.active = False
+                raise
 
     def transition_to_active(self):
         self._active_effect = self._transition_effect
@@ -713,6 +717,7 @@ class Virtual:
                 self.clear_active_effect()
 
             self.flush_pending_clear_frame()
+            clear_gen = self._clear_generation
 
             delay = (
                 0 if self.fallback_suppress_transition else self._config.transition_time
@@ -721,12 +726,17 @@ class Virtual:
             if not loop.is_closed():
 
                 def _arm_clear() -> None:
-                    self.clear_handle = loop.call_later(delay, self.clear_frame)
+                    if self._clear_generation != clear_gen:
+                        return
+                    self.clear_handle = loop.call_later(
+                        delay, self.clear_frame, clear_gen
+                    )
 
                 loop.call_soon_threadsafe(_arm_clear)
         self._ledfx.events.fire_event(EffectClearedEvent(self.id))
 
     def flush_pending_clear_frame(self):
+        self._clear_generation += 1
         handle = self.clear_handle
         self.clear_handle = None
         if handle is not None:
@@ -755,7 +765,7 @@ class Virtual:
         if effect_id is not None and self._ledfx.effects.get(effect_id) is effect:
             self._ledfx.effects.destroy(effect_id)
 
-    def clear_frame(self):
+    def clear_frame(self, expected_generation: int | None = None):
         """
         Clears the frame by performing the following steps:
         1. Clears the active effect.
@@ -776,6 +786,11 @@ class Virtual:
 
         assembled_frame = None
         with self.lock:
+            if (
+                expected_generation is not None
+                and self._clear_generation != expected_generation
+            ):
+                return
             self.clear_active_effect()
             self.clear_transition_effect()
             if self._active:
@@ -1461,12 +1476,28 @@ class Virtual:
             return total
         elif self._config.mapping == "copy":
             if self._segments:
-                # For copy mode, use the maximum segment size (including gaps)
-                all_segments = [
-                    (end_pixel - start_pixel + 1)
-                    for device_id, start_pixel, end_pixel, _ in self._segments
-                ]
-                return max(all_segments) if all_segments else 0
+                # For copy mode, use the maximum segment size (including gaps),
+                # except when a device is split into multiple sub-segments that
+                # together cover its full pixel_count (e.g. 4x9px reordered tube).
+                by_device: dict[str, list[int]] = {}
+                for device_id, start_pixel, end_pixel, _ in self._segments:
+                    by_device.setdefault(device_id, []).append(
+                        end_pixel - start_pixel + 1
+                    )
+                lengths: list[int] = []
+                devices = getattr(self._ledfx, "devices", None)
+                for device_id, seg_lens in by_device.items():
+                    total_len = sum(seg_lens)
+                    dev = devices.get(device_id) if devices is not None else None
+                    if (
+                        len(seg_lens) > 1
+                        and dev is not None
+                        and total_len == dev.pixel_count
+                    ):
+                        lengths.append(total_len)
+                    else:
+                        lengths.extend(seg_lens)
+                return max(lengths) if lengths else 0
             else:
                 return 0
 
@@ -2522,16 +2553,15 @@ class Virtuals:
         refuses it."""
         was_active = virtual.active
         try:
-            virtual.set_effect(effect, fallback=fallback)
+            virtual.set_effect(
+                effect, fallback=fallback, activate=(was_active if keep_active else True)
+            )
         except (ValueError, RuntimeError) as err:
             self._discard_refused(virtual, effect)
             raise EffectRejected(effect, str(err)) from err
         if store:
             virtual.update_effect_config(effect)
-        if keep_active:
-            if virtual.active != was_active:
-                virtual.active = was_active
-        elif store and fallback is None and virtual.entry is not None:
+        if not keep_active and store and fallback is None and virtual.entry is not None:
             virtual.entry.active = virtual.active
 
     def _discard_refused(self, virtual: Virtual, effect: Effect) -> None:

@@ -67,6 +67,9 @@ class NanoleafDevice(NetworkedDevice):
         "pixel_count",
     )
 
+    def _output_lock(self) -> threading.RLock:
+        return self.device_lock
+
     @contextmanager
     def _config_update_context(self, config: dict[str, object]) -> Iterator[None]:
         with self.device_lock, super()._config_update_context(config):

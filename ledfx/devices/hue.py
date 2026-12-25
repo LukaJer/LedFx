@@ -138,6 +138,10 @@ class HueDevice(NetworkedDevice):
         self._recovery_task: asyncio.Task[None] | None = None
         self._online = False
 
+    @override
+    def _output_lock(self) -> threading.RLock:
+        return self._publication_lock
+
     @contextmanager
     @override
     def _config_update_context(

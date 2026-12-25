@@ -934,7 +934,8 @@ class AudioInputSource:
 
             # Activate outside the lock to avoid deadlock
             if (
-                len(self._callbacks) != 0 or self._should_always_keep_active()
+                len(self._callbacks) > self._subscriber_threshold
+                or self._should_always_keep_active()
             ) and not AudioInputSource._audio_stream_active:
                 self.activate()
         except Exception:
@@ -1563,7 +1564,10 @@ class AudioInputSource:
         always-on does not keep it open. Blocks while the stream closes."""
         stream_to_close = None
         with self.lock:
-            if self._should_always_keep_active():
+            stopping = getattr(self._ledfx, "stopping", False) or getattr(
+                self._ledfx, "_stopping", False
+            )
+            if self._should_always_keep_active() and not stopping:
                 _LOGGER.debug("Sendspin always-on active, skipping deactivate")
                 return
             if not self._is_idle():
@@ -2348,44 +2352,46 @@ class AudioAnalysisSource(AudioInputSource):
         self._update_beat_freq_indexes()
 
     def _update_beat_freq_indexes(self) -> None:
-        procs = self.melbanks.melbank_processors
-        if not procs:
-            self.beat_min_mel_index = 0
-            self.beat_max_mel_index = 1
-            self.beat_power_min_idx = 0
-            self.beat_power_max_idx = 1
-            return
-        beat_min_hz = min(self._config.beat_min_freq, self._config.beat_max_freq - 10)
-        beat_max_hz = max(beat_min_hz + 10, self._config.beat_max_freq)
-        freqs_0 = procs[0].melbank_frequencies
-        min_0 = next(
-            (i for i, f in enumerate(freqs_0) if f >= beat_min_hz),
-            0,
-        )
-        max_0 = max(
-            min_0 + 1,
-            next(
-                (i for i, f in enumerate(freqs_0) if f > beat_max_hz),
-                len(freqs_0),
-            ),
-        )
-        freqs_full = procs[-1].melbank_frequencies
-        min_full = next(
-            (i for i, f in enumerate(freqs_full) if f >= beat_min_hz),
-            0,
-        )
-        max_full = max(
-            min_full + 1,
-            next(
-                (i for i, f in enumerate(freqs_full) if f > beat_max_hz),
-                len(freqs_full),
-            ),
-        )
-        self.beat_min_mel_index = min_0
-        self.beat_max_mel_index = max_0
-        self.beat_power_min_idx = min_full
-        self.beat_power_max_idx = max_full
-        self._rebuild_band_weights()
+        lock = getattr(self.melbanks, "_lock", None)
+        with lock if lock is not None else contextlib.nullcontext():
+            procs = self.melbanks.melbank_processors
+            if not procs:
+                self.beat_min_mel_index = 0
+                self.beat_max_mel_index = 1
+                self.beat_power_min_idx = 0
+                self.beat_power_max_idx = 1
+                return
+            beat_min_hz = min(self._config.beat_min_freq, self._config.beat_max_freq - 10)
+            beat_max_hz = max(beat_min_hz + 10, self._config.beat_max_freq)
+            freqs_0 = procs[0].melbank_frequencies
+            min_0 = next(
+                (i for i, f in enumerate(freqs_0) if f >= beat_min_hz),
+                0,
+            )
+            max_0 = max(
+                min_0 + 1,
+                next(
+                    (i for i, f in enumerate(freqs_0) if f > beat_max_hz),
+                    len(freqs_0),
+                ),
+            )
+            freqs_full = procs[-1].melbank_frequencies
+            min_full = next(
+                (i for i, f in enumerate(freqs_full) if f >= beat_min_hz),
+                0,
+            )
+            max_full = max(
+                min_full + 1,
+                next(
+                    (i for i, f in enumerate(freqs_full) if f > beat_max_hz),
+                    len(freqs_full),
+                ),
+            )
+            self.beat_min_mel_index = min_0
+            self.beat_max_mel_index = max_0
+            self.beat_power_min_idx = min_full
+            self.beat_power_max_idx = max_full
+            self._rebuild_band_weights()
 
     def _rebuild_band_weights(self) -> None:
         """Build fractional per-bar weight matrices for [beat, bass, low_mids, high_mids, high]."""
@@ -3196,13 +3202,15 @@ class AudioAnalysisSource(AudioInputSource):
                         # Give the 4096-sample FFT melbank ~120ms to catch up
                         # so beat_gate_delay == 0 doesn't re-close on the next frame.
                         self._iir_drop_grace_until = time_now + 0.12
-            self.beat_prev_time = time_now
-            return not (
+            allowed = not (
                 was_gated
                 and gate_target in ("beat_only", "beat_and_bass")
                 and not real_drop_hit
                 and bass_share < gate_thresh
             )
+            if allowed:
+                self.beat_prev_time = time_now
+            return allowed
         else:
             return False
 
@@ -3404,6 +3412,10 @@ class AudioAnalysisSource(AudioInputSource):
                     self._breakdown_hold = False
 
             self._update_gate_state_locked(cur_now)
+
+        # Keep Auto BPM advancing even when no GRAPH_UPDATE WebSocket client is connected.
+        if getattr(self, "_tempo", None) is not None:
+            self.detected_bpm()
 
     def _update_gate_state_locked(self, cur_now: float) -> None:
         """Update stateful Groove/Breakdown Gate with hysteresis and full Gate Delay hold.

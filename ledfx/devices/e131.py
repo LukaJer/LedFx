@@ -78,6 +78,10 @@ class E131Device(NetworkedDevice):
         )
 
     @override
+    def _output_lock(self) -> threading.RLock:
+        return self.device_lock
+
+    @override
     @contextmanager
     def _config_update_context(self, config: dict[str, object]) -> Iterator[None]:
         with self.device_lock, super()._config_update_context(config):
@@ -239,6 +243,11 @@ class E131Device(NetworkedDevice):
             if generation == self._generation and address == self.config.ip_address:
                 self._online = False
                 _LOGGER.warning("Device %s: %s", self.name, error)
+
+    @override
+    def is_activation_requested(self) -> bool:
+        with self.device_lock:
+            return self.is_active() or self._requested
 
     def activate(self) -> None:
         with self.device_lock:

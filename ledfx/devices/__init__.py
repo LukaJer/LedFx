@@ -110,7 +110,7 @@ class Device(BaseRegistry):
         unplugged, and the frontend sends the whole stored config back."""
         # Only publication/output replacement belongs under device locks.
         # Virtual callbacks can join rendering or acquire Virtual.lock.
-        with self.lock:
+        with self._output_lock(), self.lock:
             old_config = self._config
             # Reject stale executor results before any update context can alter
             # the running output. Virtual callbacks remain outside both locks.
@@ -166,6 +166,11 @@ class Device(BaseRegistry):
         for virtual in self._virtuals_objs:
             virtual.deactivate_segments()
             virtual.activate_segments(virtual._segments)
+
+    def _output_lock(self) -> AbstractContextManager[None]:
+        """Outer lock acquired before self.lock in update_config() so all
+        device paths follow device_lock -> self.lock order."""
+        return nullcontext()
 
     def _config_update_context(
         self, config: dict[str, object]

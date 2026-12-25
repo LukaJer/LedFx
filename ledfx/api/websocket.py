@@ -1083,7 +1083,11 @@ class WebsocketConnection:
                 def _audio_keepalive() -> None:
                     return None
 
-                audio_source.subscribe(_audio_keepalive)
+                try:
+                    audio_source.subscribe(_audio_keepalive)
+                except Exception:
+                    audio_source.unsubscribe(_audio_keepalive)
+                    raise
 
                 def _dispose_with_audio() -> None:
                     event_disposer()

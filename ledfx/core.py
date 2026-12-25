@@ -817,6 +817,12 @@ class LedFxCore:
                     get_dmx_universe().stop()
                 except Exception as exc:  # noqa: BLE001
                     _LOGGER.debug("Error stopping DMX universe: %s", exc)
+                audio = getattr(self, "audio", None)
+                if audio is not None:
+                    try:
+                        audio.deactivate()
+                    except Exception as exc:  # noqa: BLE001
+                        _LOGGER.debug("Error stopping audio source: %s", exc)
 
             # Cancel all the remaining task and wait
             tasks = [

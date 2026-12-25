@@ -178,7 +178,10 @@ class HttpServer:
         await asyncio.sleep(2)
 
     async def stop(self):
-        await self.app.shutdown()
-        if self.runner:
-            await self.runner.cleanup()
-        await self.app.cleanup()
+        runner = getattr(self, "runner", None)
+        if runner is not None:
+            await runner.cleanup()
+            self.runner = None
+        else:
+            await self.app.shutdown()
+            await self.app.cleanup()
