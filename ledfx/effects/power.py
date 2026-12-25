@@ -44,22 +44,31 @@ class PowerAudioEffect(AudioReactiveEffect, GradientEffect):
         self.bass_decay_rate = 1 - self.config.bass_decay_rate
 
     def audio_data_updated(self, data):
+        if self.pixel_count <= 0:
+            return
         # Fade existing sparks a little
         self.sparks_alpha *= self.sparks_decay_rate
         # Get onset data
         if data.onset():
-            # Apply new sparks
-            sparks = np.random.choice(self.pixel_count, self.pixel_count // 20)
+            # Apply new sparks (at least 1 spark on short <20px virtuals)
+            n_sparks = max(1, self.pixel_count // 20)
+            sparks = np.random.choice(self.pixel_count, n_sparks)
             self.sparks_alpha[sparks] = 1.0
 
         # Fade bass overlay a little
         self.bass_overlay *= self.bass_decay_rate
-        # Get bass power through filter
-        bass = np.max(data.lows_power(filtered=False))
-        bass = self._bass_filter.update(bass)
+        # Get bass power through filter (sanitize NaN/Inf)
+        raw_bass = float(np.max(data.lows_power(filtered=False)))
+        if not np.isfinite(raw_bass):
+            raw_bass = 0.0
+        bass = float(self._bass_filter.update(max(0.0, min(1.0, raw_bass))))
+        if not np.isfinite(bass):
+            bass = 0.0
+        bass = max(0.0, min(1.0, bass))
         # Map it to the length of the overlay and apply it
-        bass_idx = int(bass * self.pixel_count)
-        self.bass_overlay[:bass_idx] = self.get_gradient_color(bass)
+        bass_idx = max(0, min(self.pixel_count, int(bass * self.pixel_count)))
+        if bass_idx > 0:
+            self.bass_overlay[:bass_idx] = self.get_gradient_color(bass)
 
         # Grab the filtered melbank
         r = self.melbank(filtered=True, size=self.pixel_count)
@@ -67,6 +76,8 @@ class PowerAudioEffect(AudioReactiveEffect, GradientEffect):
         self.bg = self.apply_gradient(r)
 
     def render(self):
+        if self.pixel_count <= 0:
+            return
         base = np.clip(self.bg + self.bass_overlay, 0.0, 255.0)
         alpha = np.clip(self.sparks_alpha, 0.0, 1.0)[:, None]
         self.pixels = base * (1.0 - alpha) + self.sparks_color * alpha

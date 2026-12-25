@@ -156,8 +156,10 @@ class TubeBeatPulseEffect(TubeEffectBase):
         )
         self._phase += dir_sign * dt * float(self.config.speed) * boost
 
-        segs = np.arange(self._segs, dtype=np.float64)[None, None, :] / max(
-            1, self._segs
+        segs = (
+            np.linspace(0.0, 1.0, self._segs, dtype=np.float64)[None, None, :]
+            if self._segs > 1
+            else np.zeros((1, 1, 1), dtype=np.float64)
         )
         origin = self.config.origin
         if origin == "edges":

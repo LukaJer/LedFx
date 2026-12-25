@@ -207,6 +207,8 @@ class LayoutsEndpoint(RestEndpoint):
         if orientation is not None:
             profile_dict["orientation"] = orientation
 
+        created_vids: list[VirtualIdStr] = []
+        reused_rollback: list[tuple[VirtualIdStr, VirtualConfig, list[object]]] = []
         if provision_from_parent:
             resolved_parent_id = str(profile_dict.get("parent_layout_id") or "")
             if not resolved_parent_id:
@@ -243,8 +245,6 @@ class LayoutsEndpoint(RestEndpoint):
             parent_prefix = f"{resolved_parent_id}-"
             new_role_map: dict[str, str] = {}
             new_virtuals: dict[str, object] = {}
-            created_vids: list[VirtualIdStr] = []
-            reused_rollback: list[tuple[VirtualIdStr, VirtualConfig, list[object]]] = []
 
             try:
                 for parent_vid, parent_mapping in parent_profile.virtuals.items():
@@ -350,6 +350,17 @@ class LayoutsEndpoint(RestEndpoint):
         try:
             profile = LayoutProfile.model_validate(profile_dict)
         except ValidationError as err:
+            for rb_vid, rb_cfg, rb_segs in reversed(reused_rollback):
+                try:
+                    self._ledfx.virtuals.set_config(rb_vid, rb_cfg)
+                    self._ledfx.virtuals.set_segments(rb_vid, rb_segs)
+                except (ValueError, ValidationError, Invalid, NotFound):
+                    pass
+            for created_vid in reversed(created_vids):
+                try:
+                    self._ledfx.virtuals.remove(created_vid)
+                except (ValueError, Invalid, NotFound):
+                    pass
             return await self.validation_error(err)
 
         self._ledfx.config.layout_profiles[layout_id] = profile
@@ -413,13 +424,14 @@ class LayoutsEndpoint(RestEndpoint):
                     virtual.config.rows != mapping.rows
                     or virtual.config.grouping != mapping.grouping
                 ):
-                    new_cfg = VirtualConfig.model_validate(
-                        {
-                            **virtual.config.model_dump(),
-                            "rows": mapping.rows,
-                            "grouping": mapping.grouping,
-                        }
-                    )
+                    cfg_dict = {
+                        **virtual.config.model_dump(),
+                        "rows": mapping.rows,
+                        "grouping": mapping.grouping,
+                    }
+                    if mapping.rows <= 1:
+                        cfg_dict["rotate"] = 0
+                    new_cfg = VirtualConfig.model_validate(cfg_dict)
                     self._ledfx.virtuals.set_config(vid, new_cfg)
                 segments = _v1_segments(virtual, mapping.segments)
                 self._ledfx.virtuals.set_segments(vid, segments)

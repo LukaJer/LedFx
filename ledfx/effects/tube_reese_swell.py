@@ -114,10 +114,14 @@ class TubeReeseSwellEffect(AudioReactiveEffect):
 
     @override
     def audio_data_updated(self, data: object) -> None:
-        low = float(np.max(data.lows_power(filtered=False)))  # type: ignore[attr-defined]
-        mid = float(np.max(data.mids_power(filtered=False)))  # type: ignore[attr-defined]
-        self._raw_low = max(0.0, low)
-        self._raw_mid = max(0.0, mid)
+        raw_low = float(np.max(data.lows_power(filtered=False)))  # type: ignore[attr-defined]
+        raw_mid = float(np.max(data.mids_power(filtered=False)))  # type: ignore[attr-defined]
+        low = raw_low if math.isfinite(raw_low) else 0.0
+        mid = raw_mid if math.isfinite(raw_mid) else 0.0
+        self._raw_low = max(0.0, min(10.0, low))
+        self._raw_mid = max(0.0, min(10.0, mid))
+        if not math.isfinite(self._low_floor):
+            self._low_floor = 0.0
         self._low_floor = self._low_floor * 0.992 + self._raw_low * 0.008
         es_fn = getattr(data, "energy_state", None)
         self._energy_state = str(es_fn()) if callable(es_fn) else "normal"
@@ -169,9 +173,13 @@ class TubeReeseSwellEffect(AudioReactiveEffect):
             rest[None, None, None, :], (n, sides, segs, 3)
         ).copy()
 
+        if self.pixel_count <= 0:
+            self.pixels = np.zeros((0, 3), dtype=np.float64)
+            return
+
         swell_bri = float(self.config.swell_brightness)
         if swell_bri <= 0.0:
-            self.pixels = np.clip(grid.reshape(-1, 3), 0.0, 255.0)
+            self.pixels = np.clip(grid.reshape(-1, 3)[: self.pixel_count], 0.0, 255.0)
             return
 
         seg_idx = np.arange(segs, dtype=np.float64)

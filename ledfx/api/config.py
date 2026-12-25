@@ -262,8 +262,6 @@ class ConfigEndpoint(RestEndpoint):
             rv = reloaded_virts.get(v_entry.id)
             if rv is None:
                 continue
-            if rv.segments != v_entry.segments:
-                v_entry.segments = rv.segments
             live_v = self._ledfx.virtuals.get(v_entry.id)
             if live_v is not None and rv.segments != live_v.segments:
                 try:
@@ -273,6 +271,9 @@ class ConfigEndpoint(RestEndpoint):
                         "Skipped invalid reloaded segments for virtual %s",
                         v_entry.id,
                     )
+                    continue
+            if rv.segments != v_entry.segments:
+                v_entry.segments = rv.segments
 
     def _hot_reload_from_disk(self, filename: str | None = None) -> tuple[str | None, str]:
         store = self._ledfx.config_store
@@ -549,6 +550,10 @@ class ConfigEndpoint(RestEndpoint):
                 backup_raw = json.loads(target.read_text(encoding="utf-8"))
                 if not isinstance(backup_raw, dict):
                     raise ValueError("Backup is not a JSON object")  # noqa: TRY004
+                if schema_version_of(backup_raw) > CURRENT_SCHEMA_VERSION:
+                    return await self.invalid_request(
+                        "This backup is from a newer version of LedFx; update LedFx to restore it."
+                    )
                 backup_raw = run_migrations(backup_raw)
             except Exception as err:  # noqa: BLE001
                 return await self.internal_error(f"Failed to read backup: {err}")
@@ -559,6 +564,7 @@ class ConfigEndpoint(RestEndpoint):
             )
             if restored_cfg is None:
                 return await self.invalid_request("Backup file is not a LedFx config.")
+            store.backup("IMPORT")
             if not await store.replace(restored_cfg):
                 return await self.internal_error(WRITE_FAILED)
             err, msg = self._hot_reload_from_disk()

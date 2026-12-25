@@ -296,6 +296,17 @@
       if(!quiet) toast('DMX load failed: ' + e.message, true);
     }
   }
+  window.loadDmxState = loadDmxState;
+
+  async function syncAfterDmxMutation(){
+    try{
+      await Promise.all([
+        typeof loadDevices === 'function' ? loadDevices() : Promise.resolve(),
+        typeof loadVirtuals === 'function' ? loadVirtuals() : Promise.resolve(),
+      ]);
+      renderDmxVirtuals();
+    }catch(_){}
+  }
 
   function renderDmxUI(){
     const cfg = dmxState.dmx || {};
@@ -350,29 +361,32 @@
       editingTemplateId,
       [...expandedFixtures].sort(),
     ]);
-    if(structKey === lastDmxStructKey && dmxCellCache.length){
+    if(structKey === lastDmxStructKey && (dmxCellCache.length || !sortedFixtures.length)){
       updateDmxLiveValues(fixtures, templates, chValues);
       return;
     }
     lastDmxStructKey = structKey;
 
-    // Universe drawer inputs
-    if($('#dmxTransportSel')) $('#dmxTransportSel').value = cfg.transport || 'sim';
-    if($('#dmxRateSlider')) $('#dmxRateSlider').value = cfg.refresh_rate || 40;
-    if($('#dmxRateVal')) $('#dmxRateVal').textContent = `${cfg.refresh_rate || 40} Hz`;
-    const portSel = $('#dmxPortSel');
-    if(portSel){
-      const cur = cfg.com_port || '';
-      const opts = ['<option value="">— None —</option>'];
-      let found = !cur;
-      for(const p of ports){
-        if(p.device === cur) found = true;
-        opts.push(`<option value="${escHtml(p.device)}" ${p.device===cur?'selected':''}>${escHtml(p.device)} (${escHtml(p.description)})</option>`);
+    // Universe drawer inputs (do not clobber while user has Universe Settings open)
+    const uniDrawerOpen = $('#dmxUniDrawer') && !$('#dmxUniDrawer').hidden;
+    if(!uniDrawerOpen){
+      if($('#dmxTransportSel')) $('#dmxTransportSel').value = cfg.transport || 'sim';
+      if($('#dmxRateSlider')) $('#dmxRateSlider').value = cfg.refresh_rate || 40;
+      if($('#dmxRateVal')) $('#dmxRateVal').textContent = `${cfg.refresh_rate || 40} Hz`;
+      const portSel = $('#dmxPortSel');
+      if(portSel){
+        const cur = cfg.com_port || '';
+        const opts = ['<option value="">— None —</option>'];
+        let found = !cur;
+        for(const p of ports){
+          if(p.device === cur) found = true;
+          opts.push(`<option value="${escHtml(p.device)}" ${p.device===cur?'selected':''}>${escHtml(p.device)} (${escHtml(p.description)})</option>`);
+        }
+        if(cur && !found){
+          opts.push(`<option value="${escHtml(cur)}" selected>${escHtml(cur)} (saved)</option>`);
+        }
+        portSel.innerHTML = opts.join('');
       }
-      if(cur && !found){
-        opts.push(`<option value="${escHtml(cur)}" selected>${escHtml(cur)} (saved)</option>`);
-      }
-      portSel.innerHTML = opts.join('');
     }
 
     // Parent Device Type picker boxes inside Add Device drawer
@@ -433,11 +447,13 @@
     const grid = $('#dmxMonitorGrid');
     if(grid){
       const blocks = [];
+      const renderedFids = new Set();
       let ch = 1;
       while(ch <= maxPatchedEnd){
         const owners = chOwner[ch] || [];
         if(owners.length > 0){
           const primaryFid = owners[0].fid;
+          renderedFids.add(primaryFid);
           const f = fixtures[primaryFid];
           const tpl = templates[f.template_id] || { name: f.template_id, kind: 'generic', channels: [], pixel_count: 1 };
           const startCh = ch;
@@ -481,6 +497,37 @@
             <span>Ch ${gapStart}${gapEnd>gapStart?'–'+gapEnd:''}</span>
           </button>`);
         }
+      }
+      // Render any fixture completely shadowed by an overlapping earlier fixture
+      for(const [fid, f] of sortedFixtures){
+        if(renderedFids.has(fid)) continue;
+        const tpl = templates[f.template_id] || { name: f.template_id, kind: 'generic', channels: ['r','g','b'], pixel_count: 1 };
+        const chs = tpl.channels || ['r','g','b'];
+        const px = Math.max(1, tpl.pixel_count || 1);
+        const startCh = f.start_address || 1;
+        const endCh = Math.min(512, startCh + chs.length * px - 1);
+        const isSel = fid === selectedFixtureId;
+        const isEd = fid === editingFixtureId;
+        const swatchHtml = fixtureTopBarHtml(fid, f, tpl, chValues);
+        const subCells = [];
+        for(let c = startCh; c <= endCh; c++){
+          const v = chValues[String(c)] || 0;
+          const pct = Math.round((v / 255) * 100);
+          subCells.push(`<div class="dmx-ch-cell" data-dmx-ch="${c}" style="border-color:#ef444466">
+            <div class="dmx-ch-cell-fill" style="height:${pct}%;background:#ef444440"></div>
+            <span class="dmx-ch-num">${c}</span>
+            <span class="dmx-ch-val">${v}</span>
+            <span class="dmx-ch-role" style="color:#ef4444">OVLP</span>
+          </div>`);
+        }
+        blocks.push(`<div class="dmx-dev-box is-overlap ${isSel?'is-selected':''} ${isEd?'is-editing':''}" data-dmx-select-fix="${escHtml(fid)}">
+          ${swatchHtml}
+          <div class="dmx-dev-box-hdr">
+            <span class="dmx-dev-box-name">${escHtml(f.name)}</span>
+            ${isEd ? '<span class="dmx-edit-badge">Editing</span>' : `<span class="dmx-dev-box-addr">Ch ${startCh}${endCh>startCh?'–'+endCh:''}</span>`}
+          </div>
+          <div class="dmx-subboxes">${subCells.join('')}</div>
+        </div>`);
       }
       const nextFree = computeNextFreeAddress();
       blocks.push(`<button type="button" class="dmx-add-tile" data-dmx-add-at="${nextFree}" title="Patch a new DMX device starting at Ch ${nextFree}">
@@ -747,7 +794,7 @@
         $('#dmxFixName').value = '';
         selectFixTemplate(template_id, true);
       }
-      if(typeof refreshAll === 'function') refreshAll();
+      syncAfterDmxMutation();
       toast(wasEdit ? 'Device updated' : 'DMX device patched');
     }catch(e){ toast('Patch failed: ' + e.message, true); }
   });
@@ -836,7 +883,9 @@
           const t = templates[fx.template_id] || { channels: ['r','g','b'], pixel_count: 1 };
           return Math.max(1, (t.channels || []).length) * Math.max(1, t.pixel_count || 1);
         };
-        const nextAddr = Math.max(1, Math.min(512, (f.start_address || 1) + delta));
+        const fSpan = spanOf(f);
+        const maxStartFor = (span) => Math.max(1, 512 - span + 1);
+        const nextAddr = Math.max(1, Math.min(maxStartFor(fSpan), (f.start_address || 1) + delta));
         const updates = [{ id: fid, f, start_address: nextAddr }];
 
         if(dmxPushMode && nextAddr !== (f.start_address || 1)){
@@ -849,11 +898,18 @@
           })).sort((a,b) => a.start - b.start || (a.id === fid ? -1 : 1));
 
           if(delta > 0){
-            // Cascade push right
+            // Cascade push right within 512-channel universe bounds
             for(let i = 0; i < items.length - 1; i++){
               const curEnd = items[i].start + items[i].span - 1;
               if(items[i+1].start <= curEnd){
-                items[i+1].start = Math.min(512, curEnd + 1);
+                items[i+1].start = Math.min(maxStartFor(items[i+1].span), curEnd + 1);
+              }
+            }
+            // If tail hit 512 wall, pull backwards so nothing overlaps
+            for(let i = items.length - 2; i >= 0; i--){
+              const maxAllowed = items[i+1].start - items[i].span;
+              if(items[i].start > maxAllowed){
+                items[i].start = Math.max(1, maxAllowed);
               }
             }
           }else{
@@ -863,6 +919,13 @@
               const prevEnd = items[i-1].start + items[i-1].span - 1;
               if(prevEnd >= items[i].start){
                 items[i-1].start = Math.max(1, items[i].start - items[i-1].span);
+              }
+            }
+            // Enforce no overlap at Ch 1 wall by pushing forward from index 0
+            for(let i = 0; i < movedIdx; i++){
+              const curEnd = items[i].start + items[i].span - 1;
+              if(items[i+1].start <= curEnd){
+                items[i+1].start = Math.min(maxStartFor(items[i+1].span), curEnd + 1);
               }
             }
             // Pull devices further down (higher channels) toward the beginning to close gaps
@@ -915,7 +978,7 @@
         expandedFixtures.delete(fid);
         if(selectedFixtureId === fid) selectedFixtureId = '';
         await loadDmxState(true);
-        if(typeof refreshAll === 'function') refreshAll();
+        syncAfterDmxMutation();
         toast('Device deleted');
       }catch(err){ toast('Delete failed: ' + err.message, true); }
       return;
@@ -971,17 +1034,39 @@
     const btn = e.target.closest('[data-dmx-hold]');
     if(btn) sendHold(btn, 255);
   });
-  const releaseHolds = () => {
+  let manualSmokeHeld = false;
+  let manualStrobeHeld = false;
+  const releaseHolds = async () => {
     if(isDraggingFader){
       isDraggingFader = false;
+      const pendingFlushes = [];
+      for(const [chStr, t] of Object.entries(faderSendTimers)){
+        clearTimeout(t);
+        delete faderSendTimers[chStr];
+        const ch = Number(chStr);
+        const curEl = document.querySelector(`[data-dmx-ch-fader="${ch}"]`);
+        if(curEl){
+          pendingFlushes.push(
+            api('/dmx', { method:'POST', body:JSON.stringify({ action:'trigger', address:ch, value:Number(curEl.value) }) }).catch(()=>{})
+          );
+        }
+      }
+      if(pendingFlushes.length) await Promise.all(pendingFlushes);
       loadDmxState(true);
     }
     document.querySelectorAll('#pane-dmx [data-dmx-hold].on').forEach(btn => sendHold(btn, 0));
-    if($('#dmxTopSmokeBtn')?.classList.contains('on')) triggerDmxKind('smoke', 0, '#dmxTopSmokeBtn');
-    if($('#dmxTopStrobeBtn')?.classList.contains('on')) triggerDmxKind('strobe', 0, '#dmxTopStrobeBtn');
+    if(manualSmokeHeld){
+      manualSmokeHeld = false;
+      triggerDmxKind('smoke', 0, '#dmxTopSmokeBtn');
+    }
+    if(manualStrobeHeld){
+      manualStrobeHeld = false;
+      triggerDmxKind('strobe', 0, '#dmxTopStrobeBtn');
+    }
   };
   window.addEventListener('pointerup', releaseHolds);
   window.addEventListener('pointercancel', releaseHolds);
+  window.addEventListener('blur', releaseHolds);
 
   // Live Settings (Smoke Auto-Puff & DMX Strobe) — synced with config.json via /api/live_settings
   const LIVE_SETTINGS_KEY = 'ledfx_live_dmx_settings';
@@ -1057,14 +1142,21 @@
     const btn = btnSel ? $(btnSel) : null;
     if(btn) btn.classList.toggle('on', val > 0);
     if(kind === 'strobe' && liveSettings.strobeTubes){
-      const pad = document.querySelector('#hits .hit-strobe');
+      const preferMaster = (typeof activeDeckId === 'undefined' || !activeDeckId) || $('#hits')?.hidden;
+      const pad = (preferMaster ? document.querySelector('#masterHitsBar .hit-btn[data-hit-id="strobe"]') : null)
+        || document.querySelector('#hits .hit-strobe')
+        || document.querySelector('#masterHitsBar .hit-btn[data-hit-id="strobe"]');
       if(pad){
         pad.dispatchEvent(new PointerEvent(val > 0 ? 'pointerdown' : 'pointerup', { bubbles: true }));
       }
     }
     if(kind === 'strobe' && liveSettings.strobeDmx === false) return;
+    const payload = { action:'trigger', kind, value:val };
+    if(kind === 'strobe'){
+      payload.dimmer = val > 0 ? Math.round((Math.max(0, Math.min(100, Number(liveSettings.strobeDimmer) || 100)) / 100) * 255) : 0;
+    }
     try{
-      await api('/dmx', { method:'POST', body:JSON.stringify({ action:'trigger', kind, value:val }) });
+      await api('/dmx', { method:'POST', body:JSON.stringify(payload) });
     }catch(_){}
   }
   window.dmxFireStrobe = (active) => triggerDmxKind('strobe', active ? liveSettings.strobeRate : 0, '#dmxTopStrobeBtn');
@@ -1072,6 +1164,7 @@
   let _smokeHits = [];
   $('#dmxTopSmokeBtn')?.addEventListener('pointerdown', e => {
     if(e.target?.closest('#dmxAutoPuffBtn')) return;
+    manualSmokeHeld = true;
     const now = Date.now();
     _smokeHits = _smokeHits.filter(t => now - t < 15000);
     _smokeHits.push(now);
@@ -1084,6 +1177,7 @@
     triggerDmxKind('smoke', val, '#dmxTopSmokeBtn');
   });
   $('#dmxTopStrobeBtn')?.addEventListener('pointerdown', () => {
+    manualStrobeHeld = true;
     if(window._raveStats) window._raveStats.strobes++;
     triggerDmxKind('strobe', liveSettings.strobeRate, '#dmxTopStrobeBtn');
   });
@@ -1091,6 +1185,7 @@
   // Auto-Puff timer (configurable interval, duration & power in Live Settings)
   let autoPuffOn = false;
   let autoPuffTimer = null;
+  let autoPuffStopTimer = null;
   let autoPuffCountdown = liveSettings.smokeInterval;
 
   function syncAutoPuffBtn(){
@@ -1107,10 +1202,12 @@
     }
   }
   function fireAutoPuff(){
+    clearTimeout(autoPuffStopTimer);
     const val = Math.round((liveSettings.smokePower / 100) * 255);
     triggerDmxKind('smoke', val, '#dmxTopSmokeBtn');
-    setTimeout(() => {
-      if(autoPuffOn) triggerDmxKind('smoke', 0, '#dmxTopSmokeBtn');
+    autoPuffStopTimer = setTimeout(() => {
+      autoPuffStopTimer = null;
+      if(autoPuffOn && !manualSmokeHeld) triggerDmxKind('smoke', 0, '#dmxTopSmokeBtn');
     }, Math.max(500, liveSettings.smokeDuration * 1000));
   }
   $('#dmxAutoPuffBtn')?.addEventListener('pointerdown', e => { e.stopPropagation(); });
@@ -1119,6 +1216,8 @@
     autoPuffOn = !autoPuffOn;
     clearInterval(autoPuffTimer);
     autoPuffTimer = null;
+    clearTimeout(autoPuffStopTimer);
+    autoPuffStopTimer = null;
     if(autoPuffOn){
       autoPuffCountdown = liveSettings.smokeInterval;
       fireAutoPuff();
@@ -1132,7 +1231,7 @@
         syncAutoPuffBtn();
       }, 1000);
     }else{
-      triggerDmxKind('smoke', 0, '#dmxTopSmokeBtn');
+      if(!manualSmokeHeld) triggerDmxKind('smoke', 0, '#dmxTopSmokeBtn');
     }
     syncAutoPuffBtn();
   });
@@ -1146,7 +1245,7 @@
         method: 'POST',
         body: JSON.stringify({ action: 'group_virtual', name: vName.trim() }),
       });
-      if(typeof refreshAll === 'function') refreshAll();
+      syncAfterDmxMutation();
       toast(`Created virtual "${vName.trim()}" (${(res?.data?.segments || []).length} fixtures)`);
     }catch(err){
       toast('Group failed: ' + err.message, true);
@@ -1187,7 +1286,7 @@
       const isDev = !!v.is_device;
       const eff = v.effect?.type ? `${v.effect.type}` : 'idle';
       const mapping = cfg.mapping || 'span';
-      const grp = typeof getVirtGroup === 'function' ? getVirtGroup(id) : 'All';
+      const grp = (typeof groups !== 'undefined' && groups && groups[id]) ? groups[id] : 'All';
       const segs = Array.isArray(v.segments) ? v.segments : [];
       const includedIds = new Set(segs.map(s => s[0]));
       const segPills = segs.length
@@ -1248,7 +1347,10 @@
         }catch(err){ toast('Toggle failed: ' + err.message, true); }
       });
       card.querySelector('[data-dmxv-field="group"]')?.addEventListener('change', e => {
-        if(typeof setVirtGroup === 'function') setVirtGroup(vid, e.target.value);
+        if(typeof groups !== 'undefined' && groups){
+          groups[vid] = e.target.value;
+          try{ localStorage.setItem('ledfx_groups', JSON.stringify(groups)); }catch(_){}
+        }
         toast(`${virtualsCache[vid]?.config?.name || vid} → ${e.target.value}`);
       });
       card.querySelector('[data-dmxv-act="save"]')?.addEventListener('click', async () => {
@@ -1260,11 +1362,15 @@
         });
         try{
           await api(`/virtuals/${vid}`, {
-            method: 'PUT',
-            body: JSON.stringify({ segments: segs, config: { mapping } }),
+            method: 'POST',
+            body: JSON.stringify({ segments: segs }),
+          });
+          await api('/virtuals', {
+            method: 'POST',
+            body: JSON.stringify({ id: vid, config: { ...(virtualsCache[vid]?.config || {}), mapping } }),
           });
           toast(`Saved "${virtualsCache[vid]?.config?.name || vid}" (${segs.length} fixtures)`);
-          if(typeof loadVirtuals === 'function') loadVirtuals();
+          syncAfterDmxMutation();
         }catch(err){ toast('Save failed: ' + err.message, true); }
       });
       card.querySelector('[data-dmxv-act="delete"]')?.addEventListener('click', async () => {
@@ -1272,7 +1378,7 @@
         try{
           await api(`/virtuals/${vid}`, { method: 'DELETE' });
           toast(`Deleted "${vid}"`);
-          if(typeof refreshAll === 'function') refreshAll();
+          syncAfterDmxMutation();
         }catch(err){ toast('Delete failed: ' + err.message, true); }
       });
     });
@@ -1297,9 +1403,9 @@
       const colorDevs = getDmxColorDevices();
       if(newId && colorDevs.length){
         const segs = colorDevs.map(([did, d]) => [did, 0, Math.max(1, Number(d?.config?.pixel_count) || 1) - 1, false]);
-        await api(`/virtuals/${newId}`, { method: 'PUT', body: JSON.stringify({ segments: segs }) });
+        await api(`/virtuals/${newId}`, { method: 'POST', body: JSON.stringify({ segments: segs }) });
       }
-      if(typeof refreshAll === 'function') refreshAll();
+      syncAfterDmxMutation();
       toast(`Created DMX virtual "${vName.trim()}"`);
     }catch(err){ toast('Create failed: ' + err.message, true); }
   });

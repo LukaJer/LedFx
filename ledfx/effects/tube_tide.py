@@ -445,10 +445,11 @@ class TubeTideEffect(AudioReactiveEffect):
         tide_w_grid = np.broadcast_to(tide_w, (n, sides, segs))
 
         base = self._base_rgb * float(self.config.base_brightness)
-        tide = self._tide_rgb * float(self.config.tide_brightness)
+        tide_bri = max(0.0, min(1.0, float(self.config.tide_brightness)))
+        tide_a = np.clip(tide_w_grid * tide_bri, 0.0, 1.0)[..., None]
         grid_rgb = (
-            base[None, None, None, :] * (1.0 - tide_w_grid[..., None])
-            + tide[None, None, None, :] * tide_w_grid[..., None]
+            base[None, None, None, :] * (1.0 - tide_a)
+            + self._tide_rgb[None, None, None, :] * tide_a
         )
 
         self._update_accent(now, dt, n, sides, segs)

@@ -92,13 +92,14 @@ class DmxUniverseManager:
         self.start()
 
     def start(self) -> None:
-        if self._thread is not None and self._thread.is_alive():
-            return
-        self._stop_event.clear()
-        self._thread = threading.Thread(
-            target=self._run_loop, name="dmx-universe-sender", daemon=True
-        )
-        self._thread.start()
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            self._stop_event.clear()
+            self._thread = threading.Thread(
+                target=self._run_loop, name="dmx-universe-sender", daemon=True
+            )
+            self._thread.start()
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -222,6 +223,14 @@ class DmxUniverseManager:
         if 0 <= idx < DMX_UNIVERSE_SIZE:
             with self._lock:
                 self._buffer[idx] = _clamp_u8(value)
+
+    def zero_range(self, start_address: int, channel_count: int) -> None:
+        """Zero a contiguous 1-based DMX channel range."""
+        base = max(0, int(start_address) - 1)
+        end = min(DMX_UNIVERSE_SIZE, base + max(0, int(channel_count)))
+        if base < end:
+            with self._lock:
+                self._buffer[base:end] = bytes(end - base)
 
     def blackout(self) -> None:
         """Zero all 512 DMX channels."""

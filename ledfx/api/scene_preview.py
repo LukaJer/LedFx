@@ -17,6 +17,8 @@ from aiohttp import web
 from ledfx.api import RestEndpoint
 from ledfx.effects import Effect
 from ledfx.effects.audio import AudioReactiveEffect
+from ledfx.effects.temporal import DEFAULT_RATE as TEMPORAL_DEFAULT_RATE
+from ledfx.effects.temporal import TemporalEffect
 from ledfx.utils import generate_id
 
 if TYPE_CHECKING:
@@ -152,13 +154,8 @@ class _SyntheticAudioData:
     def bpm_beat_now(self) -> bool:
         return self._beat_now
 
-    def onset(self) -> dict[str, bool]:
-        return {
-            "beat": self._beat_now,
-            "bass": self._beat_now,
-            "mids": self._onset_now,
-            "high": self._onset_now,
-        }
+    def onset(self) -> bool:
+        return bool(self._onset_now)
 
     def volume(self, filtered: bool = False) -> float:
         return 0.72
@@ -225,10 +222,18 @@ class _PreviewVirtual:
         pixel_count: int,
         config: dict[str, object],
         is_device: str | None = None,
+        effective_pixel_count: int | None = None,
     ) -> None:
         self.id = vid
         self.pixel_count = max(1, int(pixel_count))
-        self.effective_pixel_count = self.pixel_count
+        self.effective_pixel_count = max(
+            1,
+            int(
+                effective_pixel_count
+                if effective_pixel_count is not None
+                else self.pixel_count
+            ),
+        )
         self.config = _PreviewConfig(config)
         self.frequency_range = SimpleNamespace(
             min=int(config.get("frequency_min", 20) or 20),
@@ -257,12 +262,27 @@ def _shift_effect_clocks(effect: Effect, dt: float, now_mono: float) -> None:
     setattr(effect, "passed", dt)
 
 
+def _raw_pixels_from_segments(segs: object, mapping: str) -> int:
+    """Compute raw physical pixel count from a virtual's segment list."""
+    if not isinstance(segs, (list, tuple)) or not segs:
+        return 0
+    lengths: list[int] = []
+    for seg in segs:
+        if isinstance(seg, (list, tuple)) and len(seg) >= 3:
+            lengths.append(max(1, int(seg[2]) - int(seg[1]) + 1))
+        elif hasattr(seg, "start") and hasattr(seg, "end"):
+            lengths.append(max(1, int(seg.end) - int(seg.start) + 1))
+    if not lengths:
+        return 0
+    return max(lengths) if mapping == "copy" else sum(lengths)
+
+
 def _resolve_virtual_spec(
     ledfx: "LedFxCore",
     vid: str,
     virtual_config_override: dict[str, object] | None,
-) -> tuple[int, dict[str, object], str | None]:
-    """Resolve pixel_count and config dict for a virtual without mutating live state."""
+) -> tuple[int, int, dict[str, object], str | None]:
+    """Resolve (raw_pixel_count, effective_pixel_count, config, is_device) without mutating live state."""
     base_cfg: dict[str, object] = {
         "rows": 1,
         "grouping": 1,
@@ -273,12 +293,14 @@ def _resolve_virtual_spec(
         "frequency_max": 15000,
         "max_brightness": 1.0,
     }
-    pixel_count = 36
+    raw_px = 36
+    segs_for_mapping: object = None
     is_device: str | None = None
 
     live_virt = ledfx.virtuals.get(vid)
     if live_virt is not None:
-        pixel_count = max(1, int(getattr(live_virt, "pixel_count", 36) or 36))
+        raw_px = max(1, int(getattr(live_virt, "pixel_count", 36) or 36))
+        segs_for_mapping = getattr(live_virt, "segments", None)
         is_device = getattr(live_virt, "is_device", None)
         live_cfg = getattr(live_virt, "config", None)
         if isinstance(live_cfg, dict):
@@ -290,13 +312,7 @@ def _resolve_virtual_spec(
             if cfg_v.id == vid:
                 is_device = cfg_v.is_device
                 base_cfg.update(cfg_v.config.model_dump())
-                segs = cfg_v.segments or []
-                total = 0
-                for seg in segs:
-                    if len(seg) >= 3:
-                        total += max(1, int(seg[2]) - int(seg[1]) + 1)
-                if total > 0:
-                    pixel_count = total
+                segs_for_mapping = cfg_v.segments
                 break
 
     if isinstance(virtual_config_override, dict):
@@ -304,15 +320,74 @@ def _resolve_virtual_spec(
             if k in virtual_config_override:
                 base_cfg[k] = virtual_config_override[k]
 
-    # Account for grouping when virtual_config_override changes grouping
-    grouping = max(1, int(base_cfg.get("grouping", 1) or 1))
-    if live_virt is not None and isinstance(virtual_config_override, dict) and "grouping" in virtual_config_override:
-        live_grp = max(1, int(getattr(live_virt.config, "grouping", 1) or 1))
-        if live_grp != grouping:
-            raw_px = pixel_count * live_grp
-            pixel_count = max(1, math.ceil(raw_px / grouping))
+    mapping = str(base_cfg.get("mapping", "span") or "span")
+    if segs_for_mapping:
+        seg_px = _raw_pixels_from_segments(segs_for_mapping, mapping)
+        if seg_px > 0:
+            raw_px = seg_px
 
-    return pixel_count, base_cfg, is_device
+    grouping = max(1, int(base_cfg.get("grouping", 1) or 1))
+    effective_px = max(1, math.ceil(raw_px / grouping))
+
+    return raw_px, effective_px, base_cfg, is_device
+
+
+def _activate_preview_effect(effect: Effect, preview_virt: _PreviewVirtual) -> None:
+    """Activate an effect on a preview virtual without subscribing to live audio or spawning TemporalEffect threads."""
+    with effect.lock:
+        effect._virtual = preview_virt
+        effect._last_frame_time = timeit.default_timer()
+        effect.pixels = np.zeros((preview_virt.effective_pixel_count, 3))
+        valid_classes = list(type(effect).__bases__)
+        valid_classes.append(type(effect))
+        for base in valid_classes:
+            if base is TemporalEffect:
+                effect._thread_active = False
+                effect._thread = None
+                continue
+            on_act = getattr(base, "on_activate", None)
+            if callable(on_act) and on_act is not TemporalEffect.on_activate:
+                on_act(effect, preview_virt.effective_pixel_count)
+        effect._active = True
+
+
+def _snapshot_scene_specs(
+    ledfx: "LedFxCore",
+    scene_id: str,
+    config_overrides: dict[str, dict[str, object]],
+) -> list[tuple[str, str, dict[str, object], int, int, dict[str, object], str | None]] | None:
+    """Snapshot scene virtuals and their resolved geometry on the event loop."""
+    scene = ledfx.config.scenes.get(scene_id)
+    if scene is None:
+        return None
+    specs: list[
+        tuple[str, str, dict[str, object], int, int, dict[str, object], str | None]
+    ] = []
+    for vid, entry in scene.virtuals.items():
+        if entry.action in ("stop", "ignore", "forceblack") or not entry.type:
+            continue
+        eff_cfg: dict[str, object] = dict(entry.config or {})
+        override_patch = config_overrides.get(vid)
+        if isinstance(override_patch, dict):
+            eff_cfg.update(override_patch)
+        v_override = getattr(entry, "virtual_config", None)
+        v_override_dict = v_override if isinstance(v_override, dict) else None
+        try:
+            raw_px, effective_px, v_cfg, is_device = _resolve_virtual_spec(
+                ledfx, vid, v_override_dict
+            )
+        except Exception as err:
+            _LOGGER.debug(
+                "Scene preview failed resolving virtual %s in scene %s: %s",
+                vid,
+                scene_id,
+                err,
+            )
+            continue
+        specs.append(
+            (vid, entry.type, eff_cfg, raw_px, effective_px, v_cfg, is_device)
+        )
+    return specs
 
 
 def _render_scene_preview_sync(
@@ -322,10 +397,15 @@ def _render_scene_preview_sync(
     fps: float,
     bpm: float,
     config_overrides: dict[str, dict[str, object]],
+    specs: list[
+        tuple[str, str, dict[str, object], int, int, dict[str, object], str | None]
+    ]
+    | None = None,
 ) -> dict[str, object]:
     """Render an animated multi-frame preview for every active virtual in a scene."""
-    scene = ledfx.config.scenes.get(scene_id)
-    if scene is None:
+    if specs is None:
+        specs = _snapshot_scene_specs(ledfx, scene_id, config_overrides)
+    if specs is None:
         return {"status": "failed", "reason": f"Scene {scene_id} does not exist"}
 
     dt = 1.0 / fps
@@ -335,55 +415,70 @@ def _render_scene_preview_sync(
 
     virtual_outputs: dict[str, dict[str, object]] = {}
 
-    for vid, entry in scene.virtuals.items():
-        if entry.action in ("stop", "ignore", "forceblack") or not entry.type:
-            continue
-
-        eff_type = entry.type
-        eff_cfg: dict[str, object] = dict(entry.config or {})
-        override_patch = config_overrides.get(vid)
-        if isinstance(override_patch, dict):
-            eff_cfg.update(override_patch)
-
-        v_override = getattr(entry, "virtual_config", None)
-        v_override_dict = v_override if isinstance(v_override, dict) else None
-        pixel_count, v_cfg, is_device = _resolve_virtual_spec(
-            ledfx, vid, v_override_dict
-        )
+    for vid, eff_type, eff_cfg, raw_px, effective_px, v_cfg, is_device in specs:
         preview_virt = _PreviewVirtual(
             vid=vid,
-            pixel_count=pixel_count,
+            pixel_count=raw_px,
+            effective_pixel_count=effective_px,
             config=v_cfg,
             is_device=is_device,
         )
 
         effect: Effect | None = None
         try:
-            effect = ledfx.effects.create(
-                ledfx=ledfx,
-                type=eff_type,
-                config=eff_cfg,
-            )
-            # Activate base Effect directly so AudioReactiveEffect never subscribes to live audio
-            Effect.activate(effect, preview_virt)
-            if isinstance(effect, AudioReactiveEffect):
+            eff_cls = ledfx.effects.get_class(eff_type)
+            effect = eff_cls(ledfx=ledfx, config=eff_cfg)
+            _activate_preview_effect(effect, preview_virt)
+            is_audio = isinstance(effect, AudioReactiveEffect)
+            is_temporal = isinstance(effect, TemporalEffect)
+            if is_audio:
                 effect.audio = synth_audio
 
-            buf = np.zeros((frames, pixel_count, 3), dtype=np.uint8)
+            temporal_accum = 0.0
+            temporal_next = 0.0
+            buf = np.zeros((frames, effective_px, 3), dtype=np.uint8)
             for step_idx in range(total_steps):
                 t = step_idx * dt
                 synth_audio.step(t)
                 _shift_effect_clocks(effect, dt, time.monotonic())
-                if isinstance(effect, AudioReactiveEffect):
+                if is_audio:
+                    cache_lock = getattr(effect, "_melbank_cache_lock", None)
+                    cache_dict = getattr(effect, "_melbank_cache", None)
+                    if cache_dict is not None:
+                        if cache_lock is not None:
+                            with cache_lock:
+                                cache_dict.clear()
+                        else:
+                            cache_dict.clear()
                     effect.audio_data_updated(synth_audio)
+                if is_temporal:
+                    speed = max(0.1, float(getattr(effect.config, "speed", 1.0) or 1.0))
+                    temporal_accum += dt
+                    if step_idx == 0 or temporal_accum >= temporal_next:
+                        steps_run = 0
+                        while (step_idx == 0 and steps_run == 0) or (
+                            temporal_accum >= temporal_next and steps_run < 8
+                        ):
+                            sleep_mult = effect.effect_loop()
+                            if sleep_mult is None:
+                                sleep_mult = 1.0
+                            step_dur = max(0.001, (float(sleep_mult) * TEMPORAL_DEFAULT_RATE) / speed)
+                            if step_idx == 0 and steps_run == 0:
+                                temporal_accum = 0.0
+                                temporal_next = step_dur
+                                steps_run += 1
+                                break
+                            temporal_accum = max(0.0, temporal_accum - temporal_next)
+                            temporal_next = step_dur
+                            steps_run += 1
                 effect._render()
                 if step_idx >= warmup_frames:
                     px = effect.get_pixels()
                     if px is not None and len(px) > 0:
-                        if len(px) != pixel_count:
+                        if len(px) != effective_px:
                             # Guard against unexpected size differences
-                            out_px = np.zeros((pixel_count, 3), dtype=np.float64)
-                            n_copy = min(pixel_count, len(px))
+                            out_px = np.zeros((effective_px, 3), dtype=np.float64)
+                            n_copy = min(effective_px, len(px))
                             out_px[:n_copy] = px[:n_copy, :3]
                         else:
                             out_px = px[:, :3]
@@ -394,7 +489,7 @@ def _render_scene_preview_sync(
                         ).astype(np.uint8)
 
             virtual_outputs[vid] = {
-                "pixel_count": pixel_count,
+                "pixel_count": effective_px,
                 "frames_b64": base64.b64encode(buf.tobytes()).decode("ascii"),
             }
         except Exception as err:
@@ -431,6 +526,7 @@ def _make_cache_key(
     fps: float,
     bpm: float,
     config_overrides: dict[str, dict[str, object]],
+    geometry_sig: object = None,
 ) -> str:
     payload = json.dumps(
         {
@@ -440,6 +536,7 @@ def _make_cache_key(
             "fps": round(fps, 1),
             "bpm": round(bpm, 1),
             "o": config_overrides,
+            "g": geometry_sig,
         },
         sort_keys=True,
         default=str,
@@ -493,6 +590,21 @@ class ScenePreviewEndpoint(RestEndpoint):
                 if isinstance(k, str) and isinstance(v, dict):
                     config_overrides[k] = dict(v)
 
+        specs = _snapshot_scene_specs(self._ledfx, sid, config_overrides)
+        if specs is None:
+            return await self.invalid_request(f"Scene {scene_id} does not exist")
+        geometry_sig = [
+            (
+                vid,
+                raw_px,
+                eff_px,
+                v_cfg.get("rows"),
+                v_cfg.get("grouping"),
+                v_cfg.get("mapping"),
+            )
+            for vid, _t, _c, raw_px, eff_px, v_cfg, _d in specs
+        ]
+
         cache_key = _make_cache_key(
             sid,
             {k: v.model_dump() for k, v in scene.virtuals.items()},
@@ -500,6 +612,7 @@ class ScenePreviewEndpoint(RestEndpoint):
             fps,
             bpm,
             config_overrides,
+            geometry_sig=geometry_sig,
         )
         now = time.monotonic()
         cached = _PREVIEW_CACHE.get(cache_key)
@@ -517,6 +630,7 @@ class ScenePreviewEndpoint(RestEndpoint):
             fps,
             bpm,
             config_overrides,
+            specs,
         )
         if result.get("status") != "success":
             return await self.invalid_request(
