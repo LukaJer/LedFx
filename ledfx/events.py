@@ -322,7 +322,7 @@ class GraphUpdateEvent(Event):
         self,
         graph_id: str,
         melbank: np.ndarray,
-        frequencies: np.ndarray,
+        frequencies: np.ndarray | list[float],
         bpm: float | None = None,
         agc_gain: float | None = None,
         mel_gain: float | None = None,
@@ -338,7 +338,9 @@ class GraphUpdateEvent(Event):
         super().__init__(Event.GRAPH_UPDATE)
         self.graph_id = graph_id
         self.melbank = melbank.tolist()
-        self.frequencies = frequencies.tolist()
+        self.frequencies = (
+            frequencies if isinstance(frequencies, list) else frequencies.tolist()
+        )
         if bpm is not None:
             self.bpm = bpm
         if agc_gain is not None:

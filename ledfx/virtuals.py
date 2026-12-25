@@ -970,9 +970,7 @@ class Virtual:
         self._active_effect._render()
         frame = self._active_effect.get_pixels()
         if frame is not None:
-            frame[frame > 255] = 255
-            frame[frame < 0] = 0
-            # np.clip(frame, 0, 255, frame)
+            np.clip(frame, 0, 255, out=frame)
 
             if self._config.center_offset:
                 frame = np.roll(frame, self._config.center_offset, axis=0)
@@ -989,8 +987,7 @@ class Virtual:
                 if transition_frame is None:
                     transition_frame = np.zeros_like(frame)
                 else:
-                    transition_frame[transition_frame > 255] = 255
-                    transition_frame[transition_frame < 0] = 0
+                    np.clip(transition_frame, 0, 255, out=transition_frame)
 
                 if self._config.center_offset:
                     transition_frame = np.roll(
@@ -1028,8 +1025,11 @@ class Virtual:
                 if self.transition_frame_counter == self.transition_frame_total:
                     self.clear_transition_effect()
 
-            np.multiply(frame, self._config.max_brightness, frame)
-            np.multiply(frame, self._ledfx.config.global_brightness, frame)
+            brightness_scale = (
+                self._config.max_brightness * self._ledfx.config.global_brightness
+            )
+            if brightness_scale != 1.0:
+                np.multiply(frame, brightness_scale, out=frame)
         return frame
 
     def activate(self):

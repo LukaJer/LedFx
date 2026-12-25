@@ -139,17 +139,16 @@ let _lastPreviewDrawAt = 0;
 let _previewThrottleT = 0;
 function scheduleTubePreview(){
   if(previewRaf || document.hidden || !isPreviewVisible()) return;
-  if(window.innerWidth <= 680){
-    const elapsed = performance.now() - _lastPreviewDrawAt;
-    if(elapsed < 45){
-      if(!_previewThrottleT){
-        _previewThrottleT = setTimeout(()=>{
-          _previewThrottleT = 0;
-          scheduleTubePreview();
-        }, Math.max(4, 45 - elapsed));
-      }
-      return;
+  const minInterval = (window.innerWidth <= 680) ? 45 : 33;
+  const elapsed = performance.now() - _lastPreviewDrawAt;
+  if(elapsed < minInterval){
+    if(!_previewThrottleT){
+      _previewThrottleT = setTimeout(()=>{
+        _previewThrottleT = 0;
+        scheduleTubePreview();
+      }, Math.max(4, minInterval - elapsed));
     }
+    return;
   }
   previewRaf = requestAnimationFrame(()=>{
     previewRaf = 0;
@@ -1527,7 +1526,7 @@ if(HOST) connect();
     const overridesArg = Object.keys(virtualOverrides).length ? virtualOverrides : null;
 
     animStart = performance.now();
-    animCtx = { canvas, deckLayout, deckId, preferredVids, overridesArg, mappedVirtuals, frames: decoded.frames || 24, fps: decoded.fps || 15 };
+    animCtx = { canvas, deckLayout, deckId, preferredVids, overridesArg, mappedVirtuals, frames: decoded.frames || 24, fps: decoded.fps || 15, lastFrameIdx: -1 };
 
     const tick = (now) => {
       if(!animCtx || !popEl || popEl.hidden || document.hidden || (activeTile && !activeTile.isConnected)){
@@ -1536,15 +1535,18 @@ if(HOST) connect();
       }
       const elapsedSec = (now - animStart) / 1000;
       const frameIdx = Math.floor(elapsedSec * animCtx.fps) % Math.max(1, animCtx.frames);
-      const frameMap = {};
-      for(const [vid, info] of Object.entries(animCtx.mappedVirtuals)){
-        const stride = info.pixel_count * 3;
-        const start = frameIdx * stride;
-        if(start + stride <= info.bytes.length){
-          frameMap[vid] = info.bytes.subarray(start, start + stride);
+      if(frameIdx !== animCtx.lastFrameIdx){
+        animCtx.lastFrameIdx = frameIdx;
+        const frameMap = {};
+        for(const [vid, info] of Object.entries(animCtx.mappedVirtuals)){
+          const stride = info.pixel_count * 3;
+          const start = frameIdx * stride;
+          if(start + stride <= info.bytes.length){
+            frameMap[vid] = info.bytes.subarray(start, start + stride);
+          }
         }
+        renderTubeCanvas(animCtx.canvas, null, animCtx.deckLayout, animCtx.deckId, animCtx.preferredVids, animCtx.overridesArg, frameMap);
       }
-      renderTubeCanvas(animCtx.canvas, null, animCtx.deckLayout, animCtx.deckId, animCtx.preferredVids, animCtx.overridesArg, frameMap);
       animRaf = requestAnimationFrame(tick);
     };
     animRaf = requestAnimationFrame(tick);

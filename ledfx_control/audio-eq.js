@@ -914,17 +914,16 @@ let _lastHdrSpecDraw = 0;
 let _hdrSpecThrottleT = 0;
 function scheduleHeaderSpectrumDraw(){
   if(hdrSpecRaf || document.hidden) return;
-  if(window.innerWidth <= 680){
-    const elapsed = performance.now() - _lastHdrSpecDraw;
-    if(elapsed < 33){
-      if(!_hdrSpecThrottleT){
-        _hdrSpecThrottleT = setTimeout(()=>{
-          _hdrSpecThrottleT = 0;
-          scheduleHeaderSpectrumDraw();
-        }, Math.max(4, 33 - elapsed));
-      }
-      return;
+  const minInterval = (window.innerWidth <= 680) ? 50 : 33;
+  const elapsed = performance.now() - _lastHdrSpecDraw;
+  if(elapsed < minInterval){
+    if(!_hdrSpecThrottleT){
+      _hdrSpecThrottleT = setTimeout(()=>{
+        _hdrSpecThrottleT = 0;
+        scheduleHeaderSpectrumDraw();
+      }, Math.max(4, minInterval - elapsed));
     }
+    return;
   }
   hdrSpecRaf = requestAnimationFrame(()=>{
     hdrSpecRaf = 0;

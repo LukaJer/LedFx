@@ -85,6 +85,7 @@ $('#viewModeBtn')?.addEventListener('click', ()=>{
   viewMode = viewMode === 'sim' ? 'real' : 'sim';
   localStorage.setItem('ledfx_view_mode', viewMode);
   syncViewModeUI();
+  syncVisSubscription();
   if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
   if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview();
 });
@@ -120,7 +121,8 @@ function decodeVisPixels(px, targetBuf){
   }
   return null;
 }
-let _visSubscribed = false;
+let _visSubMode = 'off';
+let _graphSubscribed = false;
 function needsVisSubscription(){
   if(!previewLive || document.hidden) return false;
   if(typeof isPreviewVisible === 'function' && isPreviewVisible()) return true;
@@ -129,18 +131,46 @@ function needsVisSubscription(){
   if(typeof isDesignerPreviewVisible === 'function' && isDesignerPreviewVisible()) return true;
   return false;
 }
+function desiredVisSubMode(){
+  if(!needsVisSubscription()) return 'off';
+  // In Sim View all tube/DMX/layout previews read virtualFrames (is_device: false),
+  // avoiding redundant per-device base64+JSON encoding on every frame.
+  return viewMode === 'sim' ? 'sim' : 'all';
+}
 function syncVisSubscription(force = false){
-  if(!ws || ws.readyState !== 1){ _visSubscribed = false; return; }
-  const want = needsVisSubscription();
-  if(!force && want === _visSubscribed) return;
-  _visSubscribed = want;
-  if(want){
-    ws.send(JSON.stringify({id:2,type:'subscribe_event',event_type:'visualisation_update',event_filter:{}}));
-  }else{
+  if(!ws || ws.readyState !== 1){ _visSubMode = 'off'; return; }
+  const want = desiredVisSubMode();
+  if(!force && want === _visSubMode) return;
+  _visSubMode = want;
+  if(want === 'off'){
     ws.send(JSON.stringify({id:2,type:'unsubscribe_event',event_type:'visualisation_update'}));
+  }else{
+    const filter = want === 'sim' ? { is_device: false } : {};
+    ws.send(JSON.stringify({id:2,type:'subscribe_event',event_type:'visualisation_update',event_filter:filter}));
+  }
+}
+function needsGraphSubscription(){
+  if(!document.hidden) return true;
+  if(autoBpm) return true;
+  if(typeof hypeState !== 'undefined' && hypeState && (hypeState.autoBreakdown || hypeState.autoDrop || hypeState.autoDropFlash)) return true;
+  if(typeof queuedDropScene !== 'undefined' && queuedDropScene) return true;
+  if(palCycleOn && palCycleMode.startsWith('audio_')) return true;
+  if(Object.values(deckCycleState).some(dc => dc.on && dc.mode.startsWith('audio_'))) return true;
+  return false;
+}
+function syncGraphSubscription(force = false){
+  if(!ws || ws.readyState !== 1){ _graphSubscribed = false; return; }
+  const want = needsGraphSubscription();
+  if(!force && want === _graphSubscribed) return;
+  _graphSubscribed = want;
+  if(want){
+    ws.send(JSON.stringify({id:1,type:'subscribe_event',event_type:'graph_update',event_filter:{},ack:true}));
+  }else{
+    ws.send(JSON.stringify({id:1,type:'unsubscribe_event',event_type:'graph_update'}));
   }
 }
 document.addEventListener('visibilitychange', () => {
+  syncGraphSubscription();
   syncVisSubscription();
   if(!document.hidden){
     if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
@@ -164,9 +194,10 @@ function connectWS(){
   sock.onopen=()=>{
     lastWsMsg = Date.now();
     setConnected(true);
-    sock.send(JSON.stringify({id:1,type:'subscribe_event',event_type:'graph_update',event_filter:{},ack:true}));
+    _graphSubscribed = false;
+    syncGraphSubscription(true);
     logCall('subscribe graph_update','WS','sent',0);
-    _visSubscribed = false;
+    _visSubMode = 'off';
     if(needsVisSubscription()) syncVisSubscription(true);
     if(wsWasDropped){
       wsWasDropped=false;
@@ -259,8 +290,9 @@ setInterval(()=>{
   const coeff = target > inputAmpSmooth ? 0.45 : 0.14;
   inputAmpSmooth += (target - inputAmpSmooth) * coeff;
   if(inputAmpSmooth < 0.002) inputAmpSmooth = 0;
-  const wStr = Math.min(100, Math.round(inputAmpSmooth*1000)/10)+'%';
-  if(eFillEl && wStr !== lastEnergyWidth){ lastEnergyWidth = wStr; eFillEl.style.width = wStr; }
+  const pct = Math.min(100, Math.round(inputAmpSmooth*1000)/10);
+  const clipStr = `inset(0 ${(100 - pct).toFixed(1)}% 0 0)`;
+  if(eFillEl && clipStr !== lastEnergyWidth){ lastEnergyWidth = clipStr; eFillEl.style.clipPath = clipStr; }
   const aTxt = on
     ? 'live from LedFx'
     : (ws && ws.readyState === 1 ? 'connected, idle' : (ws && ws.readyState === 0 ? 'connecting…' : 'no stream'));
