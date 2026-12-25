@@ -103,20 +103,29 @@ function groupScenesByRoman(ids){
 }
 
 function sceneEffectGlyphSvg(effTypes){
-  const t = (effTypes || []).map(x => String(x || '').toLowerCase()).join(' ');
+  const list = (effTypes || []).map(x => String(x || '').toLowerCase());
+  const t = list.join(' ');
   let inner = '';
-  if(/pulse|helix|ring|ripple/.test(t)){
+  if(/strobe|kick_strobe|real_strobe|hit|bolt/.test(t)){
+    inner = '<path d="M13.5 2.5L6.5 13h4.5l-.8 8.5L17.5 11H13l.5-8.5z" fill="currentColor"/>';
+  }else if(/fluorescent/.test(t)){
+    inner = '<rect x="3" y="9.5" width="18" height="5" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 9.5v5M17 9.5v5M12 4.5v2.2M12 17.3v2.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>';
+  }else if(/monolith|shadow/.test(t)){
+    inner = '<rect x="7" y="3" width="10" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 10h14M5 14.5h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>';
+  }else if(/beat_flash|split_vu|piston|gate|\bbar\b/.test(t)){
+    inner = '<rect x="3" y="4" width="11" height="3.2" rx="1.5" fill="currentColor"/><rect x="9" y="10.4" width="12" height="3.2" rx="1.5" fill="currentColor"/><rect x="4" y="16.8" width="10" height="3.2" rx="1.5" fill="currentColor" opacity=".72"/>';
+  }else if(/beat_pulse|echo|halo|concentric|ring|ripple/.test(t)){
     inner = '<circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-dasharray="9 4"/>';
-  }else if(/flash|beat_flash|bar|piston/.test(t)){
-    inner = '<rect x="3" y="4" width="11" height="3.2" rx="1.5" fill="currentColor"/><rect x="9" y="10.4" width="12" height="3.2" rx="1.5" fill="currentColor"/><rect x="4" y="16.8" width="10" height="3.2" rx="1.5" fill="currentColor" opacity=".7"/>';
-  }else if(/monolith|shadow|solid|single|gradient|fade|wash/.test(t)){
-    inner = '<rect x="7" y="3" width="10" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 10h14M5 14.5h14" stroke="currentColor" stroke-width="2"/>';
-  }else if(/rain|matrix|melt|sparkle|twinkle|star/.test(t)){
-    inner = '<path d="M6 4v8M12 7v11M18 4v9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="6" cy="17" r="1.4" fill="currentColor"/><circle cx="18" cy="18" r="1.4" fill="currentColor"/>';
-  }else if(/strobe|hit|bolt/.test(t)){
-    inner = '<path d="M14 2L6 13h5l-1 9 8-11h-5l1-9z" fill="currentColor"/>';
+  }else if(/helix|lighthouse|vortex|interference|tiktok/.test(t)){
+    inner = '<path d="M5 4c5 3.5 9 12.5 14 16M19 4c-5 3.5-9 12.5-14 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/>';
+  }else if(/scan|relay|band_play/.test(t)){
+    inner = '<path d="M3 12h18" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" opacity=".55"/><circle cx="7" cy="12" r="2.6" fill="currentColor"/><circle cx="16.5" cy="12" r="2.1" fill="currentColor" opacity=".78"/>';
+  }else if(/twinkle|rain|sparkle|star|melt/.test(t)){
+    inner = '<path d="M6 4v7.5M12 7v10M18 4v8.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="6" cy="16.5" r="1.4" fill="currentColor"/><circle cx="18" cy="17.5" r="1.4" fill="currentColor"/>';
+  }else if(/solid|single/.test(t)){
+    inner = '<rect x="5" y="5" width="14" height="14" rx="3.5" fill="currentColor" opacity=".82"/>';
   }else{
-    inner = '<path d="M2 12c3-7 5-7 8 0s5 7 8 0 3-5 4-1" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>';
+    inner = '<path d="M2.5 12c2.8-6.5 4.8-6.5 7.6 0s4.8 6.5 7.6 0 2.6-4.5 3.8-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>';
   }
   return `<svg class="scene-ico" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
 }
@@ -361,7 +370,7 @@ function renderScenes(){
     const groupIdsStr = g.variants.map(v => v.id).join(',');
     const tagTip = g.allTags.length ? `\nTags: ${g.allTags.join(', ')}` : '';
     return `<button class="scene ${isCur?'cur':''}" ${vis.styleAttr} data-id="${escHtml(repId)}" data-group-key="${escHtml(g.baseKey)}" data-group-ids="${escHtml(groupIdsStr)}" data-tags="${escHtml(g.allTags.join(','))}" data-fullname="${escHtml(g.displayName)}" title="${escHtml(tip + tagTip)}">
-      <div class="scene-head"><span class="scene-name">${escHtml(g.displayName)}</span><span class="cyc-pick ${inPool?'on':''}" data-scyc="${escHtml(repId)}" data-group-ids="${escHtml(groupIdsStr)}" title="Include in scene cycle">${inPool?'&#10003;':''}</span></div>
+      <div class="scene-head">${vis.glyphHtml}<span class="scene-name">${escHtml(g.displayName)}</span><span class="cyc-pick ${inPool?'on':''}" data-scyc="${escHtml(repId)}" data-group-ids="${escHtml(groupIdsStr)}" title="Include in scene cycle">${inPool?'&#10003;':''}</span></div>
       ${renderTagBadges(g.allTags)}
       ${vis.pipsHtml}
       <div class="scene-strip">${strip}</div>

@@ -34,6 +34,7 @@ async function api(path, opts){
       ...opts
     });
   }catch(err){
+    if(err?.name === 'AbortError') throw err;
     setConnected(false);
     logCall(path, opts?.method||'GET', 'NET', Math.round(performance.now()-t0));
     throw err;

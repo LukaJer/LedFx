@@ -265,7 +265,7 @@ function drawTubePreview(){
               const tip = (g.variants.length > 1
                 ? g.variants.map(v => `${v.label}: ${v.name}`).join('\n')
                 : g.displayName) + tagTip;
-              return `<button class="scene ${isCur?'cur':''}" ${vis.styleAttr} data-id="${escHtml(sid)}" data-group-key="${escHtml(g.baseKey)}" data-group-ids="${escHtml(groupIdsStr)}" data-tags="${escHtml(g.allTags.join(','))}" data-orient-ok="${orientOk?'1':'0'}" data-fullname="${escHtml(g.displayName)}" title="${escHtml(tip)}" ${hide?'hidden':''}><div class="scene-head"><span class="scene-name">${escHtml(g.displayName)}</span><span class="cyc-pick ${inPool?'on':''}" data-scyc="${escHtml(sid)}" data-group-ids="${escHtml(groupIdsStr)}" title="Include in scene cycle">${inPool?'&#10003;':''}</span></div>${renderTagBadges(g.allTags)}${vis.pipsHtml}<div class="scene-strip">${strip}</div></button>`;
+              return `<button class="scene ${isCur?'cur':''}" ${vis.styleAttr} data-id="${escHtml(sid)}" data-group-key="${escHtml(g.baseKey)}" data-group-ids="${escHtml(groupIdsStr)}" data-tags="${escHtml(g.allTags.join(','))}" data-orient-ok="${orientOk?'1':'0'}" data-fullname="${escHtml(g.displayName)}" title="${escHtml(tip)}" ${hide?'hidden':''}><div class="scene-head">${vis.glyphHtml}<span class="scene-name">${escHtml(g.displayName)}</span><span class="cyc-pick ${inPool?'on':''}" data-scyc="${escHtml(sid)}" data-group-ids="${escHtml(groupIdsStr)}" title="Include in scene cycle">${inPool?'&#10003;':''}</span></div>${renderTagBadges(g.allTags)}${vis.pipsHtml}<div class="scene-strip">${strip}</div></button>`;
             }).join('')
           : '<span class="status">No scenes for this layout</span>';
         const dc = getDeckCycle(id);
@@ -820,7 +820,7 @@ function getTubeDevicesCached(){
   return _tubeDevsCache;
 }
 
-function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtualOverrides){
+function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtualOverrides, syntheticFrames){
   if(!canvas) return;
   const dpr = getPreviewDpr();
   const { w, h } = getCanvasCssSize(canvas, 640, 180);
@@ -860,9 +860,11 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
       const rowH = h / activeVids.length;
       let liveCount = 0;
       activeVids.forEach((vid, rIdx) => {
-        const virt = virtualsCache[vid] || {};
-        const vFrame = virtualFrames[vid];
-        const fresh = !!virt.active && vFrame && (nowMs - (virtualFrameAt[vid] || 0) <= 3000);
+        const virt = (virtualOverrides && virtualOverrides[vid]) || virtualsCache[vid] || {};
+        const vFrame = syntheticFrames ? syntheticFrames[vid] : virtualFrames[vid];
+        const fresh = syntheticFrames
+          ? !!(vFrame && vFrame.length >= 3)
+          : (!!virt.active && vFrame && (nowMs - (virtualFrameAt[vid] || 0) <= 3000));
         if(fresh) liveCount++;
         const segs = Array.isArray(virt.segments) ? virt.segments : [];
         let segCount = 0;
@@ -950,12 +952,21 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
     ? new Map(preferredVids.map((id, i) => [id, i]))
     : null;
   const virtSource = [];
-  for(const [id, rawV] of Object.entries(virtualsCache)){
-    const v = virtualOverrides ? (virtualOverrides[id] || rawV) : rawV;
-    if(!v?.active || !virtualFrames[id] || (now - (virtualFrameAt[id] || 0) > 2000)) continue;
-    virtSource.push([id, v]);
+  if(syntheticFrames){
+    for(const [id, vFrame] of Object.entries(syntheticFrames)){
+      if(!vFrame || !vFrame.length) continue;
+      const baseV = (virtualOverrides && virtualOverrides[id]) || virtualsCache[id];
+      if(!baseV) continue;
+      virtSource.push([id, { ...baseV, active: true }]);
+    }
+  }else{
+    for(const [id, rawV] of Object.entries(virtualsCache)){
+      const v = virtualOverrides ? (virtualOverrides[id] || rawV) : rawV;
+      if(!v?.active || !virtualFrames[id] || (now - (virtualFrameAt[id] || 0) > 2000)) continue;
+      virtSource.push([id, v]);
+    }
   }
-  const forceSimOverride = !!virtualOverrides;
+  const forceSimOverride = !!virtualOverrides || !!syntheticFrames;
   const orderedVirtuals = (viewMode === 'real' && !forceSimOverride) ? null : virtSource.sort((a, b) => {
     if(prefRank){
       const aPref = prefRank.has(a[0]) ? prefRank.get(a[0]) : 9999;
@@ -973,9 +984,13 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
 
   function getTubePixelsFromVirtuals(devId, pixelCount){
     for(const [vid, virt] of orderedVirtuals){
-      const vFrame = virtualFrames[vid];
-      if(!virt?.active || !vFrame || (now - (virtualFrameAt[vid] || 0) > 2000)) continue;
-      const out = mapVirtualFrameToDevicePixels(virt, vFrame, virtualShapes[vid], devId, pixelCount);
+      const vFrame = syntheticFrames ? syntheticFrames[vid] : virtualFrames[vid];
+      if(syntheticFrames){
+        if(!vFrame) continue;
+      }else{
+        if(!virt?.active || !vFrame || (now - (virtualFrameAt[vid] || 0) > 2000)) continue;
+      }
+      const out = mapVirtualFrameToDevicePixels(virt, vFrame, syntheticFrames ? null : virtualShapes[vid], devId, pixelCount);
       if(out) return { pixels: out, vid };
     }
     return null;
@@ -985,7 +1000,7 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
   const resolvedPixels = {};
   for(const [id, dev] of devs){
     const n = dev?.config?.pixel_count || 36;
-    const directFresh = visFrames[id]?.length && (dev?.online !== false || (now - (visFrameAt[id] || 0) < 1500));
+    const directFresh = !syntheticFrames && visFrames[id]?.length && (dev?.online !== false || (now - (visFrameAt[id] || 0) < 1500));
     if(viewMode === 'real' && !forceSimOverride){
       if(directFresh){
         resolvedPixels[id] = visFrames[id];
@@ -1358,3 +1373,302 @@ renderMacros();
 renderPalettes();
 scheduleTubePreview();
 if(HOST) connect();
+
+// ---- Floating Scene Hover Preview Popover (offscreen backend render) ----
+(function initSceneHoverPreview(){
+  const HOVER_DELAY_MS = 300;
+  const CACHE_MAX = 40;
+  const previewCache = new Map(); // cacheKey -> { frames, fps, virtuals: { [vid]: { pixel_count, bytes: Uint8Array } } }
+  let popEl = null;
+  let hoverTimer = null;
+  let activeTile = null;
+  let activeAbort = null;
+  let animRaf = 0;
+  let animStart = 0;
+  let animCtx = null;
+
+  function ensurePop(){
+    if(popEl) return popEl;
+    popEl = document.createElement('div');
+    popEl.id = 'sceneHoverPop';
+    popEl.className = 'scene-hover-pop';
+    popEl.hidden = true;
+    popEl.innerHTML = `
+      <div class="shp-head">
+        <span class="shp-ico"></span>
+        <span class="shp-title"></span>
+        <span class="shp-badge" hidden></span>
+      </div>
+      <div class="shp-canvas-wrap">
+        <canvas class="shp-canvas"></canvas>
+        <div class="shp-loading" hidden>Rendering preview…</div>
+      </div>
+      <div class="shp-meta"></div>
+      <div class="shp-notes" hidden></div>
+    `;
+    document.body.appendChild(popEl);
+    return popEl;
+  }
+
+  function stopAnim(){
+    if(animRaf){ cancelAnimationFrame(animRaf); animRaf = 0; }
+    animCtx = null;
+  }
+
+  function hidePop(){
+    clearTimeout(hoverTimer);
+    hoverTimer = null;
+    if(activeAbort){ try{ activeAbort.abort(); }catch(_){} activeAbort = null; }
+    stopAnim();
+    activeTile = null;
+    if(popEl) popEl.hidden = true;
+  }
+
+  function decodeB64Bytes(b64){
+    const bin = atob(b64 || '');
+    const out = new Uint8Array(bin.length);
+    for(let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function positionPop(anchorEl){
+    if(!popEl || !anchorEl) return;
+    const rect = anchorEl.getBoundingClientRect();
+    const pw = popEl.offsetWidth || 280;
+    const ph = popEl.offsetHeight || 156;
+    const pad = 12;
+    let left = rect.left + (rect.width - pw) / 2;
+    left = Math.max(pad, Math.min(window.innerWidth - pw - pad, left));
+    let top = rect.top - ph - 10;
+    if(top < pad) top = Math.min(window.innerHeight - ph - pad, rect.bottom + 10);
+    popEl.style.left = Math.round(left) + 'px';
+    popEl.style.top = Math.round(top) + 'px';
+  }
+
+  function buildKeepPaletteOverrides(scene, deckId){
+    if(typeof isKeepPalette !== 'function' || !isKeepPalette(deckId || '')) return { overrides: {}, keptPalName: '' };
+    if(typeof resolveZoneResolvedPalette !== 'function' || typeof buildColorPatch !== 'function') return { overrides: {}, keptPalName: '' };
+    const pal = resolveZoneResolvedPalette(deckId || '');
+    if(!pal || !pal.colors) return { overrides: {}, keptPalName: '' };
+    const applyBg = typeof isApplyBgEnabled === 'function' ? isApplyBgEnabled() : true;
+    const roleMap = pal.role_map || 'normal';
+    const overrides = {};
+    for(const [vid, eff] of Object.entries(scene?.virtuals || {})){
+      if(!eff || !eff.type || eff.action === 'stop' || eff.action === 'ignore' || eff.action === 'forceblack') continue;
+      const patch = buildColorPatch(eff.type, eff.config || {}, pal.colors, { applyBg, roleMap });
+      if(patch && Object.keys(patch).length) overrides[vid] = patch;
+    }
+    return { overrides, keptPalName: pal.name || '' };
+  }
+
+  function resolveDeckForTile(tile){
+    const card = tile.closest('.lprev-card[data-deck]');
+    if(card?.dataset?.deck) return card.dataset.deck;
+    if(typeof activeDeckId === 'string' && activeDeckId) return activeDeckId;
+    const enabled = typeof getOrderedLayoutEntries === 'function' ? getOrderedLayoutEntries(true) : [];
+    return enabled.length === 1 ? enabled[0][0] : '';
+  }
+
+  function resolveTargetSceneId(tile, pip){
+    if(pip?.dataset?.varId) return pip.dataset.varId;
+    const deckId = resolveDeckForTile(tile);
+    const groupIds = (tile.dataset.groupIds || tile.dataset.id || '').split(',').filter(Boolean);
+    const scopeKey = deckId || '__main__';
+    const activeSid = typeof getActiveSceneForScope === 'function' ? getActiveSceneForScope(deckId) : '';
+    if(activeSid && groupIds.includes(activeSid)) return activeSid;
+    const remembered = tile.dataset.groupKey && typeof lastGroupVariant !== 'undefined'
+      ? lastGroupVariant[`${scopeKey}::${tile.dataset.groupKey}`]
+      : '';
+    if(remembered && groupIds.includes(remembered)) return remembered;
+    return tile.dataset.id || groupIds[0] || '';
+  }
+
+  function remapVirtualFramesForLayout(rawVirtuals, deckLayout){
+    const rm = (deckLayout && deckLayout.parent_layout_id && deckLayout.role_map && typeof deckLayout.role_map === 'object')
+      ? deckLayout.role_map
+      : null;
+    if(!rm) return rawVirtuals;
+    const mapped = {};
+    for(const [vid, data] of Object.entries(rawVirtuals)){
+      const targetVid = rm[vid] || vid;
+      mapped[targetVid] = data;
+    }
+    return mapped;
+  }
+
+  function startPlayback(canvas, deckLayout, deckId, scene, decoded){
+    stopAnim();
+    const mappedVirtuals = remapVirtualFramesForLayout(decoded.virtuals || {}, deckLayout);
+    const preferredVids = Object.keys(mappedVirtuals);
+    if(!preferredVids.length) return;
+
+    // Build per-virtual config overrides from scene.virtuals (e.g. mapping/grouping/rows/rotate)
+    const rm = (deckLayout && deckLayout.parent_layout_id && deckLayout.role_map && typeof deckLayout.role_map === 'object')
+      ? deckLayout.role_map
+      : null;
+    const virtualOverrides = {};
+    for(const [svid, entry] of Object.entries(scene?.virtuals || {})){
+      const targetVid = (rm && rm[svid]) || svid;
+      const baseV = virtualsCache[targetVid];
+      if(!baseV) continue;
+      if(entry?.virtual_config && typeof entry.virtual_config === 'object'){
+        virtualOverrides[targetVid] = {
+          ...baseV,
+          active: true,
+          config: { ...(baseV.config || {}), ...entry.virtual_config },
+        };
+      }
+    }
+    const overridesArg = Object.keys(virtualOverrides).length ? virtualOverrides : null;
+
+    animStart = performance.now();
+    animCtx = { canvas, deckLayout, deckId, preferredVids, overridesArg, mappedVirtuals, frames: decoded.frames || 24, fps: decoded.fps || 15 };
+
+    const tick = (now) => {
+      if(!animCtx || !popEl || popEl.hidden) return;
+      const elapsedSec = (now - animStart) / 1000;
+      const frameIdx = Math.floor(elapsedSec * animCtx.fps) % Math.max(1, animCtx.frames);
+      const frameMap = {};
+      for(const [vid, info] of Object.entries(animCtx.mappedVirtuals)){
+        const stride = info.pixel_count * 3;
+        const start = frameIdx * stride;
+        if(start + stride <= info.bytes.length){
+          frameMap[vid] = info.bytes.subarray(start, start + stride);
+        }
+      }
+      renderTubeCanvas(animCtx.canvas, null, animCtx.deckLayout, animCtx.deckId, animCtx.preferredVids, animCtx.overridesArg, frameMap);
+      animRaf = requestAnimationFrame(tick);
+    };
+    animRaf = requestAnimationFrame(tick);
+  }
+
+  async function openForTile(tile, pip){
+    const sid = resolveTargetSceneId(tile, pip);
+    const scene = scenesCache[sid];
+    if(!scene) return;
+
+    const deckId = resolveDeckForTile(tile);
+    const deckLayout = deckId ? (layoutsCache[deckId] || null) : null;
+    const pop = ensurePop();
+    const activeEffs = Object.entries(scene.virtuals || {}).filter(([, e]) => e && e.type && e.action !== 'stop' && e.action !== 'ignore' && e.action !== 'forceblack');
+    const types = [...new Set(activeEffs.map(([, e]) => e.type))];
+    const { overrides, keptPalName } = buildKeepPaletteOverrides(scene, deckId);
+
+    const icoEl = pop.querySelector('.shp-ico');
+    const titleEl = pop.querySelector('.shp-title');
+    const badgeEl = pop.querySelector('.shp-badge');
+    const metaEl = pop.querySelector('.shp-meta');
+    const notesEl = pop.querySelector('.shp-notes');
+    const loadingEl = pop.querySelector('.shp-loading');
+    const canvas = pop.querySelector('.shp-canvas');
+
+    if(icoEl) icoEl.innerHTML = typeof sceneEffectGlyphSvg === 'function' ? sceneEffectGlyphSvg(types) : '';
+    if(titleEl) titleEl.textContent = scene.name || sid;
+    if(badgeEl){
+      if(keptPalName){
+        badgeEl.textContent = `Palette: ${keptPalName}`;
+        badgeEl.hidden = false;
+      }else{
+        badgeEl.hidden = true;
+      }
+    }
+    if(metaEl){
+      const names = types.map(t => (typeof getEffectMeta === 'function' ? getEffectMeta(t).name : t));
+      metaEl.textContent = names.length ? names.join(' · ') : 'No active effects';
+    }
+    if(notesEl){
+      const noteText = (typeof getSceneNotes === 'function' ? getSceneNotes(sid) : '').trim();
+      if(noteText){
+        notesEl.textContent = noteText;
+        notesEl.hidden = false;
+      }else{
+        notesEl.hidden = true;
+      }
+    }
+
+    pop.hidden = false;
+    positionPop(tile);
+
+    const bpm = (typeof activeBpm === 'number' && activeBpm >= 60 && activeBpm <= 200) ? Math.round(activeBpm) : 128;
+    const cacheKey = JSON.stringify([sid, deckId, bpm, overrides]);
+    const cached = previewCache.get(cacheKey);
+    if(cached){
+      if(loadingEl) loadingEl.hidden = true;
+      startPlayback(canvas, deckLayout, deckId, scene, cached);
+      return;
+    }
+
+    if(loadingEl) loadingEl.hidden = false;
+    const ctx = canvas.getContext('2d');
+    if(ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    if(activeAbort){ try{ activeAbort.abort(); }catch(_){} }
+    const ctrl = new AbortController();
+    activeAbort = ctrl;
+
+    try{
+      const data = await api(`/scenes/${encodeURIComponent(sid)}/preview`, {
+        method: 'POST',
+        body: JSON.stringify({ frames: 24, fps: 15, bpm, config_overrides: overrides }),
+        signal: ctrl.signal,
+      });
+      if(ctrl.signal.aborted || activeTile !== tile) return;
+      const decodedVirtuals = {};
+      for(const [vid, vInfo] of Object.entries(data?.virtuals || {})){
+        if(vInfo?.frames_b64 && vInfo?.pixel_count > 0){
+          decodedVirtuals[vid] = {
+            pixel_count: Number(vInfo.pixel_count),
+            bytes: decodeB64Bytes(vInfo.frames_b64),
+          };
+        }
+      }
+      const decoded = {
+        frames: Number(data?.frames) || 24,
+        fps: Number(data?.fps) || 15,
+        virtuals: decodedVirtuals,
+      };
+      previewCache.set(cacheKey, decoded);
+      if(previewCache.size > CACHE_MAX){
+        const oldest = previewCache.keys().next().value;
+        if(oldest !== undefined) previewCache.delete(oldest);
+      }
+      if(loadingEl) loadingEl.hidden = true;
+      startPlayback(canvas, deckLayout, deckId, scene, decoded);
+      positionPop(tile);
+    }catch(err){
+      if(err?.name === 'AbortError') return;
+      if(loadingEl){
+        loadingEl.textContent = 'Preview unavailable';
+        loadingEl.hidden = false;
+      }
+    }finally{
+      if(activeAbort === ctrl) activeAbort = null;
+    }
+  }
+
+  document.addEventListener('pointerover', e => {
+    if(e.pointerType === 'touch') return;
+    const tile = e.target?.closest?.('.scene');
+    if(!tile) return;
+    if(e.target.closest('.cyc-pick')) return;
+    const pip = e.target.closest('.scene-pip[data-var-id]');
+    if(tile === activeTile && !pip) return;
+    clearTimeout(hoverTimer);
+    activeTile = tile;
+    hoverTimer = setTimeout(() => {
+      if(activeTile === tile) openForTile(tile, pip);
+    }, HOVER_DELAY_MS);
+  });
+
+  document.addEventListener('pointerout', e => {
+    if(!activeTile) return;
+    const related = e.relatedTarget;
+    if(related && activeTile.contains(related)) return;
+    hidePop();
+  });
+
+  document.addEventListener('pointerdown', hidePop, true);
+  window.addEventListener('scroll', hidePop, true);
+  window.addEventListener('blur', hidePop);
+  document.addEventListener('keydown', e => { if(e.key === 'Escape') hidePop(); });
+})();

@@ -138,7 +138,21 @@
   .scene-pip.on{background:var(--amber);box-shadow:0 0 6px rgba(240,163,54,.65)}
   .scene .cyc-pick{position:absolute;top:6px;right:6px;opacity:0;transition:opacity .15s,background .15s,border-color .15s,color .15s}
   .scene:hover .cyc-pick,.scene .cyc-pick:hover{opacity:1}
-  .scene[data-fullname]:hover::after{content:attr(data-fullname);position:absolute;left:0;bottom:calc(100% + 6px);background:#0f1219;color:var(--text);border:1px solid var(--amber);border-radius:7px;padding:4px 9px;font-size:12px;font-weight:600;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.55);pointer-events:none;z-index:30}
+  .scene-ico{width:14px;height:14px;flex:none;color:var(--sc-c1,var(--muted));opacity:.82;transition:opacity .14s,transform .14s}
+  .scene:hover .scene-ico,.scene.cur .scene-ico{opacity:1}
+  .scene.cur .scene-ico{color:var(--amber)}
+  .scene-hover-pop{position:fixed;z-index:1200;width:280px;max-width:calc(100vw - 24px);padding:10px 11px 9px;border-radius:11px;background:rgba(13,16,24,.96);border:1px solid rgba(255,255,255,.14);box-shadow:0 12px 32px rgba(0,0,0,.68),0 0 0 1px rgba(240,163,54,.14);pointer-events:none;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);animation:shpIn .12s ease-out}
+  @keyframes shpIn{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+  .shp-head{display:flex;align-items:center;gap:6px;margin-bottom:7px;min-width:0}
+  .shp-ico{display:inline-flex;align-items:center;flex:none}
+  .shp-ico .scene-ico{width:15px;height:15px;color:var(--amber);opacity:1}
+  .shp-title{font-size:12.5px;font-weight:700;color:var(--text);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .shp-badge{font-size:9.5px;font-weight:700;padding:1px 6px;border-radius:999px;background:rgba(240,163,54,.16);border:1px solid rgba(240,163,54,.38);color:#fcd34d;flex:none;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .shp-canvas-wrap{position:relative;width:100%;height:84px;border-radius:7px;background:#07090f;border:1px solid rgba(255,255,255,.08);overflow:hidden;margin-bottom:6px}
+  .shp-canvas{width:100%;height:100%;display:block}
+  .shp-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--muted);background:rgba(7,9,15,.72)}
+  .shp-meta{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .shp-notes{margin-top:4px;font-size:11px;line-height:1.35;color:#cbd5e1;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .scene:active{transform:scale(.98)}
   .scene-head{display:flex;align-items:center;gap:6px;min-width:0}
   .scene-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
