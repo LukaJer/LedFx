@@ -20,12 +20,18 @@ resolution-markers = [
     "python_full_version == '3.12.*' and ((implementation_name != 'cpython' and platform_machine == 'AMD64') or (implementation_name != 'cpython' and platform_machine == 'arm64') or (implementation_name != 'cpython' and sys_platform == 'linux') or (platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (platform_machine == 'AMD64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'linux') or (platform_machine == 'arm64' and sys_platform == 'linux') or (platform_machine == 'aarch64' and sys_platform == 'win32') or (platform_machine == 'arm64' and sys_platform == 'win32') or (platform_machine == 'x86_64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'))",
     "python_full_version == '3.12.*' and implementation_name == 'cpython' and platform_machine == 'arm64' and sys_platform == 'darwin'",
     "python_full_version == '3.12.*' and implementation_name == 'cpython' and platform_machine == 'AMD64' and sys_platform == 'win32'",
-    "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
-    "python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'aarch64' and sys_platform == 'linux'",
-    "python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.12' and ((implementation_name != 'cpython' and platform_machine == 'AMD64') or (implementation_name != 'cpython' and platform_machine == 'arm64') or (implementation_name != 'cpython' and sys_platform == 'linux') or (platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (platform_machine == 'AMD64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'linux') or (platform_machine == 'arm64' and sys_platform == 'linux') or (platform_machine == 'aarch64' and sys_platform == 'win32') or (platform_machine == 'arm64' and sys_platform == 'win32') or (platform_machine == 'x86_64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'))",
-    "python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'AMD64' and sys_platform == 'win32'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "python_full_version < '3.11.5' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version < '3.11.5' and implementation_name == 'cpython' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.11.5' and implementation_name == 'cpython' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and ((implementation_name != 'cpython' and platform_machine == 'AMD64') or (implementation_name != 'cpython' and platform_machine == 'arm64') or (implementation_name != 'cpython' and sys_platform == 'linux') or (platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (platform_machine == 'AMD64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'linux') or (platform_machine == 'arm64' and sys_platform == 'linux') or (platform_machine == 'aarch64' and sys_platform == 'win32') or (platform_machine == 'arm64' and sys_platform == 'win32') or (platform_machine == 'x86_64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'))",
+    "python_full_version < '3.11.5' and ((implementation_name != 'cpython' and platform_machine == 'AMD64') or (implementation_name != 'cpython' and platform_machine == 'arm64') or (implementation_name != 'cpython' and sys_platform == 'linux') or (platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (platform_machine == 'AMD64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'linux') or (platform_machine == 'arm64' and sys_platform == 'linux') or (platform_machine == 'aarch64' and sys_platform == 'win32') or (platform_machine == 'arm64' and sys_platform == 'win32') or (platform_machine == 'x86_64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'))",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'arm64' and sys_platform == 'darwin'",
+    "python_full_version < '3.11.5' and implementation_name == 'cpython' and platform_machine == 'arm64' and sys_platform == 'darwin'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'AMD64' and sys_platform == 'win32'",
+    "python_full_version < '3.11.5' and implementation_name == 'cpython' and platform_machine == 'AMD64' and sys_platform == 'win32'",
 ]
 
 [options]
@@ -381,7 +387,8 @@ name = "beautifulsoup4"
 version = "4.15.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "soupsieve" },
+    { name = "soupsieve", version = "2.10", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11.5'" },
+    { name = "soupsieve", version = "4.1.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11.5'" },
     { name = "typing-extensions" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/43/65/318323f98dbee45d42dff61d8f047181bc6f2268a9068cfad035a46be5af/beautifulsoup4-4.15.0.tar.gz", hash = "sha256:288e3ca7d54b06f2ac191970bc275c1939cb46d450b255bf6718b04aa37ab4f7", size = 632571, upload-time = "2026-06-07T16:44:20.453Z" }
@@ -394,12 +401,18 @@ name = "bokeh"
 version = "3.9.2"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
-    "python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'aarch64' and sys_platform == 'linux'",
-    "python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.12' and ((implementation_name != 'cpython' and platform_machine == 'AMD64') or (implementation_name != 'cpython' and platform_machine == 'arm64') or (implementation_name != 'cpython' and sys_platform == 'linux') or (platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (platform_machine == 'AMD64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'linux') or (platform_machine == 'arm64' and sys_platform == 'linux') or (platform_machine == 'aarch64' and sys_platform == 'win32') or (platform_machine == 'arm64' and sys_platform == 'win32') or (platform_machine == 'x86_64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'))",
-    "python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'AMD64' and sys_platform == 'win32'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "python_full_version < '3.11.5' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version < '3.11.5' and implementation_name == 'cpython' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.11.5' and implementation_name == 'cpython' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and ((implementation_name != 'cpython' and platform_machine == 'AMD64') or (implementation_name != 'cpython' and platform_machine == 'arm64') or (implementation_name != 'cpython' and sys_platform == 'linux') or (platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (platform_machine == 'AMD64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'linux') or (platform_machine == 'arm64' and sys_platform == 'linux') or (platform_machine == 'aarch64' and sys_platform == 'win32') or (platform_machine == 'arm64' and sys_platform == 'win32') or (platform_machine == 'x86_64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'))",
+    "python_full_version < '3.11.5' and ((implementation_name != 'cpython' and platform_machine == 'AMD64') or (implementation_name != 'cpython' and platform_machine == 'arm64') or (implementation_name != 'cpython' and sys_platform == 'linux') or (platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (platform_machine == 'AMD64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'linux') or (platform_machine == 'arm64' and sys_platform == 'linux') or (platform_machine == 'aarch64' and sys_platform == 'win32') or (platform_machine == 'arm64' and sys_platform == 'win32') or (platform_machine == 'x86_64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'))",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'arm64' and sys_platform == 'darwin'",
+    "python_full_version < '3.11.5' and implementation_name == 'cpython' and platform_machine == 'arm64' and sys_platform == 'darwin'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'AMD64' and sys_platform == 'win32'",
+    "python_full_version < '3.11.5' and implementation_name == 'cpython' and platform_machine == 'AMD64' and sys_platform == 'win32'",
 ]
 dependencies = [
     { name = "contourpy" },
@@ -974,11 +987,11 @@ wheels = [
 
 [[package]]
 name = "filelock"
-version = "4.4.1"
+version = "4.5.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/78/e9/5f5cb2638fb4c01226e0077354612cc4662bc41b89dbb4d7e9f9a2faa7b8/filelock-4.4.1.tar.gz", hash = "sha256:d56f9fd017c8ca443c70e44615f6c7f02d7396d302520ea9f8af01ce646fc28b", size = 750469, upload-time = "2026-12-09T04:12:04.385Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/4b/bc/d42fd37c75c77f88321b43999f4240b61e3366714aeae101ac816666d275/filelock-4.5.0.tar.gz", hash = "sha256:1b2ac1aef79147ee7493314a3e2699cf5d84987f18880b3fd6454fbd16c65a7b", size = 765966, upload-time = "2026-12-10T23:09:43.453Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b1/af/702b9af161ea5a01c5317d045c2197ffa16e7930baf6af2eb624703be4ac/filelock-4.4.1-py3-none-any.whl", hash = "sha256:ad75cb203ffab4d77b81f1f11fa50bde1000738861b75e86aa28e101c2616e97", size = 245478, upload-time = "2026-12-09T04:12:02.912Z" },
+    { url = "https://files.pythonhosted.org/packages/57/ca/62b2275000737a823460bde3e9f89173726738fb2303a68a2a6742dd42a2/filelock-4.5.0-py3-none-any.whl", hash = "sha256:a8ddb01559ffd4c9c946fca85ab44e6f02510d6274b95a6a6c465644b953fa36", size = 249200, upload-time = "2026-12-10T23:09:41.781Z" },
 ]
 
 [[package]]
@@ -1518,7 +1531,7 @@ requires-dist = [
     { name = "psutil", specifier = ">=5.9.7" },
     { name = "pybase64", specifier = "~=1.5.0" },
     { name = "pydantic", specifier = ">=2.13,<3" },
-    { name = "pyfastnoiselite-ledfx", specifier = ">=0.0.9" },
+    { name = "pyfastnoiselite-ledfx", specifier = ">=0.0.10" },
     { name = "pyflac", marker = "python_full_version >= '3.12'", specifier = ">=2.2.0" },
     { name = "pyserial", specifier = ">=3.5" },
     { name = "pystray", specifier = ">=0.19.5" },
@@ -2023,12 +2036,18 @@ name = "numpy"
 version = "2.4.6"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
-    "python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'aarch64' and sys_platform == 'linux'",
-    "python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.12' and ((implementation_name != 'cpython' and platform_machine == 'AMD64') or (implementation_name != 'cpython' and platform_machine == 'arm64') or (implementation_name != 'cpython' and sys_platform == 'linux') or (platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (platform_machine == 'AMD64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'linux') or (platform_machine == 'arm64' and sys_platform == 'linux') or (platform_machine == 'aarch64' and sys_platform == 'win32') or (platform_machine == 'arm64' and sys_platform == 'win32') or (platform_machine == 'x86_64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'))",
-    "python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'AMD64' and sys_platform == 'win32'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "python_full_version < '3.11.5' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version < '3.11.5' and implementation_name == 'cpython' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.11.5' and implementation_name == 'cpython' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and ((implementation_name != 'cpython' and platform_machine == 'AMD64') or (implementation_name != 'cpython' and platform_machine == 'arm64') or (implementation_name != 'cpython' and sys_platform == 'linux') or (platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (platform_machine == 'AMD64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'linux') or (platform_machine == 'arm64' and sys_platform == 'linux') or (platform_machine == 'aarch64' and sys_platform == 'win32') or (platform_machine == 'arm64' and sys_platform == 'win32') or (platform_machine == 'x86_64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'))",
+    "python_full_version < '3.11.5' and ((implementation_name != 'cpython' and platform_machine == 'AMD64') or (implementation_name != 'cpython' and platform_machine == 'arm64') or (implementation_name != 'cpython' and sys_platform == 'linux') or (platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (platform_machine == 'AMD64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'linux') or (platform_machine == 'arm64' and sys_platform == 'linux') or (platform_machine == 'aarch64' and sys_platform == 'win32') or (platform_machine == 'arm64' and sys_platform == 'win32') or (platform_machine == 'x86_64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'))",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'arm64' and sys_platform == 'darwin'",
+    "python_full_version < '3.11.5' and implementation_name == 'cpython' and platform_machine == 'arm64' and sys_platform == 'darwin'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'AMD64' and sys_platform == 'win32'",
+    "python_full_version < '3.11.5' and implementation_name == 'cpython' and platform_machine == 'AMD64' and sys_platform == 'win32'",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/d0/ad/fed0499ce6a338d2a03ebae59cd15093910c8875328855781952abf6c2fe/numpy-2.4.6.tar.gz", hash = "sha256:f3a3570c4a2a16746ac2c31a7c7c7b0c186b95ce902e33db6f28094ed7387dda", size = 20735807, upload-time = "2026-05-18T23:37:14.07Z" }
 wheels = [
@@ -2812,23 +2831,23 @@ wheels = [
 
 [[package]]
 name = "pyfastnoiselite-ledfx"
-version = "0.0.9"
+version = "0.0.10"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/79/3b/1569011ff0a0c8cc3367e9638a532ed5b44ebfc9ec806cb44c6e85e7d850/pyfastnoiselite_ledfx-0.0.9.tar.gz", hash = "sha256:747ce100335acfd3a8c21c875009cef41c6e65095e2568e33940152ba2d5d0f5", size = 66887, upload-time = "2026-10-03T06:53:16.56Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/40/77/b7fdf949ff66621e6752e2c0f0311503ab1af3b72c3ff6808a4c0116c79f/pyfastnoiselite_ledfx-0.0.10.tar.gz", hash = "sha256:3b280f4a7b1ba220ba05b14f06b634dd28dbbc18b7633f87827e314ee2cd0426", size = 77689, upload-time = "2026-12-16T06:25:49.699Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/fd/4d/b7635905bf5725114ac7e39e7e0b1c2364368c857bc0073b495eaf00b26f/pyfastnoiselite_ledfx-0.0.9-cp311-abi3-macosx_10_9_x86_64.whl", hash = "sha256:488fd9c6bc991c21e33716b08904566c5e3bacb289cb4f22841fb2c7dcd4d7e6", size = 104376, upload-time = "2026-10-03T06:53:05.205Z" },
-    { url = "https://files.pythonhosted.org/packages/ed/56/2b0ea881383792145ab5efcda81d7ba2b5f801677f011d6f62f8275b5f76/pyfastnoiselite_ledfx-0.0.9-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:c02c256fdbab64ffcca3c31372c485cbe3c5dd08ff266255e2093976325ceb7a", size = 103771, upload-time = "2026-10-03T06:53:06.661Z" },
-    { url = "https://files.pythonhosted.org/packages/96/c5/3f71844f8f5ca59e2f49337fb5a7894f404a52c1d93a81ef1efd95e1bc95/pyfastnoiselite_ledfx-0.0.9-cp311-abi3-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:bb3e8a2edaa5ca4818cea7e688403e3c670d58710e2128ead16e5cb3a7950ed9", size = 128316, upload-time = "2026-10-03T06:53:07.961Z" },
-    { url = "https://files.pythonhosted.org/packages/cf/ed/3633d370663140c38ca7d5b93d546766453605aa46e979da41dafec73963/pyfastnoiselite_ledfx-0.0.9-cp311-abi3-manylinux_2_24_armv7l.manylinux_2_31_armv7l.whl", hash = "sha256:1b63c6d6b1ddc6991c58994e414e356c00e4233bb63a59b714504e681ae4ab96", size = 119234, upload-time = "2026-10-03T06:53:09.232Z" },
-    { url = "https://files.pythonhosted.org/packages/30/6d/3d323d2d778936ff45aad03dd63e40f0b9d832e1181dc2b45ee82984a84c/pyfastnoiselite_ledfx-0.0.9-cp311-abi3-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:0bb6d8cbd16eeedeabd305b723f2109236e0436f9f56697397857fa7539330b4", size = 132828, upload-time = "2026-10-03T06:53:10.332Z" },
-    { url = "https://files.pythonhosted.org/packages/55/05/e01d64cd2624af62818580daedec363c3d4665642e194a5a17ec4f59a7d7/pyfastnoiselite_ledfx-0.0.9-cp311-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:8801b77d7bc2ae3f1270be8b092228d436daeebdb2dfc65f9f92d5e2a3e853b4", size = 1112956, upload-time = "2026-10-03T06:53:11.435Z" },
-    { url = "https://files.pythonhosted.org/packages/c7/86/c3a191c4693e24a20bb1a7401ff4daec5a9b0a0af8b2a8fae8b9b76f6831/pyfastnoiselite_ledfx-0.0.9-cp311-abi3-musllinux_1_2_armv7l.whl", hash = "sha256:b2f400387834e8e3fd929051e8a5f3f2e654c1a77ba54c1e1b51d4750081bb4b", size = 968415, upload-time = "2026-10-03T06:53:12.775Z" },
-    { url = "https://files.pythonhosted.org/packages/31/41/4582bc259c681bc3e17255398846e6f65093db6f26854ead25e9f14bcb8e/pyfastnoiselite_ledfx-0.0.9-cp311-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:3714be821cf589aef7246988afbfde752eea8797a0fcea1f005c8fca6f614a88", size = 1166573, upload-time = "2026-10-03T06:53:14.075Z" },
-    { url = "https://files.pythonhosted.org/packages/54/8d/f44728e27fa68f00dbc0b4e8805ce4be386b3fa86f5425173e35c570ccf6/pyfastnoiselite_ledfx-0.0.9-cp311-abi3-win_amd64.whl", hash = "sha256:d39340876a50fe62a673e9d5880685fa9e27cf1e6efee8f755f69f6afe16cdb6", size = 100496, upload-time = "2026-10-03T06:53:15.488Z" },
+    { url = "https://files.pythonhosted.org/packages/b2/8b/6adac7db143aa899272e13824b0efa832b79940d08d09fd65b6c0787db8d/pyfastnoiselite_ledfx-0.0.10-cp311-abi3-macosx_10_9_x86_64.whl", hash = "sha256:deb24d8adbee62eb89c5942809e11ff149f12d330f444ed361338213224de6c5", size = 104501, upload-time = "2026-12-16T06:25:37.176Z" },
+    { url = "https://files.pythonhosted.org/packages/45/ae/798f63d819cbbed8d9b441f259fe8848272c18e0f5b096e4a09c7630c2b9/pyfastnoiselite_ledfx-0.0.10-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:e53383fd773cc7c69010c602f8c861a59015d8ceaa817941d5af280cc91e4bb7", size = 101523, upload-time = "2026-12-16T06:25:38.447Z" },
+    { url = "https://files.pythonhosted.org/packages/b9/61/81ba4dd97b12e96a0306e99610f03532e4745f45ff4f1f20c2f66e3c9923/pyfastnoiselite_ledfx-0.0.10-cp311-abi3-manylinux_2_24_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:68c66b38a1887f6d4c50c248a5a5bdc4901075fb7affbdeefad4cefbb0824b40", size = 123717, upload-time = "2026-12-16T06:25:40.271Z" },
+    { url = "https://files.pythonhosted.org/packages/b8/31/30a3ff7b93c81dc7d1942ac41de91699301de8197a85e753eff27da10af4/pyfastnoiselite_ledfx-0.0.10-cp311-abi3-manylinux_2_24_armv7l.manylinux_2_31_armv7l.whl", hash = "sha256:6c19968488aa58ea47e11a1b1ad5edc88333bb03d1e9a07b10b4cd643629b4d2", size = 116742, upload-time = "2026-12-16T06:25:41.651Z" },
+    { url = "https://files.pythonhosted.org/packages/fa/89/bf6bf8784dd4721a7600ace63c991a285f0a01dee7a8ea0d86889acf5098/pyfastnoiselite_ledfx-0.0.10-cp311-abi3-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:99d771da38360669d568730d40fd036a8cd45b7ffe76fb073015a819bdd07f0d", size = 129396, upload-time = "2026-12-16T06:25:42.969Z" },
+    { url = "https://files.pythonhosted.org/packages/7a/b2/0e3e1e89943753922dcc6ed2682d9a0e81af10fdeb874e21f18890248ede/pyfastnoiselite_ledfx-0.0.10-cp311-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:1437d94095a3fed7660ff2a8338e08d2c3af16dd72cc204779ce4a5bdddb2632", size = 1108246, upload-time = "2026-12-16T06:25:44.283Z" },
+    { url = "https://files.pythonhosted.org/packages/bf/ac/14ae04a882915bf432d578a93ae0d4c1ef31ec74235b91660db04d47db80/pyfastnoiselite_ledfx-0.0.10-cp311-abi3-musllinux_1_2_armv7l.whl", hash = "sha256:8d6511b683d8c75c0339471603ab9e7916cedfb77a82abf66ed72d8f27e2193f", size = 964660, upload-time = "2026-12-16T06:25:45.919Z" },
+    { url = "https://files.pythonhosted.org/packages/f8/2d/b3fcfe5cf3572f0d98df7eb1d6fd0c7ea308c0f6dd16f19473716e31fa8d/pyfastnoiselite_ledfx-0.0.10-cp311-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:bc7c06dabbafd43006bc9cccc831cdcb8e629ab7af761f0bbe8c96398a41eaa1", size = 1162920, upload-time = "2026-12-16T06:25:47.296Z" },
+    { url = "https://files.pythonhosted.org/packages/91/2f/069010b8f101f0f4664de8d33fca027be4acd024b08706561ec2bf1ae31a/pyfastnoiselite_ledfx-0.0.10-cp311-abi3-win_amd64.whl", hash = "sha256:329d5fbc2f59c618dae6071097caa0c5a589935c57e48da4f8748048b64afdb5", size = 99290, upload-time = "2026-12-16T06:25:48.625Z" },
 ]
 
 [[package]]
@@ -3650,9 +3669,52 @@ wheels = [
 name = "soupsieve"
 version = "2.10"
 source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version < '3.11.5' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "python_full_version < '3.11.5' and implementation_name == 'cpython' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version < '3.11.5' and implementation_name == 'cpython' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.11.5' and ((implementation_name != 'cpython' and platform_machine == 'AMD64') or (implementation_name != 'cpython' and platform_machine == 'arm64') or (implementation_name != 'cpython' and sys_platform == 'linux') or (platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (platform_machine == 'AMD64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'linux') or (platform_machine == 'arm64' and sys_platform == 'linux') or (platform_machine == 'aarch64' and sys_platform == 'win32') or (platform_machine == 'arm64' and sys_platform == 'win32') or (platform_machine == 'x86_64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'))",
+    "python_full_version < '3.11.5' and implementation_name == 'cpython' and platform_machine == 'arm64' and sys_platform == 'darwin'",
+    "python_full_version < '3.11.5' and implementation_name == 'cpython' and platform_machine == 'AMD64' and sys_platform == 'win32'",
+]
 sdist = { url = "https://files.pythonhosted.org/packages/71/c3/1b817965ac12dc002d7c9cd7dfffdd7d4fbf9b45763ef2ffe7b86ee94670/soupsieve-2.10.tar.gz", hash = "sha256:49e9380d7d2905463583bafe285e818c7366a9ed7b3aee221c1ac79c905d8bc0", size = 124337, upload-time = "2026-09-24T02:36:35.048Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/66/87/5ed59e1d0290564e2027ed066c52b059892c4637741337fc0967183c8d4d/soupsieve-2.10-py3-none-any.whl", hash = "sha256:8596eb8967d744174820280fa62b4542a2e955bfaccca73ed8a13c6eb8e9b502", size = 38019, upload-time = "2026-09-24T02:36:33.709Z" },
+]
+
+[[package]]
+name = "soupsieve"
+version = "4.1.4"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.14' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "python_full_version >= '3.14' and implementation_name == 'cpython' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and implementation_name == 'cpython' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.14' and ((implementation_name != 'cpython' and platform_machine == 'AMD64') or (implementation_name != 'cpython' and platform_machine == 'arm64') or (implementation_name != 'cpython' and sys_platform == 'linux') or (platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (platform_machine == 'AMD64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'linux') or (platform_machine == 'arm64' and sys_platform == 'linux') or (platform_machine == 'aarch64' and sys_platform == 'win32') or (platform_machine == 'arm64' and sys_platform == 'win32') or (platform_machine == 'x86_64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'))",
+    "python_full_version >= '3.14' and implementation_name == 'cpython' and platform_machine == 'arm64' and sys_platform == 'darwin'",
+    "python_full_version >= '3.14' and implementation_name == 'cpython' and platform_machine == 'AMD64' and sys_platform == 'win32'",
+    "python_full_version == '3.13.*' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "python_full_version == '3.13.*' and implementation_name == 'cpython' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and implementation_name == 'cpython' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.13.*' and ((implementation_name != 'cpython' and platform_machine == 'AMD64') or (implementation_name != 'cpython' and platform_machine == 'arm64') or (implementation_name != 'cpython' and sys_platform == 'linux') or (platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (platform_machine == 'AMD64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'linux') or (platform_machine == 'arm64' and sys_platform == 'linux') or (platform_machine == 'aarch64' and sys_platform == 'win32') or (platform_machine == 'arm64' and sys_platform == 'win32') or (platform_machine == 'x86_64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'))",
+    "python_full_version == '3.13.*' and implementation_name == 'cpython' and platform_machine == 'arm64' and sys_platform == 'darwin'",
+    "python_full_version == '3.13.*' and implementation_name == 'cpython' and platform_machine == 'AMD64' and sys_platform == 'win32'",
+    "python_full_version == '3.12.*' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "python_full_version == '3.12.*' and implementation_name == 'cpython' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version == '3.12.*' and implementation_name == 'cpython' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version == '3.12.*' and ((implementation_name != 'cpython' and platform_machine == 'AMD64') or (implementation_name != 'cpython' and platform_machine == 'arm64') or (implementation_name != 'cpython' and sys_platform == 'linux') or (platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (platform_machine == 'AMD64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'linux') or (platform_machine == 'arm64' and sys_platform == 'linux') or (platform_machine == 'aarch64' and sys_platform == 'win32') or (platform_machine == 'arm64' and sys_platform == 'win32') or (platform_machine == 'x86_64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'))",
+    "python_full_version == '3.12.*' and implementation_name == 'cpython' and platform_machine == 'arm64' and sys_platform == 'darwin'",
+    "python_full_version == '3.12.*' and implementation_name == 'cpython' and platform_machine == 'AMD64' and sys_platform == 'win32'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and ((implementation_name != 'cpython' and platform_machine == 'AMD64') or (implementation_name != 'cpython' and platform_machine == 'arm64') or (implementation_name != 'cpython' and sys_platform == 'linux') or (platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (platform_machine == 'AMD64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'linux') or (platform_machine == 'arm64' and sys_platform == 'linux') or (platform_machine == 'aarch64' and sys_platform == 'win32') or (platform_machine == 'arm64' and sys_platform == 'win32') or (platform_machine == 'x86_64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'))",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'arm64' and sys_platform == 'darwin'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'AMD64' and sys_platform == 'win32'",
+]
+sdist = { url = "https://files.pythonhosted.org/packages/0c/68/ea74670eae744f7da505778c4e555dbd7b59bf4458342f56fded9fac09f0/soupsieve-4.1.4.tar.gz", hash = "sha256:9f12cb9fabef3bbde8eea07539412512960fe2320d67834b3c5be71d9aea522f", size = 189763, upload-time = "2026-12-01T16:02:51.365Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e6/50/3ff53ec2d16bac3a7b21def7c2773a32a5aebe45d01c6adf96b685cb6504/soupsieve-4.1.4-py3-none-any.whl", hash = "sha256:03bbb16915c1e13a4746fdc84a97e5999888aae3208516604d7bfc786aba0aef", size = 62119, upload-time = "2026-12-01T16:02:49.801Z" },
 ]
 
 [[package]]
@@ -3660,12 +3722,18 @@ name = "sphinx"
 version = "9.0.4"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
-    "python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
-    "python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'aarch64' and sys_platform == 'linux'",
-    "python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-    "python_full_version < '3.12' and ((implementation_name != 'cpython' and platform_machine == 'AMD64') or (implementation_name != 'cpython' and platform_machine == 'arm64') or (implementation_name != 'cpython' and sys_platform == 'linux') or (platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (platform_machine == 'AMD64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'linux') or (platform_machine == 'arm64' and sys_platform == 'linux') or (platform_machine == 'aarch64' and sys_platform == 'win32') or (platform_machine == 'arm64' and sys_platform == 'win32') or (platform_machine == 'x86_64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'))",
-    "python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'arm64' and sys_platform == 'darwin'",
-    "python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'AMD64' and sys_platform == 'win32'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "python_full_version < '3.11.5' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version < '3.11.5' and implementation_name == 'cpython' and platform_machine == 'aarch64' and sys_platform == 'linux'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version < '3.11.5' and implementation_name == 'cpython' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and ((implementation_name != 'cpython' and platform_machine == 'AMD64') or (implementation_name != 'cpython' and platform_machine == 'arm64') or (implementation_name != 'cpython' and sys_platform == 'linux') or (platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (platform_machine == 'AMD64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'linux') or (platform_machine == 'arm64' and sys_platform == 'linux') or (platform_machine == 'aarch64' and sys_platform == 'win32') or (platform_machine == 'arm64' and sys_platform == 'win32') or (platform_machine == 'x86_64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'))",
+    "python_full_version < '3.11.5' and ((implementation_name != 'cpython' and platform_machine == 'AMD64') or (implementation_name != 'cpython' and platform_machine == 'arm64') or (implementation_name != 'cpython' and sys_platform == 'linux') or (platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'arm64' and platform_machine != 'x86_64') or (platform_machine == 'AMD64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'darwin') or (platform_machine == 'AMD64' and sys_platform == 'linux') or (platform_machine == 'arm64' and sys_platform == 'linux') or (platform_machine == 'aarch64' and sys_platform == 'win32') or (platform_machine == 'arm64' and sys_platform == 'win32') or (platform_machine == 'x86_64' and sys_platform == 'win32') or (sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'))",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'arm64' and sys_platform == 'darwin'",
+    "python_full_version < '3.11.5' and implementation_name == 'cpython' and platform_machine == 'arm64' and sys_platform == 'darwin'",
+    "python_full_version >= '3.11.5' and python_full_version < '3.12' and implementation_name == 'cpython' and platform_machine == 'AMD64' and sys_platform == 'win32'",
+    "python_full_version < '3.11.5' and implementation_name == 'cpython' and platform_machine == 'AMD64' and sys_platform == 'win32'",
 ]
 dependencies = [
     { name = "alabaster" },
@@ -4008,15 +4076,15 @@ wheels = [
 
 [[package]]
 name = "starlette"
-version = "1.7.0"
+version = "1.10.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
     { name = "typing-extensions", marker = "python_full_version < '3.13'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/7b/2b/3850dc6bf7ef71b088962eba31dafc6cffd2f96e577ebb0bb316df96da3e/starlette-1.7.0.tar.gz", hash = "sha256:c79f74ea63cff761804fbbfb182f1e0b440c2d07b164d24700c5a1bab5d6ff5d", size = 2736246, upload-time = "2026-09-23T07:30:26.35Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/48/bb/3d8757f21e9a53d9035c9eb039a777047139a16bfdbedfc7a58241c3d914/starlette-1.10.0.tar.gz", hash = "sha256:b8399098d4c1e3522734f7235dc79b1fc967f96cf139c81e0fa30479e0685f9b", size = 2734356, upload-time = "2026-10-24T15:04:12.342Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4e/d6/1ec1b290f9e0fb067899b61e1d37a30c923068bad260b216dbe37a7d2967/starlette-1.7.0-py3-none-any.whl", hash = "sha256:67f8e99895493dd2911a03f11314af6ceebeae4e704bb9f43dfc6a9db151c93e", size = 78980, upload-time = "2026-09-23T07:30:24.567Z" },
+    { url = "https://files.pythonhosted.org/packages/88/2e/947cfe02def9371c07cd5bf5b6b61c829e9aecb9904db02a66cfafbc1eec/starlette-1.10.0-py3-none-any.whl", hash = "sha256:478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4", size = 80571, upload-time = "2026-10-24T15:04:10.371Z" },
 ]
 
 [[package]]

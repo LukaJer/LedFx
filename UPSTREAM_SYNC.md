@@ -1,6 +1,6 @@
 # Upstream Sync Notes (`LedFx/LedFx`)
 
-Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstream commit **`717e8916`** (`chore(deps): update dependency setuptools to v84.1.0 [security] (#2122)`, **2026-11-14**), reviewed up to **`24c5fc2e`** (**2026-12-23**, **732 commits** total: 132 from Nov 14–Dec 20 + 600 from Dec 20–Dec 23).
+Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstream commit **`717e8916`** (`chore(deps): update dependency setuptools to v84.1.0 [security] (#2122)`, **2026-11-14**), reviewed up to **`12c35cf7`** (**2026-12-25**, **850 commits** total: 132 from Nov 14–Dec 20, 600 from Dec 20–Dec 23, and 118 from Dec 23–Dec 25).
 
 > **Strategy:** A full merge would be extremely conflict-heavy because upstream did sweeping refactors (`DeviceContext`, `*Manager` renames, `audio_service.py`, `output_supervisor.py`, single-thread `drawing.py` render loop, schema v5/v6, breaking effect/API v2 renames). Selectively **cherry-pick or manually port** individual fixes instead.
 >
@@ -137,7 +137,7 @@ Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstre
 - [x] **`P3`** `d80c2f89` (2026-12-21) — `fix(config): start with melbank settings that LedFx can't use, and refuse them (#2414)`
 - [x] **`P3`** `ea3bcd55` (2026-12-21) — `fix(config): drop only the malformed segments of a virtual (#2438)`
 - [x] **`P3`** `932781bb` (2026-12-21) — `fix(virtuals): keep segments whose device is missing (#2398)`
-- [ ] **`P3`** `7115afd1` (2026-12-20) & `24c5fc2e` (2026-12-23) — `feat(virtuals): a deleted virtual leaves no reference behind (#2320)` & silence-scene automated delete (`#3105`) *(must also clean/respect our `layout_profiles`, `live_settings`, `dmx.json`)*
+- [ ] **`P3`** `7115afd1` (2026-12-20), `24c5fc2e` (2026-12-23) & `74de5fc1` (2026-12-24) — `feat(virtuals): a deleted virtual leaves no reference behind (#2320)` & silence-scene automated delete (`#3105`, `#3157`) *(must also clean/respect our `layout_profiles`, `live_settings`, `dmx.json`)*
 - [ ] **`P3`** `7c09d1a9` (2026-12-20) — `feat(scenes): a deleted scene leaves no reference behind (#2319)` *(must also clean `live_settings` Break/Drop/Hit scene mappings)*
 - [ ] **`P3`** `b6ab91a6` (2026-12-20) — `feat(config): a deleted playlist or preset leaves no reference behind (#2318)`
 - [ ] **`P3`** `690964a7` (2026-12-20) — `feat(config): references name live items when the API writes them (#2317)`
@@ -151,11 +151,15 @@ Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstre
 - [x] **`P3`** `38dc7749` (2026-12-20) — `fix(api): answer GET /api/config and /api/schema with the keys asked for (#2340)`
 - [x] **`P3`** `72c8655d` (2026-12-18) — `fix(virtuals): undo transitions a failed PATCH shared to others (#2169)`
 
-### Security & Dependency Bumps
+### Security, Platform & Dependency Bumps
 - [x] **`P3`** `d1bcecf1` (2026-12-16) — `chore(deps): update dependency pillow to v13 [security] (#2113)` — **`[clean apply]`** *(locked `pillow 13.0.0`)*.
 - [x] **`P3`** `ea4026b3` (2026-12-16) — `chore(deps): update dependency tornado to v6.6.1 [security] (#2136)` — **`[clean apply]`** *(locked `tornado 6.6.2`)*.
 - [x] **`P3`** `c4baefec` (2026-12-16) — `chore(deps): update dependency filelock to v4.3.0 [security] (#2139)` — **`[clean apply]`** *(locked `filelock 4.4.1`)*.
 - [x] **`P3`** `80a3ee9b` (2026-12-19) — `chore(deps): replace netifaces2 with psutil.net_if_addrs (#2267)`
+- [x] **`P3`** `1051731f` (2026-12-24) — `fix(launchpad): no lines from ALSA in the log without a MIDI system (#3155)` — skips ALSA sequencer probe when `/dev/snd/seq` is unavailable and logs once.
+- [x] **`P3`** `fa100ec8` (2026-12-23) — `fix(deps): update dependency pyfastnoiselite-ledfx to >=0.0.10 (#2900)` *(locked `0.0.10`)*
+- [x] **`P3`** `ed262d63` (2026-12-24) & `57aa413b` (2026-12-24) — security bumps *(locked `filelock 4.5.0`, `soupsieve 4.1.4`, `starlette 1.10.0`; newer `urllib3 2.8.1`/`starlette 1.11.2` will age in after 14-day `exclude-newer` cooldown)*
+- [ ] **`P3`** `0213ebcd` (2026-12-24) — `feat(audio): hear what a Mac plays, without a virtual driver (#3117)` — macOS-only native loopback capture (defer until testing on macOS rig).
 
 ---
 
@@ -165,6 +169,8 @@ Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstre
   - `188007c1` (`perf(ui): the page's script and styles come compressed (#3089)`) — Vite-only (`ui/vite.config.ts`); makes zero changes to `ledfx/http_manager.py`. Add gzip directly in `http_manager.py` if desired for `/control`.
   - `825ca9f2` (`fix(flashes): a flash that is let go fades from where it is (#3053)`) — targets upstream's new v2 `PATCH /flashes/{flash_id}` API and explicitly leaves v1 flashes unchanged. Our `/control` Hits use v1 `/api/virtuals_tools`; only borrow the `oneshot.py` fade-from-current-level idea if we add live hold/release to v1 or migrate Hits to v2.
   - `90f83991` (`fix(audio): notice audio devices plugged in on macOS (#2888)`) — macOS-only; skip unless targeting macOS rigs.
+  - `de71aa3a` (`feat(effects): Dancing colours (#3135)`) — recipe inside skipped `ledfx/effect_builder/`.
+  - `d5cecb2b` (`fix(https): go on over http when the certificate can't be used (#3129)`) — tied to upstream's new `ledfx/https.py` (not present in our fork).
 - **Heavy architectural refactors**:
   - Manager / `DeviceContext` / `output_supervisor` / `audio_service` / schema v5 (`#2204`–`#2233`, `#2292`–`#2304`, `#2373`, `#2453`, `#2499`).
   - Single-thread virtual renderer: `18add881` (`feat(virtuals): draw every light and time-based effect on one thread (#2617)`) — major conflict with our `Virtual.thread_function()` audio-hop phase-lock wakeup.

@@ -17,7 +17,6 @@
 ## DJ Controller & Live Performance
 - [ ] **Remove border around Bloom & Punch color picker** *(Low)* — remove the outer border/ring around the square Bloom/Punch color picker button in `.hit-burst-group` so the color swatch sits cleanly
 - [ ] **Hide duplicate Hit controls when only one layout is active** *(Low)* — when only a single layout is enabled, hide one of the two redundant Hit control bars (Master Hits vs. Layout Hits) to avoid duplicate controls on screen
-- [ ] **Live Mode toggle (hide setup/design tabs during a gig) (tbd)** *(Low)* — one-click Live Mode toggle that hides setup tabs (`Scene Designer`, `Palette Lab`, `Layouts`, `Tubes`, `DMX`, `Settings`) and keeps only `Main`, active layout decks, `Live Settings`, and `EQ & Spectrum`
 - [ ] **Improve Vibe Macros & how they layer on Variants (tbd)** *(Low–Medium)* — polish Vibe Macros and define how they layer modifications on top of Variants
 - [ ] **Add Gradient Editor to Palette Lab tab** *(Medium)* — bring the interactive multi-stop gradient editor into `#pane-lab` to edit/save custom gradients
 - [ ] **Per-scene "Keep Palette" override (use scene's own default palette on load)** *(Low)* — per-scene toggle (e.g. in Scene Designer) that bypasses global/layout `Keep Palette` on activation so the scene always opens with its saved default colors/palette, while still allowing manual palette changes afterwards
@@ -73,6 +72,7 @@
 - [ ] **Executable / AppImage creator (macOS & Linux)** *(Low–Medium)* — reuse upstream `osx-binary.spec` + add `linux-binary.spec` outputting both `tar.gz` and single-file `AppImage` from one build, fix `sys._MEIPASS` asset paths in `http_manager.py`, bundle `ledfx-control.html`, `ledfx_control/`, and seed `config/` (`scenes.json`, `palettes.json`, `genre_packs.json`); start with a local builder script, add GitHub Actions workflow long-term for automated macOS + Linux releases
 - [ ] **Long term: support for different WLED devices** *(High)* — support mixed WLED hardware beyond the 4×9px 36-segment RGBW tubes (arbitrary LED strips, matrices, pixel counts, and non-tube geometries in layouts, previews, and effects)
 - [ ] **Long term: Tubes vs. generic Devices tab (rename Tubes → Devices with device-type subtabs)** *(Medium–High)* — generalize the **Tubes** tab into a **Devices** tab with subtabs per device type (e.g. Tubes, Generic WLED / Strips, Matrices, DMX, etc.) to pair with multi-device hardware support
+- [ ] **Long term: Live Mode toggle (hide setup/design tabs during a gig) (tbd)** *(Low)* — one-click Live Mode toggle that hides setup tabs (`Scene Designer`, `Palette Lab`, `Layouts`, `Tubes`, `DMX`, `Settings`) and keeps only `Main`, active layout decks, `Live Settings`, and `EQ & Spectrum`
 - [ ] **Long term: True Live Mode (MIDI-board oriented, build-your-own-effect live) (TBD)** *(Extreme)* — very few predefined elements, modular live building/layering driven from a MIDI board (pairs with APC40 WebMIDI & Transparent Overlay Effects)
 - [ ] **Long term: remove unused features, vastly improve mapping & scene creation** *(Extreme)*
 
