@@ -138,6 +138,7 @@ class GradientEffect(Effect):
         increment = (
             self.config.gradient_roll / self.pixel_count * self.gradient_pixel_count
         )
+        increment *= self.steps_passed
         self._gradient_roll_counter += increment
 
         if self._gradient_roll_counter >= 1.0:

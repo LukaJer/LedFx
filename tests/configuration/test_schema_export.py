@@ -423,15 +423,15 @@ def test_legacy_com_port_lists_the_live_ports(fake_ports: list[object]) -> None:
     ]
 
 
-def test_tempo_method_is_hidden_but_still_stored() -> None:
-    # The legacy /api/schema always hid it: any string there crashes aubio.
+def test_tempo_method_is_exposed_and_still_stored() -> None:
+    # Wave 3 exposed tempo_method (default / beatnn) in the schema while still
+    # preserving any previously stored aubio method string in config.json.
     from ledfx.configuration.models import AudioConfig, LedFxConfig
 
     out = json.loads(_served())
     fields = [n["properties"] for n in _walk(out) if "properties" in n]
     assert any("pitch_method" in f for f in fields)  # the audio models are there
-    assert not [f for f in fields if "tempo_method" in f]  # in audio and core $defs
-    assert "Tempo Method" not in json.dumps(out)
+    assert [f for f in fields if "tempo_method" in f]  # exposed in audio schemas
     assert AudioConfig().tempo_method == "default"
     stored = {"audio": {"tempo_method": "specflux"}}
     assert LedFxConfig.model_validate(stored).audio.tempo_method == "specflux"

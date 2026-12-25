@@ -322,6 +322,20 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
 - **Problem:** `beat_timer` gate floors delays `< 1.5 s` and slams closed on hop #1 after reset; resizing `beat_power_history`/`_iir_kick_history` drops newest samples instead of oldest; `ExpFilter.update()` aliases `filter_banks` on frame 1; `pystray` Quit passes `Icon` as `exit_code`; `Ctrl+C` during API shutdown spawns duplicate `async_stop()`; `cleanup_effects` registered twice on first boot; `Scenes._pending` timers uncancelled on shutdown.
 - **Fix:** Address alongside `upstream-sync` merge.
 
+### L26. Upstream-sync Waves 1–4 remaining minor polish & fork interactions
+- **Where:** `ledfx/effects/random_flash.py:68-71`, `ledfx/effects/temporal.py:61-65`, `ledfx/effects/audio.py:1516-1526, 1766-1771, 2738-2788`, `ledfx/effects/melbank.py:584-605, 622`, `ledfx/dmx_universe.py:94-108`, `openapi/ledfx-v2.json`.
+- **Problem:**
+  - `RandomFlashEffect` inherits `TemporalEffect`, which overrides `steps_passed` to always return `1.0`, making `(1 - self.probability_per_run) ** self.steps_passed` a no-op under `TemporalEffect`.
+  - Under `normalization="pcen"`, `Melbank.__call__()` takes `max(pcen, gain_path)`, so `_update_energy_envelope()` in `energy` Breakdown Gate mode can see PCEN-equalized band ratios (~0.5) during quiet breakdowns before `mel_gain` decays.
+  - `DmxUniverseManager.stop()` is not called during `LedFxCore.async_stop()`, so on very fast exit the `dmx-universe-sender` daemon thread can terminate before transmitting the final zeroed DMX frame over serial.
+  - Minor cleanups: `tempo_methods()` caches a mutable `list[str]` (should return `tuple[str, ...]`); `AudioAnalysisSource.__init__` runs `initialise_analysis()` twice on startup; unquoted `aubio.drums`/`aubio.pvoc` class annotations assume `aubio >= 0.6.0`; `GRAPH_BROADCAST_MIN_INTERVAL = 0.0` leaves the rate-limit branch in `send_melbank_event()` inactive unless overridden; `openapi/ledfx-v2.json` needs regeneration when syncing v2 schemas (including `EffectConfig_real_strobe-*`).
+- **Fix:** Address as follow-up polish (or during Wave 5 / OpenAPI v2 refresh).
+
+### L27. Upstream-sync Wave 5a minor polish
+- **Where:** `ledfx/api/config.py:656-664`, `ledfx/api/audio_devices.py:75-78`, `ledfx/effects/audio.py:275-286`.
+- **Problem:** `ConfigEndpoint` and `AudioDevicesEndpoint` call `AudioInputSource.input_devices()` followed by `AudioInputSource.input_id(index)` (which re-queries PortAudio a second time); `AudioInputSource.refresh_device_list()`'s 10 s `_activating` wait loop does not break early during shutdown.
+- **Fix:** Pass the already-fetched device dict to a helper for `input_id`, and allow `refresh_device_list()` to abort early when shutting down.
+
 ## Open (Upstream / Core Codebase)
 
 Remaining open findings from the full-codebase review (`28ad9d51`, excluding items already fixed in `da1af616`):

@@ -5,6 +5,7 @@ import datetime
 import importlib
 import io
 import ipaddress
+import json
 import logging
 import math
 import os
@@ -18,7 +19,7 @@ import urllib.parse
 import urllib.request
 from abc import ABC
 from collections import deque
-from collections.abc import Callable, MutableMapping
+from collections.abc import Callable, Mapping, MutableMapping
 from contextlib import suppress
 from datetime import UTC
 from functools import lru_cache
@@ -37,8 +38,9 @@ from platform import (
 # from asyncio import coroutines, ensure_future
 from typing import TYPE_CHECKING, ClassVar
 
-import netifaces
+import aiohttp
 import numpy as np
+import psutil
 import requests
 from dotenv import load_dotenv
 from PIL import Image, ImageFont
@@ -177,32 +179,52 @@ def get_local_ip():
             return "127.0.0.1"
 
 
-def check_if_ip_is_broadcast(thisip):
+def check_if_ip_is_broadcast(thisip: str) -> bool:
     """
     Check if provided IP is the broadcast address of
     one of the network interfaces
+
+    Each interface's broadcast address is worked out from its address and
+    netmask, so the answer is the same on every OS: psutil reports none on
+    Windows. A broadcast address the OS reports counts too.
 
     Returns:
         True if IP is a broadcast address, False otherwise.
 
     """
     try:
-        # iterate over all interfaces
-        for iface in netifaces.interfaces():
-            iface = netifaces.ifaddresses(iface)
-            # iterate over all ipv4 address (if available) for this interface
-            if netifaces.AF_INET in iface:
-                for ip in iface[netifaces.AF_INET]:
-                    # check if a broadcast address is set and compare
-                    if "broadcast" in ip and ip["broadcast"] == thisip:
-                        return True
-
-        # no matching broadcast address found
-        return False
-
-    except OSError as e:
+        interfaces = psutil.net_if_addrs()
+    except (OSError, RuntimeError) as e:  # psutil raises RuntimeError on Windows
         _LOGGER.warning("Unable to check if ip is a broadcast address: %s", e)
         return False
+
+    for addresses in interfaces.values():
+        for address in addresses:
+            if address.family != socket.AF_INET:
+                continue
+            if address.broadcast == thisip:
+                return True
+            # A point-to-point link names its peer and has no broadcast.
+            if address.ptp is not None:
+                continue
+            if subnet_broadcast(address.address, address.netmask) == thisip:
+                return True
+    return False
+
+
+def subnet_broadcast(address: str, netmask: str | None) -> str | None:
+    """The broadcast address of the IPv4 subnet address is on, or None when
+    it has none: no netmask, a loopback, a /31 or /32 (point-to-point) or an
+    address or netmask that does not parse."""
+    if netmask is None:
+        return None
+    try:
+        network = ipaddress.IPv4Interface(f"{address}/{netmask}").network
+    except ValueError:
+        return None
+    if network.is_loopback or network.prefixlen >= 31:
+        return None
+    return str(network.broadcast_address)
 
 
 def async_fire_and_return(coro, callback, timeout=10):
@@ -265,6 +287,15 @@ def async_callback(loop, callback, *args):
     return future
 
 
+# Seconds to wait for a WLED's JSON API: an ESP8266 on a busy network can
+# take over a second to answer.
+WLED_INFO_TIMEOUT_S = 3.0
+# The limits on a whole answer: whatever answers there can send without end, a
+# little at a time. aiohttp may allow up to a second more.
+WLED_ANSWER_LIMIT_S = 5.0
+WLED_ANSWER_LIMIT_BYTES = 1024 * 1024
+
+
 class WLED:
     """
     A collection of WLED helper functions
@@ -280,41 +311,85 @@ class WLED:
         self.sync_settings = await WLED._get_sync_settings(self.ip_address)
 
     @staticmethod
-    async def _wled_request(method, ip_address, endpoint, timeout=0.5, **kwargs):
+    async def _http(
+        method: str,
+        url: str,
+        timeout: float,
+        form: Mapping[str, int] | None = None,
+        json_body: Mapping[str, object] | None = None,
+    ) -> tuple[int, bytes]:
+        """The status and body that url answers. timeout is for each wait, and
+        WLED_ANSWER_LIMIT_S for all of it."""
+        limits = aiohttp.ClientTimeout(
+            total=WLED_ANSWER_LIMIT_S, sock_connect=timeout, sock_read=timeout
+        )
+        async with (
+            aiohttp.ClientSession(timeout=limits) as session,
+            session.request(method, url, data=form, json=json_body) as response,
+        ):
+            body = bytearray()
+            async for chunk in response.content.iter_any():
+                body += chunk
+                if len(body) > WLED_ANSWER_LIMIT_BYTES:
+                    raise aiohttp.ClientPayloadError("the answer is too long")
+            return response.status, bytes(body)
+
+    @staticmethod
+    async def _wled_request(
+        method: str,
+        ip_address: str,
+        endpoint: str,
+        timeout: float = 0.5,
+        form: Mapping[str, int] | None = None,
+        json_body: Mapping[str, object] | None = None,
+    ) -> bytes:
+        """What the WLED answers. Raises ValueError if it does not, or refuses."""
         url = f"http://{ip_address}/{endpoint}"
 
         try:
-            response = await asyncio.to_thread(
-                method, url, timeout=timeout, **kwargs
-            )
-
-        except requests.exceptions.RequestException:
+            status, body = await WLED._http(method, url, timeout, form, json_body)
+        except (aiohttp.ClientError, TimeoutError) as error:
             msg = f"WLED {ip_address}: Failed to connect"
+            raise ValueError(msg) from error
+
+        if status >= 400:
+            msg = f"WLED {ip_address}: API Error - {status}"
             raise ValueError(msg)
 
-        if not response.ok:
-            msg = f"WLED {ip_address}: API Error - {response.status_code}"
-            raise ValueError(msg)
+        return body
 
-        return response
+    async def _read_json(self, endpoint: str, timeout: float = 0.5):
+        """The JSON that the WLED has at endpoint. Raises ValueError if it does
+        not answer, or with something else."""
+        body = await WLED._wled_request("GET", self.ip_address, endpoint, timeout)
+        # WLED cuts a name at 32 bytes, also within a character: that must not
+        # cost the whole answer.
+        text = body.decode("utf-8-sig", errors="replace")
+        try:
+            return json.loads(text)
+        except RecursionError as error:
+            msg = f"WLED {self.ip_address}: its JSON is nested too deeply"
+            raise ValueError(msg) from error
 
     @staticmethod
     async def _get_sync_settings(ip_address):
-        response = await WLED._wled_request(requests.get, ip_address, "json/cfg")
-        return response.json()
+        body = await WLED._wled_request("GET", ip_address, "json/cfg")
+        text = body.decode("utf-8-sig", errors="replace")
+        try:
+            return json.loads(text)
+        except RecursionError as error:
+            msg = f"WLED {ip_address}: its JSON is nested too deeply"
+            raise ValueError(msg) from error
 
     async def flush_sync_settings(self):
         """
         JSON API call to flush wled sync settings to the device. Will reboot if required.
         """
-        # {'rb': True} must be sent to the '/state' endpoint
-        # if self.reboot_flag:
-        #     self.sync_settings["rb"] = True
         await WLED._wled_request(
-            requests.post,
+            "POST",
             self.ip_address,
             "json/cfg",
-            data=self.sync_settings,
+            json_body=self.sync_settings,
         )
         self.reboot_flag = False
 
@@ -329,9 +404,7 @@ class WLED:
             config: dict, with all wled configuration info
         """
         _LOGGER.info("WLED %s: Attempting to contact device...", self.ip_address)
-        response = await WLED._wled_request(requests.get, self.ip_address, "json/info")
-
-        wled_config = response.json()
+        wled_config = await self._read_json("json/info", timeout=WLED_INFO_TIMEOUT_S)
 
         if "brand" not in wled_config:
             raise ValueError(f"WLED {self.ip_address}: Device is not WLED compatible")
@@ -351,9 +424,7 @@ class WLED:
             nodes: dict, with all wled nodes info
         """
         _LOGGER.info("WLED %s: Attempting to get nodes...", self.ip_address)
-        response = await WLED._wled_request(requests.get, self.ip_address, "json/nodes")
-
-        wled_nodes = response.json()
+        wled_nodes = await self._read_json("json/nodes")
 
         _LOGGER.debug("WLED %s: Received config %s", self.ip_address, wled_nodes)
 
@@ -366,9 +437,7 @@ class WLED:
         Returns:
             state, dict. Full device state
         """
-        response = await WLED._wled_request(requests.get, self.ip_address, "json/state")
-
-        return response.json()
+        return await self._read_json("json/state")
 
     async def get_power_state(self):
         """
@@ -401,9 +470,7 @@ class WLED:
             state (bool): on/off
         """
         power = {"on": bool(state)}
-        await WLED._wled_request(
-            requests.post, self.ip_address, "/json/state", data=power
-        )
+        await WLED._wled_request("POST", self.ip_address, "/json/state", form=power)
 
         _LOGGER.info("WLED %s: Turned %s.", self.ip_address, "on" if state else "off")
 
@@ -419,9 +486,7 @@ class WLED:
         brightness = max(0, max(int(brightness), 255))
         bri = {"bri": brightness}
 
-        await WLED._wled_request(
-            requests.post, self.ip_address, "/json/state", data=bri
-        )
+        await WLED._wled_request("POST", self.ip_address, "/json/state", form=bri)
 
         _LOGGER.info("WLED %s: Set brightness to %s.", self.ip_address, brightness)
 
@@ -508,7 +573,13 @@ class WLED:
         """
         mode = mode.upper()
 
-        assert mode in WLED.SYNC_MODES
+        # Not an assert: python-for-android compiles with -OO, which strips
+        # asserts, and an unknown mode then failed later as a bare KeyError.
+        if mode not in WLED.SYNC_MODES:
+            raise ValueError(
+                f"Invalid WLED sync mode '{mode}', expected one of "
+                f"{sorted(WLED.SYNC_MODES)}"
+            )
 
         if mode == "udp":
             # if realtime udp is already enabled, we're good to go
@@ -545,23 +616,12 @@ class WLED:
         """
         reboot = {"rb": True}
         await WLED._wled_request(
-            requests.post,
+            "POST",
             self.ip_address,
             "/json/state",
             timeout=3,
-            data=reboot,
+            form=reboot,
         )
-
-
-def empty_queue(queue: asyncio.Queue):
-    """Empty an asyncio queue
-
-    Args:
-        queue (asyncio.Queue): The asyncio queue to empty
-    """
-    for _ in range(queue.qsize()):
-        queue.get_nowait()
-        queue.task_done()
 
 
 async def resolve_destination(loop, executor, destination, port=7777, timeout=3):
@@ -695,6 +755,11 @@ def generate_title(id):
 
     """
     return re.sub("[^a-zA-Z0-9]", " ", id).title()
+
+
+# The device id of a segment that is a gap: pixels of the effect that go to
+# no device (see ledfx.virtuals.is_gap).
+GAP = "gap"
 
 
 def is_gap_device(device) -> bool:
@@ -2396,8 +2461,6 @@ def get_sorted_physical_ips() -> list[str]:
     Logs interface decisions and IPs for triage.
     """
     try:
-        import psutil
-
         ip_usage_list = []
 
         # Heuristics for physical interfaces

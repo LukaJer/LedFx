@@ -75,6 +75,7 @@ class AudioDevicesEndpoint(RestEndpoint):
                 "audio_device_name": AudioInputSource.input_devices().get(
                     int(index), ""
                 ),
+                "audio_device_id": AudioInputSource.input_id(int(index)),
             }
         )
 

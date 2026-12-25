@@ -12,6 +12,7 @@ import serial
 import serial.tools.list_ports
 from ledfx_senders.e131_packet import DEFAULT_PORT
 from pydantic import Field
+from typing_extensions import override
 
 from ledfx.configuration.fields import (
     RUNTIME_CONTEXT,
@@ -31,6 +32,7 @@ from ledfx.events import (
 )
 from ledfx.utils import (
     AVAILABLE_FPS,
+    GAP,
     WLED,
     BaseRegistry,
     RegistryLoader,
@@ -84,6 +86,10 @@ class Device(BaseRegistry):
         self._pixels = None
         self._silence_start = None
         self._device_type = ""
+        # How many times clear_virtual_segments blacked out lit pixels, and
+        # how many of those the last frame sent by update_pixels included.
+        self._blackouts = 0
+        self._blackouts_sent = 0
         self._online = True
         self.lock = threading.Lock()
         self._built_settings = self._output_settings()
@@ -196,6 +202,7 @@ class Device(BaseRegistry):
     def update_pixels(self, virtual_id, data):
         frame = None
         should_flush = False
+        blackouts_in_frame = 0
         with self.lock:
             # update each segment from this virtual
             if not self._active or self._pixels is None:
@@ -236,14 +243,25 @@ class Device(BaseRegistry):
             if self.priority_virtual:
                 if virtual_id == self.priority_virtual.id:
                     # Priority virtual flushes after all virtuals have updated their pixels
+                    # Read before the frame: a clear after this point may be
+                    # missing from it, so it isn't counted as sent.
+                    blackouts_in_frame = self._blackouts
                     frame = self.assemble_frame()
                     should_flush = True
             else:
                 _LOGGER.warning("Flush skipped as %s has no priority_virtual", self.id)
 
         if should_flush and frame is not None:
+            sampler = getattr(self._ledfx, "preview_sampler", None)
+            if sampler is not None and sampler.wants(True, self.id):
+                virtual = self._ledfx.virtuals.get(self.id)
+                rows = virtual.rows if virtual else 1
+                sampler.submit(True, self.id, frame.copy(), rows)
             self.flush(frame)
-            self._ledfx.events.fire_event(DeviceUpdateEvent(self.id, frame))
+            with self.lock:
+                self._blackouts_sent = max(self._blackouts_sent, blackouts_in_frame)
+            if self._ledfx.events.has_listeners(Event.DEVICE_UPDATE):
+                self._ledfx.events.fire_event(DeviceUpdateEvent(self.id, frame))
 
     def assemble_frame(self):
         """
@@ -494,13 +512,42 @@ class Device(BaseRegistry):
                         self._pixels is not None
                         and self._ledfx.config.flush_on_deactivate
                     ):
+                        was_lit = self._pixels[segment[1] : segment[2] + 1].any()
                         # A scalar fill: the buffer may already be resized to a
                         # pixel count the old segment no longer fits.
                         self._pixels[segment[1] : segment[2] + 1] = 0
+                        if was_lit:
+                            # Counted after the zero fill, so a frame that reads
+                            # this count already holds the black pixels.
+                            self._blackouts += 1
             self._segments = new_segments
 
         if removed:
             self.invalidate_cached_props()
+
+    def flush_cleared_frame(self) -> None:
+        """Send one black frame for segments cleared since the last flush.
+
+        Call before deactivating a device no active virtual uses: with
+        flush_on_deactivate, clear_virtual_segments only zeroes the buffer,
+        and no renderer is left to send it. A virtual whose clear_frame
+        already flushed black leaves nothing unsent.
+        """
+        with self.lock:
+            if self._blackouts_sent == self._blackouts:
+                return
+            self._blackouts_sent = self._blackouts
+            if not self.is_active():
+                return
+            pixel_count = self.pixel_count
+        try:
+            self.flush(np.zeros((pixel_count, 3)))
+        except Exception:
+            _LOGGER.warning(
+                "Device %s: could not send black before deactivating",
+                self.name,
+                exc_info=True,
+            )
 
     def clear_segments(self):
         self._segments = []
@@ -805,11 +852,8 @@ class Devices(RegistryLoader):
 
     def __init__(self, ledfx):
         super().__init__(ledfx, Device, self.PACKAGE_NAME)
-
-        def on_shutdown(e):
-            self.deactivate_devices()
-
-        self._ledfx.events.add_listener(on_shutdown, Event.LEDFX_SHUTDOWN)
+        # Virtuals deactivate the devices on shutdown, after their black
+        # frame: a listener here would run first and drop that frame.
 
     def create_from_config(self, config: list[DeviceEntry]) -> None:
         for device in config:
@@ -826,6 +870,13 @@ class Devices(RegistryLoader):
             except Exception as e:  # noqa: BLE001
                 # be very prolific on ignoring devices if they are bad
                 _LOGGER.warning("Failed to load device %s: %s", device.id, e)
+
+    @override
+    def destroy(self, id: str) -> None:
+        super().destroy(id)
+        sampler = getattr(self._ledfx, "preview_sampler", None)
+        if sampler is not None:
+            sampler.forget(True, id)
 
     def deactivate_devices(self):
         for device in self.values():
@@ -955,6 +1006,9 @@ class Devices(RegistryLoader):
             device_config, context=RUNTIME_CONTEXT
         )
         device_id = generate_id(device_config["name"])
+        if device_id == GAP:
+            # That id in a segment means no device.
+            device_id = "device-gap"
 
         # Create the device
         _LOGGER.info(

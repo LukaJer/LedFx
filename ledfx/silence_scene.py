@@ -123,10 +123,14 @@ class SilenceSceneController:
                 False, self._last_reason or "audio_source_unavailable"
             )
             return
-        if self._ledfx.audio is not None and getattr(
-            self._ledfx.audio, "_has_volume_measurement", False
-        ):
-            volume = self._ledfx.audio.volume()
+        if self._ledfx.audio is not None:
+            measured = getattr(self._ledfx.audio, "measured_volume", None)
+            if callable(measured):
+                volume = measured()
+            elif getattr(self._ledfx.audio, "_has_volume_measurement", False):
+                volume = self._ledfx.audio.volume()
+            else:
+                volume = None
             if volume is not None:
                 self._handle_activity(
                     volume > self._ledfx.config.audio.min_volume, "audio"
@@ -473,6 +477,12 @@ class SilenceSceneController:
             )
             return StartupRecoveryOutcome.RECOVERY_FAILED
 
+        if getattr(self._ledfx, "stopping", False):
+            # A stop began during the read, and its shutdown has blanked the
+            # LEDs. Keep the journal: the next start recovers from it.
+            _LOGGER.info("LedFx is stopping: leaving silence recovery for next start")
+            return StartupRecoveryOutcome.RECOVERY_PENDING
+
         if not self._valid_snapshot(snapshot):
             self._recovery_failed = True
             self._set_state("recovery_failed")
@@ -632,8 +642,15 @@ class SilenceSceneController:
     def _on_config_update(self, event: BaseConfigUpdateEvent) -> None:
         if "audio" in event.config and self._ledfx.audio is not None:
             self._last_reported_active = None
-            if getattr(self._ledfx.audio, "_has_volume_measurement", False):
-                self.report_volume(self._ledfx.audio.volume())
+            measured = getattr(self._ledfx.audio, "measured_volume", None)
+            if callable(measured):
+                volume = measured()
+            elif getattr(self._ledfx.audio, "_has_volume_measurement", False):
+                volume = self._ledfx.audio.volume()
+            else:
+                volume = None
+            if volume is not None:
+                self.report_volume(volume)
         if "silence_scene" not in event.config:
             return
         self._cancel_timer()

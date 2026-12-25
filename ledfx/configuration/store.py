@@ -3,6 +3,8 @@
 import asyncio
 import contextlib
 import datetime
+import filecmp
+import glob
 import json
 import logging
 import os
@@ -57,17 +59,61 @@ BACKUP_REASONS = {
 }
 
 
+def _newest_backup_if_same(
+    config_dir: str, reason: str, source_filename: str | None = None
+) -> str | None:
+    """The newest backup made for reason, if it holds the same bytes as source."""
+    target_name = source_filename or CONFIG_FILE_NAME
+    # The names hold the time, so they sort from old to new.
+    if source_filename:
+        stem = os.path.splitext(os.path.basename(source_filename))[0]
+        base_prefix = f"config_backup_{reason}_{stem}_"
+        prefix = os.path.join(glob.escape(config_dir), base_prefix)
+        candidates = glob.glob(f"{prefix}*.json")
+    else:
+        base_prefix = f"config_backup_{reason}_"
+        prefix = os.path.join(glob.escape(config_dir), base_prefix)
+        # Exclude split portable domain backups (config_backup_{reason}_{stem}_{stamp}.json),
+        # whose suffix after base_prefix begins with the domain stem rather than a timestamp digit.
+        candidates = [
+            p
+            for p in glob.glob(f"{prefix}*.json")
+            if os.path.basename(p)[len(base_prefix) : len(base_prefix) + 1].isdigit()
+        ]
+    newest = max(candidates, default=None)
+    if newest is None:
+        return None
+    try:
+        source = os.path.join(config_dir, target_name)
+        return newest if filecmp.cmp(source, newest, shallow=False) else None
+    except OSError:  # one of them can't be read: make a new backup
+        return None
+
+
 def backup_config_file(
     config_dir: str,
     reason: str,
     move: bool = False,
     source_filename: str | None = None,
 ) -> str | None:
-    """Copy (or move) config.json (or a specific domain file) to a collision-proof backup; return its path."""
+    """Copy (or move) config.json (or a specific domain file) to a collision-proof backup; return its path.
+
+    No second copy is made of the same content for the same reason: a config
+    that can't be loaded would otherwise get one at every start.
+    """
     target_name = source_filename or CONFIG_FILE_NAME
     source = os.path.join(config_dir, target_name)
     if not os.path.exists(source):
         return None
+    if not move:
+        existing = _newest_backup_if_same(config_dir, reason, source_filename)
+        if existing is not None:
+            _LOGGER.warning(
+                "%s It is backed up already: %s",
+                BACKUP_REASONS.get(reason, ""),
+                existing,
+            )
+            return existing
     stamp = datetime.datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
     if source_filename:
         stem = os.path.splitext(os.path.basename(source_filename))[0]

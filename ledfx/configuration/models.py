@@ -1,5 +1,6 @@
 """pydantic models for LedFx configuration."""
 
+import logging
 from dataclasses import dataclass
 from typing import Annotated, Literal, NamedTuple, TypeVar
 
@@ -9,16 +10,20 @@ from pydantic import (
     ConfigDict,
     Field,
     JsonValue,
+    ValidationInfo,
+    field_validator,
     model_validator,
 )
 from pydantic.fields import ComputedFieldInfo, FieldInfo
-from pydantic.json_schema import JsonDict, SkipJsonSchema
+from pydantic.json_schema import JsonDict
+from pydantic_core import PydanticCustomError
 from typing_extensions import override
 
 from ledfx.color import validate_color
 from ledfx.configuration.fields import (
     RUNTIME_CONTEXT,
     X_LEGACY,
+    X_LEGACY_SOURCE,
     X_OMIT_DEFAULT,
     X_READONLY,
     X_REQUIRED,
@@ -28,6 +33,7 @@ from ledfx.configuration.fields import (
     CoercedInt,
     DeviceId,
     IPv4,
+    JsonExtra,
     OneOf,
     PlaylistId,
     PlaylistIdStr,
@@ -36,8 +42,11 @@ from ledfx.configuration.fields import (
     VirtualId,
     coerce,
 )
+from ledfx.configuration.lenient import MALFORMED_ENTRY
 from ledfx.errors import Invalid
 from ledfx.utils import generate_title
+
+_LOGGER = logging.getLogger(__name__)
 
 # JSON Schema readOnly: the UI shows the value but must not edit it. What the API
 # accepts is ledfx.api.utils.PERMITTED_KEYS, per /api/config section.
@@ -138,6 +147,13 @@ class AudioInputConfig(LedFxModel):
     min_volume: CoercedFloat = Field(0.2, ge=0.0, le=1.0)
     audio_device: AudioDeviceIndex = None
     audio_device_name: str = Field("", json_schema_extra=_RO)
+    # Stable input id (ledfx/audio_inputs.py) so replugged USB/ALSA cards and
+    # duplicate names stay matched across restarts and hotplug events.
+    audio_device_id: str | None = Field(
+        None,
+        description="Stable audio input id (ledfx/audio_inputs.py), or null for the default one",
+        json_schema_extra=_RO,
+    )
     delay_ms: CoercedInt = Field(
         0,
         ge=0,
@@ -182,16 +198,49 @@ class AudioInputConfig(LedFxModel):
     )
 
 
+# Pitch methods LedFx no longer offers. Measured on 2026-12-17 (aubio-ledfx at
+# LedFx's 30 kHz, 4096/500), schmitt and specacf found the right pitch on 53%
+# and 48% of voiced frames of solo instruments (yinfft 89%), and on 13% and 3%
+# of a trumpet over drums and bass. Saved configs that use them load as yinfft.
+_RETIRED_PITCH_METHODS = frozenset({"schmitt", "specacf"})
+
+
+def _retire_pitch_method(value: object) -> object:
+    if isinstance(value, str) and value in _RETIRED_PITCH_METHODS:
+        _LOGGER.warning(
+            "Pitch method %r is no longer offered: using yinfft instead.", value
+        )
+        return "yinfft"
+    return value
+
+
 class AudioAnalysisConfig(LedFxModel):
     model_config = ConfigDict(extra="allow")
 
-    # aubio's mcomb and fcomb pitch methods crash the process; never offer them.
-    pitch_method: Literal["yinfft", "yin", "yinfast", "schmitt", "specacf"] = Field(
-        "yinfft", description="Method to detect pitch"
+    # aubio's mcomb and fcomb are not offered either. They do not crash (they
+    # ran clean under ASan, 2026-12-17), but they are untested for LedFx.
+    pitch_method: Annotated[
+        Literal["yinfft", "yin", "yinfast", "pyinfft"],
+        BeforeValidator(_retire_pitch_method),
+    ] = Field("yinfft", description="Method to detect pitch")
+    # The settings page offers the methods the installed aubio-ledfx has (the
+    # "tempo_methods" source in ledfx/effects/audio.py). The type stays str: a
+    # saved config may name any other aubio method, or one this aubio-ledfx does
+    # not have. aubio raises RuntimeError for a method it does not know;
+    # AudioAnalysisSource logs it and falls back to aubio's default method.
+    tempo_method: Annotated[
+        str,
+        Field(examples=["default", "beatnn"]),
+        JsonExtra({X_LEGACY_SOURCE: "tempo_methods"}),
+    ] = Field(
+        "default",
+        description=(
+            "How beats are found. default: aubio's beat tracker. beatnn: the "
+            "same tracker led by a small neural network, better on most music "
+            "but worse on some songs. It needs an aubio-ledfx that has it; "
+            "LedFx uses default otherwise."
+        ),
     )
-    # Hidden from every schema, as the legacy /api/schema always did: the UI would
-    # offer free text, and a bad value crashes aubio.tempo() on audio restart.
-    tempo_method: SkipJsonSchema[str] = "default"
     onset_method: Literal[
         "energy",
         "hfc",
@@ -202,9 +251,74 @@ class AudioAnalysisConfig(LedFxModel):
         "kl",
         "mkl",
         "specflux",
-    ] = Field("hfc", description="Method used to detect onsets")
+        "superflux",
+    ] = Field(
+        "hfc",
+        description=(
+            "Method used to detect onsets. superflux reports onsets sooner "
+            "than hfc but misses more of them in full mixes; for faster onsets "
+            "on most music, use hfc (with onset_low_latency on or auto)."
+        ),
+    )
+    # A choice, not a bool: "auto" follows the method (off for energy and
+    # wphase, on for the rest), which a switch in the settings UI could not show.
+    onset_low_latency: Literal["auto", "on", "off"] = Field(
+        "auto",
+        description=(
+            "Report each onset on the frame of its peak instead of waiting to "
+            "confirm it: 40-60 ms sooner. auto: on for every method but energy "
+            "and wphase, which gain nothing from it."
+        ),
+    )
     pitch_tolerance: CoercedFloat = Field(
         0.8, ge=0.0, le=2, description="Pitch detection tolerance"
+    )
+    # aubio's tempo tracker prefers tempos near a centre (120 bpm by default)
+    # and can read music far from it at double or half speed. TEMPO_RANGE_BPM
+    # in ledfx/effects/audio.py maps each choice to the centre it sets.
+    tempo_range: Literal["auto", "slow", "house", "fast", "custom"] = Field(
+        "auto",
+        description=(
+            "Tempo range of the music, so the beat is found at the right speed "
+            "rather than at double or half speed. auto: aubio's default "
+            "preference, centred on 120 bpm. slow: 90 bpm (hip-hop, R&B, "
+            "downtempo). house: 128 bpm (house, techno). fast: 170 bpm (drum "
+            "and bass; pick it if drum and bass flashes at half speed on "
+            "auto). custom: centred on tempo_bpm."
+        ),
+    )
+    tempo_bpm: CoercedInt = Field(
+        120,
+        ge=50,
+        le=220,
+        description="Centre of the tempo range, in bpm, when tempo_range is custom.",
+    )
+    # A choice, not a bool: more sources may follow, and the settings card
+    # can label each one.
+    beat_oscillator_source: Literal["beats", "phase"] = Field(
+        "beats",
+        description=(
+            "What moves the beat and bar oscillators that beat effects follow. "
+            "beats: counts each beat the tempo tracker reports and runs on at "
+            "the last tempo between them. phase: aubio's beat phase, updated "
+            "every audio frame, which follows the music more closely between "
+            "beats, but no longer starts each beat exactly when the tracker "
+            "reports it, and after a drum fill can sit half a beat off for a "
+            "few beats."
+        ),
+    )
+    beat_advance_ms: CoercedInt = Field(
+        0,
+        ge=0,
+        le=200,
+        description=(
+            "Show beats this many milliseconds early, to make up for the time "
+            "LedFx and your LEDs take to light them. 0: off, beats show when "
+            "they are found. LedFx and a 16x16 WLED matrix were measured at "
+            "about 26 ms on a test rig without a camera. The time your audio "
+            "takes to reach LedFx was not measured, so tune it by eye: raise "
+            "it while beat effects light late."
+        ),
     )
     beat_min_freq: CoercedInt = Field(
         20, ge=20, le=5000, description="Minimum frequency (Hz) for volume-based beat detection"
@@ -297,12 +411,27 @@ class SilenceSceneConfig(LedFxModel):
     )
 
 
+# "gain": one shared gain for all bands; "pcen": aubio.pcen per band (melbank.py).
+MelbankNormalization = Literal["gain", "pcen"]
+
+
 class MelbankConfig(LedFxModel):
     model_config = ConfigDict(extra="allow", frozen=True)
 
     name: str | None = Field(None, json_schema_extra={X_OMIT_DEFAULT: True})
-    min_frequency: CoercedInt = Field(20, ge=0, le=15000)
-    max_frequency: CoercedInt = Field(15000, ge=1, le=15000)
+    # Below the highest maximum, so that a bad max_frequency can always go back
+    # to its default.
+    min_frequency: CoercedInt = Field(20, ge=20, le=14999)
+    max_frequency: CoercedInt = Field(15000, ge=20, le=15000)
+
+    @field_validator("max_frequency")
+    @classmethod
+    def _above_min_frequency(cls, value: int, info: ValidationInfo) -> int:
+        # No filterbank can be built without a range.
+        lowest = info.data.get("min_frequency")
+        if lowest is not None and value <= lowest:
+            raise ValueError(f"max_frequency must be above min_frequency ({lowest})")
+        return value
 
 
 class MelbanksConfig(LedFxModel):
@@ -316,13 +445,31 @@ class MelbanksConfig(LedFxModel):
     ] = "matt_mel"
     # A tuple, so the frozen, shared model can't be changed in place either.
     # 4-band split: Bass, Low-Mid, High-Mid, High upper frequency bounds (Hz).
-    max_frequencies: tuple[Annotated[int, Field(ge=0, le=15000), coerce(int)], ...] = (
-        250,
-        1000,
-        3500,
-        15000,
+    max_frequencies: tuple[Annotated[int, Field(ge=21, le=15000), coerce(int)], ...] = (
+        Field((250, 1000, 3500, 15000), min_length=3)
     )
     min_frequency: CoercedInt = Field(20, ge=0, le=15000)
+    normalization: MelbankNormalization = Field(
+        "gain",
+        description=(
+            "How each melbank's bands are scaled for effects. gain: one slowly "
+            "adapting gain shared by all bands (the default). pcen "
+            "(experimental): per-channel energy normalisation, where each band "
+            "adapts to its own level, so quiet passages and high bands stay "
+            "visible."
+        ),
+    )
+    pcen_time_constant: CoercedFloat = Field(
+        0.4,
+        ge=0.05,
+        le=10.0,
+        allow_inf_nan=False,
+        description=(
+            "pcen only: seconds over which each band's level is averaged. "
+            "Shorter recovers faster after the music gets quieter; longer "
+            "keeps sustained notes brighter."
+        ),
+    )
 
 
 class _WledSetting(LedFxModel):
@@ -449,10 +596,33 @@ class DeviceEntry(LedFxModel):
     config: dict[str, object]
 
 
+def segment_format_problem(segment: object) -> str | None:
+    """What to say when segment is not [device_id, start, end, invert], as
+    config.json and v1 hold one; None when it is."""
+    if (
+        isinstance(segment, (list, tuple))
+        and len(segment) == 4
+        and isinstance(segment[0], str)
+        and isinstance(segment[1], int)
+        and isinstance(segment[2], int)
+    ):
+        return None
+    return (
+        f"Invalid segment format: {segment}, should be [device_id, start, end, invert]"
+    )
+
+
+def _well_formed_segment(segment: object) -> object:
+    problem = segment_format_problem(segment)
+    if problem is not None:
+        raise PydanticCustomError(MALFORMED_ENTRY, "{problem}", {"problem": problem})
+    return segment
+
+
 class VirtualEntry(LedFxModel):
     id: str
     config: VirtualConfig
-    segments: list[list[object]] = []
+    segments: list[Annotated[list[object], BeforeValidator(_well_formed_segment)]] = []
     is_device: DeviceId | Literal[False] = False
     auto_generated: bool = False
     # None (never toggled) is not written, so a save never pauses virtuals.
@@ -878,6 +1048,19 @@ class LedFxConfig(LedFxModel):
         list[MelbankCollectionEntry](),
         json_schema_extra={X_RESTART: True, **_legacy_type("array", [])},
     )
+
+    @field_validator("melbank_collection")
+    @classmethod
+    def _none_or_enough_melbanks(
+        cls, value: list[MelbankCollectionEntry]
+    ) -> list[MelbankCollectionEntry]:
+        # The same three as in MelbanksConfig.max_frequencies.
+        if 0 < len(value) < 3:
+            raise ValueError(
+                "melbank_collection needs 3 or more melbanks, for the bass, the mids"
+                " and the highs, or none, to build them from melbanks.max_frequencies"
+            )
+        return value
     melbanks: MelbanksConfig = Field(
         MelbanksConfig(), json_schema_extra=_legacy_type("dict", {})
     )

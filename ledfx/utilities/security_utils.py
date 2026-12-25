@@ -19,6 +19,8 @@ from functools import partial
 
 from PIL import Image
 
+from ledfx.name_lookup import look_up_blocking
+
 _LOGGER = logging.getLogger(__name__)
 
 # =============================================================================
@@ -353,13 +355,13 @@ def validate_url_safety(url: str, allow_private: bool = False) -> tuple[bool, st
 
         # Resolve hostname to IP addresses
         try:
-            addr_info = socket.getaddrinfo(
+            addr_info = look_up_blocking(
                 hostname,
                 parsed.port or (443 if parsed.scheme == "https" else 80),
                 socket.AF_UNSPEC,
                 socket.SOCK_STREAM,
             )
-        except socket.gaierror as e:
+        except OSError as e:
             return False, f"Failed to resolve hostname '{hostname}': {e}"
 
         # Select which networks to block based on context
@@ -404,7 +406,7 @@ def _create_validated_connection(
     blocked_networks = (
         ALWAYS_BLOCKED_IP_NETWORKS if allow_private else BLOCKED_IP_NETWORKS
     )
-    addr_info = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+    addr_info = look_up_blocking(host, port, 0, socket.SOCK_STREAM)
     for *_, sockaddr in addr_info:
         if _is_in_networks(str(sockaddr[0]), blocked_networks):
             raise OSError(f"'{host}' resolves to blocked IP address: {sockaddr[0]}")
