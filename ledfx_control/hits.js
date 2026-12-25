@@ -119,6 +119,7 @@ function getSyncedHitZones(){
     .filter(([, p]) => p && p.enabled !== false)
     .map(([id]) => id);
   if(!enabled.length) return [''];
+  if(enabled.length === 1) return enabled;
   return enabled.filter(id => isLayoutHitSynced(id));
 }
 function isHitVisibleForZone(hitId, zoneId){
@@ -291,6 +292,24 @@ function renderHitStripHtml(zoneId, opts){
 }
 window.renderHitStripHtml = renderHitStripHtml;
 
+function syncAllHitBurstPickers(){
+  const updGrp = (container, zoneKey) => {
+    if(!container) return;
+    const hex = resolveBurstColor(zoneKey);
+    container.querySelectorAll('.hit-burst').forEach(b => b.style.setProperty('--hit-tint', hex));
+    container.querySelectorAll('[data-hit-burst-color]').forEach(btn => {
+      btn.dataset.color = hex;
+      btn.style.background = hex;
+    });
+  };
+  updGrp($('#masterHitsBar'), '__master__');
+  updGrp($('#hits'), (typeof activeDeckId === 'string' && activeDeckId) ? activeDeckId : '__default__');
+  document.querySelectorAll('.lprev-card[data-deck]').forEach(card => {
+    updGrp(card.querySelector('.lprev-hits'), card.dataset.deck || '');
+  });
+}
+window.syncAllHitBurstPickers = syncAllHitBurstPickers;
+
 function bindHitStripBurstPicker(container, zoneOverride){
   if(!container) return;
   container.querySelectorAll('[data-hit-burst-color]').forEach(el => {
@@ -302,12 +321,9 @@ function bindHitStripBurstPicker(container, zoneOverride){
       const scope = (zoneOverride === '__master__' || !zoneOverride) ? '__default__' : zoneOverride;
       const cur = el.dataset.color || resolveBurstColor(zoneOverride || '__default__');
       openPureColorPopover(el, cur, val => {
-        el.dataset.color = val;
-        el.style.background = val;
         setFxPadSetting(scope, 'punchSlot', 'custom');
         setFxPadSetting(scope, 'punchColor', val);
-        const grp = el.closest('[data-burst-group]');
-        grp?.querySelectorAll('.hit-burst').forEach(b => b.style.setProperty('--hit-tint', val));
+        syncAllHitBurstPickers();
         if(typeof renderLiveHitSettingsUI === 'function') renderLiveHitSettingsUI();
       });
     });
@@ -342,20 +358,6 @@ function bindHitPadEvents(btn, h, zoneOverride){
         latchEl.classList.add('on');
         if(!btn.classList.contains('active')) hitDown(h, btn, zoneOverride);
       }
-    });
-  }
-  const bloomColEl = btn.querySelector('[data-hit-bloom-color]');
-  if(bloomColEl){
-    const stopOnly = e => { e.stopPropagation(); };
-    bloomColEl.addEventListener('pointerdown', stopOnly);
-    bloomColEl.addEventListener('pointerup', stopOnly);
-    bloomColEl.addEventListener('click', stopOnly);
-    bloomColEl.addEventListener('input', e => {
-      e.stopPropagation();
-      const scope = (zoneOverride === '__master__' || !zoneOverride) ? '__default__' : zoneOverride;
-      setFxPadSetting(scope, 'bloomColor', 'custom');
-      setFxPadSetting(scope, 'bloomCustomColor', e.target.value);
-      if(typeof renderLiveHitSettingsUI === 'function') renderLiveHitSettingsUI();
     });
   }
   btn.addEventListener('pointerdown', e => {
@@ -447,6 +449,8 @@ window.renderMasterHits = renderMasterHits;
 function renderHits(){
   const el = $('#hits');
   if(!el) return;
+  const enabledCount = typeof getOrderedLayoutEntries === 'function' ? getOrderedLayoutEntries(true).length : 0;
+  el.hidden = enabledCount <= 1;
   const z = activeDeckId || '__default__';
   el.innerHTML = renderHitStripHtml(z, { compact: false, showKbd: true, dataAttr: 'data-i' });
   el.querySelectorAll('.hit-btn').forEach(btn => {
@@ -953,8 +957,8 @@ function renderLiveHitSettingsUI(){
           </label>
           <label class="live-set-row">
             <span class="live-set-lbl">Release Fade</span>
-            <input type="range" data-hs-ms="blinderFadeMs" min="0" max="800" step="20" value="${Number(s.blinderFadeMs)??220}">
-            <span class="live-set-val" data-hs-val="blinderFadeMs">${Number(s.blinderFadeMs)??220}ms</span>
+            <input type="range" data-hs-ms="blinderFadeMs" min="0" max="800" step="20" value="${Number.isFinite(Number(s.blinderFadeMs)) ? Number(s.blinderFadeMs) : 220}">
+            <span class="live-set-val" data-hs-val="blinderFadeMs">${Number.isFinite(Number(s.blinderFadeMs)) ? Number(s.blinderFadeMs) : 220}ms</span>
           </label>
           <label class="live-set-row">
             <span class="live-set-lbl">Hold Dim Level</span>
@@ -1137,11 +1141,13 @@ document.addEventListener('keydown', e => {
   if(idx < 0) return;
   const h = HITS[idx];
   const onMain = !activeDeckId;
-  if(onMain){
+  const singleLayout = (typeof getOrderedLayoutEntries === 'function' ? getOrderedLayoutEntries(true).length : 0) <= 1;
+  if(onMain || singleLayout){
     const mBtn = document.querySelector(`#masterHitsBar .hit-btn[data-hit-id="${h.id}"]`);
-    if(mBtn){ hitDown(h, mBtn, '__master__'); return; }
+    if(mBtn) hitDown(h, mBtn, '__master__');
+    return;
   }
-  if($('#deckGridMain')?.hidden) return;
+  if($('#deckGridMain')?.hidden || $('#hits')?.hidden) return;
   const btn = document.querySelector(`#hits .hit-btn[data-hit-id="${h.id}"]`);
   if(btn) hitDown(h, btn);
 });

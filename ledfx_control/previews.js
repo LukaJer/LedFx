@@ -309,10 +309,10 @@ function drawTubePreview(){
               <div class="lprev-bri"><input type="range" data-ctl="bri" min="0" max="100" value="${ctl.bri}" title="Layout Brightness"><span class="lprev-bri-val" data-val="bri">${ctl.bri}%</span></div>
             </div>
           </div>
-          <div class="lprev-hits-top">
+          ${enabledLayouts.length > 1 ? `<div class="lprev-hits-top">
             <div class="lprev-hits">${hitsHtml}</div>
             <button type="button" class="tgl lprev-hit-sync ${hitSynced?'on':''}" data-hit-sync title="Sync this layout to Master Hits in the top bar">${hitSynced?'Sync':'Indep'}</button>
-          </div>
+          </div>` : ''}
           <canvas data-open-tab title="Click to open ${escHtml(p.name || id)} tab"></canvas>
           <div class="lprev-sub">Vibe Macros</div>
           <div class="macros lprev-macros">${macrosHtml}</div>
@@ -351,7 +351,7 @@ function drawTubePreview(){
           </div>
           <div class="pal-hue-bar ${deckIsParam?'':'is-disabled'}" data-pal-hue-bar="${escHtml(id)}" title="Base Hue (0°–360°) for the active Parametric palette. Double-click or press ↺ to reset to recipe default.">
             <span class="pal-hue-lbl">Base Hue</span>
-            <input type="range" class="pal-hue-slider" data-pal-hue-slider aria-label="Base Hue" min="0" max="360" step="1" value="${deckLiveHue}" style="${deckHueTrack?`background:${deckHueTrack}`:''}" ${deckIsParam?'':'disabled'}>
+            <input type="range" class="pal-hue-slider" data-pal-hue-slider aria-label="Base Hue" min="0" max="359" step="1" value="${deckLiveHue}" style="${deckHueTrack?`background:${deckHueTrack}`:''}" ${deckIsParam?'':'disabled'}>
             <span class="pal-hue-val ${deckIsParam?'is-shifted':''}" data-pal-hue-val>${deckIsParam?`${deckLiveHue}°`:'—'}</span>
             <button type="button" class="btn pal-hue-rst" data-pal-hue-reset title="Reset Base Hue to recipe default" ${deckIsParam && deckLiveHue !== deckDefHue ? '' : 'disabled'}>&#8634;</button>
           </div>

@@ -1071,6 +1071,8 @@ function readDesignerMappingBar(container, vid){
   };
 }
 
+let sdEffectClipboard = null;
+
 function renderDesignerVirtualCards(){
   const cardsEl = $('#sdVirtualCards');
   if(!cardsEl) return;
@@ -1083,6 +1085,8 @@ function renderDesignerVirtualCards(){
   closeDesignerEffectPicker();
   closeDesignerPalettePicker();
 
+  const clipMeta = sdEffectClipboard ? getEffectMeta(sdEffectClipboard.type) : null;
+
   cardsEl.innerHTML = entries.map(([vid, draft], idx) => {
     const color = sdColorAt(idx);
     const vName = virtualsCache[vid]?.config?.name || vid;
@@ -1091,6 +1095,9 @@ function renderDesignerVirtualCards(){
     const effMeta = getEffectMeta(draft.type);
     const palBarHtml = buildDesignerPaletteBarHtml(vid, draft);
     const fieldsHtml = buildEffectFieldsHtml(vid, draft.type, draft.config || {});
+    const pasteBtnHtml = sdEffectClipboard
+      ? `<button type="button" class="btn" data-sd-paste-fx="${escHtml(vid)}" style="padding:5px 9px;font-size:11px;border-color:rgba(240,163,54,.45);color:var(--amber)" title="Paste ${escHtml(clipMeta?.name || sdEffectClipboard.type)} from ${escHtml(sdEffectClipboard.sourceName)} (Shift+click: paste matching keys only)">Paste FX</button>`
+      : '';
     return `<div class="se-vcard ${draft.muted ? 'sd-vcard-muted' : ''}" data-sd-vcard="${escHtml(vid)}">
       <div class="se-head" style="flex-wrap:wrap;gap:8px">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0">
@@ -1101,7 +1108,9 @@ function renderDesignerVirtualCards(){
         </div>
         <div class="row2" style="margin:0;gap:8px">
           <button type="button" class="sd-eff-btn" data-sd-eff-btn="${escHtml(vid)}" aria-expanded="false" title="Choose effect (${escHtml(draft.type)})"><span class="sd-eff-btn-name">${escHtml(effMeta.name)}</span><span class="sd-eff-cat ${effMeta.category === 'Tube' ? 'is-tube' : ''}">${escHtml(effMeta.category)}</span><span aria-hidden="true">&#9662;</span></button>
-          <button type="button" class="btn" data-sd-add-copy="${escHtml(vid)}" style="padding:5px 9px;font-size:11px" title="Auto-clone this virtual and add another card to this scene">+ Copy</button>
+          <button type="button" class="btn" data-sd-copy-fx="${escHtml(vid)}" style="padding:5px 9px;font-size:11px" title="Copy this virtual's effect type &amp; settings">Copy FX</button>
+          ${pasteBtnHtml}
+          <button type="button" class="btn" data-sd-add-copy="${escHtml(vid)}" style="padding:5px 9px;font-size:11px" title="Auto-clone this virtual and add another card to this scene">+ Clone</button>
           <button type="button" class="tgl ${draft.muted ? 'on' : ''}" data-sd-mute="${escHtml(vid)}" style="padding:5px 9px;font-size:11px">${draft.muted ? 'Muted' : 'Mute'}</button>
           <button type="button" class="btn" data-sd-remove="${escHtml(vid)}" style="padding:5px 9px;font-size:11px;color:var(--bad)">Remove</button>
         </div>
@@ -1192,6 +1201,62 @@ function renderDesignerVirtualCards(){
       const idx = Number(btn.dataset.sdPalIdx);
       const pal = typeof PALETTES !== 'undefined' ? PALETTES[idx] : null;
       if(vid && pal) applyDesignerPalette(vid, pal);
+    });
+  });
+
+  cardsEl.querySelectorAll('[data-sd-copy-fx]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const vid = btn.dataset.sdCopyFx;
+      const draft = sdDraftVirtuals[vid];
+      if(!draft) return;
+      const vName = virtualsCache[vid]?.config?.name || vid;
+      const effMeta = getEffectMeta(draft.type);
+      sdEffectClipboard = {
+        type: draft.type,
+        config: JSON.parse(JSON.stringify(draft.config || {})),
+        sourceName: vName,
+      };
+      renderDesignerVirtualCards();
+      toast(`Copied ${effMeta.name} settings from ${vName}`);
+    });
+  });
+
+  cardsEl.querySelectorAll('[data-sd-paste-fx]').forEach(btn => {
+    btn.addEventListener('click', async e => {
+      const vid = btn.dataset.sdPasteFx;
+      const draft = sdDraftVirtuals[vid];
+      if(!draft || !sdEffectClipboard) return;
+      const vName = virtualsCache[vid]?.config?.name || vid;
+      const clip = sdEffectClipboard;
+      const clipMeta = getEffectMeta(clip.type);
+      sdLastEditedVid = vid;
+      if(e.shiftKey && draft.type !== clip.type){
+        const props = (typeof effectSchema !== 'undefined' && effectSchema[draft.type]?.properties) || {};
+        const nextCfg = { ...(draft.config || {}) };
+        let count = 0;
+        for(const [k, v] of Object.entries(clip.config || {})){
+          if(k === 'palette_slots' || Object.prototype.hasOwnProperty.call(props, k)){
+            nextCfg[k] = JSON.parse(JSON.stringify(v));
+            count++;
+          }
+        }
+        draft.config = nextCfg;
+        renderDesignerVirtualCards();
+        if(sdLiveAuto && !draft.muted){
+          ensureDesignerSnapshot();
+          await pushDesignerLive(true);
+        }
+        toast(`Pasted ${count} matching setting${count === 1 ? '' : 's'} onto ${vName}`);
+      }else{
+        draft.type = clip.type;
+        draft.config = JSON.parse(JSON.stringify(clip.config || {}));
+        renderDesignerVirtualCards();
+        if(sdLiveAuto && !draft.muted){
+          ensureDesignerSnapshot();
+          await pushDesignerLive(true);
+        }
+        toast(`Pasted ${clipMeta.name} onto ${vName}`);
+      }
     });
   });
 

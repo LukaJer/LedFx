@@ -127,15 +127,10 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
 - **Problem:** `backup_create` uses 1-second timestamp names without collision suffixing, ignores `store.save_now()` returning `False`, and doesn't clean up `.json.tmp` or catch `OSError`; `_list_backups`, `backup_download`, and `backup_delete` also lack `OSError` guards.
 - **Fix:** Add collision suffixing, `.tmp` cleanup, and `try/except OSError` across backup file I/O.
 
-### L24. `Base Hue` / `Test Base Hue` sliders (`max="360"`) snap from `360°` to `0°` mid-drag
-- **Where:** `ledfx_control/performance.js:16-20, 1064, 4317`, `ledfx-control.html:243, 573`.
-- **Problem:** `normHue360(360)` wraps to `0`, so writing `sl.value = String(liveHue)` snaps the slider thumb from the right edge (`360`) to the left edge (`0`) mid-drag.
-- **Fix:** Use `max="359"` on `#palHueSlider`, `[data-pal-hue-slider]`, and `#plabTestHue` (or skip overwriting `value` when `Number(sl.value) === 360 && liveHue === 0`).
-
-### L25. Mobile `.pack-slider-row` CSS typo, dead `.lprev-card` listeners/CSS, and minor Hit/hotkey polish
-- **Where:** `ledfx_control/control.css:484-485, 1876-1887, 2166-2173, 2239`, `ledfx_control/previews.js:295, 401-415, 606-633, 842-845`, `ledfx_control/performance.js:2089-2090, 2126-2139, 2707-2708, 2875-2881`.
-- **Problem:** Mobile media query targets `.pack-slider-row` instead of `.pack-range-row`; removed `.lprev-card` `[data-deck-out]`/`spd`/`sns` inputs left dead listeners and CSS; `renderTubeCanvas()` stays on `'Loading devices…'` when connected with 0 devices; `Number(s.blinderFadeMs) ?? 220` yields `NaN` on non-numeric values; `btn.querySelector('[data-hit-bloom-color]')` is dead code; inline burst color picker doesn't sync sibling strips sharing `'__default__'`; and `Z` hotkey on Main falls through to hidden `#hits` (bypassing Master `visiblePads` and `hitSync`).
-- **Fix:** Rename `.pack-slider-row` → `.pack-range-row`, prune dead listeners/CSS, use `Number.isFinite(...)` for `blinderFadeMs`, sync sibling `[data-burst-group]` strips, and gate `Z` on visible Master/Layout strip.
+### L25. Remaining minor dead `.lprev-card` listeners/CSS and 0-device canvas placeholder
+- **Where:** `ledfx_control/control.css:484-485, 1876-1887, 2166-2173`, `ledfx_control/previews.js:295, 401-415, 606-633, 842-845`.
+- **Problem:** Removed `.lprev-card` `[data-deck-out]`/`spd`/`sns` inputs left dead listeners and CSS; `renderTubeCanvas()` stays on `'Loading devices…'` when connected with 0 devices. *(Fixed `.pack-range-row` mobile media query, `blinderFadeMs` `Number.isFinite` guard, dead `data-hit-bloom-color` handler, sibling `[data-burst-group]` sync, and `Z` hotkey gating.)*
+- **Fix:** Prune remaining dead `.lprev-card` listeners/CSS and show `'No devices'` when connected with 0 devices.
 
 ## Open (Upstream / Core Codebase)
 
@@ -176,6 +171,8 @@ Remaining open findings from the full-codebase review (`28ad9d51`, excluding ite
 - **`MQTT` / `MQTT_HASS` call `username_pw_set("", "")` when `username` defaults to `""`** — `ledfx/integrations/mqtt.py:117-118`, `mqtt_hass.py:764-765`.
 
 ## Fixed
+- **UI Quick Wins & Hit/Hue Polish (`L24`, partial `L25`):**
+  - **`ledfx_control/control.css`, `ledfx_control/hits.js`, `ledfx_control/palettes.js`, `ledfx_control/previews.js`, `ledfx_control/core.js`, `ledfx_control/scene-designer.js`, `ledfx-control.html`:** Removed border/padding around `.hit-burst-color`; hid duplicate `.lprev-hits-top` and `#hits` when `enabled.length <= 1` (keeping `#masterHitsBar` as the single Hit bar targeting the sole layout); added `Copy FX` / `Paste FX` (with Shift+click matching-keys-only paste) to Scene Designer virtual cards; clamped `#palHueSlider`, `[data-pal-hue-slider]`, and `#plabTestHue` to `max="359"` (`L24`); renamed mobile `.pack-slider-row` → `.pack-range-row`, synced sibling `[data-burst-group]` pickers via `syncAllHitBurstPickers()`, guarded `blinderFadeMs` with `Number.isFinite()`, removed dead `data-hit-bloom-color` listener, and stopped Main/single-layout hotkeys from falling through to hidden `#hits` (`L25`).
 - **Defensive Backend Hardening (`L13`, `L23`, Upstream `Virtual`/`Scenes` fixes):**
   - **`ledfx/virtuals.py`:** Moved `frame_transitions`, `frequency_range`, `clear_melbank_freq_props()`, and `set_init()` inside `with self.lock:` in `Virtual.replace_config()` (and locked target virtuals in `_share_transition()`); fixed `Virtuals._apply_active()` rollback to recreate `old_effect` via `set_effect()` instead of assigning a deactivated effect; allowed `{}` default configs in `_set_active()`.
   - **`ledfx/effects/melbank.py`, `ledfx/effects/audio.py`, `ledfx/effects/scan_multi.py`:** Guarded `math.isfinite(peak)` and `volume() is None` in `Melbanks`, moved `drop_now()`/`_last_graph_emit` inside `self._lock`, sanitized all `GraphUpdateEvent` floats & `mel_filtered` against `NaN`/`Inf` (`L13`, `L23`); fixed `detected_bpm()` `NaN` confidence bypass (`not (conf >= 0.12)`) (`L13`); re-applied `alternate` parity on live `enable_*` toggles and dropped unused per-hop fields in `scan_multi.py` (`L23`).

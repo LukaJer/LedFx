@@ -1003,6 +1003,8 @@ function renderDeckTabs(){
   if(deckGrid) deckGrid.hidden = !activeDeckId && enabled.length > 0;
   const mainScenesSec = $('#mainScenesSec');
   if(mainScenesSec) mainScenesSec.hidden = !activeDeckId && enabled.length > 0;
+  const hitsEl = $('#hits');
+  if(hitsEl) hitsEl.hidden = enabled.length <= 1;
   const zoneBar = $('#mainZoneBar');
   if(zoneBar){
     if(!activeDeckId && enabled.length){

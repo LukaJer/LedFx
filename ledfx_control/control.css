@@ -211,8 +211,9 @@
   .hit-latch-btn.on svg{transform:rotate(-45deg)}
   .hit-btn.active .hit-latch-btn:not(.on){background:rgba(0,0,0,.22);border-color:rgba(0,0,0,.32);color:inherit}
   .hit-burst-group{display:inline-flex;align-items:center;gap:5px;padding:2px;border-radius:10px;background:rgba(255,255,255,.025);border:1px solid rgba(255,255,255,.08)}
-  .hit-burst-color{width:36px;height:36px;padding:3px;border:1px solid rgba(255,255,255,.22);border-radius:8px;background:var(--panel2);cursor:pointer;flex-shrink:0;transition:border-color .12s,transform .1s}
-  .hit-burst-color:hover{border-color:#fff;transform:scale(1.04)}
+  .hit-burst-color{width:34px;height:34px;padding:0;border:none;border-radius:7px;background:transparent;cursor:pointer;flex-shrink:0;transition:transform .1s,filter .12s}
+  .hit-burst-color:hover{transform:scale(1.05);filter:brightness(1.08)}
+  .hit-burst-color:focus-visible{outline:2px solid #fff;outline-offset:1px}
   .hit-burst-color::-webkit-color-swatch-wrapper{padding:0}
   .hit-burst-color::-webkit-color-swatch{border:none;border-radius:5px}
   .hit-burst-color::-moz-color-swatch{border:none;border-radius:5px}
@@ -2244,7 +2245,7 @@ html, body {
   .live-set-row.is-controls {
     grid-template-columns: 98px minmax(0, 1fr);
   }
-  .pack-slider-row {
+  .pack-range-row {
     grid-template-columns: 62px minmax(0, 1fr) 88px;
     gap: 6px;
   }

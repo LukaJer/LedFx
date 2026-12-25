@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LedFx Control</title>
-<link rel="stylesheet" href="ledfx_control/control.css?v=sd96">
+<link rel="stylesheet" href="ledfx_control/control.css?v=sd97">
 </head>
 <body>
 <div class="top-energy" title="Input Signal Amplitude (VU Meter — green: good, amber: hot, red: clipping)"><i id="eFill"></i></div>
@@ -240,7 +240,7 @@
         </div>
         <div class="pal-hue-bar is-disabled" id="palHueBar" title="Base Hue (0°–360°) for the active Parametric palette. Double-click or press ↺ to reset to the recipe default.">
           <span class="pal-hue-lbl">Base Hue</span>
-          <input type="range" class="pal-hue-slider" id="palHueSlider" aria-label="Base Hue" min="0" max="360" step="1" value="210" disabled>
+          <input type="range" class="pal-hue-slider" id="palHueSlider" aria-label="Base Hue" min="0" max="359" step="1" value="210" disabled>
           <span class="pal-hue-val" id="palHueVal">210°</span>
           <button type="button" class="btn pal-hue-rst" id="palHueReset" title="Reset Base Hue to recipe default" disabled>&#8634;</button>
         </div>
@@ -570,7 +570,7 @@
       <div class="lab-bg-bar" id="plabBgPreviewBar" title="Background preview"></div>
       <div class="pal-hue-bar plab-test-hue" style="margin-top:0;margin-bottom:14px">
         <span class="pal-hue-lbl">Test Base Hue</span>
-        <input type="range" class="pal-hue-slider" id="plabTestHue" aria-label="Test Base Hue" min="0" max="360" step="1" value="215">
+        <input type="range" class="pal-hue-slider" id="plabTestHue" aria-label="Test Base Hue" min="0" max="359" step="1" value="215">
         <span class="pal-hue-val is-shifted" id="plabTestHueVal">215°</span>
         <button type="button" class="btn pal-hue-rst" id="plabSetDefHueBtn" title="Set current Test Hue as this recipe's Default Hue">Set Default</button>
       </div>
@@ -1462,17 +1462,17 @@
   </div>
 </div>
 
-<script defer src="ledfx_control/core.js?v=sd70"></script>
+<script defer src="ledfx_control/core.js?v=sd97"></script>
 <script defer src="ledfx_control/scenes-virtuals.js?v=sd96"></script>
-<script defer src="ledfx_control/palettes.js?v=sd96"></script>
+<script defer src="ledfx_control/palettes.js?v=sd97"></script>
 <script defer src="ledfx_control/energy-scaling.js?v=sd95"></script>
 <script defer src="ledfx_control/performance.js?v=sd95"></script>
-<script defer src="ledfx_control/hits.js?v=sd95"></script>
+<script defer src="ledfx_control/hits.js?v=sd97"></script>
 <script defer src="ledfx_control/palette-lab.js?v=sd95"></script>
 <script defer src="ledfx_control/audio-eq.js?v=sd61"></script>
-<script defer src="ledfx_control/previews.js?v=sd57"></script>
+<script defer src="ledfx_control/previews.js?v=sd97"></script>
 <script defer src="ledfx_control/hype-drop.js?v=sd58"></script>
-<script defer src="ledfx_control/scene-designer.js?v=sd96"></script>
+<script defer src="ledfx_control/scene-designer.js?v=sd97"></script>
 <script defer src="ledfx_control/dmx.js?v=sd51"></script>
 </body>
 </html>

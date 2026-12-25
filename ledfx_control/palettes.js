@@ -1155,13 +1155,18 @@ function syncPaletteHueUI(){
       z
     );
   });
-  if(typeof resolveBurstColor === 'function'){
+  if(typeof syncAllHitBurstPickers === 'function'){
+    try{ syncAllHitBurstPickers(); }catch(_){}
+  }else if(typeof resolveBurstColor === 'function'){
     try{
       const updGrp = (container, zoneKey) => {
         if(!container) return;
         const hex = resolveBurstColor(zoneKey);
         container.querySelectorAll('.hit-burst').forEach(b => b.style.setProperty('--hit-tint', hex));
-        container.querySelectorAll('[data-hit-burst-color]').forEach(inp => { inp.value = hex; });
+        container.querySelectorAll('[data-hit-burst-color]').forEach(btn => {
+          btn.dataset.color = hex;
+          btn.style.background = hex;
+        });
       };
       updGrp($('#masterHitsBar'), '__master__');
       updGrp($('#hits'), activeDeckId || '__default__');
