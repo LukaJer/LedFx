@@ -21,7 +21,7 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 ## Backlog & Ideas
 
 ### Quick Wins & Maintainability
-- [ ] **Codebase deduplication & modularization cleanup** *(Medium · [plans/CLEANUP_code_dedup_and_modularization.md](plans/CLEANUP_code_dedup_and_modularization.md))* — 5-wave zero-behavior-change refactor: `tube_*.py` base dedup, `api/layouts.py` & `api/dmx.py` dispatcher splits, `previews.js` deck-builder/canvas separation, `live_state.py` → `ledfx/live/` mixins, and oversized frontend builder/color-util cleanup.
+- [ ] **Codebase deduplication & modularization cleanup** *(Medium · [plans/CLEANUP_code_dedup_and_modularization.md](plans/CLEANUP_code_dedup_and_modularization.md))* — **Waves 1–4 done** (`tube_*.py` base dedup, `api/layouts.py` & `api/dmx.py` dispatcher splits, `previews.js` deck-builder/canvas separation, `live_state.py` → `ledfx/live/` mixins); **Wave 5 remaining** (oversized frontend builders, color-util consolidation, JS↔Python parity audit).
 - [ ] **Merge / port remaining upstream `LedFx/LedFx` commits** *(Medium–High · [docs/fork/UPSTREAM_SYNC.md](docs/fork/UPSTREAM_SYNC.md))* — selectively port remaining high-value fixes without conflicting manager/device/render-loop refactors.
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — unify ordering or add a circular virtual for `Libelle` 6-tube effects.
 
