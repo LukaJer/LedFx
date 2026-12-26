@@ -45,6 +45,24 @@ class WLEDDevice(NetworkedDevice):
         create_segments: bool = Field(
             False, description="Import WLED segments into LedFx"
         )
+        rgbw_led: bool = Field(
+            False,
+            description="Whether the WLED strip has a dedicated white LED channel (SK6812 RGBW)",
+        )
+        white_mode: Literal["None", "Zero", "Accurate", "Brighter", "Dual"] = Field(
+            "None",
+            description="RGBW white-channel extraction mode for DDP (None = 3-byte RGB 0x0B; others emit 4-byte RGBW 0x1B)",
+        )
+        white_gain: float = Field(
+            1.0,
+            ge=0.0,
+            le=1.0,
+            description="Scale factor applied to extracted W channel when white_mode != None",
+        )
+        white_tint: Literal["neutral", "warm_3000k", "cool_6000k"] = Field(
+            "neutral",
+            description="White LED temperature compensation for Accurate/Dual RGB subtraction",
+        )
         icon_name: str = Field("wled", description="Icon for the device*")
 
     config = TypedConfig(Config)
@@ -106,6 +124,34 @@ class WLEDDevice(NetworkedDevice):
         with self.device_lock, super()._config_update_context(config):
             yield
 
+    def _subdevice_conditioning_patch(self, sync_mode: str) -> dict[str, object]:
+        patch: dict[str, object] = {
+            "output_gamma": self.config.output_gamma,
+            "black_crush": self.config.black_crush,
+            "temporal_dither": self.config.temporal_dither,
+        }
+        if sync_mode == "DDP":
+            patch["white_mode"] = self.config.white_mode
+            patch["white_gain"] = self.config.white_gain
+            patch["white_tint"] = self.config.white_tint
+        return patch
+
+    def _sync_subdevice_conditioning(self) -> None:
+        child = self.subdevice
+        if child is None:
+            return
+        patch = self._subdevice_conditioning_patch(self.config.sync_mode)
+        with child.device_lock, child.lock:
+            old_cfg = child._config
+            merged = old_cfg.as_dict() | patch
+            validated = type(child).config_model().model_validate(merged)
+            child._config = validated
+            try:
+                child.config_updated(validated)
+            except Exception:
+                child._config = old_cfg
+                raise
+
     def config_updated(self, config):
         with self.device_lock:
             if self.subdevice is None or self._output_changed():
@@ -116,6 +162,8 @@ class WLEDDevice(NetworkedDevice):
                     and getattr(self._ledfx.config, "auto_reconnect_devices", True)
                 ):
                     self._schedule_wled_resolution()
+            else:
+                self._sync_subdevice_conditioning()
 
     def setup_subdevice(self):
         with self.device_lock:
@@ -125,6 +173,7 @@ class WLEDDevice(NetworkedDevice):
             config["ip_address"] = self.config.ip_address
             config["pixel_count"] = self.pixel_count
             config["refresh_rate"] = self.config.refresh_rate
+            config.update(self._subdevice_conditioning_patch(self.config.sync_mode))
             candidate = device(self._ledfx, device.Config.model_validate(config))
             if getattr(self, "_id", None) is not None:
                 candidate._id = self._id
@@ -328,6 +377,234 @@ class WLEDDevice(NetworkedDevice):
                 super().activate()
         return True
 
+    async def inspect_wled_settings(self, timeout: float = 2.0) -> dict[str, object]:
+        """Read-only fetch of WLED /json/info and /json/cfg for gamma, RGBW, power & live diagnostics."""
+        with self.device_lock:
+            destination = self._destination
+            address = self.config.ip_address
+            ledfx_gamma = float(self.config.output_gamma)
+            ledfx_white_mode = str(self.config.white_mode)
+            sync_mode = str(self.config.sync_mode)
+
+        if not destination:
+            try:
+                destination = await device_api.resolve_destination(
+                    self._ledfx.loop, self._ledfx.thread_executor, address
+                )
+            except ValueError as err:
+                return {
+                    "online": False,
+                    "ip": None,
+                    "error": str(err),
+                }
+
+        wled = WLED(destination)
+        try:
+            info = await wled._read_json("json/info", timeout=timeout)
+            cfg = await wled._read_json("json/cfg", timeout=timeout)
+        except ValueError as err:
+            return {
+                "online": False,
+                "ip": destination,
+                "error": str(err),
+            }
+
+        info_dict = info if isinstance(info, dict) else {}
+        cfg_dict = cfg if isinstance(cfg, dict) else {}
+        leds = info_dict.get("leds") if isinstance(info_dict.get("leds"), dict) else {}
+        light = cfg_dict.get("light") if isinstance(cfg_dict.get("light"), dict) else {}
+        gc = light.get("gc") if isinstance(light.get("gc"), dict) else {}
+        iface = cfg_dict.get("if") if isinstance(cfg_dict.get("if"), dict) else {}
+        live = iface.get("live") if isinstance(iface.get("live"), dict) else {}
+        hw = cfg_dict.get("hw") if isinstance(cfg_dict.get("hw"), dict) else {}
+        hw_led = hw.get("led") if isinstance(hw.get("led"), dict) else {}
+        wifi = cfg_dict.get("wifi") if isinstance(cfg_dict.get("wifi"), dict) else {}
+
+        gamma_color = bool(gc.get("col", True))
+        gamma_brightness = bool(gc.get("bri", False))
+        raw_gamma_val = gc.get("val", 2.8)
+        try:
+            gamma_val = float(raw_gamma_val)
+        except (TypeError, ValueError):
+            gamma_val = 2.8
+
+        realtime_gamma_disabled = bool(live.get("no-gc", False))
+        force_max_brightness = bool(live.get("maxbri", False))
+        raw_timeout = live.get("timeout", 25)
+        try:
+            realtime_timeout_s = round(float(raw_timeout) / 10.0, 1)
+        except (TypeError, ValueError):
+            realtime_timeout_s = 2.5
+
+        raw_rgbwm = hw_led.get("rgbwm", 0)
+        try:
+            auto_white_id = int(raw_rgbwm)
+        except (TypeError, ValueError):
+            auto_white_id = 0
+        auto_white_names = {
+            0: "None",
+            1: "Brighter",
+            2: "Accurate",
+            3: "Dual",
+            4: "Max",
+        }
+        auto_white_mode = auto_white_names.get(auto_white_id, f"Mode {auto_white_id}")
+
+        raw_maxpwr = hw_led.get("maxpwr", 0)
+        try:
+            max_current_ma = int(raw_maxpwr)
+        except (TypeError, ValueError):
+            max_current_ma = 0
+
+        # In WLED cfg.json, wifi.sleep == False means Wi-Fi modem sleep is DISABLED.
+        wifi_sleep_disabled = not bool(wifi.get("sleep", True))
+
+        rgbw_led = bool(leds.get("rgbw", False))
+        double_gamma_warning = bool(
+            ledfx_gamma > 1.05 and gamma_color and not realtime_gamma_disabled
+        )
+        auto_white_bypassed = bool(sync_mode == "DDP" and ledfx_white_mode != "None")
+
+        return {
+            "online": True,
+            "ip": destination,
+            "version": str(info_dict.get("ver", "")),
+            "build": info_dict.get("vid"),
+            "led_count": leds.get("count"),
+            "rgbw_led": rgbw_led,
+            "gamma_color": gamma_color,
+            "gamma_brightness": gamma_brightness,
+            "gamma_val": gamma_val,
+            "realtime_gamma_disabled": realtime_gamma_disabled,
+            "force_max_brightness": force_max_brightness,
+            "realtime_timeout_s": realtime_timeout_s,
+            "auto_white_mode_id": auto_white_id,
+            "auto_white_mode": auto_white_mode,
+            "max_current_ma": max_current_ma,
+            "wifi_sleep_disabled": wifi_sleep_disabled,
+            "double_gamma_warning": double_gamma_warning,
+            "auto_white_bypassed": auto_white_bypassed,
+        }
+
+    async def apply_wled_settings(
+        self,
+        settings: dict[str, object],
+        *,
+        timeout: float = 2.5,
+    ) -> dict[str, object]:
+        """Write an allowlisted subset of high-value settings to WLED via POST /json/cfg.
+
+        Only sends targeted partial sub-objects so Wi-Fi credentials and LED pinouts
+        are never touched.
+        """
+        patch: dict[str, object] = {}
+        live_patch: dict[str, object] = {}
+        gc_patch: dict[str, object] = {}
+        hw_led_patch: dict[str, object] = {}
+        wifi_patch: dict[str, object] = {}
+        reboot_recommended = False
+
+        if "realtime_gamma_disabled" in settings:
+            live_patch["no-gc"] = bool(settings["realtime_gamma_disabled"])
+        if "force_max_brightness" in settings:
+            live_patch["maxbri"] = bool(settings["force_max_brightness"])
+        if "realtime_timeout_s" in settings:
+            raw_t = settings["realtime_timeout_s"]
+            if not isinstance(raw_t, (int, float)):
+                raise ValueError("realtime_timeout_s must be numeric")
+            sec = max(0.1, min(65.0, float(raw_t)))
+            live_patch["timeout"] = int(round(sec * 10.0))
+
+        if "gamma_color" in settings:
+            gc_patch["col"] = bool(settings["gamma_color"])
+        if "gamma_brightness" in settings:
+            gc_patch["bri"] = bool(settings["gamma_brightness"])
+        if "gamma_val" in settings:
+            raw_g = settings["gamma_val"]
+            if not isinstance(raw_g, (int, float)):
+                raise ValueError("gamma_val must be numeric")
+            gc_patch["val"] = round(max(1.0, min(3.0, float(raw_g))), 1)
+
+        if "auto_white_mode_id" in settings:
+            raw_wm = settings["auto_white_mode_id"]
+            if not isinstance(raw_wm, (int, float)) or isinstance(raw_wm, bool):
+                raise ValueError("auto_white_mode_id must be an integer 0..4")
+            wm_id = int(raw_wm)
+            if not 0 <= wm_id <= 4:
+                raise ValueError("auto_white_mode_id must be in 0..4")
+            hw_led_patch["rgbwm"] = wm_id
+        if "max_current_ma" in settings:
+            raw_ma = settings["max_current_ma"]
+            if not isinstance(raw_ma, (int, float)) or isinstance(raw_ma, bool):
+                raise ValueError("max_current_ma must be an integer 0..65000")
+            ma = max(0, min(65000, int(raw_ma)))
+            hw_led_patch["maxpwr"] = ma
+
+        if "wifi_sleep_disabled" in settings:
+            # WLED cfg.json stores wifi.sleep = !noWifiSleep
+            wifi_patch["sleep"] = not bool(settings["wifi_sleep_disabled"])
+            reboot_recommended = True
+
+        if live_patch:
+            patch["if"] = {"live": live_patch}
+        if gc_patch:
+            patch["light"] = {"gc": gc_patch}
+        if hw_led_patch:
+            patch["hw"] = {"led": hw_led_patch}
+        if wifi_patch:
+            patch["wifi"] = wifi_patch
+
+        if not patch:
+            raise ValueError("No supported WLED firmware settings provided")
+
+        with self.device_lock:
+            destination = self._destination
+            address = self.config.ip_address
+
+        if not destination:
+            destination = await device_api.resolve_destination(
+                self._ledfx.loop, self._ledfx.thread_executor, address
+            )
+
+        await WLED._wled_request(
+            "POST",
+            destination,
+            "json/cfg",
+            timeout=timeout,
+            json_body=patch,
+        )
+        _LOGGER.info(
+            "Device %s: Updated WLED firmware settings at %s (sections: %s)",
+            self.name,
+            destination,
+            sorted(patch.keys()),
+        )
+        fresh = await self.inspect_wled_settings(timeout=timeout)
+        fresh["patch_sent"] = patch
+        fresh["reboot_recommended"] = reboot_recommended
+        return fresh
+
+    async def reboot_wled(self, *, timeout: float = 2.5) -> dict[str, object]:
+        """Trigger a reboot on the WLED controller via POST /json/state."""
+        with self.device_lock:
+            destination = self._destination
+            address = self.config.ip_address
+
+        if not destination:
+            destination = await device_api.resolve_destination(
+                self._ledfx.loop, self._ledfx.thread_executor, address
+            )
+
+        await WLED._wled_request(
+            "POST",
+            destination,
+            "json/state",
+            timeout=timeout,
+            json_body={"rb": True},
+        )
+        _LOGGER.info("Device %s: Sent reboot command to WLED at %s", self.name, destination)
+        return {"rebooted": True, "ip": destination}
+
     def flush(self, data):
         with self.device_lock:
             if self.subdevice is not None:
@@ -354,11 +631,27 @@ class WLEDDevice(NetworkedDevice):
                             )
 
     async def async_initialize(self):
-        await super().async_initialize()
-        if not self._destination:
-            self.setup_subdevice()
+        # Resolve IP locally first without prematurely marking raw-IP devices online;
+        # only publish _destination/_online = True after /json/info responds.
+        with self.device_lock:
+            address = self.config.ip_address
+            self._destination = None
+            self._online = False
+        try:
+            destination = await device_api.resolve_destination(
+                self._ledfx.loop, self._ledfx.thread_executor, address
+            )
+        except ValueError as error:
+            _LOGGER.warning("Device %s: %s", self.name, error)
+            with self.device_lock:
+                self._destination = None
+                self._online = False
+                self.setup_subdevice()
+            self._ledfx.events.fire_event(DevicesUpdatedEvent(self.id))
             return
-        self.wled = WLED(self._destination)
+
+        self.wled = WLED(destination)
+        online = False
         try:
             wled_config = await self.wled.get_config()
 
@@ -375,18 +668,23 @@ class WLEDDevice(NetworkedDevice):
             if wled_support_DDP(wled_build):
                 _LOGGER.info("WLED Build Supports Sync Setting API: %s", wled_build)
                 await self.wled.get_sync_settings()
+            online = True
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning(
                 "Device %s: Failed to fetch WLED config from %s: %s",
                 self.name,
-                self._destination,
+                destination,
                 err,
             )
-            with self.device_lock:
-                self._destination = None
-                self._online = False
         finally:
-            self.setup_subdevice()
+            with self.device_lock:
+                if address == self.config.ip_address:
+                    self._destination = destination if online else None
+                    self._online = online
+                    self.setup_subdevice()
+                    if online and self._requested and not self.is_active():
+                        super().activate()
+            self._ledfx.events.fire_event(DevicesUpdatedEvent(self.id))
         # self.wled.enable_realtime_gamma()
         # self.wled.set_inactivity_timeout(self.config.timeout)
         # self.wled.first_universe()

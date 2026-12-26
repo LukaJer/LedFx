@@ -1,6 +1,6 @@
 # Plan A1 — RGBW White-Channel Extraction & Output Gamma / Black-Crush Curve
 
-> **Status:** Draft architectural plan (review before implementation)
+> **Status:** Implemented (code + offline unit/wire tests complete; physical tube hardware verification checklist in Section 8 pending)
 > **Scope:** Output-layer RGB→RGBW extraction (`DDP` `0x1B` 4-byte wire protocol), float-domain output gamma + black-crush curve (+ optional temporal dithering), `/control` Physical Tubes UI, and hardware verification checklist for `wledbb00`–`wledbb09`.
 > **Related docs:** [EFFECT_DESIGN.md](../EFFECT_DESIGN.md), [TUBE_SMOOTHNESS.md](../TUBE_SMOOTHNESS.md), [ROADMAP.md](../ROADMAP.md)
 

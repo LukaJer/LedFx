@@ -1,14 +1,17 @@
 import logging
+from typing import Literal
 
 import numpy as np
 from ledfx_senders import DDPSender
 from numpy.typing import NDArray
 from pydantic import Field
+from typing_extensions import override
 
 from ledfx.configuration.fields import X_REQUIRED
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.devices import NetworkedDevice
 from ledfx.devices.native_packet import NativePacketDevice
+from ledfx.devices.utils.ddp_rgbw_sender import DDPRgbwSender
 from ledfx.events import DevicesUpdatedEvent
 
 _LOGGER = logging.getLogger(__name__)
@@ -37,6 +40,20 @@ class DDPDevice(NativePacketDevice):
             ge=1,
             le=255,
         )
+        white_mode: Literal["None", "Zero", "Accurate", "Brighter", "Dual"] = Field(
+            "None",
+            description="RGBW white-channel extraction mode (None = 3-byte RGB 0x0B; others emit 4-byte RGBW 0x1B)",
+        )
+        white_gain: float = Field(
+            1.0,
+            ge=0.0,
+            le=1.0,
+            description="Scale factor applied to extracted W channel when white_mode != None",
+        )
+        white_tint: Literal["neutral", "warm_3000k", "cool_6000k"] = Field(
+            "neutral",
+            description="White LED temperature compensation for RGB subtraction in Accurate/Dual modes",
+        )
 
     config = TypedConfig(Config)
 
@@ -48,11 +65,25 @@ class DDPDevice(NativePacketDevice):
 
     OUTPUT_KEYS = ("ip_address", "pixel_count", "port", "destination_id")
 
+    @override
+    def _output_settings(self) -> tuple[object, ...]:
+        # Only rebuild the UDP sender when RGB (0x0B) vs RGBW (0x1B) changes,
+        # so switching Accurate/Brighter/Zero/Dual or dragging white_gain/gamma is live.
+        return (*super()._output_settings(), self.config.white_mode != "None")
+
     def _validate_configuration(self) -> None:
-        if not 1 <= self.config.pixel_count * 3 <= 2**32 - 1:
+        channels = 4 if self.config.white_mode != "None" else 3
+        if not 1 <= self.config.pixel_count * channels <= 2**32 - 1:
             raise ValueError("DDP channel count exceeds offset range")
 
-    def _make_sender(self, destination: str) -> DDPSender:
+    def _make_sender(self, destination: str) -> DDPSender | DDPRgbwSender:
+        if self.config.white_mode != "None":
+            return DDPRgbwSender(
+                self.config.pixel_count,
+                destination=destination,
+                port=self.config.port,
+                destination_id=self.config.destination_id,
+            )
         return DDPSender(
             self.config.pixel_count * 3,
             destination=destination,
@@ -63,10 +94,25 @@ class DDPDevice(NativePacketDevice):
     def flush(self, data: NDArray[np.generic]) -> None:
         event = False
         with self.device_lock:
-            if not isinstance(self._sender, DDPSender):
+            if not isinstance(self._sender, (DDPSender, DDPRgbwSender)):
                 return
+            use_rgbw = isinstance(self._sender, DDPRgbwSender)
+            white_mode = self.config.white_mode if use_rgbw else "None"
+            if use_rgbw or self.has_output_conditioning():
+                payload = self.condition_output(
+                    data,
+                    frame_index=self.frame_count,
+                    white_mode=white_mode,
+                    white_gain=self.config.white_gain,
+                    white_tint=self.config.white_tint,
+                )
+            else:
+                payload = np.ascontiguousarray(
+                    np.clip(np.asarray(data, dtype=np.float64), 0.0, 255.0),
+                    dtype=np.uint8,
+                )
             try:
-                self._sender.send(data)
+                self._sender.send(payload)
                 self.frame_count += 1
                 if self.connection_warning:
                     _LOGGER.info("DDP connection to %s re-established.", self.name)

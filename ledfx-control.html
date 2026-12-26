@@ -411,7 +411,100 @@
       <div class="row2" style="margin:0 0 12px">
         <button class="tgl on" id="autoConnBtn" title="Auto-retry offline tubes in LedFx">Auto-Connect ON</button>
         <button class="btn" id="connOfflineBtn">Connect Offline</button>
+        <button class="btn" id="checkWledFwBtn" title="Read-only fetch of /json/info &amp; /json/cfg on WLED tubes to verify realtime gamma &amp; auto-white">Check WLED Firmware</button>
       </div>
+      <details class="tube-cal-bar" id="tubeBulkCal">
+        <summary class="tube-cal-summary">
+          <span>Output Calibration &amp; RGBW — All WLED Tubes</span>
+          <span class="status" id="tubeBulkCalSummary">WLED Auto · γ 1.0 · Crush 0.0%</span>
+        </summary>
+        <div class="tube-cal-body">
+          <div class="tube-cal-grid">
+            <label>White Mode (DDP)
+              <select id="bulkWhiteMode">
+                <option value="None">WLED Auto (RGB 0x0B)</option>
+                <option value="Zero">Pure RGB (W=0, 0x1B)</option>
+                <option value="Accurate">Accurate (RGBW 0x1B)</option>
+                <option value="Brighter">Brighter (RGB+W 0x1B)</option>
+                <option value="Dual">Dual (Balanced 0x1B)</option>
+              </select>
+            </label>
+            <label>White Gain <span class="val" id="bulkWhiteGainVal">100%</span>
+              <input type="range" id="bulkWhiteGain" min="0" max="100" step="5" value="100">
+            </label>
+            <label>White Tint
+              <select id="bulkWhiteTint">
+                <option value="neutral">Neutral (4000K)</option>
+                <option value="warm_3000k">Warm (3000K)</option>
+                <option value="cool_6000k">Cool (6000K)</option>
+              </select>
+            </label>
+            <label>Output Gamma <span class="val" id="bulkGammaVal">1.0</span>
+              <input type="range" id="bulkGamma" min="0.5" max="3.5" step="0.1" value="1.0">
+            </label>
+            <label>Black Crush <span class="val" id="bulkBlackCrushVal">0.0%</span>
+              <input type="range" id="bulkBlackCrush" min="0" max="25" step="0.5" value="0">
+            </label>
+            <label style="justify-content:flex-end">
+              <button type="button" class="tgl" id="bulkDitherBtn" title="4-phase ordered temporal dithering on non-zero channels for smooth dark fades">Dither OFF</button>
+            </label>
+          </div>
+          <div class="row2" style="margin:10px 0 0">
+            <button type="button" class="btn primary" id="bulkCalApplyBtn">Apply to All WLED Tubes</button>
+            <button type="button" class="btn" id="bulkCalResetBtn" title="Reset calibration fields to bypass defaults">Reset Fields</button>
+            <span class="status" id="bulkCalStatus">Tip: Set LedFx γ=2.0–2.4 only when WLED realtime gamma (no-gc) is disabled.</span>
+          </div>
+        </div>
+      </details>
+      <details class="tube-cal-bar fw" id="wledFwBulkBar">
+        <summary class="tube-cal-summary">
+          <span>WLED Firmware Settings — All Online Tubes (Device Flash)</span>
+          <span class="status" id="wledFwBulkSummary">Click "Read from Tubes" to inspect live WLED /json/cfg</span>
+        </summary>
+        <div class="tube-cal-body">
+          <div class="tube-cal-grid">
+            <label>Realtime Gamma (no-gc)
+              <button type="button" class="tgl on" id="bulkFwNoGcBtn" title="Disable WLED gamma on realtime DDP streams (recommended ON when LedFx γ > 1.0)">Disable RT γ: ON</button>
+            </label>
+            <label>Realtime Brightness (maxbri)
+              <button type="button" class="tgl on" id="bulkFwMaxBriBtn" title="Force WLED to full brightness during realtime streaming so WLED slider doesn't dim DDP">Force Max Bri: ON</button>
+            </label>
+            <label>Wi-Fi Power Save (wifi.sleep)
+              <button type="button" class="tgl on" id="bulkFwNoSleepBtn" title="Disable ESP Wi-Fi modem sleep for low-jitter 45 FPS DDP (reboot recommended)">Disable Wi-Fi Sleep: ON</button>
+            </label>
+            <label>WLED Auto-White (rgbwm)
+              <select id="bulkFwRgbwm">
+                <option value="0">0 — None (RGB only)</option>
+                <option value="1">1 — Brighter</option>
+                <option value="2" selected>2 — Accurate</option>
+                <option value="3">3 — Dual</option>
+                <option value="4">4 — Max</option>
+              </select>
+            </label>
+            <label>WLED Gamma Curve <span class="val" id="bulkFwGammaVal">2.8</span>
+              <input type="range" id="bulkFwGamma" min="1.0" max="3.0" step="0.1" value="2.8">
+            </label>
+            <label>Gamma Targets
+              <div class="tube-fw-toggles">
+                <button type="button" class="tgl on" id="bulkFwGcColBtn" title="Apply WLED gamma to color">Color γ</button>
+                <button type="button" class="tgl" id="bulkFwGcBriBtn" title="Apply WLED gamma to brightness">Bri γ</button>
+              </div>
+            </label>
+            <label>Max Current ABL (mA, 0=off)
+              <input type="number" id="bulkFwMaxPwr" min="0" max="65000" step="100" value="0" placeholder="0 = disabled">
+            </label>
+            <label>Realtime Timeout (s)
+              <input type="number" id="bulkFwTimeout" min="0.5" max="65" step="0.5" value="2.5">
+            </label>
+          </div>
+          <div class="row2" style="margin:10px 0 0">
+            <button type="button" class="btn" id="bulkFwReadBtn">Read from Tubes</button>
+            <button type="button" class="btn primary" id="bulkFwApplyBtn" title="Writes these safe settings via POST /json/cfg to all online WLED tubes">Apply to Online WLED Tubes</button>
+            <button type="button" class="btn danger" id="bulkFwRebootBtn" title="Reboot all online WLED tubes">Reboot Online Tubes</button>
+            <span class="status">Only writes live/gamma/ABL/Wi-Fi sleep — never touches Wi-Fi credentials or GPIO pins.</span>
+          </div>
+        </div>
+      </details>
       <div id="offlineDevices" class="row2" style="margin:0 0 12px" hidden></div>
       <div class="virtuals" id="physicalTubesGrid"><div class="empty">Connect to LedFx to load physical tubes.</div></div>
     </div>

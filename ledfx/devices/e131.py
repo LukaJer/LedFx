@@ -61,6 +61,7 @@ class E131Device(NetworkedDevice):
         self._requested = False
         self._maintenance_task: asyncio.Task[None] | None = None
         self._maintenance_future: asyncio.Future[None] | None = None
+        self._frame_count = 0
         self._set_channel_layout()
 
     def _layout(self) -> ChannelLayout:
@@ -281,4 +282,10 @@ class E131Device(NetworkedDevice):
                 if data.size != self._sender.layout.channel_count:
                     _LOGGER.warning("Dropping stale E1.31 frame for %s", self.name)
                     return
-                self._sender.send(data)
+                payload = (
+                    self.condition_output(data, frame_index=self._frame_count)
+                    if self.has_output_conditioning()
+                    else data
+                )
+                self._sender.send(payload)
+                self._frame_count += 1

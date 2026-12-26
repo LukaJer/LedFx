@@ -41,6 +41,7 @@ class DmxUsbDevice(Device):
         super().__init__(ledfx, config)
         self._device_type = "DMX512"
         self._universe = get_dmx_universe()
+        self._frame_count = 0
 
     def _resolve_channels(self) -> list[str]:
         tpl_id = (self.config.template_id or "").strip()
@@ -85,8 +86,14 @@ class DmxUsbDevice(Device):
 
     def flush(self, data):
         channels = self._resolve_channels()
+        payload = (
+            self.condition_output(data, frame_index=self._frame_count)
+            if self.has_output_conditioning()
+            else data
+        )
+        self._frame_count += 1
         self._universe.write_fixture_pixels(
             int(self.config.start_address),
             channels,
-            data,
+            payload,
         )

@@ -75,6 +75,7 @@ class UDPRealtimeDevice(NativePacketDevice):
     def __init__(self, ledfx, config):
         super().__init__(ledfx, config)
         self.connection_warning = False
+        self._frame_count = 0
 
     @override
     def _validate_configuration(self) -> None:
@@ -104,8 +105,14 @@ class UDPRealtimeDevice(NativePacketDevice):
         with self.device_lock:
             if not isinstance(self._sender, UDPRealtimeSender):
                 return
+            payload = (
+                self.condition_output(data, frame_index=self._frame_count)
+                if self.has_output_conditioning()
+                else data
+            )
             try:
-                self._sender.send(data, now=time.monotonic())
+                self._sender.send(payload, now=time.monotonic())
+                self._frame_count += 1
                 if self.connection_warning:
                     _LOGGER.info("UDP connection to %s re-established.", self.name)
                     self.connection_warning = False

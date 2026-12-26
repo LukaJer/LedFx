@@ -9,13 +9,6 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 
 ---
 
-## Now — Active Plans (Phase 2, Tier 1)
-
-- [ ] **Plan A1 — RGBW White-Channel Extraction + Output Gamma / Black-Crush** *(High · [plans/A1_rgbw_and_output_gamma.md](plans/A1_rgbw_and_output_gamma.md))*
-  - `DDPRgbwSender` (`0x1B`), float64 `black_crush` / `output_gamma` / `temporal_dither`, and Physical Tubes bulk calibration UI.
-
----
-
 ## Next — Tier 2 Plans
 
 - [ ] **Plan A4 — Setups / Cross-Layout Sync & Role-Based Portable Scenes** *(High)*
@@ -36,6 +29,7 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 - [ ] **Ableton Link / MIDI Clock / Pioneer Pro DJ Link BPM & Phrase Sync** *(High · TBD)* — sample-accurate BPM + 4-beat phase (and 1/4/8/16-bar phrase alignment via Ethernet Pro DJ Link from Pioneer AIO/CDJs, independent of mixer).
 - [ ] **BPM Phase Nudge (`-` / `+` / `Re-Sync`) & Beat-Quantized Scene/Drop Switching** *(High · Low–Medium)* — pitch-bend style phase nudge next to BPM, plus optional downbeat/bar-quantized activation for queued scenes and Drops.
 - [ ] **Live Hardware Health Strip in Header** *(Low–Medium)* — compact online / FPS / dropped-frame / Wi-Fi RSSI indicator for `wledbb00`–`09`.
+- [ ] **WLED Fresh-Tube Provisioning (Push Default Config + Name)** *(Low–Medium)* — one-click template push to newly flashed WLED tubes (tube name / mDNS hostname, 36px SK6812 RGBW defaults, DDP sync, `no-gc`, `maxbri`, `wifi.sleep`, ABL current limit) directly from Physical Tubes.
 - [ ] **Setlist / Cue Stack (Ordered Performance Flow)** *(Medium)* — drag-to-order cue list pairing optional Scene + Palette + Master Energy % per cue, stepped via **Next Cue** / hotkey / MIDI.
 - [ ] **Touch / iPad Kiosk Layout ("Performance Deck")** *(Medium–High)* — compact full-screen touch view for running `/control` on a tablet next to the decks.
 - [ ] **Per-scene palette & audio-hue controls** *(Low–Medium · [plans/A6_music_aware_hue_and_scene_color.md](plans/A6_music_aware_hue_and_scene_color.md))* — compact "Color Behavior" block in Scene Designer: per-scene "Use Scene Colors" override, per-scene "Lock Scene BG" toggle, optional preferred palettes, and per-scene **Audio Hue Tracking** (`Off` / `Melodic` / `Energy` / `Both`, `±deg` range, `Melodic Bands` / `Non-BG` / `All` target) with a global mute override in Live Settings.
@@ -54,7 +48,7 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 - [ ] **Rework scene energies vs. tags (TBD)** *(Low–Medium)* — mood-palette-style selection (matching energy/mood scenes on top + collapsible Other Scenes).
 
 ### Audio, BPM & Effects
-- [ ] **Live hardware verification** *(Needs physical rig)* — verify AGC transitions, sound-to-light feel, Target & Hit pads, and Plan A1 RGBW/gamma on `wledbb00`–`09`.
+- [ ] **Live hardware verification** *(Needs physical rig)* — verify AGC transitions, sound-to-light feel, Target & Hit pads, and Plan A1 RGBW/gamma on `wledbb00`–`09` ([checklist](plans/A1_rgbw_and_output_gamma.md)).
 - [ ] **Improve BPM detection (autocorrelation / comb-filter tracker)** *(High)* — bias toward `110–180 BPM` electronic tempos to replace noisy `aubio.tempo`.
 - [ ] **Audio source profile (Booth / Line-In vs. Room Mic) + `CLIP` warning badge** *(Low–Medium)* — input pre-filtering/noise-floor presets and peak-level clip indicator on the top VU bar.
 - [ ] **Beat Gate & Lockout refinements** *(Medium)* — configurable Beat Gate per scene/effect, tighter BPM-grid beat window, double-beat handling brainstorm, and long-term auto beat frequency detection / beat prediction.

@@ -20,6 +20,7 @@ from ledfx_senders import (
 from typing_extensions import override
 
 from ledfx.devices import Device, NetworkedDevice, resolve_destination
+from ledfx.devices.utils.ddp_rgbw_sender import DDPRgbwSender
 from ledfx.utils import BaseRegistry
 
 if TYPE_CHECKING:
@@ -36,7 +37,13 @@ class NativePacketDevice(NetworkedDevice):
         super().__init__(ledfx, config)
         self.device_lock = threading.RLock()
         self._sender: (
-            ArtNetSender | DDPSender | OPCSender | OSCSender | UDPRealtimeSender | None
+            ArtNetSender
+            | DDPSender
+            | DDPRgbwSender
+            | OPCSender
+            | OSCSender
+            | UDPRealtimeSender
+            | None
         ) = None
         self._destination = None
         self._generation = 0
@@ -59,13 +66,21 @@ class NativePacketDevice(NetworkedDevice):
 
     def _make_sender(
         self, destination: str
-    ) -> ArtNetSender | DDPSender | OPCSender | OSCSender | UDPRealtimeSender:
+    ) -> (
+        ArtNetSender
+        | DDPSender
+        | DDPRgbwSender
+        | OPCSender
+        | OSCSender
+        | UDPRealtimeSender
+    ):
         raise NotImplementedError
 
     def _replace(
         self,
         candidate: ArtNetSender
         | DDPSender
+        | DDPRgbwSender
         | OPCSender
         | OSCSender
         | UDPRealtimeSender

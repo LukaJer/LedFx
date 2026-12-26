@@ -24,6 +24,10 @@ from ledfx.configuration.fields import (
 )
 from ledfx.configuration.models import DeviceEntry, VirtualEntry
 from ledfx.configuration.plugin import PluginConfig, TypedConfig
+from ledfx.devices.utils.output_conditioning import (
+    condition_output_frame,
+    has_conditioning_active,
+)
 from ledfx.events import (
     DeviceCreatedEvent,
     DevicesUpdatedEvent,
@@ -69,6 +73,22 @@ class Device(BaseRegistry):
                 list(AVAILABLE_FPS)[-1],
             ),
             description="Target rate that pixels are sent to the device",
+        )
+        output_gamma: float = Field(
+            1.0,
+            ge=0.5,
+            le=3.5,
+            description="Float-domain output gamma curve (1.0 = bypass; 1.8-2.4 when device realtime gamma is off)",
+        )
+        black_crush: float = Field(
+            0.0,
+            ge=0.0,
+            le=0.25,
+            description="Per-channel black-crush floor fraction (0.0 = off; strips low-end diffuser wash)",
+        )
+        temporal_dither: bool = Field(
+            False,
+            description="4-phase ordered temporal dithering on non-zero channels for smooth dark fades",
         )
 
     config = TypedConfig(Config)
@@ -279,6 +299,36 @@ class Device(BaseRegistry):
         if frame is not None and self.config.center_offset:
             frame = np.roll(frame, self.config.center_offset, axis=0)
         return frame
+
+    def has_output_conditioning(self, *, white_mode: str = "None") -> bool:
+        """Return True if gamma, black-crush, temporal dither, or RGBW extraction is enabled."""
+        return has_conditioning_active(
+            output_gamma=self.config.output_gamma,
+            black_crush=self.config.black_crush,
+            temporal_dither=self.config.temporal_dither,
+            white_mode=white_mode,
+        )
+
+    def condition_output(
+        self,
+        data: np.ndarray,
+        *,
+        frame_index: int = 0,
+        white_mode: str = "None",
+        white_gain: float = 1.0,
+        white_tint: str = "neutral",
+    ) -> np.ndarray:
+        """Apply float64 output conditioning + optional RGBW extraction without mutating ``data``."""
+        return condition_output_frame(
+            data,
+            output_gamma=self.config.output_gamma,
+            black_crush=self.config.black_crush,
+            temporal_dither=self.config.temporal_dither,
+            frame_index=frame_index,
+            white_mode=white_mode,
+            white_gain=white_gain,
+            white_tint=white_tint,
+        )
 
     def activate(self):
         with self.lock:
