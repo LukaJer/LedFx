@@ -401,6 +401,21 @@ def _opt_float(params: dict[str, object], key: str, default: float) -> float:
     return val if math.isfinite(val) else default
 
 
+def _opt_bool(params: dict[str, object], key: str, default: bool) -> bool:
+    raw = params.get(key, default)
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, (int, float)):
+        return bool(raw)
+    if isinstance(raw, str):
+        s = raw.strip().lower()
+        if s in ("true", "1", "yes", "on"):
+            return True
+        if s in ("false", "0", "no", "off", ""):
+            return False
+    return default
+
+
 def create_overlay(
     overlay_type: str,
     overlay_id: str | None,
@@ -456,7 +471,7 @@ def create_overlay(
             brightness=_opt_float(p, "brightness", 1.0),
             rate_hz=_opt_float(p, "rate_hz", 12.0),
             duty_cycle=_opt_float(p, "duty_cycle", 0.30),
-            bpm_sync=bool(p.get("bpm_sync", False)),
+            bpm_sync=_opt_bool(p, "bpm_sync", False),
             bpm_div=_opt_float(p, "bpm_div", 4.0),
             z_order=80 if z_order is None else int(z_order),
             blend_mode=bm,

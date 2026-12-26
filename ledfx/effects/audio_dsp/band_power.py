@@ -279,7 +279,14 @@ class BandPowerMixin:
             tau_g = 0.80 if glow_target > cur_glow else 0.20
             alpha_g = 1.0 - math.exp(-dt_s / tau_g)
             self._breakdown_glow = cur_glow + alpha_g * (glow_target - cur_glow)
+        np.nan_to_num(
+            self.freq_power_raw, copy=False, nan=0.0, posinf=1.0, neginf=0.0
+        )
         np.minimum(self.freq_power_raw, 1, out=self.freq_power_raw)
+        if self.freq_power_filter.value is not None and not np.all(
+            np.isfinite(self.freq_power_filter.value)
+        ):
+            self.freq_power_filter.value = None
         self.freq_power_filter.update(self.freq_power_raw)
 
     def get_freq_power(self, i, filtered=True):

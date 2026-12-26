@@ -161,14 +161,19 @@ const deckOutMode = {}, deckOutSnapshot = {}, deckOutBusy = {}, deckFxOpen = {};
 async function toggleDeckOutMode(deckId, mode, card){
   if(guardLock() || deckOutBusy[deckId]) return;
   deckOutBusy[deckId] = true;
+  const cur = deckOutMode[deckId] || '';
   try{
-    const cur = deckOutMode[deckId] || '';
     const nextMode = cur === mode ? '' : mode;
     deckOutMode[deckId] = nextMode;
     card?.querySelectorAll('[data-deck-out]').forEach(b => b.classList.toggle('on', b.dataset.deckOut === nextMode));
     if(typeof window.runLiveAction === 'function'){
       await window.runLiveAction('set_out_mode', { zone_id: deckId, mode: nextMode || 'normal' });
     }
+  }catch(e){
+    if(cur) deckOutMode[deckId] = cur;
+    else delete deckOutMode[deckId];
+    card?.querySelectorAll('[data-deck-out]').forEach(b => b.classList.toggle('on', b.dataset.deckOut === cur));
+    if(typeof toast === 'function') toast('Deck output mode failed: ' + (e?.message || e), true);
   }finally{
     deckOutBusy[deckId] = false;
   }

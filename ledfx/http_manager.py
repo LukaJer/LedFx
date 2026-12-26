@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import re
 import ssl
 import sys
 from collections.abc import Awaitable, Callable
@@ -56,6 +57,29 @@ async def control_no_cache_middleware(
     if is_control:
         response.headers.update(_NO_CACHE_HEADERS)
     return response
+
+
+_CONTROL_ASSET_RE = re.compile(
+    r'(ledfx_control/[A-Za-z0-9._-]+\.(?:js|css))(?:\?v=[^"\'\s]*)?'
+)
+
+
+def _bust_control_asset_urls(html: str, control_dir: Path) -> str:
+    """Stamp served /control asset URLs with each file's mtime for zero-stale loads."""
+    if not control_dir.is_dir():
+        return html
+
+    def _replace(match: re.Match[str]) -> str:
+        rel = match.group(1)
+        fname = rel.split("/", 1)[1]
+        asset_path = control_dir / fname
+        try:
+            ver = int(asset_path.stat().st_mtime)
+        except OSError:
+            return match.group(0)
+        return f"{rel}?v={ver}"
+
+    return _CONTROL_ASSET_RE.sub(_replace, html)
 
 
 class HttpServer:
@@ -121,6 +145,8 @@ class HttpServer:
         if not path.is_file():
             return web.Response(status=404, text="ledfx-control.html not found")
         html = await asyncio.to_thread(path.read_text, encoding="utf-8")
+        control_dir = _resolve_control_path("ledfx_control")
+        html = await asyncio.to_thread(_bust_control_asset_urls, html, control_dir)
         return web.Response(
             text=html,
             content_type="text/html",

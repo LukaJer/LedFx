@@ -1803,7 +1803,8 @@ class AudioInputSource:
                         self._config, spec_len=spec_len
                     )
                     self._eq_curve = eq_curve
-                self._frequency_domain.norm *= eq_curve
+                if eq_curve is not None:
+                    self._frequency_domain.norm *= eq_curve
         else:
             self._frequency_domain = self._frequency_domain_null
 

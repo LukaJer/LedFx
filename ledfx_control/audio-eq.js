@@ -1403,6 +1403,7 @@ async function applyBlackoutToVirtuals(){
 async function toggleBlackout(){
   if(guardLock() || blackoutBusy || whiteoutBusy) return;
   blackoutBusy = true;
+  const prevBlack = blackoutOn, prevWhite = whiteoutOn;
   try{
     const nextOn = !blackoutOn;
     blackoutOn = nextOn;
@@ -1414,6 +1415,10 @@ async function toggleBlackout(){
     }
     toast(nextOn ? 'Blackout ON' : 'Blackout OFF');
   }catch(e){
+    blackoutOn = prevBlack;
+    whiteoutOn = prevWhite;
+    syncBlackoutUI();
+    syncWhiteoutUI();
     toast('Blackout failed: ' + e.message, true);
   }finally{
     blackoutBusy = false;
@@ -1426,6 +1431,7 @@ let whiteoutOn = false, whiteoutBusy = false, whiteoutSnap = null;
 async function toggleWhiteout(){
   if(guardLock() || whiteoutBusy || blackoutBusy) return;
   whiteoutBusy = true;
+  const prevBlack = blackoutOn, prevWhite = whiteoutOn;
   try{
     const nextOn = !whiteoutOn;
     whiteoutOn = nextOn;
@@ -1437,6 +1443,10 @@ async function toggleWhiteout(){
     }
     toast(nextOn ? 'Whiteout ON' : 'Whiteout OFF');
   }catch(e){
+    blackoutOn = prevBlack;
+    whiteoutOn = prevWhite;
+    syncBlackoutUI();
+    syncWhiteoutUI();
     toast('Whiteout failed: ' + e.message, true);
   }finally{
     whiteoutBusy = false;

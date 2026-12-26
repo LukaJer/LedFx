@@ -1151,21 +1151,17 @@ class Virtual:
             return True
 
     def _update_oneshots(self):
+        # Caller must hold self.lock.
         now = time.monotonic()
         dt = min(max(now - self._last_oneshot_ts, 0.0), 0.1)
         self._last_oneshot_ts = now
         audio = getattr(self._ledfx, "audio", None)
-        oneshot_index = 0
-        while oneshot_index < len(self._oneshots):
-            oneshot = self._oneshots[oneshot_index]
-            try:
-                oneshot.update(dt, audio)
-            except TypeError:
-                oneshot.update()
-            if not oneshot.active:
-                self._oneshots.remove(oneshot)
-            else:
-                oneshot_index += 1
+        alive = []
+        for oneshot in self._oneshots:
+            oneshot.update(dt, audio)
+            if oneshot.active:
+                alive.append(oneshot)
+        self._oneshots[:] = alive
 
     def flush(self, pixels=None):
         """

@@ -54,7 +54,7 @@ class OverlayItemEndpoint(RestEndpoint):
 
         z_order_raw = data.get("z_order")
         z_order = (
-            int(z_order_raw)
+            max(0, min(95, int(z_order_raw)))
             if isinstance(z_order_raw, int) and not isinstance(z_order_raw, bool)
             else None
         )

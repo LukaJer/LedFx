@@ -333,18 +333,39 @@ async function applyHypeToDevices(zoneOverride){
   });
 }
 
-$('#hypeSlider')?.addEventListener('input', e => {
-  if(typeof guardLock === 'function' && guardLock()){
-    syncHypeUI(false);
-    return;
-  }
-  const val = Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0)));
-  hypeState.hype = val;
-  saveHypeState();
-  syncHypeUI(true);
-  clearTimeout(hypeApplyTimer);
-  hypeApplyTimer = setTimeout(applyHypeToDevices, 120);
-});
+let _hypeSliderDragging = false;
+let _hypeSliderGuardUntil = 0;
+const _ambSliderGuardUntil = {};
+const _hypeSliderEl = $('#hypeSlider');
+if(_hypeSliderEl){
+  _hypeSliderEl.addEventListener('pointerdown', () => {
+    _hypeSliderDragging = true;
+    _hypeSliderGuardUntil = performance.now() + 450;
+  });
+  const _endHypeDrag = () => {
+    if(!_hypeSliderDragging) return;
+    _hypeSliderDragging = false;
+    _hypeSliderGuardUntil = performance.now() + 350;
+  };
+  _hypeSliderEl.addEventListener('pointerup', _endHypeDrag);
+  _hypeSliderEl.addEventListener('pointercancel', _endHypeDrag);
+  _hypeSliderEl.addEventListener('change', _endHypeDrag);
+  window.addEventListener('pointerup', _endHypeDrag);
+  window.addEventListener('blur', _endHypeDrag);
+  _hypeSliderEl.addEventListener('input', e => {
+    if(typeof guardLock === 'function' && guardLock()){
+      syncHypeUI(false);
+      return;
+    }
+    _hypeSliderGuardUntil = performance.now() + 450;
+    const val = Math.max(0, Math.min(100, Math.round(Number(e.target.value) || 0)));
+    hypeState.hype = val;
+    saveHypeState();
+    syncHypeUI(true);
+    clearTimeout(hypeApplyTimer);
+    hypeApplyTimer = setTimeout(applyHypeToDevices, 120);
+  });
+}
 
 document.querySelectorAll('.hype-snap').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -412,7 +433,13 @@ $('#hypeOptsToggle')?.addEventListener('click', () => {
   if(open) syncHypeAmbienceTuningUI();
 });
 function bindHypeAmbSlider(id, key, min, max){
-  $(id)?.addEventListener('input', e => {
+  const el = $(id);
+  if(!el) return;
+  el.addEventListener('pointerdown', () => {
+    _ambSliderGuardUntil[key] = performance.now() + 450;
+  });
+  el.addEventListener('input', e => {
+    _ambSliderGuardUntil[key] = performance.now() + 450;
     const v = Math.max(min, Math.min(max, Math.round(Number(e.target.value) || 0)));
     hypeState[key] = v;
     saveHypeState();
@@ -904,15 +931,30 @@ async function startBreak(){
   breakActive = true;
   $('#energyBreakBtn')?.classList.add('on');
   const z = getEnergyTargetZone();
-  await runLiveAction('break_set', { active: true, zone_id: z || undefined }).catch(()=>{});
+  try{
+    await runLiveAction('break_set', { active: true, zone_id: z || undefined });
+  }catch(e){
+    breakActive = !!(window.serverLiveState?.breakActive);
+    $('#energyBreakBtn')?.classList.toggle('on', breakActive);
+    if(typeof toast === 'function') toast('Break failed: ' + (e?.message || e), true);
+  }
 }
 
 async function endBreak(){
   if(!breakActive) return;
+  const prevBreak = breakActive;
+  const prevAuto = autoBreakEngaged;
   breakActive = false;
   autoBreakEngaged = false;
   $('#energyBreakBtn')?.classList.remove('on');
-  await runLiveAction('break_set', { active: false }).catch(()=>{});
+  try{
+    await runLiveAction('break_set', { active: false });
+  }catch(e){
+    breakActive = window.serverLiveState ? !!window.serverLiveState.breakActive : prevBreak;
+    autoBreakEngaged = breakActive ? prevAuto : false;
+    $('#energyBreakBtn')?.classList.toggle('on', breakActive);
+    if(typeof toast === 'function') toast('Release Break failed: ' + (e?.message || e), true);
+  }
 }
 
 async function startDrop(){
@@ -921,14 +963,27 @@ async function startDrop(){
   dropBoostActive = true;
   $('#energyDropBtn')?.classList.add('on');
   const z = getEnergyTargetZone();
-  await runLiveAction('drop_set', { active: true, zone_id: z || undefined }).catch(()=>{});
+  try{
+    await runLiveAction('drop_set', { active: true, zone_id: z || undefined });
+  }catch(e){
+    dropBoostActive = !!(window.serverLiveState?.dropActive);
+    $('#energyDropBtn')?.classList.toggle('on', dropBoostActive);
+    if(typeof toast === 'function') toast('Drop failed: ' + (e?.message || e), true);
+  }
 }
 
 async function endDrop(){
   $('#energyDropBtn')?.classList.remove('on');
   if(!dropBoostActive) return;
+  const prevDrop = dropBoostActive;
   dropBoostActive = false;
-  await runLiveAction('drop_set', { active: false }).catch(()=>{});
+  try{
+    await runLiveAction('drop_set', { active: false });
+  }catch(e){
+    dropBoostActive = window.serverLiveState ? !!window.serverLiveState.dropActive : prevDrop;
+    $('#energyDropBtn')?.classList.toggle('on', dropBoostActive);
+    if(typeof toast === 'function') toast('Release Drop failed: ' + (e?.message || e), true);
+  }
 }
 
 const breakBtnEl = $('#energyBreakBtn');
@@ -1056,18 +1111,43 @@ function applyServerLiveState(st){
   if(!st || typeof st !== 'object') return;
   window.serverLiveState = st;
 
-  if(typeof st.hype === 'number') hypeState.hype = Math.max(0, Math.min(100, Math.round(st.hype)));
+  const now = performance.now();
+  let hypeDirty = false;
+  if(typeof st.hype === 'number' && !_hypeSliderDragging && now >= _hypeSliderGuardUntil){
+    const nextHype = Math.max(0, Math.min(100, Math.round(st.hype)));
+    if(hypeState.hype !== nextHype){
+      hypeState.hype = nextHype;
+      hypeDirty = true;
+    }
+  }
   for(const k of ['scaleSpeed','scaleSens','scaleDecay','scaleBri','scaleElements','scaleBeatSkip','scaleAmbience','breakLatch','filterCycler','cueOnDrop','autoDropFlash','packDriveEnergy','packDrivePalettes']){
-    if(typeof st[k] === 'boolean') hypeState[k] = st[k];
+    if(typeof st[k] === 'boolean' && hypeState[k] !== st[k]){
+      hypeState[k] = st[k];
+      hypeDirty = true;
+    }
   }
-  if(typeof st.autoBreak === 'boolean') hypeState.autoBreakdown = st.autoBreak;
-  if(typeof st.autoDrop === 'boolean') hypeState.autoDrop = st.autoDrop;
+  if(typeof st.autoBreak === 'boolean' && hypeState.autoBreakdown !== st.autoBreak){
+    hypeState.autoBreakdown = st.autoBreak;
+    hypeDirty = true;
+  }
+  if(typeof st.autoDrop === 'boolean' && hypeState.autoDrop !== st.autoDrop){
+    hypeState.autoDrop = st.autoDrop;
+    hypeDirty = true;
+  }
   for(const k of ['ambBaseline','ambChillLift','ambPeakDarken','ambZeroThresh']){
-    if(typeof st[k] === 'number') hypeState[k] = Math.round(st[k]);
+    if(typeof st[k] === 'number' && now >= (_ambSliderGuardUntil[k] || 0)){
+      const nextAmb = Math.round(st[k]);
+      if(hypeState[k] !== nextAmb){
+        hypeState[k] = nextAmb;
+        hypeDirty = true;
+      }
+    }
   }
-  saveHypeState();
-  syncHypeUI(true);
-  if(typeof syncAutoEnergyUI === 'function') syncAutoEnergyUI();
+  if(hypeDirty){
+    saveHypeState();
+    syncHypeUI(true);
+    if(typeof syncAutoEnergyUI === 'function') syncAutoEnergyUI();
+  }
 
   if(typeof st.masterBlackout === 'boolean' && typeof blackoutOn !== 'undefined'){
     blackoutOn = st.masterBlackout;
@@ -1139,12 +1219,14 @@ function applyServerLiveState(st){
 }
 window.applyServerLiveState = applyServerLiveState;
 
+let _livePatchSeq = 0;
 async function patchLiveState(patch){
+  const seq = ++_livePatchSeq;
   const res = await api('/live_state', {
     method: 'PATCH',
     body: JSON.stringify(patch || {}),
   });
-  if(res?.live_state) applyServerLiveState(res.live_state);
+  if(res?.live_state && seq === _livePatchSeq) applyServerLiveState(res.live_state);
   return res?.live_state || null;
 }
 window.patchLiveState = patchLiveState;
@@ -1322,28 +1404,54 @@ window.getHitSceneLabel = function(zoneId){
   if(!sid || !scenesCache[sid]) return '';
   return scenesCache[sid].name || sid;
 };
-$('#liveAutoBreakBtn')?.addEventListener('click', () => {
-  hypeState.autoBreakdown = !hypeState.autoBreakdown;
+$('#liveAutoBreakBtn')?.addEventListener('click', async () => {
+  const prev = hypeState.autoBreakdown;
+  hypeState.autoBreakdown = !prev;
   if(!hypeState.autoBreakdown && autoBreakEngaged && breakActive) endBreak();
   saveHypeState();
-  queueSaveLiveSettings({ autoBreak: !!hypeState.autoBreakdown });
   syncAutoEnergyUI();
+  try{
+    await patchLiveState({ autoBreak: !!hypeState.autoBreakdown });
+  }catch(e){
+    hypeState.autoBreakdown = prev;
+    saveHypeState();
+    syncAutoEnergyUI();
+    if(typeof toast === 'function') toast('Auto Breakdown failed: ' + (e?.message || e), true);
+  }
 });
-$('#liveAutoDropBtn')?.addEventListener('click', () => {
-  hypeState.autoDrop = !hypeState.autoDrop;
+$('#liveAutoDropBtn')?.addEventListener('click', async () => {
+  const prev = hypeState.autoDrop;
+  hypeState.autoDrop = !prev;
   saveHypeState();
-  queueSaveLiveSettings({ autoDrop: !!hypeState.autoDrop });
   syncAutoEnergyUI();
+  try{
+    await patchLiveState({ autoDrop: !!hypeState.autoDrop });
+  }catch(e){
+    hypeState.autoDrop = prev;
+    saveHypeState();
+    syncAutoEnergyUI();
+    if(typeof toast === 'function') toast('Auto Drop failed: ' + (e?.message || e), true);
+  }
 });
-$('#autoEnergyTrigBtn')?.addEventListener('click', () => {
-  const next = !(hypeState.autoBreakdown || hypeState.autoDrop);
+$('#autoEnergyTrigBtn')?.addEventListener('click', async () => {
+  const prevBreak = hypeState.autoBreakdown;
+  const prevDrop = hypeState.autoDrop;
+  const next = !(prevBreak || prevDrop);
   hypeState.autoBreakdown = next;
   hypeState.autoDrop = next;
   if(!next && autoBreakEngaged && breakActive) endBreak();
   saveHypeState();
-  queueSaveLiveSettings({ autoBreak: next, autoDrop: next });
   syncAutoEnergyUI();
-  toast(next ? 'Auto Breakdown & Drop ON' : 'Auto Breakdown & Drop OFF');
+  try{
+    await patchLiveState({ autoBreak: next, autoDrop: next });
+    toast(next ? 'Auto Breakdown & Drop ON' : 'Auto Breakdown & Drop OFF');
+  }catch(e){
+    hypeState.autoBreakdown = prevBreak;
+    hypeState.autoDrop = prevDrop;
+    saveHypeState();
+    syncAutoEnergyUI();
+    if(typeof toast === 'function') toast('Auto Breakdown & Drop failed: ' + (e?.message || e), true);
+  }
 });
 $('#tabs')?.addEventListener('click', e => {
   const b = e.target.closest('button[data-t]');
