@@ -1,6 +1,15 @@
 {
+    "ambBaseline": 0,
+    "ambChillLift": 65,
+    "ambPeakDarken": 70,
+    "ambZeroThresh": 30,
+    "applyBg": true,
     "autoBreak": false,
     "autoDrop": false,
+    "autoDropFlash": false,
+    "breakLatch": false,
+    "cueOnDrop": false,
+    "filterCycler": false,
     "hitSettings": {
         "__default__": {
             "punchColor": "#f0a336",
@@ -50,8 +59,18 @@
     "hitSync": {
         "pair-i": true
     },
+    "hype": 55,
+    "keepPalette": {},
     "packDriveEnergy": true,
     "packDrivePalettes": true,
+    "paletteCyclePool": [],
+    "scaleAmbience": true,
+    "scaleBeatSkip": true,
+    "scaleBri": false,
+    "scaleDecay": true,
+    "scaleElements": true,
+    "scaleSens": true,
+    "scaleSpeed": true,
     "sceneTriggers": {
         "libelle": {
             "breakScene": "",

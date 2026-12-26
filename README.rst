@@ -140,14 +140,16 @@ Project Tracking & Docs
 
    * - Document
      - Description
-   * - `TODO.md <TODO.md>`_
-     - Prioritized backlog with effort ratings (``Low`` / ``Medium`` / ``High`` / ``Extreme``)
-   * - `IDEAS.md <IDEAS.md>`_
-     - Rig, choreography & performance controller concepts
-   * - `THOUGHTS.md <THOUGHTS.md>`_
-     - Open design questions, brainstorming & architecture notes
+   * - `ROADMAP.md <ROADMAP.md>`_
+     - Single entry point for active plans, upcoming tiers, and prioritized backlog & ideas
    * - `BUGS.md <BUGS.md>`_
-     - Open findings and resolved bug log
+     - Open bugs and review findings (open-only; fixed history lives in ``git log``)
+   * - `THOUGHTS.md <THOUGHTS.md>`_
+     - Human scratchpad for open design questions and brainstorming
+   * - `plans/ <plans/>`_
+     - Active architectural & feature design plans (``A1``, ``A2``, ``A3``, etc.)
+   * - `docs/fork/ <docs/fork/>`_
+     - Reference docs (``EFFECT_DESIGN``, ``PERFORMANCE``, ``LATENCY``, ``PALETTE_SLOTS``, ``UPSTREAM_SYNC``, etc.)
    * - `AGENTS.md <AGENTS.md>`_
      - Fork architecture, conventions & tooling rules
 

@@ -1,6 +1,6 @@
 # THOUGHTS.md
 
-Open design questions, brainstorming notes, and rough explorations so [TODO.md](TODO.md) stays focused on actionable tasks.
+Open design questions, brainstorming notes, and rough explorations (human scratchpad) so [ROADMAP.md](ROADMAP.md) stays focused on actionable tasks.
 
 ## Controls & UX
 - **Future of Speed & Sensitivity sliders**: Now that Master Energy + Genre/Vibe Packs scale speed, sensitivity, decay, and element counts dynamically, what role should the manual Speed and Sensitivity sliders play? (e.g., trim offsets around the Energy curve, per-deck overrides, or simplified/hidden in Live Mode).
