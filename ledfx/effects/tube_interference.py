@@ -9,7 +9,7 @@ from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.audio import AudioReactiveEffect
-from ledfx.effects.tube_base import TubeEffectBase, read_gate_scales
+from ledfx.effects.tube_base import TubeEffectBase, decay_factor, read_gate_scales
 
 BandSource = Literal["bass", "low_mids", "high_mids", "highs"]
 PulseTrigger = Literal["beat", "bass", "low_mids", "high_mids"]
@@ -126,10 +126,10 @@ class TubeInterferenceEffect(AudioReactiveEffect):
             le=1.0,
         )
         pulse_decay: CoercedFloat = Field(
-            0.78,
+            0.54,
             description="How long each beat/bass hit lingers",
-            ge=0.3,
-            le=0.95,
+            ge=0.1,
+            le=0.96,
         )
         pulse_min_gap: CoercedFloat = Field(
             0.22,
@@ -153,7 +153,7 @@ class TubeInterferenceEffect(AudioReactiveEffect):
             0.55, description="Density & intensity of dark-node grain", ge=0.0, le=1.5
         )
         grain_decay: CoercedFloat = Field(
-            0.76, description="Persistence of dark-node grain flecks", ge=0.2, le=0.95
+            0.50, description="Persistence of dark-node grain flecks", ge=0.1, le=0.96
         )
         mirror: bool = Field(
             False, description="Mirror left/right tube order"
@@ -336,7 +336,7 @@ class TubeInterferenceEffect(AudioReactiveEffect):
         twist = float(self.config.side_twist) * 2.0 * math.pi
 
         # Decay beat/bass pulse envelope & advance shock ring
-        pulse_decay_pow = float(self.config.pulse_decay) ** (dt * 60.0)
+        pulse_decay_pow = decay_factor(float(self.config.pulse_decay), dt)
         self._pulse_env *= pulse_decay_pow
         self._pulse_phase_jolt *= pulse_decay_pow
         if self._pulse_env > 0.005:
@@ -378,7 +378,7 @@ class TubeInterferenceEffect(AudioReactiveEffect):
         )
 
         # Dark-node static grain (spawns only inside dark voids where raw_env < 0.35)
-        decay_pow = float(self.config.grain_decay) ** (dt * 60.0)
+        decay_pow = decay_factor(float(self.config.grain_decay), dt)
         self._grain_grid *= decay_pow
         if bool(self.config.grain_enabled) and float(self.config.grain_amount) > 0.0:
             grain_gate = self._gate_spark_scale

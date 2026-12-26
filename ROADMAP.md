@@ -13,8 +13,6 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 
 - [ ] **Plan A1 — RGBW White-Channel Extraction + Output Gamma / Black-Crush** *(High · [plans/A1_rgbw_and_output_gamma.md](plans/A1_rgbw_and_output_gamma.md))*
   - `DDPRgbwSender` (`0x1B`), float64 `black_crush` / `output_gamma` / `temporal_dither`, and Physical Tubes bulk calibration UI.
-- [ ] **Plan A2 (Optional Wave 4) — Speed vs. Decay Semantics Audit** *(Low–Medium · [plans/A2_speed_vs_decay_audit.md](plans/A2_speed_vs_decay_audit.md))*
-  - *Waves 1–3 done.* Optional Wave 4 remaining: unified `K=24.0` decay half-life + exact `scenes.json` migrator.
 
 ---
 

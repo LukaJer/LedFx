@@ -10,7 +10,7 @@ from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.audio import AudioReactiveEffect
-from ledfx.effects.tube_base import TubeEffectBase, read_gate_scales
+from ledfx.effects.tube_base import TubeEffectBase, decay_factor, read_gate_scales
 
 TriggerSource = Literal[
     "beat", "bass", "low_mids", "high_mids", "mids", "highs", "any_onset"
@@ -101,10 +101,10 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
             le=5.0,
         )
         shadow_decay: CoercedFloat = Field(
-            0.84,
+            0.92,
             description="How long carved shadows linger before refilling",
             ge=0.2,
-            le=0.97,
+            le=0.98,
         )
         tube_spread: CoercedFloat = Field(
             0.0,
@@ -152,9 +152,9 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
             description="Where sparks appear relative to carved shadows",
         )
         spark_decay: CoercedFloat = Field(
-            0.78,
+            0.73,
             description="How quickly static sparks fade out",
-            ge=0.3,
+            ge=0.1,
             le=0.96,
         )
         high_sensitivity: CoercedFloat = Field(
@@ -197,9 +197,9 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
             description="Where second sparks appear relative to carved shadows",
         )
         spark_2_decay: CoercedFloat = Field(
-            0.75,
+            0.70,
             description="How quickly second static sparks fade out",
-            ge=0.3,
+            ge=0.1,
             le=0.96,
         )
         spark_2_sensitivity: CoercedFloat = Field(
@@ -465,17 +465,17 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
 
         # Advance shadow slices
         spd = float(self.config.speed)
-        decay = float(self.config.shadow_decay)
+        shadow_step = decay_factor(float(self.config.shadow_decay), dt)
         spread = float(self.config.tube_spread)
         max_prog = 1.25 + spread * 0.55
         next_slices: list[tuple[float, float, int]] = []
         for prog, strength, target in self._slices:
             n_prog = prog + dt * spd * 0.85
-            n_str = strength * (decay ** (dt * 12.0))
+            n_str = strength * shadow_step
             if n_prog <= max_prog and n_str > 0.04:
                 next_slices.append((n_prog, n_str, target))
         self._slices = next_slices
-        self._dip_env *= decay ** (dt * 24.0)
+        self._dip_env *= shadow_step
         if self._dip_env < 1e-3:
             self._dip_env = 0.0
 
@@ -562,7 +562,7 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
 
         spark_gate = float(getattr(self, "_gate_spark_scale", 1.0))
         # Static/rim sparks (layer 1 & layer 2) with crisp base-layer separation
-        self._spark_grid *= float(self.config.spark_decay) ** (dt * 30.0)
+        self._spark_grid *= decay_factor(float(self.config.spark_decay), dt)
         grid = self._composite_spark_layer(
             grid,
             self._spark_grid,
@@ -573,7 +573,7 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
             brightness=float(self.config.spark_brightness) * spark_gate,
             placement=str(self.config.spark_placement),
         )
-        self._spark2_grid *= float(self.config.spark_2_decay) ** (dt * 30.0)
+        self._spark2_grid *= decay_factor(float(self.config.spark_2_decay), dt)
         grid = self._composite_spark_layer(
             grid,
             self._spark2_grid,

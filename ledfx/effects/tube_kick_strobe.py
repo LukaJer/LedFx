@@ -8,7 +8,7 @@ from pydantic import Field
 from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, CoercedInt, Color
 from ledfx.configuration.plugin import TypedConfig
-from ledfx.effects.tube_base import TubeEffectBase
+from ledfx.effects.tube_base import TubeEffectBase, decay_factor
 
 
 @dataclass
@@ -50,10 +50,10 @@ class TubeKickStrobeEffect(TubeEffectBase):
             True, description="Flash individual tube side lines instead of full 4-side rings"
         )
         strobe_decay: CoercedFloat = Field(
-            0.74, description="Segment flash decay (higher = longer tail)", ge=0.1, le=0.95
+            0.64, description="Segment flash decay (higher = longer tail)", ge=0.1, le=0.96
         )
         bass_decay: CoercedFloat = Field(
-            0.72, description="Whole-background kick flash decay (higher = longer tail)", ge=0.1, le=0.95
+            0.66, description="Whole-background kick flash decay (higher = longer tail)", ge=0.1, le=0.96
         )
         kick_cooldown: CoercedFloat = Field(
             0.22, description="Minimum seconds between whole-background kick flashes", ge=0.05, le=1.0
@@ -120,8 +120,8 @@ class TubeKickStrobeEffect(TubeEffectBase):
             if len(self._segments) > 24:
                 self._segments = self._segments[-24:]
 
-        bass_decay = float(self.config.bass_decay) ** (dt * 30.0)
-        seg_decay = float(self.config.strobe_decay) ** (dt * 36.0)
+        bass_decay = decay_factor(float(self.config.bass_decay), dt)
+        seg_decay = decay_factor(float(self.config.strobe_decay), dt)
         self._bass_overlay *= bass_decay
 
         seg_layer = np.zeros_like(self._bass_overlay)

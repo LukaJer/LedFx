@@ -5,7 +5,7 @@ from pydantic import Field
 
 from ledfx.configuration.fields import CoercedFloat
 from ledfx.configuration.plugin import TypedConfig
-from ledfx.effects.tube_base import TubeEffectBase
+from ledfx.effects.tube_base import TubeEffectBase, decay_factor
 
 
 class TubeBeatPulseEffect(TubeEffectBase):
@@ -205,7 +205,7 @@ class TubeBeatPulseEffect(TubeEffectBase):
         # Beat-launched shockwave ring
         if self._burst_amp > 0.01 and punch > 0.01:
             self._burst_pos += dt * max(1.2, float(self.config.speed) * 1.5)
-            self._burst_amp *= float(self.config.decay) ** (dt * 14.0)
+            self._burst_amp *= decay_factor(float(self.config.decay), dt)
             ring = np.exp(-((coord - self._burst_pos) / 0.2) ** 2)
             grid = np.clip(
                 grid + ring * (self._burst_amp * punch * 0.75), 0.0, 1.0

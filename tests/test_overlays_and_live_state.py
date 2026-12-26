@@ -639,6 +639,17 @@ class TestOverlaysAndLiveState(unittest.TestCase):
 
         asyncio.run(_scenario())
 
+    def test_virtuals_and_scenes_expose_dict_views(self) -> None:
+        from ledfx.scenes import Scenes
+        from ledfx.virtuals import Virtuals
+
+        for cls in (Virtuals, Scenes):
+            for method in ("keys", "values", "items", "get"):
+                self.assertTrue(
+                    callable(getattr(cls, method, None)),
+                    f"{cls.__name__} missing .{method}()",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

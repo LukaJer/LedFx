@@ -6,7 +6,7 @@ from pydantic import Field
 from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, Color
 from ledfx.configuration.plugin import TypedConfig
-from ledfx.effects.tube_base import TubeEffectBase, blend_overlay_rgb
+from ledfx.effects.tube_base import TubeEffectBase, blend_overlay_rgb, decay_factor
 
 
 class TubePistonEffect(TubeEffectBase):
@@ -32,9 +32,9 @@ class TubePistonEffect(TubeEffectBase):
             le=2.5,
         )
         sparkle_decay: CoercedFloat = Field(
-            0.82,
+            0.78,
             description="How long hi-hat sparkles linger before fading",
-            ge=0.4,
+            ge=0.1,
             le=0.96,
         )
         mirror: bool = Field(
@@ -65,12 +65,12 @@ class TubePistonEffect(TubeEffectBase):
             self._piston = 1.0
 
         self._piston = max(
-            self._low, self._piston * (float(self.config.decay) ** (dt * 30.0))
+            self._low, self._piston * decay_factor(float(self.config.decay), dt)
         )
         spark_amt = float(self.config.sparkle_amount) * float(
             getattr(self, "_gate_spark_scale", 1.0)
         )
-        self._spark *= float(self.config.sparkle_decay) ** (dt * 30.0)
+        self._spark *= decay_factor(float(self.config.sparkle_decay), dt)
         if spark_amt > 0.005:
             s_sens = float(self.config.sparkle_sensitivity)
             if self._high > (0.35 / max(0.25, s_sens)):

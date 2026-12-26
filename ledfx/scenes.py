@@ -515,8 +515,14 @@ class Scenes:
     def __iter__(self):
         return iter(self._scenes)
 
+    def keys(self):
+        return self._scenes.keys()
+
     def values(self):
         return self._scenes.values()
+
+    def items(self):
+        return self._scenes.items()
 
     def get(self, *args):
         return self._scenes.get(*args)

@@ -5,7 +5,7 @@ from pydantic import Field
 
 from ledfx.configuration.fields import CoercedFloat
 from ledfx.configuration.plugin import TypedConfig
-from ledfx.effects.tube_base import TubeEffectBase
+from ledfx.effects.tube_base import TubeEffectBase, decay_factor
 
 
 class TubeSolidBeatEffect(TubeEffectBase):
@@ -42,7 +42,7 @@ class TubeSolidBeatEffect(TubeEffectBase):
             self._pulse = 1.0
 
         self._pulse = max(
-            self._low, self._pulse * (float(self.config.decay) ** (dt * 28.0))
+            self._low, self._pulse * decay_factor(float(self.config.decay), dt)
         )
         base = float(self.config.base_level)
         grid = np.empty_like(self._grid)

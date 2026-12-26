@@ -157,8 +157,8 @@ class TestPlanA2Waves2And3(unittest.TestCase):
             eff._render_grid = lambda g: None  # type: ignore[method-assign]
             eff.render()
         self.assertGreater(high_dec._burst_amp, low_dec._burst_amp * 1.5)
-        self.assertAlmostEqual(low_dec._burst_amp, 0.4 ** (0.05 * 14.0), places=5)
-        self.assertAlmostEqual(high_dec._burst_amp, 0.92 ** (0.05 * 14.0), places=5)
+        self.assertAlmostEqual(low_dec._burst_amp, 0.4 ** (0.05 * 24.0), places=5)
+        self.assertAlmostEqual(high_dec._burst_amp, 0.92 ** (0.05 * 24.0), places=5)
 
     def test_tube_fluorescent_decouples_e2_speed_and_decay(self) -> None:
         eff_short = TubeFluorescentEffect(
@@ -218,6 +218,59 @@ class TestPlanA2Waves2And3(unittest.TestCase):
         eff_off = mgr.compose_effect_config("v1", "tube_beat_flash", base)
         self.assertAlmostEqual(float(eff_off["decay_curve"]), 1.2)
         self.assertAlmostEqual(float(eff_off["min_beat_gap"]), 0.18)
+
+    def test_wave4_unified_decay_timebase_and_migrated_configs(self) -> None:
+        import json
+        import re
+        from pathlib import Path
+
+        from ledfx.effects.tube_base import DECAY_TIMEBASE, decay_factor
+        from ledfx.effects.tube_interference import TubeInterferenceEffect
+        from ledfx.effects.tube_kick_strobe import TubeKickStrobeEffect
+        from ledfx.effects.tube_monolith_shadow import TubeMonolithShadowEffect
+        from ledfx.effects.tube_tiktok import TubeTikTokEffect
+
+        self.assertEqual(DECAY_TIMEBASE, 24.0)
+        self.assertAlmostEqual(decay_factor(0.75, 0.1), 0.75 ** 2.4, places=9)
+
+        # No tube effect should retain a non-24 config decay multiplier `(dt * K)`
+        root = Path(__file__).resolve().parent.parent
+        bad_pattern = re.compile(r"decay\)\s*\*\*\s*\(dt\s*\*\s*(\d+(?:\.\d+)?)\)")
+        for path in sorted((root / "ledfx" / "effects").glob("tube_*.py")):
+            src = path.read_text()
+            for match in bad_pattern.finditer(src):
+                k = float(match.group(1))
+                self.assertEqual(
+                    k,
+                    24.0,
+                    f"{path.name} still has non-24 decay timebase K={k}",
+                )
+
+        # Every migrated effect config in scenes.json & virtuals.json validates cleanly
+        effect_cls_map = {
+            "tube_monolith_shadow": TubeMonolithShadowEffect,
+            "tube_interference": TubeInterferenceEffect,
+            "tube_kick_strobe": TubeKickStrobeEffect,
+            "tube_piston": TubePistonEffect,
+            "tube_ring_beat": TubeRingBeatEffect,
+            "tube_solid_beat": TubeSolidBeatEffect,
+            "tube_tiktok": TubeTikTokEffect,
+        }
+        scenes = json.loads((root / "config" / "scenes.json").read_text())
+        for sid, sc in scenes.items():
+            for vid, v in (sc.get("virtuals") or {}).items():
+                et = v.get("type")
+                if et in effect_cls_map and isinstance(v.get("config"), dict):
+                    cfg_model = effect_cls_map[et].Config.model_validate(v["config"])
+                    self.assertIsNotNone(cfg_model, f"{sid}/{vid} failed validation")
+
+        virtuals = json.loads((root / "config" / "virtuals.json").read_text())
+        for v in virtuals:
+            eff = v.get("effect") or {}
+            et = eff.get("type")
+            if et in effect_cls_map and isinstance(eff.get("config"), dict):
+                cfg_model = effect_cls_map[et].Config.model_validate(eff["config"])
+                self.assertIsNotNone(cfg_model, f"virtual {v.get('id')} failed validation")
 
 
 if __name__ == "__main__":

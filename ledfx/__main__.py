@@ -101,8 +101,8 @@ def parse_args():
         "--open-ui",
         dest="open_ui",
         action="store_true",
-        default=False,
-        help="Automatically open the webinterface on startup",
+        default=True,
+        help="Automatically open the webinterface on startup (default: enabled)",
     )
     parser.add_argument(
         "--no-open-ui",

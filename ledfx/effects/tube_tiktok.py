@@ -7,7 +7,7 @@ from pydantic import Field
 from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, CoercedInt, Color
 from ledfx.configuration.plugin import TypedConfig
-from ledfx.effects.tube_base import TubeEffectBase
+from ledfx.effects.tube_base import TubeEffectBase, decay_factor
 
 
 class TubeTikTokEffect(TubeEffectBase):
@@ -20,7 +20,7 @@ class TubeTikTokEffect(TubeEffectBase):
             0.30, description="Brightness pump on beat transients", ge=0.0, le=1.0
         )
         decay: CoercedFloat = Field(
-            0.70, description="Pulse & line decay persistence", ge=0.1, le=0.98
+            0.60, description="Pulse & line decay persistence", ge=0.1, le=0.98
         )
         ring_scale: CoercedFloat = Field(
             1.5, description="Spatial frequency of the concentric rings", ge=0.5, le=4.0
@@ -87,7 +87,7 @@ class TubeTikTokEffect(TubeEffectBase):
             )
             self._seg_overlay[t, s, pos : pos + seg_len] = seg_col
 
-        self._seg_overlay *= float(self.config.decay) ** (dt * 34.0)
+        self._seg_overlay *= decay_factor(float(self.config.decay), dt)
 
         # Concentric radial distance across 2x3 Libelle layout (or N tubes)
         rows = 2 if self._n_tubes == 6 else 1

@@ -2038,8 +2038,14 @@ class Virtuals:
     def __iter__(self):
         return iter(self._virtuals)
 
+    def keys(self):
+        return self._virtuals.keys()
+
     def values(self):
         return self._virtuals.values()
+
+    def items(self):
+        return self._virtuals.items()
 
     def fire_all_fallbacks(self):
         for virtual in self.values():

@@ -11,6 +11,16 @@ from ledfx.effects.audio import AudioReactiveEffect
 from ledfx.effects.gradient import GradientEffect
 from ledfx.utils import BaseRegistry
 
+# Canonical exponential decay timebase across all tube effects:
+# half-life t_1/2 = ln(2) / (-DECAY_TIMEBASE * ln(decay))
+#   0.50 -> 0.042s, 0.75 -> 0.100s, 0.85 -> 0.178s, 0.92 -> 0.346s, 0.96 -> 0.708s
+DECAY_TIMEBASE: float = 24.0
+
+
+def decay_factor(decay: float, dt: float) -> float:
+    """Return the per-frame exponential decay multiplier at the unified K=24.0 timebase."""
+    return float(decay) ** (dt * DECAY_TIMEBASE)
+
 
 def _read_unit_float(data: object, attr: str, default: float) -> float:
     fn = getattr(data, attr, None)
