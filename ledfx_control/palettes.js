@@ -745,10 +745,12 @@ function syncMainPalTabUI(){
   const coreCount = Math.min(8, moodCount || colorGroups.length);
   document.querySelectorAll('#mainPalTabSeg button[data-pal-tab]').forEach(b => {
     const t = b.dataset.palTab;
-    b.classList.toggle('on', t === mainPalTab);
+    const isOn = t === mainPalTab;
+    b.classList.toggle('on', isOn);
+    b.setAttribute('aria-selected', String(isOn));
     if(t === 'core') b.textContent = `Core (${coreCount})`;
     else if(t === 'parametric') b.textContent = `Parametric (${paramGroups.length})`;
-    else if(t === 'all') b.textContent = `All (${colorGroups.length})`;
+    else if(t === 'all') b.textContent = `All Color (${colorGroups.length})`;
   });
   const cPane = $('#mainPalColorPane');
   const pPane = $('#mainPalParamPane');

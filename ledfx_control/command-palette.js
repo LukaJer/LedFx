@@ -104,25 +104,39 @@
         title: 'Scenes Filter → ★ Setlist',
         sub: 'Main Tab · show pinned favorites',
         keywords: 'setlist favorites star filter scenes',
-        run: () => typeof window.setSceneVibeFilter === 'function' && window.setSceneVibeFilter('setlist'),
+        run: () => {
+          if($('#pane-main')?.hidden) document.querySelector('#tabs button[data-t="main"]')?.click();
+          if(typeof window.setSceneVibeFilter === 'function') window.setSceneVibeFilter('setlist');
+          if($('#deckGridMain')?.hidden && typeof toast === 'function') toast('Switch to a Layout Deck tab to view filtered scenes');
+        },
       },
       {
         title: 'Scenes Filter → All',
         sub: 'Main Tab · show all scenes',
         keywords: 'all scenes filter reset',
-        run: () => typeof window.setSceneVibeFilter === 'function' && window.setSceneVibeFilter('all'),
+        run: () => {
+          if($('#pane-main')?.hidden) document.querySelector('#tabs button[data-t="main"]')?.click();
+          if(typeof window.setSceneVibeFilter === 'function') window.setSceneVibeFilter('all');
+        },
       },
       {
         title: 'Palette View → Parametric',
         sub: 'Main Tab · OKLCH parametric recipes + Base Hue',
         keywords: 'parametric palette tab hue oklch',
-        run: () => typeof window.setMainPalTab === 'function' && window.setMainPalTab('parametric'),
+        run: () => {
+          if($('#pane-main')?.hidden) document.querySelector('#tabs button[data-t="main"]')?.click();
+          if(typeof window.setMainPalTab === 'function') window.setMainPalTab('parametric');
+          if($('#deckGridMain')?.hidden && typeof toast === 'function') toast('Switch to a Layout Deck tab to view Parametric palettes');
+        },
       },
       {
         title: 'Palette View → Core',
         sub: 'Main Tab · top 8 pack palettes',
         keywords: 'core palette tab',
-        run: () => typeof window.setMainPalTab === 'function' && window.setMainPalTab('core'),
+        run: () => {
+          if($('#pane-main')?.hidden) document.querySelector('#tabs button[data-t="main"]')?.click();
+          if(typeof window.setMainPalTab === 'function') window.setMainPalTab('core');
+        },
       },
     ];
     for(const a of actions){
@@ -246,13 +260,32 @@
     }
   }
 
+  let prevFocusEl = null;
+
+  function syncSelectionHighlight(){
+    const listEl = $('#cmdPalList');
+    if(!listEl) return;
+    listEl.querySelectorAll('.cmd-pal-item').forEach((row, i) => {
+      row.classList.toggle('sel', i === selIdx);
+    });
+    const activeRow = listEl.querySelector('.cmd-pal-item.sel');
+    if(activeRow && typeof activeRow.scrollIntoView === 'function'){
+      activeRow.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
   function openCmdPalette(){
     const modal = $('#cmdPalModal');
     const inp = $('#cmdPalInput');
     if(!modal || !inp) return;
+    prevFocusEl = document.activeElement;
+    if(typeof window.hideSceneHoverPreview === 'function') window.hideSceneHoverPreview();
+    const hoverPop = document.querySelector('.scene-hover-pop');
+    if(hoverPop) hoverPop.hidden = true;
     isOpen = true;
     selIdx = 0;
     modal.hidden = false;
+    document.body.style.overflow = 'hidden';
     inp.value = '';
     renderList();
     requestAnimationFrame(() => inp.focus());
@@ -263,6 +296,11 @@
     if(!modal) return;
     isOpen = false;
     modal.hidden = true;
+    document.body.style.overflow = '';
+    if(prevFocusEl && typeof prevFocusEl.focus === 'function' && document.contains(prevFocusEl)){
+      try{ prevFocusEl.focus(); }catch(_){}
+    }
+    prevFocusEl = null;
   }
 
   function runSelected(ev){
@@ -274,6 +312,10 @@
     }
   }
 
+  const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
+  const cmdBtn = $('#cmdPaletteBtn');
+  if(cmdBtn && !isMac) cmdBtn.textContent = 'Ctrl+K';
+
   $('#cmdPaletteBtn')?.addEventListener('click', openCmdPalette);
   $('#cmdPalCloseBtn')?.addEventListener('click', closeCmdPalette);
   $('#cmdPalModal')?.addEventListener('click', e => {
@@ -282,21 +324,6 @@
   $('#cmdPalInput')?.addEventListener('input', () => {
     selIdx = 0;
     renderList();
-  });
-  $('#cmdPalInput')?.addEventListener('keydown', e => {
-    if(e.key === 'Escape'){
-      e.preventDefault();
-      closeCmdPalette();
-    }else if(e.key === 'ArrowDown'){
-      e.preventDefault();
-      if(results.length){ selIdx = (selIdx + 1) % results.length; renderList(); }
-    }else if(e.key === 'ArrowUp'){
-      e.preventDefault();
-      if(results.length){ selIdx = (selIdx - 1 + results.length) % results.length; renderList(); }
-    }else if(e.key === 'Enter'){
-      e.preventDefault();
-      runSelected(e);
-    }
   });
   $('#cmdPalList')?.addEventListener('click', e => {
     const row = e.target.closest('.cmd-pal-item[data-cidx]');
@@ -314,14 +341,25 @@
       else openCmdPalette();
       return;
     }
-    if(e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !inInput && !isOpen){
-      e.preventDefault();
-      openCmdPalette();
+    if(isOpen){
+      if(e.key === 'Escape'){
+        e.preventDefault();
+        closeCmdPalette();
+      }else if(e.key === 'ArrowDown'){
+        e.preventDefault();
+        if(results.length){ selIdx = (selIdx + 1) % results.length; syncSelectionHighlight(); }
+      }else if(e.key === 'ArrowUp'){
+        e.preventDefault();
+        if(results.length){ selIdx = (selIdx - 1 + results.length) % results.length; syncSelectionHighlight(); }
+      }else if(e.key === 'Enter'){
+        e.preventDefault();
+        runSelected(e);
+      }
       return;
     }
-    if(e.key === 'Escape' && isOpen){
+    if(e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !inInput){
       e.preventDefault();
-      closeCmdPalette();
+      openCmdPalette();
     }
   });
 

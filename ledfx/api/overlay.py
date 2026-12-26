@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from json import JSONDecodeError
 
 from aiohttp import web
@@ -111,9 +112,12 @@ class OverlayItemEndpoint(RestEndpoint):
         fade_ms: float | None = None
         if fade_raw is not None and fade_raw != "":
             try:
-                fade_ms = max(0.0, float(fade_raw))
+                fade_val = float(fade_raw)
             except ValueError:
                 return await self.invalid_request("fade_ms must be a number")
+            if not math.isfinite(fade_val):
+                return await self.invalid_request("fade_ms must be finite")
+            fade_ms = max(0.0, fade_val)
 
         layout_id = request.query.get("layout_id")
         vids_param = request.query.get("virtual_ids")

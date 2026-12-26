@@ -1193,19 +1193,82 @@ function applyServerLiveState(st){
     }
   }
   if(st.activePalette && typeof st.activePalette === 'object' && typeof PALETTES !== 'undefined'){
+    const gPalName = st.activePalette.__all__ || '';
+    const gFound = gPalName ? PALETTES.find(p => p.name === gPalName) : null;
+    if(typeof curPalette !== 'undefined'){
+      curPalette = gFound || null;
+      if($('#stPal')) $('#stPal').textContent = gFound ? gFound.name : '—';
+    }
+    if(typeof deckCycleState === 'object' && deckCycleState){
+      for(const [dk, dc] of Object.entries(deckCycleState)){
+        if(!dc) continue;
+        const zName = st.activePalette[dk] || gPalName || '';
+        dc.pal = zName ? (PALETTES.find(p => p.name === zName) || null) : null;
+      }
+    }
     for(const [zk, pname] of Object.entries(st.activePalette)){
-      const found = pname ? PALETTES.find(p => p.name === pname) : null;
-      if(!found) continue;
-      const localKey = zk === '__all__' ? '' : zk;
-      if(localKey && typeof getDeckCycle === 'function'){
-        getDeckCycle(localKey).pal = found;
-      }else if(!localKey && typeof curPalette !== 'undefined'){
-        curPalette = found;
-        if($('#stPal')) $('#stPal').textContent = found.name;
+      if(zk === '__all__' || !pname) continue;
+      const found = PALETTES.find(p => p.name === pname);
+      if(found && typeof getDeckCycle === 'function'){
+        getDeckCycle(zk).pal = found;
       }
     }
     if(typeof syncPaletteDisplay === 'function') syncPaletteDisplay();
     if(typeof syncPaletteHueUI === 'function') syncPaletteHueUI();
+  }
+  if(st.activeScenes && typeof st.activeScenes === 'object'){
+    let sceneChanged = false;
+    const gSid = st.activeScenes.__all__ || '';
+    if(gSid && typeof scenesCache === 'object' && scenesCache[gSid]){
+      if(typeof lastScene !== 'undefined' && lastScene !== gSid){
+        lastScene = gSid;
+        sceneChanged = true;
+      }
+      if($('#stScene')) $('#stScene').textContent = scenesCache[gSid].name || gSid;
+      if(typeof lastGroupVariant === 'object' && typeof parseSceneVariantName === 'function'){
+        const p = parseSceneVariantName(scenesCache[gSid].name || gSid);
+        lastGroupVariant[`__main__::${p.key}`] = gSid;
+      }
+    }
+    for(const [zk, sid] of Object.entries(st.activeScenes)){
+      if(zk === '__all__' || !sid) continue;
+      if(typeof lastDeckScene === 'object' && lastDeckScene[zk] !== sid){
+        lastDeckScene[zk] = sid;
+        sceneChanged = true;
+      }
+      if(typeof lastGroupVariant === 'object' && typeof parseSceneVariantName === 'function' && typeof scenesCache === 'object' && scenesCache[sid]){
+        const p = parseSceneVariantName(scenesCache[sid].name || sid);
+        lastGroupVariant[`${zk}::${p.key}`] = sid;
+      }
+    }
+    if(sceneChanged){
+      const curForMain = (typeof activeDeckId === 'string' && activeDeckId)
+        ? (st.activeScenes[activeDeckId] || lastDeckScene[activeDeckId] || '')
+        : (gSid || (typeof lastScene === 'string' ? lastScene : ''));
+      if(curForMain){
+        document.querySelectorAll('#scenes .scene').forEach(b => {
+          const gids = (b.dataset.groupIds || b.dataset.id || '').split(',').filter(Boolean);
+          const match = gids.includes(curForMain);
+          b.classList.toggle('cur', match);
+          b.querySelectorAll('.scene-pip[data-var-id]').forEach(p => {
+            p.classList.toggle('on', p.dataset.varId === curForMain);
+          });
+        });
+      }
+      document.querySelectorAll('.lprev-card[data-deck]').forEach(card => {
+        const dk = card.dataset.deck;
+        const dSid = st.activeScenes[dk] || gSid || (typeof lastDeckScene === 'object' ? lastDeckScene[dk] : '') || '';
+        if(!dSid) return;
+        card.querySelectorAll('.lprev-scenes .scene').forEach(b => {
+          const gids = (b.dataset.groupIds || b.dataset.id || '').split(',').filter(Boolean);
+          b.classList.toggle('cur', gids.includes(dSid));
+          b.querySelectorAll('.scene-pip[data-var-id]').forEach(p => {
+            p.classList.toggle('on', p.dataset.varId === dSid);
+          });
+        });
+      });
+      if(typeof syncVariantBars === 'function') syncVariantBars();
+    }
   }
   if(typeof st.breakActive === 'boolean'){
     breakActive = st.breakActive;
@@ -1532,6 +1595,14 @@ function applyPackPalettePool(packId, forceRestore){
   if(typeof renderPalettes === 'function') renderPalettes();
   if(typeof syncPalCycleUI === 'function') syncPalCycleUI();
   if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+  if(typeof pushPaletteCyclerToServer === 'function'){
+    if(typeof palCycleOn !== 'undefined' && palCycleOn) pushPaletteCyclerToServer('');
+    if(typeof deckCycleState === 'object' && deckCycleState){
+      for(const [dk, dc] of Object.entries(deckCycleState)){
+        if(dc && dc.on) pushPaletteCyclerToServer(dk);
+      }
+    }
+  }
 }
 
 async function selectGenrePack(packId, opts){

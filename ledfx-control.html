@@ -253,7 +253,7 @@
       </div>
     </div>
     <div class="deck-col">
-      <div class="section live-set-card accent-emerald" id="mainGlobalSec" style="padding:14px 18px !important">
+      <div class="section live-set-card accent-emerald" id="mainGlobalSec">
         <div class="globalRow">
           <div class="gcard"><label><span>Brightness</span><span id="briVal">80%</span></label><input type="range" id="briSlider" min="0" max="100" value="80"></div>
         </div>
@@ -263,9 +263,9 @@
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
             <h2 class="fold" id="toggleMainPaletteBtn" role="button" tabindex="0" aria-expanded="true" style="margin:0" title="Collapse or expand palettes"><span class="tri">&#9662;</span> Palette</h2>
             <div class="seg-pill" id="mainPalTabSeg" role="tablist" aria-label="Palette view">
-              <button type="button" data-pal-tab="core" class="on">Core</button>
-              <button type="button" data-pal-tab="parametric">Parametric</button>
-              <button type="button" data-pal-tab="all">All</button>
+              <button type="button" data-pal-tab="core" role="tab" aria-selected="true" class="on">Core</button>
+              <button type="button" data-pal-tab="parametric" role="tab" aria-selected="false">Parametric</button>
+              <button type="button" data-pal-tab="all" role="tab" aria-selected="false">All Color</button>
             </div>
             <button type="button" class="btn full-color-btn" id="fullColorBtn" title="Apply a solid pure color to this layout"><span class="fc-dot" id="fullColorDot"></span><span>Full Color</span></button>
             <button type="button" class="tgl on" id="applyBgBtn" aria-pressed="true" title="Apply palette background color to effects" style="padding:5px 10px;font-size:11px">Apply BG</button>
@@ -273,7 +273,7 @@
             <button type="button" class="btn" id="shiftPaletteBtn" title="Rotate the active palette's colors by 1 step" style="padding:5px 10px;font-size:11px">&#8635; Shift</button>
           </div>
           <div style="display:flex;align-items:center;gap:6px">
-            <button type="button" class="tgl cyc-pill-btn" id="palCycleTogglePill" title="BPM: steps on beat timer. Audio Peak: triggers on bass spikes (>1.42x avg). Next Palette / Next Variant / Rotate Colors.">Cycle: OFF &#9662;</button>
+            <button type="button" class="tgl cyc-pill-btn" id="palCycleTogglePill" aria-expanded="false" title="BPM: steps on beat timer. Audio Peak: triggers on bass spikes (>1.42x avg). Next Palette / Next Variant / Rotate Colors.">Cycle: OFF &#9662;</button>
             <span class="status" id="palCycleInfo" hidden>manual</span>
           </div>
         </div>
@@ -411,7 +411,7 @@
       <div class="row2" style="margin:0 0 12px">
         <button class="tgl on" id="autoConnBtn" title="Auto-retry offline tubes in LedFx">Auto-Connect ON</button>
         <button class="btn" id="connOfflineBtn">Connect Offline</button>
-        <button class="btn" id="checkWledFwBtn" title="Read-only fetch of /json/info &amp; /json/cfg on WLED tubes to verify realtime gamma &amp; auto-white">Check WLED Firmware</button>
+        <button class="btn" id="checkWledFwBtn" title="Read-only fetch of /json/info &amp; /json/cfg on WLED tubes to verify realtime gamma &amp; auto-white">Read WLED Info</button>
       </div>
       <details class="tube-cal-bar" id="tubeBulkCal">
         <summary class="tube-cal-summary">
@@ -459,7 +459,7 @@
       <details class="tube-cal-bar fw" id="wledFwBulkBar">
         <summary class="tube-cal-summary">
           <span>WLED Firmware Settings — All Online Tubes (Device Flash)</span>
-          <span class="status" id="wledFwBulkSummary">Click "Read from Tubes" to inspect live WLED /json/cfg</span>
+          <span class="status" id="wledFwBulkSummary">Not loaded — click "Read WLED Info" to inspect live /json/cfg</span>
         </summary>
         <div class="tube-cal-body">
           <div class="tube-cal-grid">
@@ -498,7 +498,7 @@
             </label>
           </div>
           <div class="row2" style="margin:10px 0 0">
-            <button type="button" class="btn" id="bulkFwReadBtn">Read from Tubes</button>
+            <button type="button" class="btn" id="bulkFwReadBtn">Read WLED Info</button>
             <button type="button" class="btn primary" id="bulkFwApplyBtn" title="Writes these safe settings via POST /json/cfg to all online WLED tubes">Apply to Online WLED Tubes</button>
             <button type="button" class="btn danger" id="bulkFwRebootBtn" title="Reboot all online WLED tubes">Reboot Online Tubes</button>
             <span class="status">Only writes live/gamma/ABL/Wi-Fi sleep — never touches Wi-Fi credentials or GPIO pins.</span>
@@ -544,14 +544,14 @@
         </div>
         <div class="sd-btn-grp">
           <button type="button" class="btn primary" id="sdSaveBtn">Save</button>
-          <button type="button" class="btn" id="sdDelBtn" style="color:var(--bad)">Delete</button>
+          <button type="button" class="btn danger" id="sdDelBtn">Delete</button>
         </div>
       </div>
     </div>
   </div>
   <div class="sd-grid">
     <div class="sd-side">
-      <div class="section">
+      <div class="section live-set-card accent-sky">
         <div class="sd-subhead">
           <h2 style="margin:0">Live Preview</h2>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -569,7 +569,7 @@
         </div>
         <div class="sd-coverage" id="sdCoverageBar"></div>
       </div>
-      <div class="section sd-meta-sec">
+      <div class="section sd-meta-sec live-set-card accent-slate">
         <div class="sd-open-bar">
           <h3>Open Existing Scene</h3>
           <div class="sd-open-controls">
@@ -586,7 +586,7 @@
       </div>
     </div>
     <div class="sd-work">
-      <div class="section">
+      <div class="section live-set-card accent-indigo">
         <div class="sd-subhead" style="margin-bottom:10px">
           <h2 style="margin:0">Layout Virtuals</h2>
           <label class="sd-chk"><input type="checkbox" id="sdShowAllVirtChk"> Show All Virtuals</label>
@@ -594,7 +594,7 @@
         <div class="sd-virt-chips" id="sdVirtChips"><div class="empty">Select a layout to view virtuals.</div></div>
       </div>
       <div id="sdVirtualCards"><div class="empty">Select a scene on the left or click virtual chips above to compose effects.</div></div>
-      <div class="section sd-notes-sec">
+      <div class="section sd-notes-sec live-set-card accent-slate">
         <details class="sd-notes-box" id="sdNotesBox" open>
           <summary class="sd-notes-sum">
             <span class="sd-notes-lbl">Scene Notes</span>
@@ -921,7 +921,6 @@
             <button type="button" class="tgl gate-damp-btn" id="audioBeatGateSparksBtn" title="Also inhibit static sparks &amp; sparkles (Monolith / Piston) during breakdowns">Sparks</button>
           </div>
         </div>
-        <div class="gate-mode-desc">Detects breakdowns &amp; quiet non-dance parts using <strong>Bass Share</strong> + rhythmic <strong>Punch</strong> (ignores flat sub/Reese drone pads) and smoothly calms down beat flashes, bass, sputter, or sparks while keeping ambient glow alive.</div>
         <div class="gate-seg-row">
           <span class="ac-lbl" style="font-size:11px;font-weight:600;color:var(--muted)">Mode</span>
           <div class="gate-seg">
@@ -930,7 +929,7 @@
             <button type="button" class="btn beat-gate-mode" data-mode="beat_timer" title="Closes strictly after Gate Delay seconds without a detected beat">Beat Timer</button>
           </div>
         </div>
-        <div class="gate-mode-desc" id="gateModeDesc">Stays open while Bass Share ≥ Gate TRH or kicks are landing; closes during breakdowns and snaps open on drops.</div>
+        <div class="gate-mode-desc" id="gateModeDesc">Stays open while Bass Share ≥ Gate TRH + rhythmic Punch or kicks land; smoothly calms beat flashes, bass, sputter, or sparks during breakdowns and snaps open on drops.</div>
         <div class="gate-sliders">
           <div class="audio-ctrl">
             <span class="ac-lbl">Gate TRH</span>
@@ -1060,7 +1059,7 @@
       <div class="audio-ctrl">
         <span class="ac-lbl">Peak Isol</span>
         <input type="range" id="peakIsolSlider" min="0.0" max="0.99" step="0.03" value="0.42">
-        <span class="ac-val" id="peakIsolVal">40%</span>
+        <span class="ac-val" id="peakIsolVal">42%</span>
       </div>
       <div class="audio-ctrl">
         <span class="ac-lbl">Delay</span>
@@ -1394,8 +1393,8 @@
             <button type="button" class="tgl" id="liveStrobeTgtTubes" style="padding:5px 12px;font-size:12px" title="Also fire Tube Hold Strobe when STROBE is held">Tubes</button>
           </div>
         </div>
-        <label class="live-set-row">
-          <span class="live-set-lbl">Strobe Rate</span>
+        <label class="live-set-row" title="DMX strobe channel value (1–255, slow → fast)">
+          <span class="live-set-lbl">Strobe Rate (DMX)</span>
           <input type="range" id="liveStrobeRate" min="1" max="255" step="1" value="220">
           <span class="live-set-val" id="liveStrobeRateVal">220</span>
         </label>
@@ -1634,20 +1633,6 @@
     </div>
   </div>
 </div>
-
-<script defer src="ledfx_control/core.js?v=sd103"></script>
-<script defer src="ledfx_control/effect-layouts.js?v=sd103"></script>
-<script defer src="ledfx_control/scenes-virtuals.js?v=sd103"></script>
-<script defer src="ledfx_control/tubes-virtuals.js?v=sd103"></script>
-<script defer src="ledfx_control/palettes.js?v=sd103"></script>
-<script defer src="ledfx_control/energy-scaling.js?v=sd103"></script>
-<script defer src="ledfx_control/performance.js?v=sd103"></script>
-<script defer src="ledfx_control/hits.js?v=sd103"></script>
-<script defer src="ledfx_control/palette-lab.js?v=sd103"></script>
-<script defer src="ledfx_control/audio-eq.js?v=sd103"></script>
-<script defer src="ledfx_control/previews.js?v=sd103"></script>
-<script defer src="ledfx_control/hype-drop.js?v=sd103"></script>
-<script defer src="ledfx_control/scene-designer.js?v=sd103"></script>
 <div class="cmd-pal-backdrop" id="cmdPalModal" hidden role="dialog" aria-modal="true" aria-label="Quick Command Palette">
   <div class="cmd-pal-box">
     <div class="cmd-pal-head">
@@ -1663,6 +1648,20 @@
     </div>
   </div>
 </div>
+
+<script defer src="ledfx_control/core.js?v=sd103"></script>
+<script defer src="ledfx_control/effect-layouts.js?v=sd103"></script>
+<script defer src="ledfx_control/scenes-virtuals.js?v=sd103"></script>
+<script defer src="ledfx_control/tubes-virtuals.js?v=sd103"></script>
+<script defer src="ledfx_control/palettes.js?v=sd103"></script>
+<script defer src="ledfx_control/energy-scaling.js?v=sd103"></script>
+<script defer src="ledfx_control/performance.js?v=sd103"></script>
+<script defer src="ledfx_control/hits.js?v=sd103"></script>
+<script defer src="ledfx_control/palette-lab.js?v=sd103"></script>
+<script defer src="ledfx_control/audio-eq.js?v=sd103"></script>
+<script defer src="ledfx_control/previews.js?v=sd103"></script>
+<script defer src="ledfx_control/hype-drop.js?v=sd103"></script>
+<script defer src="ledfx_control/scene-designer.js?v=sd103"></script>
 <script defer src="ledfx_control/dmx.js?v=sd103"></script>
 <script defer src="ledfx_control/command-palette.js?v=sd103"></script>
 </body>

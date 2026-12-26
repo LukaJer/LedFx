@@ -294,8 +294,8 @@ function drawTubePreview(){
             <button type="button" class="tgl lprev-hit-sync ${hitSynced?'on':''}" data-hit-sync title="Sync this layout to Master Hits in the top bar">${hitSynced?'Sync':'Indep'}</button>
           </div>` : ''}
           <canvas data-open-tab title="Click to open ${escHtml(p.name || id)} tab"></canvas>
-          <div class="lprev-sub">Vibe Macros</div>
-          <div class="macros lprev-macros">${macrosHtml}</div>
+          <div class="lprev-sub compact-hide">Vibe Macros</div>
+          <div class="macros lprev-macros compact-hide">${macrosHtml}</div>
           <div class="lprev-sub"><span class="lprev-fold ${scCol?'collapsed':''}" data-fold-toggle="scenes"><span class="tri">&#9662;</span> Scenes</span></div>
           <div class="variant-bar" data-variant-bar hidden></div>
           <div data-fold-body="scenes" class="${scCol?'lprev-box-collapsed':''}">
@@ -474,6 +474,7 @@ function drawTubePreview(){
           }
           pk.classList.toggle('on', !allIn);
           pk.textContent = !allIn ? '✓' : '';
+          if(typeof pushSceneCyclerToServer === 'function') pushSceneCyclerToServer(deckId);
         }));
         card.querySelector('[data-shift-pal]')?.addEventListener('click', e => {
           e.stopPropagation();
@@ -536,6 +537,7 @@ function drawTubePreview(){
           const on = dc.pool.has(groupKey);
           pk.classList.toggle('on', on);
           pk.textContent = on ? '✓' : '';
+          if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(deckId);
         }));
         card.querySelector('[data-apply-bg]')?.addEventListener('click', e => {
           e.stopPropagation();

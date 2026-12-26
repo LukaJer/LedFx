@@ -159,12 +159,13 @@ class LivePerformanceManager:
         self.queued_scene: dict[str, str] | None = None  # {scene_id, zone_id}
         self.preview_raw_base: bool = False
 
-        # Ordered momentary scene restore snapshots: tag -> {vid: {active, type, config}}
-        self._momentary_restores: dict[str, dict[str, dict[str, object]]] = {}
+        # Ordered momentary scene restore snapshots: tag -> bundle
+        self._momentary_restores: dict[str, dict[str, object]] = {}
 
         # Audio reactor + server-side cycler state
         self._graph_unsub: Callable[[], None] | None = None
         self._cycler_task: asyncio.Task[None] | None = None
+        self._bg_tasks: set[asyncio.Task[None]] = set()
         self._last_smooth_broadcast_mono: float = 0.0
         self._pal_bass_avg: float = 0.05
         self._last_breakdown_active: bool = False
@@ -173,10 +174,18 @@ class LivePerformanceManager:
         self._last_drop_at: float = 0.0
         self._sync_audio_listener()
 
+    def _spawn_bg(self, coro: object) -> None:
+        task: asyncio.Task[None] = asyncio.create_task(coro)  # type: ignore[arg-type]
+        self._bg_tasks.add(task)
+        task.add_done_callback(self._bg_tasks.discard)
+
     def stop(self) -> None:
         if self._cycler_task is not None:
             self._cycler_task.cancel()
             self._cycler_task = None
+        for task in list(self._bg_tasks):
+            task.cancel()
+        self._bg_tasks.clear()
         if self._graph_unsub is not None:
             try:
                 self._graph_unsub()
@@ -229,12 +238,38 @@ class LivePerformanceManager:
     def sync_from_live_settings(self, *, broadcast: bool = True) -> None:
         """Pull preference fields updated via PUT /api/live_settings."""
         ls = self._live_settings()
+        prev_pack_drive = self.pack_drive_energy
+        prev_apply_bg = self.apply_bg
+        self.hype = int(ls.hype)
+        self.scale_speed = bool(ls.scaleSpeed)
+        self.scale_sens = bool(ls.scaleSens)
+        self.scale_decay = bool(ls.scaleDecay)
+        self.scale_bri = bool(ls.scaleBri)
+        self.scale_elements = bool(ls.scaleElements)
+        self.scale_beat_skip = bool(ls.scaleBeatSkip)
+        self.scale_ambience = bool(ls.scaleAmbience)
+        self.amb_baseline = int(ls.ambBaseline)
+        self.amb_chill_lift = int(ls.ambChillLift)
+        self.amb_peak_darken = int(ls.ambPeakDarken)
+        self.amb_zero_thresh = int(ls.ambZeroThresh)
+        self.break_latch = bool(ls.breakLatch)
+        self.filter_cycler = bool(ls.filterCycler)
+        self.cue_on_drop = bool(ls.cueOnDrop)
+        self.auto_drop_flash = bool(ls.autoDropFlash)
         self.auto_breakdown = bool(ls.autoBreak)
         self.auto_drop = bool(ls.autoDrop)
         self.pack_drive_energy = bool(ls.packDriveEnergy)
         self.pack_drive_palettes = bool(ls.packDrivePalettes)
+        self.apply_bg = bool(ls.applyBg)
+        self.keep_palette = dict(ls.keepPalette)
+        self.palette_cycle_pool = list(ls.paletteCyclePool)
         self._sync_audio_listener()
-        if self.energy_active:
+        if (
+            self.energy_active
+            or self.pack_drive_energy
+            or prev_pack_drive
+            or (self.apply_bg != prev_apply_bg)
+        ):
             self.recompose()
         if broadcast:
             self.broadcast()
@@ -304,7 +339,12 @@ class LivePerformanceManager:
                 return (
                     vids
                     if include_inactive
-                    else [vid for vid in vids if self._ledfx.virtuals.get(vid).active]
+                    else [
+                        vid
+                        for vid in vids
+                        if (virt := self._ledfx.virtuals.get(vid)) is not None
+                        and virt.active
+                    ]
                 )
             return []
 
@@ -468,21 +508,34 @@ class LivePerformanceManager:
             for k, v in feel_overrides.items():
                 if schema_props and k not in schema_props:
                     continue
+                prop = schema_props.get(k) if schema_props else None
+                prop_type = prop.get("type") if isinstance(prop, Mapping) else None
                 if isinstance(v, (int, float)) and not isinstance(v, bool):
-                    prop = schema_props.get(k) if schema_props else None
+                    fv = float(v)
+                    if not math.isfinite(fv):
+                        continue
+                    if prop_type in ("string", "boolean"):
+                        continue
                     if isinstance(prop, Mapping):
                         pmin = prop.get("minimum")
                         pmax = prop.get("maximum")
-                        fv = float(v)
                         if isinstance(pmin, (int, float)):
                             fv = max(float(pmin), fv)
                         if isinstance(pmax, (int, float)):
                             fv = min(float(pmax), fv)
                         v = (
                             int(round(fv))
-                            if prop.get("type") == "integer"
+                            if prop_type == "integer"
                             else round(fv, 4)
                         )
+                elif isinstance(v, bool):
+                    if prop_type in ("integer", "number", "string"):
+                        continue
+                elif isinstance(v, str):
+                    if prop_type in ("integer", "number", "boolean"):
+                        continue
+                else:
+                    continue
                 merged_base[k] = v
                 effective[k] = v
             scale_base = merged_base
@@ -649,7 +702,11 @@ class LivePerformanceManager:
         # Zone-level output modes
         profiles = getattr(self._ledfx.config, "layout_profiles", None) or {}
         for lid, prof in profiles.items():
-            mode = self.zone_out_mode.get(lid, "normal")
+            mode = (
+                self.zone_out_mode.get(lid)
+                or self.zone_out_mode.get(generate_id(lid))
+                or "normal"
+            )
             vids = list((getattr(prof, "virtuals", None) or {}).keys())
             oid_black = f"live:zone_blackout:{lid}"
             oid_white = f"live:zone_whiteout:{lid}"
@@ -690,10 +747,13 @@ class LivePerformanceManager:
         zone_id: str | None = None,
         latched: bool = False,
         params: Mapping[str, object] | None = None,
+        toggle: bool = False,
     ) -> dict[str, object]:
         async with self._lock:
             z = _norm_zone(zone_id)
             key = f"{pad_id}:{z}"
+            if toggle:
+                active = key not in self.active_holds
             oid = f"hold:{pad_id}:{z}"
             p = dict(params) if isinstance(params, Mapping) else {}
             vids = self._resolve_scope_virtual_ids(
@@ -701,14 +761,17 @@ class LivePerformanceManager:
             )
 
             if pad_id == "hit-scene":
-                await self._set_hit_scene_locked(active, zone_id=None if z == GLOBAL_ZONE else z)
+                activated = await self._set_hit_scene_locked(
+                    active, zone_id=None if z == GLOBAL_ZONE else z
+                )
                 if active:
-                    self.active_holds[key] = {
-                        "pad_id": pad_id,
-                        "zone_id": z,
-                        "latched": bool(latched),
-                        "started_at": time.time(),
-                    }
+                    if activated:
+                        self.active_holds[key] = {
+                            "pad_id": pad_id,
+                            "zone_id": z,
+                            "latched": bool(latched),
+                            "started_at": time.time(),
+                        }
                 else:
                     self.active_holds.pop(key, None)
                 self.broadcast()
@@ -779,9 +842,16 @@ class LivePerformanceManager:
                         ):
                             total_s = max(0.25, (60.0 / float(bpm_v)) * (float(bars_v) * 4.0))
                             buildup_progress = min(1.0, max(0.0, (time.time() - float(started)) / total_s))
-                fade_ms = float(p.get("fade_ms", 120.0)) if isinstance(p.get("fade_ms"), (int, float)) else None
-                for vid in vids:
-                    v = self._ledfx.virtuals.get(vid)
+                raw_fade = p.get("fade_ms")
+                fade_ms: float | None = None
+                if (
+                    isinstance(raw_fade, (int, float))
+                    and not isinstance(raw_fade, bool)
+                    and math.isfinite(float(raw_fade))
+                ):
+                    fade_ms = max(0.0, float(raw_fade))
+                # Release across all virtuals so newly disabled layouts don't retain stale overlays
+                for v in self._ledfx.virtuals.values():
                     if v is not None:
                         v.release_overlay(oid, fade_ms=fade_ms)
                 self.active_holds.pop(key, None)
@@ -988,8 +1058,9 @@ class LivePerformanceManager:
             bool(keep_palette)
             if keep_palette is not None
             else bool(
-                self.keep_palette.get(z_key)
-                or self.keep_palette.get(GLOBAL_ZONE, False)
+                self.keep_palette[z_key]
+                if z_key in self.keep_palette
+                else self.keep_palette.get(GLOBAL_ZONE, False)
             )
         )
 
@@ -1084,16 +1155,50 @@ class LivePerformanceManager:
                         exc,
                     )
 
+    def _snapshot_momentary(self, vids: list[str]) -> dict[str, object]:
+        return {
+            "virtuals": self._snapshot_virtuals(vids),
+            "active_scenes": dict(self.active_scenes),
+            "active_palette": dict(self.active_palette),
+            "palette_rot_offset": dict(self.palette_rot_offset),
+            "hue_shift": dict(self.hue_shift),
+        }
+
+    def _restore_momentary(self, bundle: dict[str, object]) -> None:
+        virts = bundle.get("virtuals")
+        if isinstance(bundle.get("active_scenes"), dict):
+            self.active_scenes = dict(bundle["active_scenes"])  # type: ignore[arg-type]
+        if isinstance(bundle.get("active_palette"), dict):
+            self.active_palette = dict(bundle["active_palette"])  # type: ignore[arg-type]
+        if isinstance(bundle.get("palette_rot_offset"), dict):
+            self.palette_rot_offset = dict(bundle["palette_rot_offset"])  # type: ignore[arg-type]
+        if isinstance(bundle.get("hue_shift"), dict):
+            self.hue_shift = dict(bundle["hue_shift"])  # type: ignore[arg-type]
+        if isinstance(virts, dict):
+            self._restore_virtuals(virts)  # type: ignore[arg-type]
+
     def _collect_trigger_jobs(
         self, zone_id: str | None, field: str
     ) -> list[tuple[str | None, str]]:
         ls = self._live_settings()
         triggers = ls.sceneTriggers or {}
         jobs: list[tuple[str | None, str]] = []
+
+        def _scene_valid_for_zone(zid: str | None, sid: str) -> bool:
+            if not sid or self._ledfx.scenes.get(sid) is None:
+                return False
+            if zid is None:
+                return True
+            z_vids = set(self._resolve_scope_virtual_ids(zid, include_inactive=True))
+            if not z_vids:
+                return False
+            t_vids = self._resolve_scene_target_vids(sid, zid)
+            return bool(t_vids & z_vids)
+
         if zone_id:
             entry = triggers.get(zone_id) or triggers.get(GLOBAL_ZONE)
             sid = getattr(entry, field, "") if entry is not None else ""
-            if sid and self._ledfx.scenes.get(sid) is not None:
+            if _scene_valid_for_zone(zone_id, sid):
                 jobs.append((zone_id, sid))
             return jobs
         profiles = getattr(self._ledfx.config, "layout_profiles", None) or {}
@@ -1102,12 +1207,12 @@ class LivePerformanceManager:
                 continue
             entry = triggers.get(lid) or triggers.get(GLOBAL_ZONE)
             sid = getattr(entry, field, "") if entry is not None else ""
-            if sid and self._ledfx.scenes.get(sid) is not None:
+            if _scene_valid_for_zone(lid, sid):
                 jobs.append((lid, sid))
         if not jobs:
             entry = triggers.get(GLOBAL_ZONE)
             sid = getattr(entry, field, "") if entry is not None else ""
-            if sid and self._ledfx.scenes.get(sid) is not None:
+            if _scene_valid_for_zone(None, sid):
                 jobs.append((None, sid))
         return jobs
 
@@ -1140,7 +1245,7 @@ class LivePerformanceManager:
                         )
                     }
                 )
-                self._momentary_restores["break"] = self._snapshot_virtuals(snap_vids)
+                self._momentary_restores["break"] = self._snapshot_momentary(snap_vids)
                 for zid, sid in jobs:
                     self._activate_scene_locked(sid, zone_id=zid, persist=False)
             else:
@@ -1156,7 +1261,7 @@ class LivePerformanceManager:
             self.auto_break_engaged = False
             snap = self._momentary_restores.pop("break", None)
             if was_scene and snap:
-                self._restore_virtuals(snap)
+                self._restore_momentary(snap)
             else:
                 self.recompose(zone_id=prev_zone)
 
@@ -1194,54 +1299,58 @@ class LivePerformanceManager:
             jobs = self._collect_trigger_jobs(zone_id, "dropScene")
             if jobs:
                 self.drop_uses_scene = True
+                snap_vids = list(
+                    {
+                        vid
+                        for zid, _ in jobs
+                        for vid in self._resolve_scope_virtual_ids(
+                            zid, include_inactive=True
+                        )
+                    }
+                )
                 if inherited_snap is not None:
+                    # Merge any newly targeted virtuals not already in the inherited break snapshot
+                    existing_virts = inherited_snap.get("virtuals")
+                    if isinstance(existing_virts, dict):
+                        missing = [vid for vid in snap_vids if vid not in existing_virts]
+                        if missing:
+                            existing_virts.update(self._snapshot_virtuals(missing))
                     self._momentary_restores["drop"] = inherited_snap
                 else:
-                    snap_vids = list(
-                        {
-                            vid
-                            for zid, _ in jobs
-                            for vid in self._resolve_scope_virtual_ids(
-                                zid, include_inactive=True
-                            )
-                        }
-                    )
-                    self._momentary_restores["drop"] = self._snapshot_virtuals(snap_vids)
+                    self._momentary_restores["drop"] = self._snapshot_momentary(snap_vids)
                 for zid, sid in jobs:
                     self._activate_scene_locked(sid, zone_id=zid, persist=False)
             else:
                 self.drop_uses_scene = False
                 if inherited_snap is not None:
-                    self._momentary_restores["drop"] = inherited_snap
+                    # Restore pre-break scene first so Drop boost enhances it rather than the Break scene
+                    self._restore_momentary(inherited_snap)
                 self.recompose(zone_id=zone_id)
             if self.auto_drop_flash:
                 self._trigger_drop_flash_locked(zone_id=zone_id)
         else:
             if not self.drop_active:
                 return
-            was_scene = self.drop_uses_scene
             prev_zone = None if self.drop_zone == GLOBAL_ZONE else self.drop_zone
             self.drop_active = False
             self.drop_uses_scene = False
             snap = self._momentary_restores.pop("drop", None)
-            if snap and was_scene:
-                self._restore_virtuals(snap)
-            elif snap:
-                self._restore_virtuals(snap)
+            if snap:
+                self._restore_momentary(snap)
             else:
                 self.recompose(zone_id=prev_zone)
 
     async def _set_hit_scene_locked(
         self, active: bool, *, zone_id: str | None = None
-    ) -> None:
+    ) -> bool:
         z_key = _norm_zone(zone_id)
         tag = f"hit:{z_key}"
         if active:
             if self.hit_scene_active.get(z_key):
-                return
+                return True
             jobs = self._collect_trigger_jobs(zone_id, "hitScene")
             if not jobs:
-                return
+                return False
             snap_vids = list(
                 {
                     vid
@@ -1251,17 +1360,18 @@ class LivePerformanceManager:
                     )
                 }
             )
-            self._momentary_restores[tag] = self._snapshot_virtuals(snap_vids)
+            self._momentary_restores[tag] = self._snapshot_momentary(snap_vids)
             self.hit_scene_active[z_key] = True
             for zid, sid in jobs:
                 self._activate_scene_locked(sid, zone_id=zid, persist=False)
-        else:
-            if not self.hit_scene_active.get(z_key):
-                return
-            self.hit_scene_active.pop(z_key, None)
-            snap = self._momentary_restores.pop(tag, None)
-            if snap:
-                self._restore_virtuals(snap)
+            return True
+        if not self.hit_scene_active.get(z_key):
+            return False
+        self.hit_scene_active.pop(z_key, None)
+        snap = self._momentary_restores.pop(tag, None)
+        if snap:
+            self._restore_momentary(snap)
+        return True
 
     def _trigger_drop_flash_locked(
         self, *, zone_id: str | None = None, guard: bool = False
@@ -1294,6 +1404,9 @@ class LivePerformanceManager:
     # ---- Audio Graph Reactor (Auto Breakdown / Auto Drop / Cue on Drop) ----
 
     def _on_graph_update(self, event: Event) -> None:
+        graph_id = str(getattr(event, "graph_id", "") or "")
+        if graph_id.startswith("melbank_") and graph_id != "melbank_0":
+            return
         energy_state = str(getattr(event, "energy_state", "normal") or "normal")
         drop_now = bool(getattr(event, "drop_now", False))
         is_drop = drop_now or energy_state == "drop"
@@ -1350,20 +1463,18 @@ class LivePerformanceManager:
         if loop is not None and not loop.is_closed():
             if will_break_enter or will_break_exit or drop_edge:
                 loop.call_soon_threadsafe(
-                    lambda: asyncio.create_task(
-                        self._handle_audio_transition(
-                            will_break_enter=will_break_enter,
-                            will_break_exit=will_break_exit,
-                            drop_edge=drop_edge,
-                        )
-                    )
+                    self._spawn_bg,
+                    self._handle_audio_transition(
+                        will_break_enter=will_break_enter,
+                        will_break_exit=will_break_exit,
+                        drop_edge=drop_edge,
+                    ),
                 )
             if audio_pal_zones:
                 zones_copy = list(audio_pal_zones)
                 loop.call_soon_threadsafe(
-                    lambda: asyncio.create_task(
-                        self._step_audio_palette_cyclers(zones_copy)
-                    )
+                    self._spawn_bg,
+                    self._step_audio_palette_cyclers(zones_copy),
                 )
 
     async def _handle_audio_transition(
@@ -1379,6 +1490,7 @@ class LivePerformanceManager:
                 self._set_break_locked(True, auto=True)
                 changed = True
 
+            took_over_break = False
             if drop_edge:
                 if self.queued_scene is not None and self.cue_on_drop:
                     # Drop scene takes over directly (clear break without restoring stale scene)
@@ -1387,6 +1499,7 @@ class LivePerformanceManager:
                         self.break_uses_scene = False
                         self.auto_break_engaged = False
                         self._momentary_restores.pop("break", None)
+                        took_over_break = True
                     q = self.queued_scene
                     self.queued_scene = None
                     self._sync_audio_listener()
@@ -1401,14 +1514,15 @@ class LivePerformanceManager:
                             self.break_uses_scene = False
                             self.auto_break_engaged = False
                             self._momentary_restores.pop("break", None)
+                            took_over_break = True
                         for zid, sid in jobs:
                             self._activate_scene_locked(sid, zone_id=zid, persist=True)
                         changed = True
-                if self.auto_drop_flash:
-                    self._trigger_drop_flash_locked()
-            elif will_break_exit:
+            if will_break_exit and not took_over_break:
                 self._set_break_locked(False, auto=True)
                 changed = True
+            if drop_edge and self.auto_drop_flash:
+                self._trigger_drop_flash_locked()
 
             if changed:
                 self.broadcast()
@@ -1418,7 +1532,7 @@ class LivePerformanceManager:
     def _get_effective_bpm(self, default: float = 120.0) -> float:
         audio = getattr(self._ledfx, "audio", None)
         if audio is not None:
-            for fn_name in ("active_bpm", "detected_bpm"):
+            for fn_name in ("active_bpm", "_effective_bpm", "detected_bpm"):
                 fn = getattr(audio, fn_name, None)
                 if callable(fn):
                     try:
@@ -1427,6 +1541,12 @@ class LivePerformanceManager:
                             return val
                     except (TypeError, ValueError):
                         pass
+            audio_cfg = getattr(audio, "_config", None)
+            cfg_bpm = getattr(audio_cfg, "active_bpm", None)
+            if isinstance(cfg_bpm, (int, float)) and not isinstance(cfg_bpm, bool):
+                val = float(cfg_bpm)
+                if math.isfinite(val) and 30.0 <= val <= 240.0:
+                    return val
         return default
 
     @staticmethod
@@ -1473,15 +1593,20 @@ class LivePerformanceManager:
         s = str(div_raw or "16b").strip().lower()
         if s.endswith("s"):
             try:
-                return max(1.0, float(s[:-1]))
+                sec = float(s[:-1])
+                if math.isfinite(sec):
+                    return max(1.0, min(3600.0, sec))
             except ValueError:
-                return 16.0
+                pass
+            return 16.0
         try:
             beats = float(s.rstrip("b"))
+            if not math.isfinite(beats):
+                beats = 16.0
         except ValueError:
             beats = 16.0
         bpm = self._get_effective_bpm(default=120.0)
-        return max(0.5, (60.0 / bpm) * max(1.0, beats))
+        return max(0.5, min(3600.0, (60.0 / bpm) * max(1.0, beats)))
 
     def _palette_groups(self, kind_filter: str | None = None) -> list[dict[str, object]]:
         palettes = getattr(self._ledfx.config, "palettes", None) or []
@@ -1542,11 +1667,12 @@ class LivePerformanceManager:
                 "mode": "bpm_pal",
                 "div": 1.0,
                 "rand": False,
-                "pool": [],
+                "pool": None,
                 "idx": 0,
                 "next_at": 0.0,
                 "next_mono": 0.0,
                 "smooth_mono": 0.0,
+                "smooth_hue_accum": 0.0,
                 "last_peak_mono": 0.0,
             }
             self.palette_cyclers[z_key] = st
@@ -1559,7 +1685,7 @@ class LivePerformanceManager:
                 "on": False,
                 "div": "16b",
                 "rand": False,
-                "pool": [],
+                "pool": None,
                 "idx": 0,
                 "next_at": 0.0,
                 "next_mono": 0.0,
@@ -1572,11 +1698,12 @@ class LivePerformanceManager:
     ) -> dict[str, dict[str, object]]:
         out: dict[str, dict[str, object]] = {}
         for zk, st in cyclers.items():
+            raw_pool = st.get("pool")
             item: dict[str, object] = {
                 "on": bool(st.get("on", False)),
                 "div": st.get("div"),
                 "rand": bool(st.get("rand", False)),
-                "pool": list(st["pool"]) if isinstance(st.get("pool"), list) else [],
+                "pool": list(raw_pool) if isinstance(raw_pool, list) else None,
                 "nextAtMs": int(round(float(st.get("next_at", 0.0) or 0.0) * 1000.0)),
             }
             if "mode" in st:
@@ -1607,45 +1734,89 @@ class LivePerformanceManager:
             now_wall = time.time()
             if kind == "palette":
                 st = self._get_or_init_pal_cycler(z_key)
+                was_on = bool(st.get("on", False))
+                prev_div = float(st.get("div", 1.0) or 1.0)
+                prev_mode = str(st.get("mode") or "bpm_pal")
                 if "mode" in payload and isinstance(payload["mode"], str):
                     st["mode"] = payload["mode"].strip() or "bpm_pal"
-                if "div" in payload and isinstance(payload["div"], (int, float)):
-                    st["div"] = max(0.25, min(32.0, float(payload["div"])))
+                if "div" in payload:
+                    raw_div = payload["div"]
+                    if (
+                        isinstance(raw_div, (int, float))
+                        and not isinstance(raw_div, bool)
+                        and math.isfinite(float(raw_div))
+                    ):
+                        st["div"] = max(0.25, min(32.0, float(raw_div)))
                 if "rand" in payload:
                     st["rand"] = bool(payload["rand"])
-                if "pool" in payload and isinstance(payload["pool"], list):
-                    st["pool"] = [
-                        str(x) for x in payload["pool"] if isinstance(x, str)
-                    ]
+                if "pool" in payload:
+                    raw_pool = payload["pool"]
+                    if raw_pool is None:
+                        st["pool"] = None
+                    elif isinstance(raw_pool, list):
+                        st["pool"] = [
+                            str(x) for x in raw_pool if isinstance(x, str)
+                        ]
                 if "on" in payload:
                     st["on"] = bool(payload["on"])
                 if st["on"]:
                     bpm = self._get_effective_bpm(default=120.0)
                     div_f = float(st.get("div", 1.0) or 1.0)
                     interval_s = max(0.15, (60.0 / bpm) * div_f)
-                    if payload.get("step_now") or payload.get("on") is True:
+                    step_now = bool(payload.get("step_now"))
+                    if step_now:
+                        if str(st.get("mode") or "") != "param_smooth":
+                            self._step_palette_cycler_locked(z_key, st)
                         st["next_mono"] = now_mono + interval_s
                         st["next_at"] = now_wall + interval_s
                         st["smooth_mono"] = now_mono
+                        st["smooth_hue_accum"] = 0.0
+                    elif (
+                        not was_on
+                        or div_f != prev_div
+                        or str(st.get("mode") or "") != prev_mode
+                        or float(st.get("next_mono", 0.0) or 0.0) <= 0.0
+                    ):
+                        st["next_mono"] = now_mono + interval_s
+                        st["next_at"] = now_wall + interval_s
+                        st["smooth_mono"] = now_mono
+                        st["smooth_hue_accum"] = 0.0
                 else:
                     st["next_at"] = 0.0
                     st["next_mono"] = 0.0
+                    st["smooth_hue_accum"] = 0.0
             else:
                 st = self._get_or_init_scene_cycler(z_key)
+                was_on = bool(st.get("on", False))
+                prev_div_s = str(st.get("div") or "16b")
                 if "div" in payload and payload["div"] is not None:
                     st["div"] = str(payload["div"]).strip() or "16b"
                 if "rand" in payload:
                     st["rand"] = bool(payload["rand"])
-                if "pool" in payload and isinstance(payload["pool"], list):
-                    st["pool"] = [
-                        str(x) for x in payload["pool"] if isinstance(x, str)
-                    ]
+                if "pool" in payload:
+                    raw_pool = payload["pool"]
+                    if raw_pool is None:
+                        st["pool"] = None
+                    elif isinstance(raw_pool, list):
+                        st["pool"] = [
+                            str(x) for x in raw_pool if isinstance(x, str)
+                        ]
                 if "on" in payload:
                     st["on"] = bool(payload["on"])
                 if st["on"]:
                     interval_s = self._scene_interval_s(st.get("div", "16b"))
-                    st["next_mono"] = now_mono + interval_s
-                    st["next_at"] = now_wall + interval_s
+                    step_now = bool(payload.get("step_now"))
+                    if step_now:
+                        self._step_scene_cycler_locked(z_key, st)
+                        st["next_mono"] = now_mono + interval_s
+                        st["next_at"] = now_wall + interval_s
+                    elif (
+                        not was_on
+                        or str(st.get("div") or "16b") != prev_div_s
+                        or float(st.get("next_mono", 0.0) or 0.0) <= 0.0
+                    ):
+                        st["next_mono"] = now_mono + interval_s
+                        st["next_at"] = now_wall + interval_s
                 else:
                     st["next_at"] = 0.0
                     st["next_mono"] = 0.0
@@ -1655,12 +1826,26 @@ class LivePerformanceManager:
             self.broadcast()
             return self.snapshot()
 
+    def _get_layout_profile(self, z_key: str) -> object | None:
+        profiles = getattr(self._ledfx.config, "layout_profiles", None) or {}
+        return profiles.get(z_key) or profiles.get(generate_id(z_key))
+
     def _is_zone_enabled(self, z_key: str) -> bool:
         if z_key == GLOBAL_ZONE:
             return True
-        profiles = getattr(self._ledfx.config, "layout_profiles", None) or {}
-        prof = profiles.get(z_key)
+        prof = self._get_layout_profile(z_key)
         return prof is not None and bool(getattr(prof, "enabled", True))
+
+    def _set_zone_palette_locked(self, z_key: str, palette_name: str) -> None:
+        if z_key == GLOBAL_ZONE:
+            self.active_palette.clear()
+            self.palette_rot_offset.clear()
+        else:
+            self.palette_rot_offset.pop(z_key, None)
+        if palette_name:
+            self.active_palette[z_key] = palette_name
+        else:
+            self.active_palette.pop(z_key, None)
 
     def _step_smooth_param_hue_locked(
         self, z_key: str, st: dict[str, object], dt_s: float
@@ -1668,23 +1853,46 @@ class LivePerformanceManager:
         pal_name = self.active_palette.get(z_key) or self.active_palette.get(GLOBAL_ZONE)
         pal = self._find_palette(pal_name) if pal_name else None
         if pal is None or self._palette_kind(pal) != "parametric":
-            return False
+            p_groups = self._palette_groups("parametric")
+            if not p_groups:
+                return False
+            items = p_groups[0]["items"]
+            if not isinstance(items, list) or not items:
+                return False
+            pal = items[0]
+            self._set_zone_palette_locked(z_key, self._palette_name(pal))
         bpm = self._get_effective_bpm(default=120.0)
         dt_beats = dt_s / (60.0 / bpm)
         div_f = max(0.5, float(st.get("div", 1.0) or 1.0))
         deg_per_beat = 30.0 / div_f
-        delta = max(1, int(round(dt_beats * deg_per_beat)))
-        cur_hue = self.param_base_hue.get(z_key, self._palette_default_hue(pal))
+        accum = float(st.get("smooth_hue_accum", 0.0) or 0.0) + dt_beats * deg_per_beat
+        delta = int(math.floor(accum))
+        if delta < 1:
+            st["smooth_hue_accum"] = accum
+            return False
+        st["smooth_hue_accum"] = accum - float(delta)
+        cur_hue = self.param_base_hue.get(
+            z_key, self.param_base_hue.get(GLOBAL_ZONE, self._palette_default_hue(pal))
+        )
         next_hue = norm_hue_360(cur_hue + delta)
-        self.param_base_hue[z_key] = next_hue
         if z_key == GLOBAL_ZONE:
-            profiles = getattr(self._ledfx.config, "layout_profiles", None) or {}
-            for lid, prof in profiles.items():
-                if getattr(prof, "enabled", True):
-                    self.param_base_hue[lid] = next_hue
+            self.param_base_hue.clear()
+            self.param_base_hue[GLOBAL_ZONE] = next_hue
+        else:
+            self.param_base_hue[z_key] = next_hue
         scope = None if z_key == GLOBAL_ZONE else z_key
         self.recompose(zone_id=scope)
         return True
+
+    def _group_matches_pool(
+        self, group: dict[str, object], pool_set: set[str]
+    ) -> bool:
+        if str(group["key"]) in pool_set:
+            return True
+        items = group.get("items")
+        if isinstance(items, list):
+            return any(self._palette_name(it) in pool_set for it in items)
+        return False
 
     def _step_palette_cycler_locked(
         self, z_key: str, st: dict[str, object]
@@ -1692,10 +1900,8 @@ class LivePerformanceManager:
         mode = str(st.get("mode") or "bpm_pal")
         rand = bool(st.get("rand", False))
         pool_list = st.get("pool")
-        pool_set = (
-            set(pool_list)
-            if isinstance(pool_list, list) and len(pool_list) > 0
-            else None
+        pool_set: set[str] | None = (
+            set(pool_list) if isinstance(pool_list, list) else None
         )
         cur_name = self.active_palette.get(z_key) or self.active_palette.get(GLOBAL_ZONE)
         cur_pal = self._find_palette(cur_name) if cur_name else None
@@ -1715,26 +1921,27 @@ class LivePerformanceManager:
                 if not isinstance(items, list) or not items:
                     return False
                 base = items[0]
-                self.active_palette[z_key] = self._palette_name(base)
+                self._set_zone_palette_locked(z_key, self._palette_name(base))
             base_step = 45 if mode == "bpm_jump45" else (137 if mode == "bpm_jump137" else 90)
             step = random.randint(35, 179) if rand else base_step
-            cur_hue = self.param_base_hue.get(z_key, self._palette_default_hue(base))
+            cur_hue = self.param_base_hue.get(
+                z_key, self.param_base_hue.get(GLOBAL_ZONE, self._palette_default_hue(base))
+            )
             next_hue = norm_hue_360(cur_hue + step)
-            self.param_base_hue[z_key] = next_hue
             if z_key == GLOBAL_ZONE:
-                profiles = getattr(self._ledfx.config, "layout_profiles", None) or {}
-                for lid, prof in profiles.items():
-                    if getattr(prof, "enabled", True):
-                        self.param_base_hue[lid] = next_hue
+                self.param_base_hue.clear()
+                self.param_base_hue[GLOBAL_ZONE] = next_hue
+            else:
+                self.param_base_hue[z_key] = next_hue
             self.recompose(zone_id=scope)
             return True
 
         if mode in ("bpm_param_rec", "audio_param_rec"):
             groups = self._palette_groups("parametric")
             if pool_set is not None:
-                filtered = [g for g in groups if str(g["key"]) in pool_set]
-                if filtered:
-                    groups = filtered
+                if not pool_set:
+                    return False
+                groups = [g for g in groups if self._group_matches_pool(g, pool_set)]
             if not groups:
                 return False
             idx = self._pick_next_idx(len(groups), int(st.get("idx", 0) or 0), rand)
@@ -1743,9 +1950,8 @@ class LivePerformanceManager:
             if not isinstance(items, list) or not items:
                 return False
             picked = items[0]
-            self.active_palette[z_key] = self._palette_name(picked)
-            self.palette_rot_offset.pop(z_key, None)
-            if z_key not in self.param_base_hue:
+            self._set_zone_palette_locked(z_key, self._palette_name(picked))
+            if z_key not in self.param_base_hue and GLOBAL_ZONE not in self.param_base_hue:
                 self.param_base_hue[z_key] = self._palette_default_hue(picked)
             self.recompose(zone_id=scope)
             return True
@@ -1754,12 +1960,20 @@ class LivePerformanceManager:
             if cur_pal is None:
                 c_groups = self._palette_groups("color")
                 if c_groups and isinstance(c_groups[0]["items"], list) and c_groups[0]["items"]:
-                    self.active_palette[z_key] = self._palette_name(c_groups[0]["items"][0])
+                    self._set_zone_palette_locked(z_key, self._palette_name(c_groups[0]["items"][0]))
                 else:
                     return False
-            self.palette_rot_offset[z_key] = (
-                int(self.palette_rot_offset.get(z_key, 0)) + 1
-            ) % 4
+            cur_rot = int(
+                self.palette_rot_offset.get(
+                    z_key, self.palette_rot_offset.get(GLOBAL_ZONE, 0)
+                )
+            )
+            next_rot = (cur_rot + 1) % 4
+            if z_key == GLOBAL_ZONE:
+                self.palette_rot_offset.clear()
+                self.palette_rot_offset[GLOBAL_ZONE] = next_rot
+            else:
+                self.palette_rot_offset[z_key] = next_rot
             self.recompose(zone_id=scope)
             return True
 
@@ -1783,17 +1997,16 @@ class LivePerformanceManager:
                 0,
             )
             nxt_idx = self._pick_next_idx(len(target_items), cur_idx, rand)
-            self.active_palette[z_key] = self._palette_name(target_items[nxt_idx])
-            self.palette_rot_offset.pop(z_key, None)
+            self._set_zone_palette_locked(z_key, self._palette_name(target_items[nxt_idx]))
             self.recompose(zone_id=scope)
             return True
 
         # Default: bpm_pal / audio_pal — step through color palette groups
         groups = self._palette_groups("color")
         if pool_set is not None:
-            filtered = [g for g in groups if str(g["key"]) in pool_set]
-            if filtered:
-                groups = filtered
+            if not pool_set:
+                return False
+            groups = [g for g in groups if self._group_matches_pool(g, pool_set)]
         if not groups:
             return False
         idx = self._pick_next_idx(len(groups), int(st.get("idx", 0) or 0), rand)
@@ -1801,16 +2014,31 @@ class LivePerformanceManager:
         items = groups[idx]["items"]
         if not isinstance(items, list) or not items:
             return False
-        self.active_palette[z_key] = self._palette_name(items[0])
-        self.palette_rot_offset.pop(z_key, None)
+        self._set_zone_palette_locked(z_key, self._palette_name(items[0]))
         self.recompose(zone_id=scope)
         return True
+
+    def _effective_layout_scene_tag(self, z_key: str) -> str:
+        prof = self._get_layout_profile(z_key)
+        if prof is None:
+            return ""
+        tag = str(getattr(prof, "scene_tag", "") or "").strip().lower()
+        if tag:
+            return tag
+        parent_id = str(getattr(prof, "parent_layout_id", "") or "").strip()
+        if parent_id:
+            parent_prof = self._get_layout_profile(parent_id)
+            if parent_prof is not None:
+                return str(getattr(parent_prof, "scene_tag", "") or "").strip().lower()
+        return ""
 
     def _scene_cycle_candidates(
         self, z_key: str, st: dict[str, object]
     ) -> list[str]:
         pool_list = st.get("pool")
-        if isinstance(pool_list, list) and len(pool_list) > 0:
+        if isinstance(pool_list, list):
+            if len(pool_list) == 0:
+                return []
             ids = [
                 sid
                 for sid in pool_list
@@ -1819,21 +2047,46 @@ class LivePerformanceManager:
         else:
             ids = list(self._ledfx.scenes.keys())
             if z_key != GLOBAL_ZONE:
-                profiles = getattr(self._ledfx.config, "layout_profiles", None) or {}
-                prof = profiles.get(z_key)
-                tag = str(getattr(prof, "scene_tag", "") or "").strip().lower()
-                if tag:
-                    matched = []
-                    for sid in ids:
-                        sc = self._ledfx.scenes.get(sid)
+                tag = self._effective_layout_scene_tag(z_key)
+                zone_vids = set(
+                    self._resolve_scope_virtual_ids(z_key, include_inactive=True)
+                )
+                matched: list[str] = []
+                for sid in ids:
+                    sc = self._ledfx.scenes.get(sid)
+                    if sc is None:
+                        continue
+                    if tag:
                         sc_tags = [
                             str(t).strip().lower()
                             for t in (getattr(sc, "scene_tags", None) or "").split(",")
                             if str(t).strip()
                         ]
-                        if not sc_tags or tag in sc_tags:
-                            matched.append(sid)
-                    ids = matched
+                        if sc_tags and tag not in sc_tags:
+                            continue
+                    # Ensure the scene actually targets at least one virtual in this zone
+                    if zone_vids:
+                        t_vids = self._resolve_scene_target_vids(sid, z_key)
+                        if not (t_vids & zone_vids):
+                            continue
+                    matched.append(sid)
+                ids = matched
+            else:
+                profiles = getattr(self._ledfx.config, "layout_profiles", None) or {}
+                if profiles:
+                    allowed_vids = set(
+                        self._resolve_scope_virtual_ids(None, include_inactive=True)
+                    )
+                    if allowed_vids:
+                        filtered_global: list[str] = []
+                        for sid in ids:
+                            sc = self._ledfx.scenes.get(sid)
+                            if sc is None:
+                                continue
+                            t_vids = self._resolve_scene_target_vids(sid, None)
+                            if not t_vids or (t_vids & allowed_vids):
+                                filtered_global.append(sid)
+                        ids = filtered_global
         if self.filter_cycler and ids:
             tier_tags = (
                 {"chill", "ambient", "calm", "breakdown", "slow"}
@@ -1908,6 +2161,7 @@ class LivePerformanceManager:
                             continue
                         if not self._is_zone_enabled(zk):
                             st["on"] = False
+                            self._sync_audio_listener()
                             changed = True
                             continue
                         mode = str(st.get("mode") or "bpm_pal")
@@ -1967,8 +2221,16 @@ class LivePerformanceManager:
             def _bool(val: object) -> bool:
                 return bool(val)
 
-            if "hype" in patch and isinstance(patch["hype"], (int, float)):
-                self.hype = max(0, min(100, int(round(float(patch["hype"])))))
+            def _finite_float(val: object, field: str) -> float:
+                if isinstance(val, bool) or not isinstance(val, (int, float)):
+                    raise ValueError(f"{field} must be a finite number")
+                fv = float(val)
+                if not math.isfinite(fv):
+                    raise ValueError(f"{field} must be a finite number")
+                return fv
+
+            if "hype" in patch:
+                self.hype = max(0, min(100, int(round(_finite_float(patch["hype"], "hype")))))
                 self.energy_active = True
                 prefs_dirty = True
                 needs_recompose = True
@@ -2008,8 +2270,9 @@ class LivePerformanceManager:
                 ("ambZeroThresh", "amb_zero_thresh", 10, 45),
             )
             for key, attr, lo, hi in int_clamps:
-                if key in patch and isinstance(patch[key], (int, float)):
-                    setattr(self, attr, max(lo, min(hi, int(round(float(patch[key]))))))
+                if key in patch:
+                    fv = _finite_float(patch[key], key)
+                    setattr(self, attr, max(lo, min(hi, int(round(fv)))))
                     self.energy_active = True
                     prefs_dirty = True
                     needs_recompose = True
@@ -2054,24 +2317,27 @@ class LivePerformanceManager:
                     if not isinstance(zk, str):
                         continue
                     norm_z = _norm_zone(zk)
-                    self.palette_rot_offset.pop(norm_z, None)
-                    if pname:
-                        self.active_palette[norm_z] = str(pname)
-                    else:
-                        self.active_palette.pop(norm_z, None)
+                    self._set_zone_palette_locked(norm_z, str(pname) if pname else "")
                 needs_recompose = True
 
             if "paramBaseHue" in patch and isinstance(patch["paramBaseHue"], Mapping):
                 for zk, hue in patch["paramBaseHue"].items():
-                    if isinstance(zk, str) and isinstance(hue, (int, float)):
-                        self.param_base_hue[_norm_zone(zk)] = norm_hue_360(hue)
+                    if isinstance(zk, str):
+                        hv = _finite_float(hue, f"paramBaseHue.{zk}")
+                        norm_z = _norm_zone(zk)
+                        if norm_z == GLOBAL_ZONE:
+                            self.param_base_hue.clear()
+                        self.param_base_hue[norm_z] = norm_hue_360(hv)
                 needs_recompose = True
 
             if "hueShift" in patch and isinstance(patch["hueShift"], Mapping):
                 for zk, deg in patch["hueShift"].items():
-                    if isinstance(zk, str) and isinstance(deg, (int, float)):
+                    if isinstance(zk, str):
+                        dv = _finite_float(deg, f"hueShift.{zk}")
                         norm_z = _norm_zone(zk)
-                        val = max(-180, min(180, int(round(float(deg)))))
+                        val = max(-180, min(180, int(round(dv))))
+                        if norm_z == GLOBAL_ZONE:
+                            self.hue_shift.clear()
                         if val == 0:
                             self.hue_shift.pop(norm_z, None)
                         else:
@@ -2118,19 +2384,14 @@ class LivePerformanceManager:
             pad_id = str(payload.get("pad_id") or payload.get("padId") or "").strip()
             if not pad_id:
                 raise ValueError("pad_id is required")
-            z = _norm_zone(zone_id)
-            key = f"{pad_id}:{z}"
-            if act == "hold_toggle":
-                active = key not in self.active_holds
-            else:
-                active = act == "hold_start"
             params = payload.get("params")
             return await self.set_hold(
                 pad_id,
-                active,
+                act == "hold_start",
                 zone_id=zone_id,
                 latched=bool(payload.get("latched", False)),
                 params=params if isinstance(params, Mapping) else None,
+                toggle=(act == "hold_toggle"),
             )
 
         if act == "break_set":

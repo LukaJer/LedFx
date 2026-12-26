@@ -197,6 +197,12 @@ function closePureColorPopover(){
 document.addEventListener('pointerdown', e => {
   if(purePopoverEl && !purePopoverEl.contains(e.target)) closePureColorPopover();
 });
+document.addEventListener('keydown', e => {
+  if(e.key === 'Escape' && purePopoverEl){
+    e.preventDefault();
+    closePureColorPopover();
+  }
+});
 function openPureColorPopover(anchorEl, currentHex, onPick){
   closePureColorPopover();
   const initHex = /^#[0-9a-f]{6}$/i.test(String(currentHex || '')) ? String(currentHex).toLowerCase() : '#ff0000';

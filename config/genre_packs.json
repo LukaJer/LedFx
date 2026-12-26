@@ -46,7 +46,6 @@
             "Industrial Steel",
             "Pink Ice",
             "Violet Haze",
-            "Portal",
             "Pink Mania",
             "Violet Mania",
             "Miami"
@@ -87,7 +86,6 @@
             "Disco",
             "Miami",
             "Emerald",
-            "Amber Glow",
             "Campfire",
             "Molten Gold",
             "Sunset Ember",
@@ -144,9 +142,7 @@
             "Dark Warehouse",
             "Sodium Concrete",
             "Hardgroove",
-            "Subzero Pulse",
             "Cold Steel",
-            "Schacke",
             "Police",
             "Midnight Surface",
             "Gniesbert",
@@ -169,11 +165,7 @@
             "Sandwell Feed Forward",
             "SHX Static",
             "SHX Oxide",
-            "SHX Void",
-            "Blue Mono",
-            "Red Mono",
-            "The other Blue Mono",
-            "Techno Accent"
+            "SHX Void"
         ]
     },
     "warehouse": {
@@ -219,10 +211,7 @@
             "Sandwell Feed Forward",
             "SHX Static",
             "SHX Oxide",
-            "SHX Void",
-            "Blue Mono",
-            "Red Mono",
-            "The other Blue Mono"
+            "SHX Void"
         ]
     }
 }

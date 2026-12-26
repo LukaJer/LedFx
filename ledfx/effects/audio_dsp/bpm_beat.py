@@ -64,6 +64,10 @@ class BpmBeatMixin:
             return float(self._stable_bpm)
         return 0.0
 
+    def active_bpm(self) -> float:
+        """Public accessor returning manual/tapped BPM if set, else smoothed auto BPM (or 0.0)."""
+        return self._effective_bpm()
+
     def detected_bpm(self) -> float | None:
         """Return a confidence-gated, octave-normalized, time-averaged BPM."""
         vol = self.volume(filtered=True)

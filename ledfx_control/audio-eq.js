@@ -1456,6 +1456,7 @@ $('#stWhiteoutBtn')?.addEventListener('click', toggleWhiteout);
 
 document.addEventListener('keydown', e => {
   if(e.ctrlKey || e.metaKey || e.altKey) return;
+  if(!$('#cmdPalModal')?.hidden) return;
   const tag = (e.target.tagName || '').toUpperCase();
   if(['INPUT','SELECT','TEXTAREA'].includes(tag) || e.target?.isContentEditable) return;
   if(e.key >= '1' && e.key <= '9'){

@@ -156,9 +156,9 @@ class TestPlanA2Waves2And3(unittest.TestCase):
             eff._dt = lambda: 0.05  # type: ignore[method-assign]
             eff._render_grid = lambda g: None  # type: ignore[method-assign]
             eff.render()
-        self.assertGreater(high_dec._burst_amp, low_dec._burst_amp * 1.5)
-        self.assertAlmostEqual(low_dec._burst_amp, 0.4 ** (0.05 * 24.0), places=5)
-        self.assertAlmostEqual(high_dec._burst_amp, 0.92 ** (0.05 * 24.0), places=5)
+        self.assertGreater(high_dec._burst_amp, low_dec._burst_amp * 1.25)
+        self.assertAlmostEqual(low_dec._burst_amp, (0.4 ** 0.45) ** (0.05 * 24.0), places=5)
+        self.assertAlmostEqual(high_dec._burst_amp, (0.92 ** 0.45) ** (0.05 * 24.0), places=5)
 
     def test_tube_fluorescent_decouples_e2_speed_and_decay(self) -> None:
         eff_short = TubeFluorescentEffect(

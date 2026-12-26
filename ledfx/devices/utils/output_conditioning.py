@@ -131,7 +131,11 @@ def condition_output_frame(
         arr = arr.reshape(1, -1)
         squeeze_1d = True
 
-    out = np.clip(arr, 0.0, 255.0)
+    out = np.clip(
+        np.nan_to_num(arr, copy=True, nan=0.0, posinf=255.0, neginf=0.0),
+        0.0,
+        255.0,
+    )
 
     bc = min(max(float(black_crush), 0.0), 0.25)
     if bc > 1e-6:

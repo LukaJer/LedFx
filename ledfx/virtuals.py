@@ -1275,15 +1275,22 @@ class Virtual:
                             device_end,
                         ) in segments:
                             seg_len = device_end - device_start + 1
-                            seg = dev_pixels[dev_offset : dev_offset + seg_len][
+                            seg_base = dev_offset
+                            seg = dev_pixels[seg_base : seg_base + seg_len][
                                 ::step
                             ]
                             dev_offset += seg_len
                             if self._oneshots:
+                                if step < 0:
+                                    ov_start = seg_base + seg_len - 1
+                                    ov_stop = None if seg_base == 0 else seg_base - 1
+                                else:
+                                    ov_start = seg_base
+                                    ov_stop = seg_base + seg_len
                                 seg = seg.copy()
                                 for oneshot in tuple(self._oneshots):
                                     if oneshot.active:
-                                        oneshot.apply(seg, start, stop)
+                                        oneshot.apply(seg, ov_start, ov_stop)
                             data.append((seg, device_start, device_end))
                     else:
                         for (

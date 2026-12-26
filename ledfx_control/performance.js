@@ -204,6 +204,16 @@ $('#opticsQuickBtn')?.addEventListener('click', ()=>{
   const nextOpen = drawer.hidden;
   drawer.hidden = !nextOpen;
   btn.classList.toggle('on', nextOpen);
+  btn.setAttribute('aria-expanded', String(nextOpen));
+});
+document.addEventListener('keydown', e => {
+  if(e.key !== 'Escape') return;
+  const drawer = $('#opticsQuickDrawer');
+  const btn = $('#opticsQuickBtn');
+  if(drawer && !drawer.hidden){
+    drawer.hidden = true;
+    if(btn){ btn.classList.remove('on'); btn.setAttribute('aria-expanded', 'false'); }
+  }
 });
 document.addEventListener('click', e => {
   const vm = e.target?.closest?.('[data-view-mode]');
@@ -888,6 +898,18 @@ function checkAudioPeakCycler(lvls){
   }
   palBassAvg = palBassAvg * 0.90 + bass * 0.10;
 }
+let _syncingCyclersFromServer = false;
+let _palCycleWasOn = false;
+let _sceneCycleWasOn = false;
+
+function updateCyclePillLabel(pill, row, on){
+  if(!pill) return;
+  const open = row ? !row.hidden : false;
+  pill.classList.toggle('on', !!on);
+  pill.setAttribute('aria-expanded', String(open));
+  pill.textContent = `Cycle: ${on ? 'ON' : 'OFF'} ${open ? '▴' : '▾'}`;
+}
+
 function syncPalCycleUI(){
   const btn = $('#palCycleBtn');
   if(btn){
@@ -898,6 +920,9 @@ function syncPalCycleUI(){
     const mode = coercePalCycleMode(isParam, rawMode);
     if(dc) dc.mode = mode;
     else palCycleMode = mode;
+    if(mode !== rawMode && on && !_syncingCyclersFromServer){
+      pushPaletteCyclerToServer(activeDeckId || '');
+    }
     const div = dc ? dc.div : palCycleDiv;
     const rand = dc ? !!dc.rand : palCycleRand;
     const pool = dc ? dc.pool : palCycleSelected;
@@ -916,11 +941,9 @@ function syncPalCycleUI(){
     btn.textContent = on ? 'Cycle ON' : 'Cycle OFF';
     const palPill = $('#palCycleTogglePill');
     const palRow = $('#palCycleRow');
-    if(palPill){
-      palPill.classList.toggle('on', on);
-      palPill.textContent = on ? 'Cycle: ON ▾' : 'Cycle: OFF ▾';
-    }
-    if(palRow && on) palRow.hidden = false;
+    if(palRow && on && !_palCycleWasOn) palRow.hidden = false;
+    _palCycleWasOn = !!on;
+    updateCyclePillLabel(palPill, palRow, on);
     const info = $('#palCycleInfo');
     const poolCount = getPaletteGroups(isParam ? 'parametric' : 'color').filter(g => isGroupInPool(g, pool)).length;
     if(info){
@@ -952,8 +975,12 @@ function syncPalCycleUI(){
     if(!sel) return;
     const dc = getDeckCycle(did);
     const isParam = isZoneParametricActive(did);
+    const prevDeckMode = dc.mode;
     const coerced = coercePalCycleMode(isParam, dc.mode);
     dc.mode = coerced;
+    if(coerced !== prevDeckMode && dc.on && !_syncingCyclersFromServer){
+      pushPaletteCyclerToServer(did);
+    }
     const nextKind = isParam ? 'parametric' : 'color';
     if(sel.dataset.palKind !== nextKind){
       sel.innerHTML = renderPalCycleModeOptionsHtml(isParam, coerced);
@@ -998,7 +1025,7 @@ function pushPaletteCyclerToServer(zoneId){
   const div = Number(dc ? dc.div : palCycleDiv) || 1;
   const rand = dc ? !!dc.rand : !!palCycleRand;
   const poolSet = dc ? dc.pool : palCycleSelected;
-  const pool = poolSet ? [...poolSet] : [];
+  const pool = poolSet ? [...poolSet] : null;
   window.runLiveAction('cycler_set', {
     kind: 'palette',
     zone_id: z || undefined,
@@ -1019,7 +1046,7 @@ function pushSceneCyclerToServer(zoneId){
   const div = String(scyc ? scyc.div : sceneCycleDiv || '16b');
   const rand = scyc ? !!scyc.rand : !!sceneCycleRand;
   const poolSet = scyc ? scyc.pool : sceneCycleSelected;
-  const pool = poolSet ? [...poolSet] : [];
+  const pool = poolSet ? [...poolSet] : null;
   window.runLiveAction('cycler_set', {
     kind: 'scene',
     zone_id: z || undefined,
@@ -1032,6 +1059,8 @@ function pushSceneCyclerToServer(zoneId){
 window.pushSceneCyclerToServer = pushSceneCyclerToServer;
 
 function syncCyclersFromServer(palCyclers, sceneCyclers){
+  _syncingCyclersFromServer = true;
+  try{
   if(palCyclers && typeof palCyclers === 'object'){
     const g = palCyclers.__all__;
     if(g && typeof g === 'object'){
@@ -1089,6 +1118,9 @@ function syncCyclersFromServer(palCyclers, sceneCyclers){
       }
     }
     syncSceneCycleUI();
+  }
+  }finally{
+    _syncingCyclersFromServer = false;
   }
 }
 window.syncCyclersFromServer = syncCyclersFromServer;
@@ -1200,11 +1232,9 @@ function syncSceneCycleUI(){
   }
   const scPill = $('#sceneCycleTogglePill');
   const scRow = $('#sceneCycleRow');
-  if(scPill){
-    scPill.classList.toggle('on', on);
-    scPill.textContent = on ? 'Cycle: ON ▾' : 'Cycle: OFF ▾';
-  }
-  if(scRow && on) scRow.hidden = false;
+  if(scRow && on && !_sceneCycleWasOn) scRow.hidden = false;
+  _sceneCycleWasOn = !!on;
+  updateCyclePillLabel(scPill, scRow, on);
   const apBtn = $('#apBtn');
   if(apBtn){
     apBtn.classList.toggle('on', on);
@@ -1215,10 +1245,12 @@ function syncSceneCycleUI(){
     const visIds = getSceneCycleTargetIds(activeDeckId);
     const poolCnt = pool ? visIds.filter(id => pool.has(id)).length : visIds.length;
     if(!on){ info.textContent = `${poolCnt} selected`; }
-    else{
+    else if(poolCnt === 0){
+      info.textContent = 'pool empty · paused';
+    }else{
       const divLbl = $('#sceneCycleDiv')?.selectedOptions?.[0]?.textContent || div;
-      const left = Math.max(0, Math.ceil((nextAt - Date.now()) / 1000));
-      info.textContent = `${divLbl} · ${poolCnt} selected · ${left}s`;
+      const left = nextAt > 0 ? Math.max(0, Math.ceil((nextAt - Date.now()) / 1000)) : 0;
+      info.textContent = left > 0 ? `${divLbl} · ${poolCnt} selected · ${left}s` : `${divLbl} · ${poolCnt} selected`;
     }
   }
 }
@@ -1350,10 +1382,14 @@ setInterval(()=>{
 $('#sceneCycleTogglePill')?.addEventListener('click', () => {
   const row = $('#sceneCycleRow');
   if(row) row.hidden = !row.hidden;
+  const scyc = activeDeckId ? getDeckSceneCycle(activeDeckId) : null;
+  updateCyclePillLabel($('#sceneCycleTogglePill'), row, scyc ? scyc.on : sceneCycleOn);
 });
 $('#palCycleTogglePill')?.addEventListener('click', () => {
   const row = $('#palCycleRow');
   if(row) row.hidden = !row.hidden;
+  const dc = activeDeckId ? getDeckCycle(activeDeckId) : null;
+  updateCyclePillLabel($('#palCycleTogglePill'), row, dc ? dc.on : palCycleOn);
 });
 
 const COMPACT_MODE_KEY = 'ledfx_compact_mode_v1';

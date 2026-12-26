@@ -485,6 +485,45 @@ class TestWledDdpAndDmxIntegration(unittest.TestCase):
         self.assertEqual(int(out[0, 2]), 255)
         self.assertLess(int(out[0, 0]), 70)
 
+    def test_nan_sanitization_ddp_size_guard_and_wled_validation(self) -> None:
+        # 1. NaN in one RGB channel must not poison other channels in RGBW extraction
+        frame = np.array([[float("nan"), 200.0, 100.0]], dtype=np.float64)
+        out = condition_output_frame(frame, white_mode="Accurate")
+        self.assertEqual(out.shape, (1, 4))
+        self.assertEqual(int(out[0, 0]), 0)
+        self.assertEqual(int(out[0, 1]), 200)
+        self.assertEqual(int(out[0, 2]), 100)
+        self.assertEqual(int(out[0, 3]), 0)
+
+        # 2. DDPDevice.flush() ignores mismatched frame size instead of raising ValueError
+        core = MagicMock()
+        ddp = DDPDevice(
+            core,
+            DDPDevice.Config.model_validate(
+                {"name": "Tube", "ip_address": "127.0.0.1", "pixel_count": 36, "white_mode": "Accurate"}
+            ),
+        )
+        ddp._sender = MagicMock(spec=DDPRgbwSender)
+        ddp.flush(np.zeros((10, 3), dtype=np.float64))  # wrong length (10 vs 36)
+        ddp._sender.send.assert_not_called()
+
+        # 3. WLEDDevice.apply_wled_settings rejects bool, NaN, and Infinity with ValueError
+        wled = WLEDDevice(
+            core,
+            WLEDDevice.Config.model_validate(
+                {"name": "WLEDBB00", "ip_address": "127.0.0.1", "pixel_count": 36}
+            ),
+        )
+        for bad_payload in (
+            {"realtime_timeout_s": True},
+            {"realtime_timeout_s": float("nan")},
+            {"gamma_val": float("inf")},
+            {"auto_white_mode_id": float("inf")},
+            {"max_current_ma": float("-inf")},
+        ):
+            with self.assertRaises(ValueError):
+                asyncio.run(wled.apply_wled_settings(bad_payload))
+
 
 if __name__ == "__main__":
     unittest.main()

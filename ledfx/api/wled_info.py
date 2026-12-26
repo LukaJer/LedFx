@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import logging
 from json import JSONDecodeError
 
 from aiohttp import web
 
 from ledfx.api import RestEndpoint
 from ledfx.devices.wled import WLEDDevice
-
-_LOGGER = logging.getLogger(__name__)
 
 
 class WledInfoEndpoint(RestEndpoint):

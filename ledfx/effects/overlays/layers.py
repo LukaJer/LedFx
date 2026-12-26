@@ -26,11 +26,60 @@ def _parse_rgb_array(color: str | tuple[float, float, float] | list[float]) -> n
         rgb = parse_color(validate_color(color))
         return np.array(rgb, dtype=np.float64)
     if isinstance(color, (tuple, list)) and len(color) == 3:
-        vals = [float(c) for c in color]
-        if any(not math.isfinite(v) for v in vals):
-            raise ValueError("RGB color components must be finite")
+        vals: list[float] = []
+        for c in color:
+            if isinstance(c, bool):
+                raise ValueError(f"RGB color components must be numeric, got {c!r}")
+            try:
+                v = float(c)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"RGB color components must be numeric, got {c!r}") from exc
+            if not math.isfinite(v):
+                raise ValueError("RGB color components must be finite")
+            vals.append(v)
         return np.clip(np.array(vals, dtype=np.float64), 0.0, 255.0)
     raise ValueError(f"Unsupported overlay color: {color!r}")
+
+
+def _slice_frame_weights(
+    frame_weights: np.ndarray,
+    start: int,
+    stop: int | None,
+    seg_len: int,
+) -> np.ndarray | None:
+    """Slice per-pixel overlay weights for forward, inverted, or split-copy segments."""
+    total = frame_weights.size
+    if total == 0 or seg_len <= 0:
+        return None
+    if stop is None:
+        # Inverted segment starting at data_start == 0: pixels[start:None:-1]
+        if 0 <= start < total and (start + 1) == seg_len:
+            return frame_weights[start::-1]
+    elif start >= 0 and stop >= start:
+        if stop <= total and (stop - start) == seg_len:
+            return frame_weights[start:stop]
+    elif start >= 0 and stop < start:
+        # Inverted segment with data_start > 0: pixels[start:stop:-1]
+        if start < total and stop >= 0 and (start - stop) == seg_len:
+            return frame_weights[start:stop:-1]
+    if total >= seg_len:
+        return frame_weights[:seg_len]
+    return None
+
+
+def _read_audio_bpm(audio: object) -> float | None:
+    if audio is None:
+        return None
+    for fn_name in ("active_bpm", "detected_bpm"):
+        fn = getattr(audio, fn_name, None)
+        if callable(fn):
+            try:
+                val = float(fn())
+                if math.isfinite(val) and 20.0 < val <= 300.0:
+                    return val
+            except (TypeError, ValueError):
+                pass
+    return None
 
 
 def _blend_uniform(
@@ -144,8 +193,10 @@ class OverlayLayer(Oneshot):
             else "alpha"
         )
         self.persistent: bool = bool(persistent)
-        self._ramp_s: float = max(0.0, float(ramp_ms) / 1000.0)
-        self._fade_s: float = max(0.0, float(fade_ms) / 1000.0)
+        ramp_f = float(ramp_ms)
+        fade_f = float(fade_ms)
+        self._ramp_s: float = max(0.0, ramp_f / 1000.0) if math.isfinite(ramp_f) else 0.0
+        self._fade_s: float = max(0.0, fade_f / 1000.0) if math.isfinite(fade_f) else 0.12
         self._weight: float = 1.0 if self._ramp_s <= 0.0 else 0.0
         self._ramp_start_weight: float = self._weight
         self._state: Literal["ramping_in", "holding", "releasing"] = (
@@ -185,11 +236,15 @@ class OverlayLayer(Oneshot):
 
     def release(self, fade_ms: float | None = None) -> None:
         """Begin smooth release from current weight down to 0."""
-        fade_s = (
-            self._fade_s
-            if fade_ms is None
-            else max(0.0, float(fade_ms) / 1000.0)
-        )
+        if fade_ms is None:
+            fade_s = self._fade_s
+        else:
+            raw_fade = float(fade_ms)
+            fade_s = (
+                max(0.0, raw_fade / 1000.0)
+                if math.isfinite(raw_fade)
+                else self._fade_s
+            )
         if fade_s <= 0.0 or self._weight <= 0.0:
             self._weight = 0.0
             self._active = False
@@ -394,14 +449,9 @@ class StrobeOverlay(OverlayLayer):
             return
         rate = self._rate_hz
         if self._bpm_sync and audio is not None:
-            active_bpm_fn = getattr(audio, "active_bpm", None)
-            if callable(active_bpm_fn):
-                try:
-                    bpm = float(active_bpm_fn())
-                    if math.isfinite(bpm) and bpm > 20.0:
-                        rate = max(0.5, min(30.0, (bpm / 60.0) * self._bpm_div))
-                except (TypeError, ValueError):
-                    pass
+            bpm = _read_audio_bpm(audio)
+            if bpm is not None:
+                rate = max(0.5, min(30.0, (bpm / 60.0) * self._bpm_div))
         # Compute strobe state strictly in update() so apply() is 100% idempotent.
         self._frame_alpha = self._weight if self._phase < self._duty_cycle else 0.0
         self._phase = (self._phase + max(0.0, float(dt)) * rate) % 1.0
@@ -559,14 +609,11 @@ class SparkleOverlay(OverlayLayer):
         np.multiply(self._levels, self._weight, out=self._frame_weights)
         np.clip(self._frame_weights, 0.0, 1.0, out=self._frame_weights)
 
-    def apply(self, seg: np.ndarray, start: int, stop: int) -> None:
+    def apply(self, seg: np.ndarray, start: int, stop: int | None) -> None:
         if self._frame_weights.size == 0 or seg.size == 0:
             return
-        if 0 <= start and stop <= self._frame_weights.size and (stop - start) == len(seg):
-            weights = self._frame_weights[start:stop]
-        elif self._frame_weights.size >= len(seg):
-            weights = self._frame_weights[: len(seg)]
-        else:
+        weights = _slice_frame_weights(self._frame_weights, start, stop, len(seg))
+        if weights is None:
             return
         _blend_per_pixel(seg, self._rgb, weights, self.blend_mode)
 
@@ -677,14 +724,9 @@ class BuildRiserOverlay(OverlayLayer):
         step = max(0.0, float(dt))
         eff_bpm = self._bpm
         if audio is not None:
-            active_bpm_fn = getattr(audio, "active_bpm", None)
-            if callable(active_bpm_fn):
-                try:
-                    val = float(active_bpm_fn())
-                    if math.isfinite(val) and 30.0 <= val <= 240.0:
-                        eff_bpm = val
-                except (TypeError, ValueError):
-                    pass
+            val = _read_audio_bpm(audio)
+            if val is not None and 30.0 <= val <= 240.0:
+                eff_bpm = val
 
         total_s = max(0.25, (60.0 / eff_bpm) * (self._bars * 4.0))
         if not self.releasing:
@@ -712,14 +754,11 @@ class BuildRiserOverlay(OverlayLayer):
         np.multiply(base_w, self._weight, out=self._frame_weights)
         np.clip(self._frame_weights, 0.0, 1.0, out=self._frame_weights)
 
-    def apply(self, seg: np.ndarray, start: int, stop: int) -> None:
+    def apply(self, seg: np.ndarray, start: int, stop: int | None) -> None:
         if self._frame_weights.size == 0 or seg.size == 0:
             return
-        if 0 <= start and stop <= self._frame_weights.size and (stop - start) == len(seg):
-            weights = self._frame_weights[start:stop]
-        elif self._frame_weights.size >= len(seg):
-            weights = self._frame_weights[: len(seg)]
-        else:
+        weights = _slice_frame_weights(self._frame_weights, start, stop, len(seg))
+        if weights is None:
             return
         _blend_per_pixel(seg, self._rgb, weights, self.blend_mode)
 

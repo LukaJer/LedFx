@@ -202,10 +202,10 @@ class TubeBeatPulseEffect(TubeEffectBase):
         amp = floor + (1.0 - floor) * reactive_lvl
         grid = np.broadcast_to(shaped * amp, self._grid.shape).copy()
 
-        # Beat-launched shockwave ring
+        # Beat-launched shockwave ring (gentler persistence so ring traverses full tube)
         if self._burst_amp > 0.01 and punch > 0.01:
             self._burst_pos += dt * max(1.2, float(self.config.speed) * 1.5)
-            self._burst_amp *= decay_factor(float(self.config.decay), dt)
+            self._burst_amp *= decay_factor(float(self.config.decay) ** 0.45, dt)
             ring = np.exp(-((coord - self._burst_pos) / 0.2) ** 2)
             grid = np.clip(
                 grid + ring * (self._burst_amp * punch * 0.75), 0.0, 1.0

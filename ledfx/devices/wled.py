@@ -1,10 +1,12 @@
 import asyncio
 import logging
+import math
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import ClassVar, Literal
 
+import numpy as np
 from pydantic import Field
 from typing_extensions import override
 
@@ -510,8 +512,12 @@ class WLEDDevice(NetworkedDevice):
             live_patch["maxbri"] = bool(settings["force_max_brightness"])
         if "realtime_timeout_s" in settings:
             raw_t = settings["realtime_timeout_s"]
-            if not isinstance(raw_t, (int, float)):
-                raise ValueError("realtime_timeout_s must be numeric")
+            if (
+                isinstance(raw_t, bool)
+                or not isinstance(raw_t, (int, float))
+                or not math.isfinite(float(raw_t))
+            ):
+                raise ValueError("realtime_timeout_s must be a finite number")
             sec = max(0.1, min(65.0, float(raw_t)))
             live_patch["timeout"] = int(round(sec * 10.0))
 
@@ -521,13 +527,21 @@ class WLEDDevice(NetworkedDevice):
             gc_patch["bri"] = bool(settings["gamma_brightness"])
         if "gamma_val" in settings:
             raw_g = settings["gamma_val"]
-            if not isinstance(raw_g, (int, float)):
-                raise ValueError("gamma_val must be numeric")
+            if (
+                isinstance(raw_g, bool)
+                or not isinstance(raw_g, (int, float))
+                or not math.isfinite(float(raw_g))
+            ):
+                raise ValueError("gamma_val must be a finite number")
             gc_patch["val"] = round(max(1.0, min(3.0, float(raw_g))), 1)
 
         if "auto_white_mode_id" in settings:
             raw_wm = settings["auto_white_mode_id"]
-            if not isinstance(raw_wm, (int, float)) or isinstance(raw_wm, bool):
+            if (
+                isinstance(raw_wm, bool)
+                or not isinstance(raw_wm, (int, float))
+                or not math.isfinite(float(raw_wm))
+            ):
                 raise ValueError("auto_white_mode_id must be an integer 0..4")
             wm_id = int(raw_wm)
             if not 0 <= wm_id <= 4:
@@ -535,7 +549,11 @@ class WLEDDevice(NetworkedDevice):
             hw_led_patch["rgbwm"] = wm_id
         if "max_current_ma" in settings:
             raw_ma = settings["max_current_ma"]
-            if not isinstance(raw_ma, (int, float)) or isinstance(raw_ma, bool):
+            if (
+                isinstance(raw_ma, bool)
+                or not isinstance(raw_ma, (int, float))
+                or not math.isfinite(float(raw_ma))
+            ):
                 raise ValueError("max_current_ma must be an integer 0..65000")
             ma = max(0, min(65000, int(raw_ma)))
             hw_led_patch["maxpwr"] = ma
@@ -644,24 +662,24 @@ class WLEDDevice(NetworkedDevice):
         except ValueError as error:
             _LOGGER.warning("Device %s: %s", self.name, error)
             with self.device_lock:
-                self._destination = None
-                self._online = False
-                self.setup_subdevice()
+                if address == self.config.ip_address:
+                    self._destination = None
+                    self._online = False
+                    self.setup_subdevice()
             self._ledfx.events.fire_event(DevicesUpdatedEvent(self.id))
             return
 
         self.wled = WLED(destination)
         online = False
+        wled_count: int | None = None
+        wled_rgbmode: bool | None = None
         try:
             wled_config = await self.wled.get_config()
 
             led_info = wled_config["leds"]
-            wled_count = led_info["count"]
-            wled_rgbmode = led_info["rgbw"]
+            wled_count = int(led_info["count"])
+            wled_rgbmode = bool(led_info["rgbw"])
             wled_build = wled_config["vid"]
-
-            # Not the firmware name: the stored name is the user's choice.
-            self._set_config_values(pixel_count=wled_count, rgbw_led=wled_rgbmode)
 
             # Currently *assuming* that this PR gets released in 0.13
             # https://github.com/Aircoookie/WLED/pull/1944
@@ -679,6 +697,17 @@ class WLEDDevice(NetworkedDevice):
         finally:
             with self.device_lock:
                 if address == self.config.ip_address:
+                    if online and wled_count is not None and wled_rgbmode is not None:
+                        # Not the firmware name: the stored name is the user's choice.
+                        self._set_config_values(
+                            pixel_count=wled_count, rgbw_led=wled_rgbmode
+                        )
+                        with self.lock:
+                            if (
+                                self._pixels is not None
+                                and len(self._pixels) != self.pixel_count
+                            ):
+                                self._pixels = np.zeros((self.pixel_count, 3))
                     self._destination = destination if online else None
                     self._online = online
                     self.setup_subdevice()

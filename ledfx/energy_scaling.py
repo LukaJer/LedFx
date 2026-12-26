@@ -126,6 +126,7 @@ EFFECT_SCALING_OVERRIDES: dict[str, dict[str, ScalingRule | None]] = {
     },
     "tube_kick_strobe": {
         "speed": None,
+        "reactivity": None,
         "strobe_decay": ScalingRule("decay", inv=True),
     },
     "scan_multi": {

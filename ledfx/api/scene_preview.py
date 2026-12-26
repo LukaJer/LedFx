@@ -196,7 +196,7 @@ class _SyntheticAudioData:
 
     @property
     def beat_counter(self) -> int:
-        return max(0, self._beat_idx)
+        return max(0, self._beat_idx) % 4
 
     def beat_oscillator(self) -> float:
         return self._beat_phase

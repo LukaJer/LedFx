@@ -162,7 +162,7 @@ const KEY_ROLE_DEFAULTS = {
 // Explicit per-effect overrides eliminating naming collisions, dead sliders, and double-scaling
 const EFFECT_SCALING_OVERRIDES = {
   strobe:               { strobe_decay: { role: 'decay', inv: false }, beat_decay: { role: 'decay', inv: false } },
-  tube_kick_strobe:     { speed: null, strobe_decay: { role: 'decay', inv: true } },
+  tube_kick_strobe:     { speed: null, reactivity: null, strobe_decay: { role: 'decay', inv: true } },
   scan_multi:           { decay: null, trail_decay: { role: 'decay', inv: true }, multiplier: { role: 'sens', inv: false, maxMult: 1.4 } },
   scan:                 { multiplier: { role: 'sens', inv: false, maxMult: 1.4 } },
   plasmawled:           { speed_multiplication: null },

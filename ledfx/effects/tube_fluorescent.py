@@ -668,18 +668,24 @@ class TubeFluorescentEffect(AudioReactiveEffect):
 
         for h in self._e2_hits:
             raw_prog = h.age / max(0.05, h.travel_dur)
-            prog = min(1.0, raw_prog)
-            env = max(0.0, min(1.0, h.env))
+            exit_fade = (
+                1.0
+                if (not is_travel or raw_prog <= 1.0)
+                else max(0.0, 1.0 - (raw_prog - 1.0) / 0.35)
+            )
+            env = max(0.0, min(1.0, h.env)) * exit_fade
+            if env <= 0.005:
+                continue
             if shape == "ring":
                 if motion == "travel_up":
-                    pos = prog * max(1, segs - 1)
+                    pos = raw_prog * max(1, segs - 1)
                     w = np.exp(-0.5 * ((seg_idx - pos) / 0.85) ** 2)
                 elif motion == "travel_down":
-                    pos = (1.0 - prog) * max(1, segs - 1)
+                    pos = (1.0 - raw_prog) * max(1, segs - 1)
                     w = np.exp(-0.5 * ((seg_idx - pos) / 0.85) ** 2)
                 elif motion == "center_out":
                     c = (segs - 1) * 0.5
-                    r = prog * max(1.0, c)
+                    r = raw_prog * max(1.0, c)
                     w = np.exp(-0.5 * ((np.abs(seg_idx - c) - r) / 0.85) ** 2)
                 else:
                     w = np.zeros(segs, dtype=np.float64)
@@ -704,9 +710,9 @@ class TubeFluorescentEffect(AudioReactiveEffect):
                             out[t, s, :] = max(float(out[t, s, 0]), env)
             elif shape == "bolt":
                 pos = (
-                    prog * max(1, segs - 1)
+                    raw_prog * max(1, segs - 1)
                     if motion in ("travel_up", "center_out")
-                    else (1.0 - prog) * max(1, segs - 1)
+                    else (1.0 - raw_prog) * max(1, segs - 1)
                     if motion == "travel_down"
                     else float(h.seg)
                 )

@@ -1107,7 +1107,7 @@
                 "config": {
                     "beat_decay": 0.25,
                     "brightness": 1.0,
-                    "strobe_color": "#ffffff"
+                    "gradient": "linear-gradient(90deg, #ffffff 0.00%, #ffffff 100.00%)"
                 },
                 "type": "strobe"
             },
@@ -1245,7 +1245,7 @@
                 "config": {
                     "beat_decay": 0.35,
                     "brightness": 0.95,
-                    "strobe_color": "#0066ff"
+                    "gradient": "linear-gradient(90deg, #0066ff 0.00%, #0066ff 100.00%)"
                 },
                 "type": "strobe"
             }
@@ -1260,7 +1260,7 @@
                 "config": {
                     "beat_decay": 0.5,
                     "brightness": 1.0,
-                    "strobe_color": "#ffffff"
+                    "gradient": "linear-gradient(90deg, #ffffff 0.00%, #ffffff 100.00%)"
                 },
                 "type": "strobe"
             },

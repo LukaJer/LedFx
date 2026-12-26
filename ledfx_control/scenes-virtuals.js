@@ -540,7 +540,7 @@ async function loadScenes(){
     multiPreviewKey = '';
     if(typeof window.clearSceneHoverPreviewCache === 'function') window.clearSceneHoverPreviewCache();
     renderScenes();
-  }catch(e){ el.innerHTML = `<div class="empty">Failed to load scenes: ${e.message}</div>`; }
+  }catch(e){ el.innerHTML = `<div class="empty">Failed to load scenes: ${escHtml(e?.message || e)}</div>`; }
 }
 
 const lastDeckScene = {};

@@ -36,7 +36,10 @@ class LiveStateEndpoint(RestEndpoint):
         patch_raw = data.get("live_state", data)
         if not isinstance(patch_raw, dict):
             return await self.invalid_request('"live_state" must be an object')
-        snapshot = await mgr.patch_state(patch_raw)
+        try:
+            snapshot = await mgr.patch_state(patch_raw)
+        except ValueError as exc:
+            return await self.invalid_request(str(exc))
         return await self.bare_request_success(
             {"status": "success", "live_state": snapshot}
         )

@@ -122,25 +122,41 @@ function initBulkCalFromTubes(tubes){
   syncBulkCalUi();
 }
 
-function syncBulkFwUi(){
+let bulkFwLoaded = false;
+
+function readNumInput(el, fallback, min, max){
+  if(!el) return fallback;
+  const raw = String(el.value ?? '').trim();
+  if(raw === '') return fallback;
+  const n = Number(raw);
+  if(!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function syncBulkFwUi(markTouched){
+  if(markTouched) bulkFwLoaded = true;
   const noGc = !!$('#bulkFwNoGcBtn')?.classList.contains('on');
   const maxBri = !!$('#bulkFwMaxBriBtn')?.classList.contains('on');
   const noSleep = !!$('#bulkFwNoSleepBtn')?.classList.contains('on');
-  const gamma = Number($('#bulkFwGamma')?.value ?? 2.8);
-  const maxPwr = Math.max(0, Math.round(Number($('#bulkFwMaxPwr')?.value ?? 0)));
+  const gamma = readNumInput($('#bulkFwGamma'), 2.8, 1.0, 3.0);
+  const maxPwr = Math.round(readNumInput($('#bulkFwMaxPwr'), 0, 0, 65000));
   if($('#bulkFwNoGcBtn')) $('#bulkFwNoGcBtn').textContent = `Disable RT γ: ${noGc ? 'ON' : 'OFF'}`;
   if($('#bulkFwMaxBriBtn')) $('#bulkFwMaxBriBtn').textContent = `Force Max Bri: ${maxBri ? 'ON' : 'OFF'}`;
   if($('#bulkFwNoSleepBtn')) $('#bulkFwNoSleepBtn').textContent = `Disable Wi-Fi Sleep: ${noSleep ? 'ON' : 'OFF'}`;
   if($('#bulkFwGammaVal')) $('#bulkFwGammaVal').textContent = gamma.toFixed(1);
   const sum = $('#wledFwBulkSummary');
   if(sum){
-    const parts = [
-      `RT γ ${noGc ? 'OFF' : 'ON'}`,
-      `MaxBri ${maxBri ? 'ON' : 'OFF'}`,
-      `NoSleep ${noSleep ? 'ON' : 'OFF'}`,
-      maxPwr > 0 ? `ABL ${maxPwr}mA` : 'ABL OFF',
-    ];
-    sum.textContent = parts.join(' · ');
+    if(!bulkFwLoaded){
+      sum.textContent = "Not loaded — click 'Read WLED Info' to inspect live /json/cfg";
+    }else{
+      const parts = [
+        `RT γ ${noGc ? 'OFF' : 'ON'}`,
+        `MaxBri ${maxBri ? 'ON' : 'OFF'}`,
+        `NoSleep ${noSleep ? 'ON' : 'OFF'}`,
+        maxPwr > 0 ? `ABL ${maxPwr}mA` : 'ABL OFF',
+      ];
+      sum.textContent = parts.join(' · ');
+    }
   }
 }
 
@@ -155,7 +171,7 @@ function populateBulkFwFromDiag(info){
   if($('#bulkFwGamma') && info.gamma_val !== undefined) $('#bulkFwGamma').value = Number(info.gamma_val).toFixed(1);
   if($('#bulkFwMaxPwr') && info.max_current_ma !== undefined) $('#bulkFwMaxPwr').value = String(Math.round(Number(info.max_current_ma) || 0));
   if($('#bulkFwTimeout') && info.realtime_timeout_s !== undefined) $('#bulkFwTimeout').value = String(Number(info.realtime_timeout_s) || 2.5);
-  syncBulkFwUi();
+  syncBulkFwUi(true);
 }
 
 function readBulkFwPayload(){
@@ -163,12 +179,12 @@ function readBulkFwPayload(){
     realtime_gamma_disabled: !!$('#bulkFwNoGcBtn')?.classList.contains('on'),
     force_max_brightness: !!$('#bulkFwMaxBriBtn')?.classList.contains('on'),
     wifi_sleep_disabled: !!$('#bulkFwNoSleepBtn')?.classList.contains('on'),
-    auto_white_mode_id: Math.max(0, Math.min(4, Number($('#bulkFwRgbwm')?.value ?? 2))),
-    gamma_val: Math.max(1.0, Math.min(3.0, Number($('#bulkFwGamma')?.value ?? 2.8))),
+    auto_white_mode_id: Math.round(readNumInput($('#bulkFwRgbwm'), 2, 0, 4)),
+    gamma_val: readNumInput($('#bulkFwGamma'), 2.8, 1.0, 3.0),
     gamma_color: !!$('#bulkFwGcColBtn')?.classList.contains('on'),
     gamma_brightness: !!$('#bulkFwGcBriBtn')?.classList.contains('on'),
-    max_current_ma: Math.max(0, Math.min(65000, Math.round(Number($('#bulkFwMaxPwr')?.value ?? 0)))),
-    realtime_timeout_s: Math.max(0.1, Math.min(65.0, Number($('#bulkFwTimeout')?.value ?? 2.5))),
+    max_current_ma: Math.round(readNumInput($('#bulkFwMaxPwr'), 0, 0, 65000)),
+    realtime_timeout_s: readNumInput($('#bulkFwTimeout'), 2.5, 0.1, 65.0),
   };
 }
 
@@ -198,7 +214,8 @@ function renderTubeCalBadges(cfg, diag){
       const rtGamma = diag.realtime_gamma_disabled
         ? 'RT γ: OFF'
         : `RT γ: ON (${Number(diag.gamma_val || 2.8).toFixed(1)})`;
-      const autoW = diag.auto_white_bypassed
+      const autoWhiteBypassed = (cfg.sync_mode || 'DDP') === 'DDP' && wm !== 'None';
+      const autoW = autoWhiteBypassed
         ? 'Auto-W: Bypassed'
         : `Auto-W: ${diag.auto_white_mode || 'None'}`;
       const extra = [];
@@ -207,7 +224,8 @@ function renderTubeCalBadges(cfg, diag){
       if(Number(diag.max_current_ma) > 0) extra.push(`ABL ${Math.round(Number(diag.max_current_ma))}mA`);
       const extraStr = extra.length ? ` · ${extra.join(' · ')}` : '';
       badges.push(`<span class="tube-badge" title="WLED firmware ${escHtml(diag.version || '')} (${escHtml(diag.ip || '')})">${escHtml(rtGamma)} · ${escHtml(autoW)}${escHtml(extraStr)}</span>`);
-      if(diag.double_gamma_warning){
+      const doubleGammaWarn = gamma > 1.05 && diag.gamma_color !== false && !diag.realtime_gamma_disabled;
+      if(doubleGammaWarn){
         badges.push('<span class="tube-badge warn" title="Both WLED realtime gamma and LedFx output_gamma are active. Disable WLED no-gc or set LedFx γ=1.0.">⚠ Double γ</span>');
       }
     }
@@ -255,18 +273,26 @@ function readCardFwPayload(card){
     realtime_gamma_disabled: !!card.querySelector('[data-fw-act="no_gc"]')?.classList.contains('on'),
     force_max_brightness: !!card.querySelector('[data-fw-act="max_bri"]')?.classList.contains('on'),
     wifi_sleep_disabled: !!card.querySelector('[data-fw-act="no_sleep"]')?.classList.contains('on'),
-    auto_white_mode_id: Math.max(0, Math.min(4, Number(card.querySelector('[data-fw-field="auto_white_mode_id"]')?.value ?? 2))),
-    gamma_val: Math.max(1.0, Math.min(3.0, Number(card.querySelector('[data-fw-field="gamma_val"]')?.value ?? 2.8))),
+    auto_white_mode_id: Math.round(readNumInput(card.querySelector('[data-fw-field="auto_white_mode_id"]'), 2, 0, 4)),
+    gamma_val: readNumInput(card.querySelector('[data-fw-field="gamma_val"]'), 2.8, 1.0, 3.0),
     gamma_color: !!card.querySelector('[data-fw-act="gc_col"]')?.classList.contains('on'),
     gamma_brightness: !!card.querySelector('[data-fw-act="gc_bri"]')?.classList.contains('on'),
-    max_current_ma: Math.max(0, Math.min(65000, Math.round(Number(card.querySelector('[data-fw-field="max_current_ma"]')?.value ?? 0)))),
-    realtime_timeout_s: Math.max(0.1, Math.min(65.0, Number(card.querySelector('[data-fw-field="realtime_timeout_s"]')?.value ?? 2.5))),
+    max_current_ma: Math.round(readNumInput(card.querySelector('[data-fw-field="max_current_ma"]'), 0, 0, 65000)),
+    realtime_timeout_s: readNumInput(card.querySelector('[data-fw-field="realtime_timeout_s"]'), 2.5, 0.1, 65.0),
   };
 }
 
 function renderPhysicalTubes(){
   const grid = $('#physicalTubesGrid');
   if(!grid) return;
+  // Snapshot open <details> drawers per tube so Load/Write/Save doesn't snap them shut
+  const openDrawers = new Set();
+  grid.querySelectorAll('.vcard[data-tube-id]').forEach(card => {
+    const tid = card.dataset.tubeId;
+    card.querySelectorAll('details.tube-cal-details').forEach((det, idx) => {
+      if(det.open) openDrawers.add(`${tid}::${idx}`);
+    });
+  });
   const tubes = typeof getTubeDevices === 'function'
     ? getTubeDevices()
     : Object.entries(devicesCache || {}).filter(([, d]) => d && d.type !== 'dummy');
@@ -393,7 +419,7 @@ function renderPhysicalTubes(){
           </label>
         </div>
         <div class="row2" style="margin:8px 0 0">
-          <button type="button" class="btn" data-fw-act="load">Load</button>
+          <button type="button" class="btn" data-fw-act="load">Read WLED Info</button>
           <button type="button" class="btn primary" data-fw-act="write">Write to WLED</button>
           <button type="button" class="btn danger" data-fw-act="reboot">Reboot</button>
         </div>
@@ -402,13 +428,16 @@ function renderPhysicalTubes(){
         <button type="button" class="btn primary" data-tube-act="save">Save</button>
         <button type="button" class="btn" data-tube-act="reconnect">Reconnect</button>
         <button type="button" class="btn" data-tube-act="identify" title="Briefly flash this tube white">Identify</button>
-        ${isWled ? '<button type="button" class="btn" data-tube-act="check_wled" title="Inspect WLED /json/cfg realtime gamma &amp; auto-white">WLED Info</button>' : ''}
+        ${isWled ? '<button type="button" class="btn" data-tube-act="check_wled" title="Inspect WLED /json/cfg realtime gamma &amp; auto-white">Read WLED Info</button>' : ''}
       </div>
     </div>`;
   }).join('');
 
   grid.querySelectorAll('.vcard[data-tube-id]').forEach(card => {
     const id = card.dataset.tubeId;
+    card.querySelectorAll('details.tube-cal-details').forEach((det, idx) => {
+      if(openDrawers.has(`${id}::${idx}`)) det.open = true;
+    });
     const isRgbwCapable = card.dataset.tubeType === 'wled' || card.dataset.tubeType === 'ddp';
     syncCardCalControls(card);
 
@@ -477,7 +506,10 @@ function renderPhysicalTubes(){
 
     card.querySelector('[data-fw-act="reboot"]')?.addEventListener('click', async e => {
       const name = devicesCache[id]?.config?.name || id;
-      if(!confirm(`Reboot WLED controller "${name}" now?`)) return;
+      const ok = typeof uiConfirm === 'function'
+        ? await uiConfirm(`Reboot WLED controller "${name}" now?`, { title: 'Reboot WLED Tube', okText: 'Reboot', danger: true })
+        : confirm(`Reboot WLED controller "${name}" now?`);
+      if(!ok) return;
       const btn = e.currentTarget;
       btn.disabled = true;
       try{
@@ -510,30 +542,39 @@ function renderPhysicalTubes(){
       }
       toast(`${devicesCache[id]?.config?.name || id}: Inverted Rotation ${next ? 'ON' : 'OFF'}`);
     });
-    card.querySelector('[data-tube-act="save"]')?.addEventListener('click', async () => {
+    card.querySelector('[data-tube-act="save"]')?.addEventListener('click', async e => {
+      const btn = e.currentTarget;
       const patch = {
         name: (card.querySelector('[data-tube-field="name"]')?.value || '').trim(),
         ip_address: (card.querySelector('[data-tube-field="ip_address"]')?.value || '').trim(),
-        refresh_rate: Math.max(10, Math.min(120, Number(card.querySelector('[data-tube-field="refresh_rate"]')?.value) || 62)),
-        center_offset: Math.max(0, Number(card.querySelector('[data-tube-field="center_offset"]')?.value) || 0),
+        refresh_rate: Math.round(readNumInput(card.querySelector('[data-tube-field="refresh_rate"]'), 62, 10, 120)),
+        center_offset: Math.round(readNumInput(card.querySelector('[data-tube-field="center_offset"]'), 0, 0, 10000)),
         sync_mode: card.querySelector('[data-tube-field="sync_mode"]')?.value || 'DDP',
-        output_gamma: Math.max(0.5, Math.min(3.5, Number(card.querySelector('[data-tube-field="output_gamma"]')?.value ?? 1.0))),
-        black_crush: Math.max(0, Math.min(0.25, Number(card.querySelector('[data-tube-field="black_crush"]')?.value ?? 0) / 100)),
+        output_gamma: readNumInput(card.querySelector('[data-tube-field="output_gamma"]'), 1.0, 0.5, 3.5),
+        black_crush: readNumInput(card.querySelector('[data-tube-field="black_crush"]'), 0, 0, 25) / 100,
         temporal_dither: !!card.querySelector('[data-tube-act="dither"]')?.classList.contains('on'),
       };
       if(isRgbwCapable){
         patch.white_mode = card.querySelector('[data-tube-field="white_mode"]')?.value || 'None';
-        patch.white_gain = Math.max(0, Math.min(1, Number(card.querySelector('[data-tube-field="white_gain"]')?.value ?? 100) / 100));
+        patch.white_gain = readNumInput(card.querySelector('[data-tube-field="white_gain"]'), 100, 0, 100) / 100;
         patch.white_tint = card.querySelector('[data-tube-field="white_tint"]')?.value || 'neutral';
       }
       if(!patch.name || !patch.ip_address){ toast('Name and IP/Host are required', true); return; }
+      const prevText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Saving...';
       try{
         await api(`/devices/${id}`, {method:'PUT', body: JSON.stringify({config: patch})});
         if(devicesCache[id]?.config) Object.assign(devicesCache[id].config, patch);
         if(typeof refreshArranger === 'function') refreshArranger();
         renderPhysicalTubes();
         toast(`Saved "${patch.name}"`);
-      }catch(err){ toast('Save failed: ' + err.message, true); }
+      }catch(err){
+        toast('Save failed: ' + err.message, true);
+      }finally{
+        btn.disabled = false;
+        btn.textContent = prevText;
+      }
     });
     card.querySelector('[data-tube-act="reconnect"]')?.addEventListener('click', async e => {
       const btn = e.currentTarget;
@@ -643,16 +684,16 @@ $('#bulkCalApplyBtn')?.addEventListener('click', async e => {
 ['#bulkFwNoGcBtn', '#bulkFwMaxBriBtn', '#bulkFwNoSleepBtn', '#bulkFwGcColBtn', '#bulkFwGcBriBtn'].forEach(sel => {
   $(sel)?.addEventListener('click', e => {
     e.currentTarget.classList.toggle('on');
-    syncBulkFwUi();
+    syncBulkFwUi(true);
   });
 });
 ['#bulkFwRgbwm', '#bulkFwGamma', '#bulkFwMaxPwr', '#bulkFwTimeout'].forEach(sel => {
   const el = $(sel);
   if(!el) return;
-  el.addEventListener('input', syncBulkFwUi);
-  el.addEventListener('change', syncBulkFwUi);
+  el.addEventListener('input', () => syncBulkFwUi(true));
+  el.addEventListener('change', () => syncBulkFwUi(true));
 });
-syncBulkFwUi();
+syncBulkFwUi(false);
 
 async function checkAllWledFirmware(triggerBtn){
   const wledTubes = getWledTubes();
@@ -689,6 +730,15 @@ $('#bulkFwApplyBtn')?.addEventListener('click', async e => {
   const onlineTubes = getWledTubes().filter(([, d]) => d && d.online !== false);
   if(!onlineTubes.length){ toast('No online WLED tubes to write to', true); return; }
   const settings = readBulkFwPayload();
+  const summaryLines = [
+    `Write WLED firmware settings to flash on ${onlineTubes.length} online tube(s)?`,
+    `RT γ: ${settings.realtime_gamma_disabled ? 'OFF' : 'ON'} · MaxBri: ${settings.force_max_brightness ? 'ON' : 'OFF'} · NoSleep: ${settings.wifi_sleep_disabled ? 'ON' : 'OFF'} · ABL: ${settings.max_current_ma > 0 ? settings.max_current_ma + 'mA' : 'OFF (0mA)'} · Timeout: ${settings.realtime_timeout_s}s`,
+  ];
+  if(!bulkFwLoaded) summaryLines.push('Note: You have not read live settings from tubes yet — defaults will be written.');
+  const ok = typeof uiConfirm === 'function'
+    ? await uiConfirm(summaryLines.join('\n'), { title: 'Write WLED Flash Settings', okText: `Write ${onlineTubes.length} Tubes`, danger: !bulkFwLoaded || settings.max_current_ma === 0 })
+    : confirm(summaryLines.join('\n'));
+  if(!ok) return;
   const btn = e.currentTarget;
   const prevText = btn.textContent;
   btn.disabled = true;
@@ -701,13 +751,13 @@ $('#bulkFwApplyBtn')?.addEventListener('click', async e => {
         if(info && typeof info === 'object') wledDiagCache[id] = info;
       })
     );
-    const ok = results.filter(r => r.status === 'fulfilled').length;
-    const fail = results.length - ok;
+    const okCnt = results.filter(r => r.status === 'fulfilled').length;
+    const fail = results.length - okCnt;
     renderPhysicalTubes();
     if(fail){
-      toast(`Wrote WLED firmware settings to ${ok}/${onlineTubes.length} tubes (${fail} failed)`, true);
+      toast(`Wrote WLED firmware settings to ${okCnt}/${onlineTubes.length} tubes (${fail} failed)`, true);
     }else{
-      toast(`Wrote WLED firmware settings to all ${ok} online tubes (reboot recommended if Wi-Fi sleep changed)`);
+      toast(`Wrote WLED firmware settings to all ${okCnt} online tubes (reboot recommended if Wi-Fi sleep changed)`);
     }
   }finally{
     btn.disabled = false;
@@ -718,7 +768,10 @@ $('#bulkFwApplyBtn')?.addEventListener('click', async e => {
 $('#bulkFwRebootBtn')?.addEventListener('click', async e => {
   const onlineTubes = getWledTubes().filter(([, d]) => d && d.online !== false);
   if(!onlineTubes.length){ toast('No online WLED tubes to reboot', true); return; }
-  if(!confirm(`Reboot all ${onlineTubes.length} online WLED tubes now?`)) return;
+  const ok = typeof uiConfirm === 'function'
+    ? await uiConfirm(`Reboot all ${onlineTubes.length} online WLED tubes now?`, { title: 'Reboot Online WLED Tubes', okText: 'Reboot All', danger: true })
+    : confirm(`Reboot all ${onlineTubes.length} online WLED tubes now?`);
+  if(!ok) return;
   const btn = e.currentTarget;
   const prevText = btn.textContent;
   btn.disabled = true;
@@ -760,6 +813,6 @@ async function loadVirtuals(){
     if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
     if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview();
   }catch(e){
-    if($('#physicalTubesGrid')) $('#physicalTubesGrid').innerHTML = `<div class="empty">Failed to load virtuals: ${e.message}</div>`;
+    if($('#physicalTubesGrid')) $('#physicalTubesGrid').innerHTML = `<div class="empty">Failed to load virtuals: ${escHtml(e?.message || e)}</div>`;
   }
 }

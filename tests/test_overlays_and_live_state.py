@@ -650,6 +650,148 @@ class TestOverlaysAndLiveState(unittest.TestCase):
                     f"{cls.__name__} missing .{method}()",
                 )
 
+    def test_inverted_segment_overlays_and_input_validation(self) -> None:
+        # Sparkle & BuildRiser must handle inverted first segments (stop=None)
+        # and inverted middle segments (stop < start) without crashing or flipping weights.
+        for ov in (
+            SparkleOverlay(overlay_id="sp", color="#ffffff", source="auto", density=1.0),
+            BuildRiserOverlay(overlay_id="br", color="#ffffff", bars=1.0, bpm=120.0, pulses=False),
+        ):
+            setattr(ov, "pixel_count", 36)
+            ov.init()
+            ov.update(0.6, None)
+            ov._frame_weights = np.linspace(0.0, 1.0, 36, dtype=np.float64)
+
+            # Inverted first segment [0..8] -> start=8, stop=None
+            seg0 = np.zeros((9, 3), dtype=np.float64)
+            ov.apply(seg0, 8, None)
+            # Reversed: pixel 0 of seg0 gets weight[8] > pixel 8 which gets weight[0] == 0
+            self.assertGreater(seg0[0, 0], seg0[8, 0])
+            self.assertAlmostEqual(float(seg0[8, 0]), 0.0, places=5)
+
+            # Inverted middle segment [9..17] -> start=17, stop=8
+            seg1 = np.zeros((9, 3), dtype=np.float64)
+            ov.apply(seg1, 17, 8)
+            self.assertGreater(seg1[0, 0], seg1[8, 0])
+
+        # Non-finite fade_ms must not hang release; malformed RGB raises ValueError (not TypeError)
+        ov_hold = SolidHoldOverlay(overlay_id="h1", color="#ffffff", fade_ms=100.0)
+        ov_hold.update(0.05, None)
+        ov_hold.release(fade_ms=float("inf"))
+        ov_hold.update(0.15, None)
+        self.assertFalse(ov_hold.active)
+        with self.assertRaises(ValueError):
+            create_overlay("solid_hold", "bad", {"color": [None, 0, 0]})
+
+    def test_live_state_global_palette_empty_pool_smooth_drift_and_keep_palette(self) -> None:
+        from ledfx.effects.audio_dsp.bpm_beat import BpmBeatMixin
+
+        # Public active_bpm() method exists on BpmBeatMixin and returns manual BPM
+        self.assertTrue(callable(getattr(BpmBeatMixin, "active_bpm", None)))
+
+        eff = _FakeEffect(_DummyEffectConfig())
+        virt = _FakeVirtual("v1", eff)
+        pal_a = ColorPalette(
+            name="Warm A", kind="color", bg="#000000",
+            low="#ff0000", low_mid="#ff6600", high_mid="#ffaa00", high="#ffffff",
+        )
+        pal_b = ColorPalette(
+            name="Cool B", kind="color", bg="#000000",
+            low="#0022ff", low_mid="#0088ff", high_mid="#00ddff", high="#ffffff",
+        )
+        pal_param = ColorPalette(
+            name="Steel", kind="parametric", default_hue=200,
+            slots={
+                "bg": ParametricSlot(mode="hue", dh=0, s=75, l=14),
+                "low": ParametricSlot(mode="hue", dh=0, s=85, l=35),
+                "low_mid": ParametricSlot(mode="hue", dh=0, s=90, l=50),
+                "high_mid": ParametricSlot(mode="hue", dh=20, s=90, l=65),
+                "high": ParametricSlot(mode="neutral", dh=0, s=0, l=95),
+            },
+        )
+        prof_z1 = SimpleNamespace(enabled=True, virtuals={"v1": {}}, scene_tag="z1", parent_layout_id="")
+        prof_z2 = SimpleNamespace(enabled=False, virtuals={"v2": {}}, scene_tag="z2", parent_layout_id="")
+
+        class _FakeScenes:
+            def __init__(self) -> None:
+                self._map = {
+                    "s_z1": SimpleNamespace(virtuals={"v1": SimpleNamespace(action="activate", type="tube_beat_flash")}, scene_tags="z1"),
+                    "s_z2": SimpleNamespace(virtuals={"v2": SimpleNamespace(action="activate", type="tube_beat_flash")}, scene_tags="z2"),
+                }
+
+            def keys(self) -> list[str]:
+                return list(self._map.keys())
+
+            def get(self, sid: str) -> object | None:
+                return self._map.get(sid)
+
+            def _resolve_role_map(self, layout_id: str | None = None) -> None:
+                return None
+
+            def activate(self, sid: str, *, persist: bool = True, layout_id: str | None = None) -> bool:
+                return sid in self._map
+
+        fake_ledfx = SimpleNamespace(
+            config=SimpleNamespace(
+                live_settings=LiveSettingsConfig(),
+                layout_profiles={"z1": prof_z1, "z2": prof_z2},
+                palettes=[pal_a, pal_b, pal_param],
+                genre_packs={},
+                active_genre_pack_id="",
+            ),
+            config_store=SimpleNamespace(request_save=lambda: None),
+            virtuals={"v1": virt},
+            effects=SimpleNamespace(get_class=lambda _t: _FakeEffect),
+            scenes=_FakeScenes(),
+            events=Events(SimpleNamespace()),
+            audio=SimpleNamespace(active_bpm=lambda: 120.0),
+            loop=None,
+        )
+        mgr = LivePerformanceManager(fake_ledfx)  # type: ignore[arg-type]
+
+        async def _scenario() -> None:
+            # 1. Global palette selection clears stale per-zone override
+            await mgr.patch_state({"activePalette": {"z1": "Warm A"}})
+            self.assertEqual(mgr.active_palette.get("z1"), "Warm A")
+            await mgr.patch_state({"activePalette": {"__all__": "Cool B"}})
+            self.assertNotIn("z1", mgr.active_palette)
+            self.assertEqual(mgr._zone_value(mgr.active_palette, ["z1"]), "Cool B")
+
+            # 2. Explicit empty pool [] pauses cycler instead of cycling everything
+            await mgr.set_cycler({"kind": "palette", "on": True, "mode": "bpm_pal", "pool": []})
+            self.assertFalse(mgr._step_palette_cycler_locked("__all__", mgr.palette_cyclers["__all__"]))
+            await mgr.set_cycler({"kind": "scene", "on": True, "pool": []})
+            self.assertEqual(mgr._scene_cycle_candidates("__all__", mgr.scene_cyclers["__all__"]), [])
+
+            # 3. Unfiltered pool (None) filters out disabled-layout scenes
+            await mgr.set_cycler({"kind": "scene", "on": True, "pool": None}, zone_id="z1")
+            self.assertEqual(mgr._scene_cycle_candidates("z1", mgr.scene_cyclers["z1"]), ["s_z1"])
+
+            # 4. param_smooth slow drift accumulates fractional degrees instead of flooring to 1°/tick
+            await mgr.patch_state({"activePalette": {"__all__": ""}, "paramBaseHue": {"__all__": 200}})
+            await mgr.set_cycler({"kind": "palette", "on": True, "mode": "param_smooth", "div": 16})
+            st = mgr.palette_cyclers["__all__"]
+            # At 120 BPM, div=16 -> 30/16 = 1.875 deg/beat = 3.75 deg/s -> 0.45 deg per 0.12s tick
+            self.assertFalse(mgr._step_smooth_param_hue_locked("__all__", st, 0.12))
+            self.assertEqual(mgr.active_palette.get("__all__"), "Steel")  # auto-selected
+            self.assertFalse(mgr._step_smooth_param_hue_locked("__all__", st, 0.12))
+            self.assertTrue(mgr._step_smooth_param_hue_locked("__all__", st, 0.12))  # 3*0.45=1.35 >= 1
+            self.assertEqual(mgr.param_base_hue["__all__"], 201)
+
+            # 5. Per-zone keepPalette=False overrides global keepPalette=True
+            mgr.keep_palette = {"__all__": True, "z1": False}
+            mgr.active_palette["z1"] = "Warm A"
+            mgr._activate_scene_locked("s_z1", zone_id="z1", persist=False)
+            self.assertNotIn("z1", mgr.active_palette)
+
+            # 6. Non-finite patch values raise ValueError cleanly
+            with self.assertRaises(ValueError):
+                await mgr.patch_state({"hype": float("nan")})
+
+            mgr.stop()
+
+        asyncio.run(_scenario())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,5 @@
 import logging
+import math
 from json import JSONDecodeError
 
 from aiohttp import web
@@ -38,7 +39,6 @@ def default_genre_packs() -> dict[str, GenrePack]:
                 "Disco",
                 "Miami",
                 "Emerald",
-                "Amber Glow",
                 "Campfire",
                 "Molten Gold",
                 "Sunset Ember",
@@ -117,7 +117,6 @@ def default_genre_packs() -> dict[str, GenrePack]:
                 "Dark Warehouse",
                 "Sodium Concrete",
                 "Hardgroove",
-                "Subzero Pulse",
                 "Cold Steel",
             ],
             effect_feel={
@@ -251,7 +250,24 @@ class GenrePacksEndpoint(RestEndpoint):
                 str(p) for p in data["palettes"] if isinstance(p, str) and p.strip()
             ]
         if "effect_feel" in data and isinstance(data["effect_feel"], dict):
-            payload["effect_feel"] = data["effect_feel"]
+            cleaned_feel: dict[str, dict[str, object]] = {}
+            for eff_k, eff_map in data["effect_feel"].items():
+                if not isinstance(eff_k, str) or not isinstance(eff_map, dict):
+                    return await self.invalid_request(
+                        '"effect_feel" entries must map effect IDs to objects'
+                    )
+                cleaned_inner: dict[str, object] = {}
+                for pk, pv in eff_map.items():
+                    if not isinstance(pk, str):
+                        continue
+                    if isinstance(pv, (int, float)) and not isinstance(pv, bool):
+                        if not math.isfinite(float(pv)):
+                            return await self.invalid_request(
+                                f'"effect_feel.{eff_k}.{pk}" must be finite'
+                            )
+                    cleaned_inner[pk] = pv
+                cleaned_feel[eff_k] = cleaned_inner
+            payload["effect_feel"] = cleaned_feel
 
         try:
             pack = GenrePack.model_validate(payload)
@@ -265,6 +281,7 @@ class GenrePacksEndpoint(RestEndpoint):
         live_state = getattr(self._ledfx, "live_state", None)
         if live_state is not None:
             live_state.recompose()
+            live_state.broadcast()
         _LOGGER.info("Saved genre pack %s (%s)", pack_id, pack.name)
         return await self.bare_request_success(
             {
@@ -319,6 +336,7 @@ class GenrePacksEndpoint(RestEndpoint):
         live_state = getattr(self._ledfx, "live_state", None)
         if live_state is not None:
             live_state.recompose()
+            live_state.broadcast()
         _LOGGER.info("Active genre pack set to %s", pack_id or "neutral")
         return await self.bare_request_success(
             {
@@ -354,6 +372,7 @@ class GenrePacksEndpoint(RestEndpoint):
         live_state = getattr(self._ledfx, "live_state", None)
         if live_state is not None:
             live_state.recompose()
+            live_state.broadcast()
         _LOGGER.info("Deleted genre pack %s", pack_id)
         return await self.bare_request_success(
             {

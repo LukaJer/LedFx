@@ -96,6 +96,15 @@ class DDPDevice(NativePacketDevice):
         with self.device_lock:
             if not isinstance(self._sender, (DDPSender, DDPRgbwSender)):
                 return
+            expected_rgb = self.config.pixel_count * 3
+            if data.size != expected_rgb:
+                _LOGGER.warning(
+                    "DDP device %s: ignoring mismatched frame size (%d values, expected %d)",
+                    self.name,
+                    data.size,
+                    expected_rgb,
+                )
+                return
             use_rgbw = isinstance(self._sender, DDPRgbwSender)
             white_mode = self.config.white_mode if use_rgbw else "None"
             if use_rgbw or self.has_output_conditioning():
@@ -107,8 +116,15 @@ class DDPDevice(NativePacketDevice):
                     white_tint=self.config.white_tint,
                 )
             else:
+                clean = np.nan_to_num(
+                    np.asarray(data, dtype=np.float64),
+                    copy=True,
+                    nan=0.0,
+                    posinf=255.0,
+                    neginf=0.0,
+                )
                 payload = np.ascontiguousarray(
-                    np.clip(np.asarray(data, dtype=np.float64), 0.0, 255.0),
+                    np.clip(clean, 0.0, 255.0),
                     dtype=np.uint8,
                 )
             try:
