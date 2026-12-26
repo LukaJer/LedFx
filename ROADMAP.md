@@ -28,7 +28,6 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 ## Backlog & Ideas
 
 ### Quick Wins & Maintainability
-- [ ] **Audit & Merge Speed/Intensity-Only Scene Variations** *(Low–Medium)* — scan `config/scenes.json` (~205 scenes) for variations that only differ in speed/sensitivity/brightness (now covered by Master Energy & Genre Packs) and merge/prune redundant copies.
 - [ ] **Merge / port remaining upstream `LedFx/LedFx` commits** *(Medium–High · [docs/fork/UPSTREAM_SYNC.md](docs/fork/UPSTREAM_SYNC.md))* — selectively port remaining high-value fixes without conflicting manager/device/render-loop refactors.
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — unify ordering or add a circular virtual for `Libelle` 6-tube effects.
 
@@ -47,7 +46,9 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 ### Scenes & Layouts
 - [ ] **Finish Tubes tab redesign (WIP)** *(Medium)* — Graphical Stage Grid physical layout polish and tube/segment order indicators.
 - [ ] **Scene Designer "Hold to A/B" & Live Parameter Undo (`Ctrl+Z`)** *(Low–Medium)* — hold A/B to preview saved vs. draft, plus parameter-level undo.
-- [ ] **Rank Variants by Energy (`I → II → III` = Chill → Groove → Peak)** *(Medium)* — order scene variants by energy with optional Master Energy auto-selection; consolidate redundant `Libelle` `tube_beat_flash` scenes.
+- [ ] **Rank Variants by Energy (`I → II → III` = Chill → Groove → Peak) & Trim Deferred Scene Overlap** *(Medium)* — order scene variants by energy with optional Master Energy auto-selection, and revisit deferred scene audit candidates in `config/scenes.json`:
+  - **Tier 3 — `Libelle` `Beat Flash I–VII` (7 `tube_beat_flash` variants on `rotator3000`):** 1 single-layer (`II`), 3 `ring` 2nd-layer (`I` `high_mids`+`mirror`, `III` `high_mids`, `VI` `highs`), 3 `bar` 2nd-layer (`IV` `beat`, `V` `high_mids`, `VII` `highs` — `V` & `VII` differ only in `flash_2_trigger` + base brightness/colors). Candidate to trim to 3–4 distinct presets (1 single-layer + 1 ring + 1–2 bar).
+  - **Tier 2 — Orientation/flip/mirror pairs (kept for now):** `Blinker` / `Blinker II` (`pixels`, `flip` only), `Strobe Pillars` / `Strobe Pillars II` (`tube_lighthouse`, `Vertical` vs `Horizontal`), `Zenter` / `Zenter II` (`blade_power_plus`, `flip` + feel), `Spin9000` / `Spin9000 II` (`scroll_plus`, `mirror` + `threshold`), `Beat Flash` / `Beat Flash III` (`tube_beat_flash`, `mirror` + `beat_skip`).
 - [ ] **"Port / Adapt Scene to Layout" in Scene Designer** *(Medium)* — auto-map any scene's virtuals/effects onto another layout's virtuals.
 - [ ] **New Scenes & Packs** *(Low)* — Front-to-Back Depth Wave, Peak-Time Techno Pack (Industrial White + Single Accent, Laser Cage), Goa / Psytrance / Double Bass Pack, Breakdown / Vocal Sanctuary Scene, `LeRi` & `top`/`mid`/`bottom` zone scenes, and beat-focused derivatives of `Symmetric`, `tube_interference`, `tube_monolith_shadow`, and `tube_beat_flash`.
 - [ ] **Rework scene energies vs. tags (TBD)** *(Low–Medium)* — mood-palette-style selection (matching energy/mood scenes on top + collapsible Other Scenes).
