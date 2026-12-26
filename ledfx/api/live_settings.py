@@ -112,6 +112,11 @@ class LiveSettingsEndpoint(RestEndpoint):
 
         self._ledfx.config.live_settings = validated
         self._ledfx.config_store.request_save()
+        live_state = getattr(self._ledfx, "live_state", None)
+        if live_state is not None:
+            sync_fn = getattr(live_state, "sync_from_live_settings", None)
+            if callable(sync_fn):
+                sync_fn(broadcast=True)
         _LOGGER.debug("Saved live_settings to config.json")
         return await self.bare_request_success(
             {"status": "success", "live_settings": validated.model_dump()}

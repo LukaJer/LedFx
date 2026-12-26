@@ -114,7 +114,8 @@ class Scenes:
                 virtual.active_effect, DummyEffect
             ):
                 effect["type"] = virtual.active_effect.type
-                effect["config"] = virtual.active_effect.config.as_dict()
+                canonical = virtual.base_effect_config or virtual.active_effect.config
+                effect["config"] = canonical.as_dict()
             virtual_effects[virtual_id] = effect
         scene = Scene.model_validate({**scene_config, "virtuals": virtual_effects})
         scene_id = scene_id if scene_id in self._scenes else generate_id(scene.name)
@@ -489,7 +490,11 @@ class Scenes:
                         # Invalid config, can't be active
                         return False
 
-                current_config = getattr(current_effect, "config", None) or {}
+                current_config = (
+                    virtual.base_effect_config
+                    or getattr(current_effect, "config", None)
+                    or {}
+                )
 
                 # Normalize the expected config by filling in defaults for missing keys
                 # This ensures legacy scenes (with fewer keys) match current effects (with new keys)

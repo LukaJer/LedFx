@@ -45,16 +45,9 @@ class EffectsEndpoint(RestEndpoint):
             isinstance(effect_type, str) and effect_type in self._ledfx.effects.types()
         )
 
-    async def get(self, virtual_id: str) -> web.Response:
+    async def get(self, virtual_id: str, request: web.Request) -> web.Response:
         """
         Get active effect configuration for a virtual.
-
-        Parameters:
-        - virtual_id (str): The ID of the virtual.
-
-        Returns:
-        - web.Response: The response containing the active effect configuration.
-
         """
         virtual = self._ledfx.virtuals.get(virtual_id)
         if virtual is None:
@@ -63,13 +56,15 @@ class EffectsEndpoint(RestEndpoint):
         # Protect from DummyEffect
         response: dict[str, object]
         if virtual.active_effect and not isinstance(virtual.active_effect, DummyEffect):
-            response = {
-                "effect": {
-                    "config": virtual.active_effect.config,
-                    "name": virtual.active_effect.name,
-                    "type": virtual.active_effect.type,
-                }
+            eff_payload: dict[str, object] = {
+                "config": virtual.active_effect.config,
+                "name": virtual.active_effect.name,
+                "type": virtual.active_effect.type,
             }
+            if request.query.get("include_base") in ("1", "true", "yes"):
+                base_cfg = virtual.base_effect_config or virtual.active_effect.config
+                eff_payload["base_config"] = base_cfg.as_dict()
+            response = {"effect": eff_payload}
         else:
             response = {"effect": {}}
 
@@ -135,12 +130,13 @@ class EffectsEndpoint(RestEndpoint):
             ensure_writable(self._ledfx)
             running = virtual.active_effect
             if running.type == effect_type:
-                # v1-compat: check the merged settings first, for pydantic's
-                # error list; the manager is handed typed values.
+                # Validate against canonical base config so active live modifiers
+                # (Energy, Hue Shift, Palette) don't pollute explicit Scene Designer edits.
+                base_src = virtual.base_effect_config or running.config
                 merged = validated_effect_config(
                     self._ledfx,
                     effect_type,
-                    {**running.config.as_dict(), **effect_config},
+                    {**base_src.as_dict(), **effect_config},
                 )
                 # v1-compat: the patch holds the checked values of the keys sent.
                 checked = merged.as_dict()

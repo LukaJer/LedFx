@@ -418,6 +418,11 @@
         </div>
         <div class="sd-btn-grp">
           <button type="button" class="tgl on" id="sdLiveAutoBtn" title="ON: edits update the live tubes &amp; preview immediately. OFF: draft-only (reverts live tubes).">Live on Tubes: ON</button>
+          <span class="sd-mod-badge" id="sdModBadge" hidden title="Scene Designer always edits canonical base values; live performance modifiers compose non-destructively on top.">
+            <span class="sd-mod-dot"></span>
+            <span id="sdModText">Live modifiers active</span>
+            <button type="button" class="sd-mod-raw-btn" id="sdRawBaseBtn" title="Temporarily bypass Master Energy, Palette, and Hue modifiers on the tubes so you can inspect the raw saved scene">Preview Raw Base</button>
+          </span>
           <button type="button" class="btn" id="sdRevertBtn" title="Restore what was playing before Designer edits" hidden>Revert</button>
         </div>
         <div class="sd-btn-grp">

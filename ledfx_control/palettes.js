@@ -329,6 +329,9 @@ function toggleApplyBg(){
   applyBgEnabled = !applyBgEnabled;
   try{ localStorage.setItem('ledfx_apply_bg', applyBgEnabled ? '1' : '0'); }catch(e){}
   syncApplyBgButtons();
+  if(typeof window.patchLiveState === 'function'){
+    window.patchLiveState({ applyBg: applyBgEnabled }).catch(()=>{});
+  }
   toast(`Apply BG ${applyBgEnabled ? 'ON' : 'OFF'}`);
 }
 window.isApplyBgEnabled = isApplyBgEnabled;
@@ -1275,6 +1278,26 @@ async function applyPalette(p, quiet, zoneOverride, opts){
       ];
       const matched = (allKnown && names.length) ? rules.find(([, rx]) => names.every(n => rx.test(n))) : null;
       window.setPaletteWeather(matched ? matched[0] : '');
+    }
+  }
+  // Non-destructive backend palette application (zero virtuals.json writes, zero restarts_effect flicker!)
+  const isKnownServerPalette = !!(p?.name && PALETTES.some(x => x.name === p.name));
+  if(isKnownServerPalette && typeof window.runLiveAction === 'function'){
+    try{
+      const payload = {
+        palette_name: p.name,
+        zone_id: targetZone || undefined,
+      };
+      if(p.kind === 'parametric'){
+        payload.base_hue = typeof p.resolved_hue === 'number'
+          ? normHue360(p.resolved_hue)
+          : getParamBaseHue(targetZone, p.default_hue);
+      }
+      await window.runLiveAction('set_palette', payload);
+      if(!quiet) toast(`Palette: ${p.name}`);
+      return;
+    }catch(_liveErr){
+      // Fall through to legacy per-virtual path if server unavailable
     }
   }
   if(!quiet){

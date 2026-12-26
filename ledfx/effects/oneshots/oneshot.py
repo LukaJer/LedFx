@@ -6,10 +6,14 @@ import numpy as np
 
 class Oneshot(ABC):
     """
-    Base class for all oneshot types.
+    Base class for all oneshot and persistent overlay types.
 
     Oneshot is an effect that is triggered manually (through, for example, REST API).
     """
+
+    overlay_id: str | None = None
+    z_order: int = 50
+    persistent: bool = False
 
     def __init__(self):
         self._active: bool = True
@@ -20,12 +24,16 @@ class Oneshot(ABC):
         raise NotImplementedError("Please implement this method")
 
     @abstractmethod
-    def update(self):
+    def update(self, dt: float = 0.0, audio: object = None):
         raise NotImplementedError("Please implement this method")
 
     @abstractmethod
     def apply(self, seg, start, stop):
         raise NotImplementedError("Please implement this method")
+
+    def release(self, fade_ms: float | None = None) -> None:
+        """Stop this oneshot/overlay (subclasses override for smooth fade-out)."""
+        self._active = False
 
     @property
     def active(self):
@@ -68,12 +76,38 @@ class Flash(Oneshot):
         self._fade_end = self._ramp + self._hold + self._fade
         self._weight = 0.0
         self._total_time = self._fade_end
+        self._releasing = False
+        self._release_start = 0.0
+        self._release_fade = 0.0
+        self._release_weight = 0.0
 
     def init(self):
         return
 
-    def update(self):
-        passed = timeit.default_timer() - self._start
+    def release(self, fade_ms: float | None = None) -> None:
+        fade_s = self._fade if fade_ms is None else max(0.0, float(fade_ms) / 1000.0)
+        if fade_s <= 0.0 or self._weight <= 0.0:
+            self._active = False
+            self._weight = 0.0
+            return
+        self._releasing = True
+        self._release_start = timeit.default_timer()
+        self._release_fade = fade_s
+        self._release_weight = self._weight
+
+    def update(self, dt: float = 0.0, audio: object = None):
+        now = timeit.default_timer()
+        if self._releasing:
+            elapsed = now - self._release_start
+            if elapsed >= self._release_fade:
+                self._active = False
+                self._weight = 0.0
+            else:
+                self._weight = self._release_weight * (
+                    1.0 - elapsed / self._release_fade
+                )
+            return
+        passed = now - self._start
         if self._ramp > 0 and passed <= self._ramp:
             self._weight = passed / self._ramp
         elif passed <= self._hold_end:

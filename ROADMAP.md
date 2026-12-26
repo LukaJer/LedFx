@@ -46,13 +46,13 @@ Execute in this order to avoid merge conflicts and avoid building new features o
 
 All plans below involve UX taste, data-model tradeoffs, or physical hardware verification. Draft them at **High** effort (can be researched & written **in parallel** with zero code conflicts) and review before implementing.
 
-### Tier 1 — Highest Leverage Now
-1. **Transparent Overlay Effects (`Virtual._oneshots` persistent layers)**
-   - **Why now:** Direct architectural pre-step to **True Live Mode / APC40**, and immediately useful live (persistent Sparkles, Strobe/Blackout Gate, Build Riser, Ambient Wash/Tint composited over any scene without restarting it).
-2. **RGBW White-Channel Extraction + Output Gamma / Contrast Curve**
-   - **Why now:** Directly addresses real-world saturation, clean whites/ambient fills, and contrast from [EFFECT_DESIGN.md](EFFECT_DESIGN.md); having the WLED DDP/RGBW plan ready lets us test hardware behavior immediately once back with the physical tubes.
-3. **Speed vs. Decay Semantics Audit**
-   - **Why now:** Addresses the "effects feel too turbo" issue in [THOUGHTS.md](THOUGHTS.md) and establishes consistent `speed` (movement) vs. `decay` (duration/trail) rules *before* building or retuning more scenes and new tube effects.
+### Tier 1 — Highest Leverage Now *(Detailed Plans Drafted — Ready for Review)*
+1. **Transparent Overlay Effects (`Virtual._oneshots` persistent layers) + Backend Live Performance State** — **[Plan A3](plans/A3_overlays_and_live_state.md)**
+   - **Why now:** Direct architectural pre-step to **True Live Mode / APC40**, immediately fixes 60s hold expiry, `clear_oneshots` collisions, HTTP strobe jitter, `virtuals.json` write floods, and scene-switch flashes while unifying live performance state in the backend.
+2. **RGBW White-Channel Extraction + Output Gamma / Contrast Curve** — **[Plan A1](plans/A1_rgbw_and_output_gamma.md)**
+   - **Why now:** Directly addresses real-world saturation, clean whites/ambient fills, and contrast from [EFFECT_DESIGN.md](EFFECT_DESIGN.md); adds a `DDPRgbwSender` (`0x1B`) + float-domain `black_crush`/`output_gamma`/dither path ready to verify immediately once back with the physical tubes.
+3. **Speed vs. Decay Semantics Audit** — **[Plan A2](plans/A2_speed_vs_decay_audit.md)**
+   - **Why now:** Addresses the "effects feel too turbo" issue in [THOUGHTS.md](THOUGHTS.md), fixes 5 inverted classic decay scaling bugs + 4 multiplicative double-scaling blowups + dead tube sliders, and establishes consistent `speed` (movement) vs. `decay` (duration/trail) rules *before* building or retuning more scenes and new tube effects.
 
 ### Tier 2 — Follow-Up Plans (Build on Tier 1)
 4. **Setups / Cross-Layout Sync**
@@ -68,5 +68,8 @@ All plans below involve UX taste, data-model tradeoffs, or physical hardware ver
 - [x] **Phase 1.2** — Refactor `audio.py` & shared `tube_*.py` helpers *(High)*
 - [x] **Phase 1.3** — Restructure `EFFECT_FIELD_LAYOUTS` for remaining tube & classic effects *(Medium)*
 - [x] **Phase 1.4** — Implement **Tube Optics** diffuser-bleed preview toggle *(Medium)*
-- [ ] **Phase 2 (Tier 1)** — Draft detailed plans: **Transparent Overlays**, **RGBW + Contrast**, **Speed vs. Decay** *(High, parallel)*
+- [x] **Phase 2 (Tier 1)** — Draft detailed plans: **[RGBW + Contrast](plans/A1_rgbw_and_output_gamma.md)**, **[Speed vs. Decay](plans/A2_speed_vs_decay_audit.md)**, **[Transparent Overlays + Backend Live State](plans/A3_overlays_and_live_state.md)** *(High, parallel)*
+- [x] **Phase 2 (A2.1)** — Declarative scaling metadata table, polarity & double-scaling fixes, UI endpoint hints, and `node --test` suite ([Plan A2 Wave 1](plans/A2_speed_vs_decay_audit.md))
+- [x] **Phase 2 (A3.1–A3.3)** — Named persistent `OverlayLayer`s (`/api/overlays`), non-destructive `_base_effect_config` / `apply_runtime_effect_config()`, atomic pre-composed scene activation, backend `LivePerformanceManager` (`/api/live_state`, `Event.LIVE_STATE_UPDATE` WS sync), and Scene Designer `"Live modifiers active"` + `"Preview Raw Base"` badge ([Plan A3 Phases 1–3](plans/A3_overlays_and_live_state.md))
+- [ ] **Phase 2 (Tier 1 remaining)** — **A1** (RGBW + Output Gamma), **A2 Waves 2–4** (dead fields, `dt` envelopes, quadratic speed sliders, `GenrePack.effect_feel`), **A3 Phase 4** (`SparkleOverlay`, `BuildRiserOverlay`, server-side cyclers)
 - [ ] **Phase 2 (Tier 2)** — Draft detailed plans: **Setups / Cross-Layout Sync**, **2D Stage Layout + DMX Angles** *(High, parallel)*

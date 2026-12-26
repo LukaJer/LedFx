@@ -251,5 +251,8 @@ class RestApi(RegistryLoader):
             resource = app.router.add_resource(
                 endpoint.ENDPOINT_PATH, name=f"api_{endpoint_type}"
             )
-            for method in ["GET", "PUT", "POST", "DELETE"]:
+            methods = ["GET", "PUT", "POST", "DELETE"]
+            if hasattr(endpoint, "patch"):
+                methods.append("PATCH")
+            for method in methods:
                 resource.add_route(method, endpoint.handler)

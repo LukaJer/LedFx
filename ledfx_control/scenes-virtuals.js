@@ -523,15 +523,28 @@ async function activateScene(id, deckId, opts){
       if(inDeck || overlapsTube) staleVids.push(otherVid);
     }
 
-    const activateBody = { id, action: 'activate' };
-    if(rm && targetDeck) activateBody.layout_id = targetDeck;
-    await api('/scenes', {method:'PUT', body: JSON.stringify(activateBody)});
+    if(typeof window.runLiveAction === 'function'){
+      // Atomic backend scene activation: stops stale zone virtuals, clears or keeps
+      // palette/hue per keepOn, and pre-composes Master Energy + Palette BEFORE frame 0!
+      for(const otherVid of staleVids){
+        delete virtualFrames[otherVid];
+        delete virtualFrameAt[otherVid];
+        delete virtualShapes[otherVid];
+      }
+      await window.runLiveAction('activate_scene', {
+        scene_id: id,
+        zone_id: targetDeck || undefined,
+        keep_palette: keepOn,
+      });
+    }else{
+      const activateBody = { id, action: 'activate' };
+      if(rm && targetDeck) activateBody.layout_id = targetDeck;
+      await api('/scenes', {method:'PUT', body: JSON.stringify(activateBody)});
+    }
     if(sceneActivateTokens[scopeKey] !== tok) return;
 
     if(targetDeck){
       lastDeckScene[targetDeck] = id;
-      if(typeof deckOutMode !== 'undefined') deckOutMode[targetDeck] = '';
-      if(typeof deckOutSnapshot !== 'undefined') delete deckOutSnapshot[targetDeck];
       if(typeof getDeckCycle === 'function') getDeckCycle(targetDeck).pal = keptPal || null;
       if(!keepOn && typeof resetPaletteHueState === 'function') resetPaletteHueState(targetDeck);
     }else{
@@ -541,8 +554,6 @@ async function activateScene(id, deckId, opts){
         if(!lp || lp.enabled === false) continue;
         if(typeof sceneMatchesLayoutFor === 'function' && sceneMatchesLayoutFor(sObj, lid)){
           lastDeckScene[lid] = id;
-          if(typeof deckOutMode !== 'undefined') deckOutMode[lid] = '';
-          if(typeof deckOutSnapshot !== 'undefined') delete deckOutSnapshot[lid];
         }
       }
     }
@@ -565,8 +576,6 @@ async function activateScene(id, deckId, opts){
         cardBtns.forEach(syncBtnActive);
         if(!targetDeck && cid){
           lastDeckScene[cid] = id;
-          if(typeof deckOutMode !== 'undefined') deckOutMode[cid] = '';
-          if(typeof deckOutSnapshot !== 'undefined') delete deckOutSnapshot[cid];
           lastGroupVariant[`${cid}::${actParsed.key}`] = id;
           if(typeof getDeckCycle === 'function'){
             const keepCid = typeof isKeepPalette === 'function' && isKeepPalette(cid);
@@ -580,6 +589,7 @@ async function activateScene(id, deckId, opts){
     });
     syncVariantBars();
     if(typeof syncPaletteDisplay === 'function') syncPaletteDisplay();
+    if(typeof syncPaletteHueUI === 'function') syncPaletteHueUI();
     for(const { targetVid, eff } of resolvedEntries){
       if(eff?.action === 'stop'){
         if(virtualsCache[targetVid]) virtualsCache[targetVid].active = false;
@@ -592,46 +602,10 @@ async function activateScene(id, deckId, opts){
         virtualsCache[targetVid].effect = { type: eff.type, config: { ...(eff.config || {}) } };
       }
     }
-    if(staleVids.length){
-      await Promise.all(staleVids.map(otherVid => {
-        delete virtualFrames[otherVid];
-        delete virtualFrameAt[otherVid];
-        delete virtualShapes[otherVid];
-        return api(`/virtuals/${encodeURIComponent(otherVid)}`, { method: 'PUT', body: JSON.stringify({ active: false }) }).catch(()=>{});
-      }));
-      if(sceneActivateTokens[scopeKey] !== tok) return;
-    }
     toast('Scene activated');
     await loadVirtuals();
     if(sceneActivateTokens[scopeKey] !== tok) return;
     if(typeof restoreSceneCtl === 'function') await restoreSceneCtl(id, targetDeck);
-    if(sceneActivateTokens[scopeKey] !== tok) return;
-    const packActive = typeof activeGenrePackId !== 'undefined' && !!activeGenrePackId && hypeState?.packDriveEnergy;
-    const ambOffsetActive = hypeState?.scaleAmbience && Number(hypeState?.ambBaseline || 0) !== 0;
-    if(typeof hypeState !== 'undefined' && (hypeState.hype !== 55 || packActive || ambOffsetActive) && typeof applyHypeToDevices === 'function'){
-      if(typeof syncHypeUI === 'function') syncHypeUI(true);
-      const sceneVids = resolvedEntries
-        .filter(e => e.eff && e.eff.type && e.eff.action !== 'stop' && e.eff.action !== 'ignore')
-        .map(e => e.targetVid);
-      await applyHypeToDevices(targetDeck, sceneVids);
-      if(sceneActivateTokens[scopeKey] !== tok) return;
-    }
-    if(keptPal && typeof applyPalette === 'function'){
-      if(keptHueDeg !== 0 && keptHueBase){
-        if(typeof paletteHueBaseByZone !== 'undefined') paletteHueBaseByZone[targetDeck] = keptHueBase;
-        if(typeof paletteHueShiftByZone !== 'undefined') paletteHueShiftByZone[targetDeck] = keptHueDeg;
-        await applyPalette(keptPal, false, targetDeck, { fromHueShift: true });
-        if(typeof syncPaletteHueUI === 'function') syncPaletteHueUI();
-      }else{
-        await applyPalette(keptPal, false, targetDeck);
-      }
-      if(sceneActivateTokens[scopeKey] !== tok) return;
-    }else if(typeof syncPaletteHueUI === 'function'){
-      syncPaletteHueUI();
-    }
-    if(typeof blackoutOn !== 'undefined' && blackoutOn && typeof applyBlackoutToVirtuals === 'function'){
-      await applyBlackoutToVirtuals(resolvedEntries.map(e => e.targetVid));
-    }
     if(sceneActivateTokens[scopeKey] !== tok) return;
     if(typeof renderSceneEditor === 'function' && activeDeckId && targetDeck === activeDeckId) renderSceneEditor(id);
   }catch(e){ toast('Scene failed: ' + e.message, true); }
@@ -1024,7 +998,6 @@ const EFFECT_FIELD_LAYOUTS = {
       base_brightness: 'Base Brightness',
       base_pulse: 'Base Pulse',
       base_pulse_source: 'Pulse Frequency',
-      base_decay: 'Pulse Decay',
       ripple_mode: 'Path',
       ripple_color: 'Ripple Color',
       alt_ripple_color: 'Alternate Color',
@@ -1311,7 +1284,6 @@ const EFFECT_FIELD_LAYOUTS = {
       hum_speed: 'Hum Speed',
       base_pulse: 'Base Pulse',
       base_pulse_source: 'Pulse Frequency',
-      base_decay: 'Pulse Decay',
       carve_mode: 'Carve Mode',
       carve_trigger: 'Carve Trigger',
       shadow_color: 'Shadow Color',
@@ -2439,12 +2411,32 @@ const SE_DEFAULT_HINTS = {
   bloom_attack: ['Instant', 'Slow Rise'],
   accent_attack: ['Instant', 'Slow Rise'],
   sparkle_attack: ['Instant', 'Slow Rise'],
-  cooldown_speed: ['Slow', 'Fast'],
-  release_speed: ['Slow', 'Fast'],
+  cooldown_speed: ['Lingering', 'Snappy'],
+  release_speed: ['Lingering', 'Snappy'],
+  sag_recovery: ['Lingering', 'Snappy'],
+  strobe_decay_rate: ['Lingering', 'Snappy'],
+  bass_strobe_decay_rate: ['Lingering', 'Snappy'],
+  bass_decay_rate: ['Lingering', 'Snappy'],
+  sparks_decay_rate: ['Lingering', 'Snappy'],
+  decay_per_sec: ['Lingering', 'Snappy'],
+  fade_rate: ['Lingering', 'Snappy'],
+  impulse_decay: ['Lingering', 'Snappy'],
+  peak_decay: ['Lingering', 'Snappy'],
+  spin_decay: ['Lingering', 'Snappy'],
+  beat_decay: ['Lingering', 'Snappy'],
 };
 
-function resolveEffectSliderHints(k, mode, explicitHints){
+function resolveEffectSliderHints(k, mode, explicitHints, effType){
   if(Array.isArray(explicitHints) && explicitHints.length === 2) return explicitHints;
+  if(typeof resolveScalingRule === 'function'){
+    const rule = resolveScalingRule(effType, k);
+    if(rule && rule.role === 'decay'){
+      return rule.inv ? ['Snappy', 'Long Tail'] : ['Lingering', 'Snappy'];
+    }
+    if(rule && rule.role === 'sens' && /sensitivity/.test(k)){
+      return rule.inv ? ['Reactive', 'Calm'] : ['Calm', 'Reactive'];
+    }
+  }
   if(SE_DEFAULT_HINTS[k]) return SE_DEFAULT_HINTS[k];
   if(k === 'gradient_roll') return mode === 'signed-pct' ? ['Reverse', 'Forward'] : ['Static', 'Fast Roll'];
   if(/brightness|_bri$/.test(k)) return ['Pitch Dark', 'MY EYEEES'];
@@ -2467,7 +2459,7 @@ function roundSliderRaw(v, span){
   return Number(Number(v).toFixed(dec));
 }
 
-function getEffectSliderMeta(key, def, val, labelText, explicitHints){
+function getEffectSliderMeta(key, def, val, labelText, explicitHints, effType){
   const k = String(key || '').toLowerCase();
   const desc = String(def?.description || '').toLowerCase();
   const lbl = String(labelText || '').toLowerCase();
@@ -2531,7 +2523,7 @@ function getEffectSliderMeta(key, def, val, labelText, explicitHints){
     step = 1;
   }
 
-  const hints = resolveEffectSliderHints(k, mode, explicitHints);
+  const hints = resolveEffectSliderHints(k, mode, explicitHints, effType);
   return { mode, min, max, span, sliderMin, sliderMax, step, hints };
 }
 
@@ -2622,7 +2614,7 @@ function updateSeFieldSliderValue(field, rawVal){
   }
 }
 
-function renderSingleEffectField(vid, k, def, val, labelText, condKey, isDim, explicitHints, slotCtx){
+function renderSingleEffectField(vid, k, def, val, labelText, condKey, isDim, explicitHints, slotCtx, effType){
   const dispLbl = labelText || k.replace(/_/g, ' ');
   const tipAttr = def.description ? ` title="${escHtml(def.description)}"` : '';
   const condAttr = condKey ? ` data-se-cond="${escHtml(condKey)}"` : '';
@@ -2683,7 +2675,7 @@ function renderSingleEffectField(vid, k, def, val, labelText, condKey, isDim, ex
     </div>`;
   }
   if(def.type === 'number' || def.type === 'integer' || typeof val === 'number'){
-    const meta = getEffectSliderMeta(k, def, val, dispLbl, explicitHints);
+    const meta = getEffectSliderMeta(k, def, val, dispLbl, explicitHints, effType);
     const numVal = Number.isFinite(Number(val)) ? Number(val) : meta.min;
     const sliderVal = rawToSeSliderVal(numVal, meta);
     const dispVal = formatEffectSliderValue(numVal, meta);
@@ -2754,7 +2746,7 @@ function buildEffectFieldsHtml(vid, type, mergedCfg){
   const slotCtx = { autoSlotMap, slotOverrides };
 
   if(!layout){
-    return activeKeys.map(k => renderSingleEffectField(vid, k, schemaProps[k] || {}, mergedCfg[k], '', '', false, null, slotCtx)).join('');
+    return activeKeys.map(k => renderSingleEffectField(vid, k, schemaProps[k] || {}, mergedCfg[k], '', '', false, null, slotCtx, type)).join('');
   }
 
   const activeSet = new Set(activeKeys);
@@ -2771,7 +2763,7 @@ function buildEffectFieldsHtml(vid, type, mergedCfg){
       if(!activeSet.has(k)) continue;
       used.add(k);
       const isDim = !!(condKey && !mergedCfg[condKey]);
-      grpHtml.push(renderSingleEffectField(vid, k, schemaProps[k] || {}, mergedCfg[k], labels[k], condKey, isDim, hintsMap[k], slotCtx));
+      grpHtml.push(renderSingleEffectField(vid, k, schemaProps[k] || {}, mergedCfg[k], labels[k], condKey, isDim, hintsMap[k], slotCtx, type));
     }
     if(grpHtml.length){
       parts.push(`<div class="se-group-head"><span>${escHtml(grp.title)}</span>${grp.sub ? `<span class="se-group-sub">— ${escHtml(grp.sub)}</span>` : ''}</div>`);
@@ -2781,7 +2773,7 @@ function buildEffectFieldsHtml(vid, type, mergedCfg){
 
   const extraHtml = activeKeys
     .filter(k => !used.has(k))
-    .map(k => renderSingleEffectField(vid, k, schemaProps[k] || {}, mergedCfg[k], labels[k], '', false, hintsMap[k], slotCtx));
+    .map(k => renderSingleEffectField(vid, k, schemaProps[k] || {}, mergedCfg[k], labels[k], '', false, hintsMap[k], slotCtx, type));
   if(extraHtml.length){
     parts.push(`<div class="se-group-head"><span>Other</span></div>`);
     parts.push(...extraHtml);

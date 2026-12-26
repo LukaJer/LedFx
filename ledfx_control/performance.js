@@ -30,6 +30,10 @@ function toggleKeepPalette(deckId){
   keepPaletteMap[key] = !keepPaletteMap[key];
   try{ localStorage.setItem('ledfx_keep_palette_map', JSON.stringify(keepPaletteMap)); }catch(e){}
   syncKeepPaletteUI();
+  if(typeof window.patchLiveState === 'function'){
+    const srvKey = key === '__global__' ? '__all__' : key;
+    window.patchLiveState({ keepPalette: { [srvKey]: !!keepPaletteMap[key] } }).catch(()=>{});
+  }
   const label = (typeof layoutsCache === 'object' && layoutsCache[key]?.name) || key;
   toast(`${label}: Keep Palette ${keepPaletteMap[key] ? 'ON' : 'OFF'}`);
 }
@@ -246,12 +250,13 @@ function connectWS(){
     _graphSubscribed = false;
     syncGraphSubscription(true);
     logCall('subscribe graph_update','WS','sent',0);
+    ws.send(JSON.stringify({id:3,type:'subscribe_event',event_type:'live_state_update',event_filter:{}}));
     _visSubMode = 'off';
     if(needsVisSubscription()) syncVisSubscription(true);
     if(wsWasDropped){
       wsWasDropped=false;
       loadSchema()
-        .then(() => Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null, typeof loadLiveSettings === 'function' ? loadLiveSettings() : null]))
+        .then(() => Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null, typeof loadLiveSettings === 'function' ? loadLiveSettings() : null, typeof loadLiveState === 'function' ? loadLiveState() : null]))
         .then(()=>{ if(typeof refreshSceneDesignerIfVisible === 'function') refreshSceneDesignerIfVisible(); })
         .catch(()=>{});
     }
@@ -260,6 +265,13 @@ function connectWS(){
     lastWsMsg = Date.now();
     let m; try{ m=JSON.parse(ev.data); }catch(e){ return; }
     const evtType = m.event_type || m.data?.event_type;
+    if(evtType === 'live_state_update'){
+      const st = m.live_state ?? m.data?.live_state;
+      if(st && typeof window.applyServerLiveState === 'function'){
+        window.applyServerLiveState(st);
+      }
+      return;
+    }
     if(evtType === 'visualisation_update'){
       const visId = m.vis_id ?? m.data?.vis_id;
       const isDev = m.is_device ?? m.data?.is_device;

@@ -712,6 +712,36 @@ window.addEventListener('resize', () => {
   if(isDesignerPreviewVisible()) scheduleDesignerPreview();
 });
 
+function syncDesignerLiveModifiersBadge(){
+  const badge = $('#sdModBadge');
+  const textEl = $('#sdModText');
+  const rawBtn = $('#sdRawBaseBtn');
+  if(!badge || !textEl || !rawBtn) return;
+  const st = window.serverLiveState;
+  const rawOn = !!st?.previewRawBase;
+  const parts = Array.isArray(st?.modifierSummary) ? st.modifierSummary : [];
+  const hasMods = !!st?.hasActiveModifiers || rawOn;
+  badge.hidden = !hasMods;
+  badge.classList.toggle('is-raw', rawOn);
+  if(rawOn){
+    textEl.textContent = 'Previewing Raw Base (modifiers bypassed)';
+    rawBtn.textContent = 'Resume Live Modifiers';
+    rawBtn.classList.add('on');
+  }else{
+    textEl.textContent = parts.length ? `Live: ${parts.join(' · ')}` : 'Live modifiers active';
+    rawBtn.textContent = 'Preview Raw Base';
+    rawBtn.classList.remove('on');
+  }
+}
+window.syncDesignerLiveModifiersBadge = syncDesignerLiveModifiersBadge;
+
+$('#sdRawBaseBtn')?.addEventListener('click', () => {
+  const next = !window.serverLiveState?.previewRawBase;
+  if(typeof window.runLiveAction === 'function'){
+    window.runLiveAction('set_preview_raw_base', { enabled: next }).catch(()=>{});
+  }
+});
+
 function syncDesignerLiveUI(){
   const btn = $('#sdLiveAutoBtn');
   if(btn){
@@ -723,6 +753,7 @@ function syncDesignerLiveUI(){
     revBtn.hidden = !sdLiveSnapshot;
     revBtn.disabled = !sdLiveSnapshot;
   }
+  syncDesignerLiveModifiersBadge();
 }
 
 function ensureDesignerSnapshot(){

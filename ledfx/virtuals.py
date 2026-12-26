@@ -238,7 +238,10 @@ class Virtual:
         self._hl_end = 0
         self._hl_step = 1
         self._oneshots = []
+        self._last_oneshot_ts: float = time.monotonic()
         self._os_active = False
+        self._base_effect_type: str | None = None
+        self._base_effect_config: PluginConfig | None = None
         self.lock = threading.Lock()
         self.clear_handle = None
         self._clear_generation = 0
@@ -750,6 +753,8 @@ class Virtual:
 
     def clear_active_effect(self):
         effect, self._active_effect = self._active_effect, None
+        self._base_effect_type = None
+        self._base_effect_config = None
         self._discard_effect(effect)
 
     def _discard_effect(self, effect: Effect | DummyEffect | None) -> None:
@@ -1116,11 +1121,47 @@ class Virtual:
     #     z = np.apply_along_axis(self.interp_channel, 0, pixels, x_new, x_old)
     #     return z
 
+    @property
+    def base_effect_config(self) -> PluginConfig | None:
+        """Canonical unmodified config of the active effect (before live modifiers)."""
+        if self._active_effect is None or isinstance(self._active_effect, DummyEffect):
+            return None
+        if (
+            self._base_effect_config is not None
+            and self._base_effect_type == self._active_effect.type
+        ):
+            return self._base_effect_config
+        return self._active_effect.config
+
+    def set_base_effect_config(
+        self, effect_type: str | None, config: PluginConfig | None
+    ) -> None:
+        self._base_effect_type = effect_type
+        self._base_effect_config = config
+
+    def apply_runtime_effect_config(
+        self, effective_config: Mapping[str, object]
+    ) -> bool:
+        """Apply composed runtime settings in-place without persisting or restarting."""
+        with self.lock:
+            effect = self._active_effect
+            if effect is None or isinstance(effect, DummyEffect):
+                return False
+            effect.update_config(dict(effective_config))
+            return True
+
     def _update_oneshots(self):
+        now = time.monotonic()
+        dt = min(max(now - self._last_oneshot_ts, 0.0), 0.1)
+        self._last_oneshot_ts = now
+        audio = getattr(self._ledfx, "audio", None)
         oneshot_index = 0
         while oneshot_index < len(self._oneshots):
             oneshot = self._oneshots[oneshot_index]
-            oneshot.update()
+            try:
+                oneshot.update(dt, audio)
+            except TypeError:
+                oneshot.update()
             if not oneshot.active:
                 self._oneshots.remove(oneshot)
             else:
@@ -1366,7 +1407,7 @@ class Virtual:
 
     def add_oneshot(self, oneshot: Oneshot) -> bool:
         """Start a one-shot. False if the virtual is not active, or already
-        runs MAX_ONESHOTS_PER_VIRTUAL of them."""
+        runs MAX_ONESHOTS_PER_VIRTUAL transient flashes."""
         if not self._active:
             return False
 
@@ -1376,10 +1417,63 @@ class Virtual:
             # Without frames (paused, preview only) nothing else drops the
             # flashes that have ended.
             self._update_oneshots()
-            if len(self._oneshots) >= MAX_ONESHOTS_PER_VIRTUAL:
+            transient_count = sum(
+                1 for o in self._oneshots if not getattr(o, "persistent", False)
+            )
+            if transient_count >= MAX_ONESHOTS_PER_VIRTUAL:
                 return False
             self._oneshots.append(oneshot)
+            self._oneshots.sort(key=lambda o: getattr(o, "z_order", 50))
         return True
+
+    def set_overlay(self, overlay: Oneshot) -> bool:
+        """Upsert a named persistent overlay on this virtual (survives scene switches)."""
+        overlay.pixel_count = self.pixel_count
+        overlay.init()
+        oid = getattr(overlay, "overlay_id", None)
+        with self.lock:
+            if oid is not None:
+                for idx, existing in enumerate(self._oneshots):
+                    if getattr(existing, "overlay_id", None) == oid:
+                        preserve = getattr(overlay, "preserve_weight_from", None)
+                        if callable(preserve):
+                            preserve(existing)
+                        self._oneshots[idx] = overlay
+                        self._oneshots.sort(key=lambda o: getattr(o, "z_order", 50))
+                        return True
+            self._oneshots.append(overlay)
+            self._oneshots.sort(key=lambda o: getattr(o, "z_order", 50))
+        return True
+
+    def release_overlay(
+        self, overlay_id: str, fade_ms: float | None = None
+    ) -> bool:
+        """Smoothly release (or immediately remove when fade_ms==0) a named overlay."""
+        found = False
+        with self.lock:
+            remaining = []
+            for oneshot in self._oneshots:
+                if getattr(oneshot, "overlay_id", None) == overlay_id:
+                    found = True
+                    oneshot.release(fade_ms=fade_ms)
+                    if oneshot.active and self._active:
+                        remaining.append(oneshot)
+                else:
+                    remaining.append(oneshot)
+            self._oneshots = remaining
+        return found
+
+    def list_overlays(self) -> list[dict[str, object]]:
+        """Serialize all active named overlays on this virtual."""
+        out: list[dict[str, object]] = []
+        with self.lock:
+            for oneshot in self._oneshots:
+                if getattr(oneshot, "overlay_id", None) is None:
+                    continue
+                to_dict = getattr(oneshot, "to_dict", None)
+                if callable(to_dict):
+                    out.append(to_dict())
+        return out
 
     @property
     def name(self):
@@ -1511,21 +1605,19 @@ class Virtual:
             else:
                 return 0
 
-    def update_effect_config(self, effect):
+    def update_effect_config(
+        self, effect, base_config: PluginConfig | None = None
+    ):
         """
-        Update the effect configuration of a virtual
-        Handle both an active effect and the effects history
-
-        Args:
-            effect (Effect): The effect object containing the updated configuration.
-
-        Returns:
-            None
+        Update the persisted effect configuration of a virtual.
+        When ``base_config`` is provided, persists the canonical base config
+        rather than live-modified runtime values.
         """
         # Store as both the active effect to protect existing code, and one of effects
         entry = self.entry
         if entry is not None:
-            config = effect.config.as_dict()
+            cfg_obj = base_config if base_config is not None else effect.config
+            config = cfg_obj.as_dict()
             entry.effects[effect.type] = EffectEntry(type=effect.type, config=config)
             entry.effect = EffectEntry(type=effect.type, config=config)
             entry.last_effect = effect.type
@@ -1854,6 +1946,13 @@ class Virtuals:
                         lenient_entry=entry.effect,
                     )
                     if effect is not None:
+                        base_cfg = effect.config
+                        new_virtual.set_base_effect_config(effect.type, base_cfg)
+                        composed = self._compose_runtime_config(
+                            new_virtual.id, effect.type, base_cfg
+                        )
+                        if composed != base_cfg:
+                            effect.update_config(composed.as_dict())
                         if should_pause:
                             new_virtual._active_effect = effect
                             new_virtual._active = False
@@ -2346,6 +2445,34 @@ class Virtuals:
 
     # ---- the running effect ------------------------------------------------
 
+    def _compose_runtime_config(
+        self,
+        virtual_id: str,
+        type_id: str,
+        base_config: PluginConfig,
+    ) -> PluginConfig:
+        """Compose live performance modifiers over ``base_config`` when active."""
+        live_state = getattr(self._ledfx, "live_state", None)
+        if live_state is None:
+            return base_config
+        composer = getattr(live_state, "compose_effect_config", None)
+        if not callable(composer):
+            return base_config
+        try:
+            composed = composer(virtual_id, type_id, base_config.as_dict())
+            if composed is None:
+                return base_config
+            model = self._ledfx.effects.get_class(type_id).config_model()
+            return model.model_validate(composed)
+        except Exception:
+            _LOGGER.debug(
+                "Live state compose failed for %s (%s); using base config",
+                virtual_id,
+                type_id,
+                exc_info=True,
+            )
+            return base_config
+
     def set_effect(
         self,
         virtual_id: VirtualIdStr,
@@ -2354,6 +2481,7 @@ class Virtuals:
         *,
         fallback: float | None = None,
         store: bool = True,
+        apply_live_modifiers: bool = True,
     ) -> Virtual:
         """Start an effect; config None restores the type's stored config.
 
@@ -2376,8 +2504,25 @@ class Virtuals:
             raise Conflict(f"Virtual {virtual_id} is being streamed to")
         if config is None:
             config = self._stored_config(virtual, type_id)
-        effect = self._create_effect(type_id, config)
-        self._start_effect(virtual, effect, fallback, store=store)
+        # Canonical base config (validated with full defaults)
+        base_config = (
+            self._ledfx.effects.get_class(type_id)
+            .config_model()
+            .model_validate(config.as_dict())
+        )
+        effective_config = (
+            self._compose_runtime_config(virtual.id, type_id, base_config)
+            if apply_live_modifiers and fallback is None
+            else base_config
+        )
+        effect = self._create_effect(type_id, effective_config)
+        self._start_effect(
+            virtual,
+            effect,
+            fallback,
+            store=store,
+            base_config=base_config,
+        )
         if store:
             self._ledfx.config_store.request_save()
         return virtual
@@ -2388,40 +2533,62 @@ class Virtuals:
         patch: PluginConfig,
         *,
         type_id: str | None = None,
+        persist: bool = True,
+        allow_restart: bool = True,
     ) -> Virtual:
         """Change some settings of the running effect.
 
-        patch holds only the settings to change, already validated. A colour
-        change on an effect that blends colours restarts it, so the change
-        transitions (see restarts_effect and, for the pause state,
-        _start_effect). type_id is the type the caller
-        checked the patch against. Raises Conflict when no effect runs or
-        another type runs (a fallback can end in between), Invalid when the
-        effect refuses a value, and EffectRejected when the virtual refuses
-        the restarted effect.
+        When ``persist=True`` (default), updates the canonical base config,
+        persists to ``virtuals.json``, and recomposes live modifiers on top.
+        When ``persist=False``, updates only the running runtime config in-place
+        without touching ``_base_effect_config`` or triggering disk saves.
         """
-        ensure_writable(self._ledfx)
+        if persist:
+            ensure_writable(self._ledfx)
         virtual = self.get_or_raise(virtual_id)
         effect = self._running_effect(virtual)
         if type_id is not None and effect.type != type_id:
             raise Conflict(f"Virtual {virtual_id} runs {effect.type}, not {type_id}")
-        if restarts_effect(effect, patch):
-            try:
-                merged = effect.config.with_values(**patch.as_dict())
-            except ValidationError as err:
-                raise _invalid_config(err) from err
-            self._start_effect(
-                virtual, self._create_effect(effect.type, merged), keep_active=True
-            )
-        else:
+
+        patch_dict = patch.as_dict()
+        if not persist:
             with virtual.lock:
                 try:
-                    effect.update_config(patch.as_dict())
+                    effect.update_config(patch_dict)
                 except ValidationError as err:
                     raise _invalid_config(err) from err
                 except (ValueError, RuntimeError) as err:
                     raise Invalid(str(err), loc=("body", "config")) from err
-                virtual.update_effect_config(effect)
+            return virtual
+
+        # Persistent canonical edit: merge into base_effect_config (not runtime-shifted config)
+        base_src = virtual.base_effect_config or effect.config
+        try:
+            new_base = base_src.with_values(**patch_dict)
+        except ValidationError as err:
+            raise _invalid_config(err) from err
+
+        effective_cfg = self._compose_runtime_config(
+            virtual.id, effect.type, new_base
+        )
+
+        if allow_restart and restarts_effect(effect, patch):
+            self._start_effect(
+                virtual,
+                self._create_effect(effect.type, effective_cfg),
+                keep_active=True,
+                base_config=new_base,
+            )
+        else:
+            with virtual.lock:
+                try:
+                    effect.update_config(effective_cfg.as_dict())
+                except ValidationError as err:
+                    raise _invalid_config(err) from err
+                except (ValueError, RuntimeError) as err:
+                    raise Invalid(str(err), loc=("body", "config")) from err
+                virtual.set_base_effect_config(effect.type, new_base)
+                virtual.update_effect_config(effect, base_config=new_base)
         self._ledfx.config_store.request_save()
         return virtual
 
@@ -2549,6 +2716,7 @@ class Virtuals:
         *,
         store: bool = True,
         keep_active: bool = False,
+        base_config: PluginConfig | None = None,
     ) -> None:
         """Run a freshly created effect on a virtual and store its config
         (unless store is False).
@@ -2569,8 +2737,11 @@ class Virtuals:
         except (ValueError, RuntimeError) as err:
             self._discard_refused(virtual, effect)
             raise EffectRejected(effect, str(err)) from err
+        canonical = base_config if base_config is not None else effect.config
+        if fallback is None:
+            virtual.set_base_effect_config(effect.type, canonical)
         if store:
-            virtual.update_effect_config(effect)
+            virtual.update_effect_config(effect, base_config=canonical)
         if not keep_active and store and fallback is None and virtual.entry is not None:
             virtual.entry.active = virtual.active
 
@@ -2707,8 +2878,16 @@ class Virtuals:
                 f"Virtual {virtual_id} already runs {MAX_ONESHOTS_PER_VIRTUAL} flashes"
             )
 
-    def clear_oneshots(self, virtual_id: VirtualIdStr | None) -> bool:
-        """End the flashes on one virtual or all; False if none were running."""
+    def clear_oneshots(
+        self,
+        virtual_id: VirtualIdStr | None,
+        *,
+        include_persistent: bool = False,
+    ) -> bool:
+        """End transient flashes on one virtual or all; False if none were running.
+
+        Persistent named overlays are preserved unless ``include_persistent=True``.
+        """
         virtuals = (
             self.values() if virtual_id is None else [self.get_or_raise(virtual_id)]
         )
@@ -2716,7 +2895,9 @@ class Virtuals:
         for virtual in virtuals:
             with virtual.lock:
                 for oneshot in tuple(virtual.oneshots):
-                    if isinstance(oneshot, Flash):
+                    if getattr(oneshot, "persistent", False) and not include_persistent:
+                        continue
+                    if isinstance(oneshot, Flash) or include_persistent:
                         oneshot.active = False
                         found = True
         return found

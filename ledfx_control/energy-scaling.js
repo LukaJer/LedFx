@@ -1,6 +1,6 @@
 // ---- Global speed / sensitivity (sliders removed; driven by Master Energy) ----
 let speedT, sensT;
-if($('#speedSlider')){
+if(typeof $ === 'function' && $('#speedSlider')){
   $('#speedSlider').addEventListener('input', e=>{
     if($('#speedVal')) $('#speedVal').textContent = e.target.value+'%';
     clearTimeout(speedT); speedT = setTimeout(()=>setSpeed(e.target.value/100), 150);
@@ -14,7 +14,7 @@ if($('#speedSlider')){
     setSpeed(spd / 100, undefined, true);
   });
 }
-if($('#sensSlider')){
+if(typeof $ === 'function' && $('#sensSlider')){
   $('#sensSlider').addEventListener('input', e=>{
     if($('#sensVal')) $('#sensVal').textContent = e.target.value+'%';
     clearTimeout(sensT); sensT = setTimeout(()=>setSensitivity(e.target.value/100), 150);
@@ -47,7 +47,160 @@ function scaleAroundDefault(prop, val, inv){
   return prop.type === 'integer' ? Math.round(out) : Number(out.toFixed(3));
 }
 
-function scaleFromBase(prop, baseVal, val, inv){
+// ---- Declarative per-effect scaling metadata (Plan A2 Wave 1) ----
+// Roles:
+//   'speed' -> spatial velocity / autonomous rate (direct: higher = faster)
+//   'gap'   -> cooldown / lockout period in seconds (inverse: higher Energy -> shorter gap)
+//   'decay' -> persistence (inv:true, higher = longer tail) or decay rate (inv:false, higher = faster fade)
+//   'sens'  -> audio reactivity / gain (inv:false) or trigger threshold (inv:true)
+const KEY_ROLE_DEFAULTS = {
+  // Motion speed (direct: higher = faster)
+  speed:            { role: 'speed', inv: false },
+  scroll_per_sec:   { role: 'speed', inv: false },
+  gradient_speed:   { role: 'speed', inv: false },
+  roll_speed:       { role: 'speed', inv: false },
+  base_game_speed:  { role: 'speed', inv: false },
+  add_speed:        { role: 'speed', inv: false },
+  wave_speed:       { role: 'speed', inv: false },
+  element_2_speed:  { role: 'speed', inv: false },
+  twist_speed:      { role: 'speed', inv: false },
+  warmup_speed:     { role: 'speed', inv: false },
+  drift_speed:      { role: 'speed', inv: false, skipIfZero: true },
+  idle_speed:       { role: 'speed', inv: false, skipIfZero: true },
+  velocity:         { role: 'speed', inv: false },
+  spawn_rate:       { role: 'speed', inv: false },
+  flicker_rate:     { role: 'speed', inv: false, maxMult: 1.8 },
+  sparkle_rate:     { role: 'speed', inv: false, maxMult: 2.0 },
+  strobe_rate:      { role: 'speed', inv: false, maxMult: 1.8 },
+  modulation_speed: { role: 'speed', inv: false },
+  speed_option_1:   { role: 'speed', inv: false },
+  attack_speed:     { role: 'speed', inv: false },
+  hum_speed:        { role: 'speed', inv: false, skipIfZero: true },
+  breathe_speed:    { role: 'speed', inv: false },
+  ring_drift:       { role: 'speed', inv: false, skipIfZero: true },
+  twinkle_speed:    { role: 'speed', inv: false },
+  min_speed:        { role: 'speed', inv: false, skipIfZero: true },
+
+  // Period / cooldown gaps (inverse seconds: higher Energy -> shorter gap)
+  step_period:       { role: 'gap', inv: true },
+  scroll_time:       { role: 'gap', inv: true },
+  pulse_period:      { role: 'gap', inv: true },
+  min_beat_gap:      { role: 'gap', inv: true, minClamp: 0.06 },
+  flash_2_min_gap:   { role: 'gap', inv: true, minClamp: 0.05 },
+  min_gap:           { role: 'gap', inv: true, minClamp: 0.06 },
+  element_2_min_gap: { role: 'gap', inv: true, minClamp: 0.08 },
+  ripple_min_gap:    { role: 'gap', inv: true, minClamp: 0.12 },
+  pulse_min_gap:     { role: 'gap', inv: true, minClamp: 0.10 },
+  min_kick_gap:      { role: 'gap', inv: true, minClamp: 0.08 },
+  min_snare_gap:     { role: 'gap', inv: true, minClamp: 0.08 },
+  hat_min_gap:       { role: 'gap', inv: true, minClamp: 0.05 },
+  kick_cooldown:     { role: 'gap', inv: true, minClamp: 0.08 },
+
+  // Persistence decays (higher = longer tail -> inv: true so Peak = snappier)
+  decay:          { role: 'decay', inv: true },
+  base_decay:     { role: 'decay', inv: true },
+  flash_2_decay:  { role: 'decay', inv: true },
+  element_2_decay:{ role: 'decay', inv: true },
+  accent_decay:   { role: 'decay', inv: true },
+  shimmer_decay:  { role: 'decay', inv: true },
+  bloom_decay:    { role: 'decay', inv: true },
+  pulse_decay:    { role: 'decay', inv: true },
+  grain_decay:    { role: 'decay', inv: true },
+  shadow_decay:   { role: 'decay', inv: true },
+  spark_decay:    { role: 'decay', inv: true },
+  spark_2_decay:  { role: 'decay', inv: true },
+  sparkle_decay:  { role: 'decay', inv: true },
+  kick_decay:     { role: 'decay', inv: true },
+  snare_decay:    { role: 'decay', inv: true },
+  hat_decay:      { role: 'decay', inv: true },
+  bass_decay:     { role: 'decay', inv: true },
+  trail_decay:    { role: 'decay', inv: true },
+  strobe_decay:   { role: 'decay', inv: true },
+
+  // Rate-based decays (higher = FASTER fade -> inv: false so Peak = snappier!)
+  cooldown_speed:        { role: 'decay', inv: false },
+  release_speed:         { role: 'decay', inv: false },
+  sag_recovery:          { role: 'decay', inv: false },
+  strobe_decay_rate:     { role: 'decay', inv: false },
+  bass_strobe_decay_rate:{ role: 'decay', inv: false },
+  bass_decay_rate:       { role: 'decay', inv: false },
+  sparks_decay_rate:     { role: 'decay', inv: false },
+  decay_per_sec:         { role: 'decay', inv: false },
+  fade_rate:             { role: 'decay', inv: false },
+  impulse_decay:         { role: 'decay', inv: false },
+  peak_decay:            { role: 'decay', inv: false },
+  spin_decay:            { role: 'decay', inv: false },
+  beat_decay:            { role: 'decay', inv: false },
+
+  // Sensitivity / reactivity (direct: higher = more reactive)
+  reactivity:            { role: 'sens', inv: false },
+  sensitivity:           { role: 'sens', inv: false },
+  flash_2_sensitivity:   { role: 'sens', inv: false },
+  element_2_sensitivity: { role: 'sens', inv: false },
+  bloom_sensitivity:     { role: 'sens', inv: false },
+  accent_sensitivity:    { role: 'sens', inv: false },
+  bass_sensitivity:      { role: 'sens', inv: false },
+  spark_2_sensitivity:   { role: 'sens', inv: false },
+  sparkle_sensitivity:   { role: 'sens', inv: false },
+  multiplier:            { role: 'sens', inv: false },
+  power_multiplier:      { role: 'sens', inv: false },
+  spin_multiplier:       { role: 'sens', inv: false },
+  size_multiplication:   { role: 'sens', inv: false },
+  speed_multiplication:  { role: 'sens', inv: false },
+
+  // Threshold / inverse sensitivity (higher = stricter -> inv: true so Peak = more reactive)
+  lows_sensitivity:      { role: 'sens', inv: true },
+  mids_sensitivity:      { role: 'sens', inv: true },
+  high_sensitivity:      { role: 'sens', inv: true },
+  threshold:             { role: 'sens', inv: true },
+  threshold_lows:        { role: 'sens', inv: true },
+  threshold_mids:        { role: 'sens', inv: true },
+  sparkles_threshold:    { role: 'sens', inv: true },
+  strobe_threshold:      { role: 'sens', inv: true },
+};
+
+// Explicit per-effect overrides eliminating naming collisions, dead sliders, and double-scaling
+const EFFECT_SCALING_OVERRIDES = {
+  strobe:               { strobe_decay: { role: 'decay', inv: false }, beat_decay: { role: 'decay', inv: false } },
+  tube_kick_strobe:     { speed: null, strobe_decay: { role: 'decay', inv: true } },
+  scan_multi:           { decay: null, trail_decay: { role: 'decay', inv: true }, multiplier: { role: 'sens', inv: false, maxMult: 1.4 } },
+  scan:                 { multiplier: { role: 'sens', inv: false, maxMult: 1.4 } },
+  plasmawled:           { speed_multiplication: null },
+  tube_tiktok:          { idle_speed: null }, // speed already multiplies idle_speed
+  tube_monolith_shadow: {
+    high_sensitivity:    { role: 'sens', inv: false },
+    bass_sensitivity:    { role: 'sens', inv: false },
+    spark_2_sensitivity: { role: 'sens', inv: false },
+  },
+  tube_piston:          { speed: null, sparkle_sensitivity: { role: 'sens', inv: false } },
+  tube_ring_beat:       { speed: null, reactivity: null },
+  tube_solid_beat:      { speed: null, reactivity: null },
+  tube_split_vu:        { speed: null },
+  tube_gate:            { reactivity: null },
+  pixels:               { speed: null },
+  gradient:             { gradient_roll: null }, // speed already governs TemporalEffect step rate
+};
+
+function resolveScalingRule(effType, key){
+  const ov = effType ? EFFECT_SCALING_OVERRIDES[effType] : null;
+  if(ov && Object.prototype.hasOwnProperty.call(ov, key)){
+    return ov[key]; // null = explicitly disabled for this effect
+  }
+  if(Object.prototype.hasOwnProperty.call(KEY_ROLE_DEFAULTS, key)){
+    return KEY_ROLE_DEFAULTS[key];
+  }
+  return null;
+}
+
+function getSchemaPropsForEffect(effType, schemaOverride){
+  if(schemaOverride && typeof schemaOverride === 'object') return schemaOverride;
+  if(typeof effectsSchema === 'object' && effectsSchema && effectsSchema[effType]?.schema?.properties){
+    return effectsSchema[effType].schema.properties;
+  }
+  return {};
+}
+
+function scaleFromBase(prop, baseVal, val, inv, rule){
   if(!prop || typeof prop !== 'object') return null;
   const min = typeof prop.minimum === 'number' ? prop.minimum : 0;
   const max = typeof prop.maximum === 'number' ? prop.maximum : 1;
@@ -56,6 +209,9 @@ function scaleFromBase(prop, baseVal, val, inv){
     ? baseVal
     : (typeof prop.default === 'number' ? prop.default : (min + (max - min) * 0.5));
   b = Math.max(min, Math.min(max, b));
+  if(rule?.skipIfZero && Math.abs(b) < 1e-9){
+    return prop.type === 'integer' ? 0 : 0;
+  }
   const v = Math.max(0, Math.min(1, Number(val)));
   if(Math.abs(v - 0.5) < 1e-4){
     return prop.type === 'integer' ? Math.round(b) : Number(b.toFixed(3));
@@ -63,57 +219,40 @@ function scaleFromBase(prop, baseVal, val, inv){
   if(b === 0){
     return scaleAroundDefault(prop, v, inv);
   }
+  const upMax = (typeof rule?.maxMult === 'number' && rule.maxMult > 1) ? rule.maxMult : 2.8;
+  const downMin = (typeof rule?.minMult === 'number' && rule.minMult > 0 && rule.minMult < 1) ? rule.minMult : 0.35;
   const mult = v >= 0.5
-    ? Math.pow(2.8, (v - 0.5) / 0.5)
-    : Math.pow(1 / 0.35, (v - 0.5) / 0.5);
+    ? Math.pow(upMax, (v - 0.5) / 0.5)
+    : Math.pow(1 / downMin, (v - 0.5) / 0.5);
   const raw = inv ? (b / mult) : (b * mult);
-  const clamped = Math.max(min, Math.min(max, raw));
+  const effMin = typeof rule?.minClamp === 'number' ? Math.max(min, Math.min(b, rule.minClamp)) : min;
+  const effMax = typeof rule?.maxClamp === 'number' ? Math.min(max, Math.max(b, rule.maxClamp)) : max;
+  const clamped = Math.max(effMin, Math.min(effMax, raw));
   return prop.type === 'integer' ? Math.round(clamped) : Number(clamped.toFixed(3));
 }
 
-function buildSpeedPatch(effType, val, baseCfg){
-  const props = effectsSchema[effType]?.schema?.properties || {};
-  const has = k => Object.prototype.hasOwnProperty.call(props, k);
-  const pick = (k, inv) => scaleFromBase(props[k], baseCfg?.[k], val, inv);
+function buildRolePatch(effType, roles, val, baseCfg, schemaOverride){
+  const props = getSchemaPropsForEffect(effType, schemaOverride);
   const patch = {};
-  for(const k of ['step_period','scroll_time','pulse_period','min_beat_gap']){
-    if(has(k)){ const v = pick(k, true); if(v !== null) patch[k] = v; }
-  }
-  for(const k of [
-    'speed','scroll_per_sec','gradient_speed','roll_speed','base_game_speed',
-    'add_speed','wave_speed','element_2_speed','twist_speed','warmup_speed',
-    'cooldown_speed','drift_speed','idle_speed','velocity','spawn_rate',
-    'flicker_rate','sparkle_rate','strobe_rate','modulation_speed',
-    'speed_option_1','attack_speed','release_speed'
-  ]){
-    if(has(k)){ const v = pick(k, false); if(v !== null) patch[k] = v; }
-  }
-  if(!Object.keys(patch).length){
-    if(has('strobe_decay')){ const v = pick('strobe_decay', true); if(v !== null) patch.strobe_decay = v; }
-    else if(has('decay')){ const v = pick('decay', true); if(v !== null) patch.decay = v; }
-    else if(has('strobe_decay_rate')){ const v = pick('strobe_decay_rate', true); if(v !== null) patch.strobe_decay_rate = v; }
-    else if(has('kick_decay') || has('snare_decay')){
-      if(has('kick_decay')){ const v = pick('kick_decay', true); if(v !== null) patch.kick_decay = v; }
-      if(has('snare_decay')){ const v = pick('snare_decay', true); if(v !== null) patch.snare_decay = v; }
-    }
-    else if(has('gradient_roll')){ const v = pick('gradient_roll', false); if(v !== null) patch.gradient_roll = v; }
+  for(const k of Object.keys(props)){
+    const rule = resolveScalingRule(effType, k);
+    if(!rule || !roles.includes(rule.role)) continue;
+    const v = scaleFromBase(props[k], baseCfg?.[k], val, !!rule.inv, rule);
+    if(v !== null) patch[k] = v;
   }
   return patch;
 }
 
-function buildDecayPatch(effType, val, baseCfg){
-  const props = effectsSchema[effType]?.schema?.properties || {};
-  const has = k => Object.prototype.hasOwnProperty.call(props, k);
-  const pick = (k, inv) => scaleFromBase(props[k], baseCfg?.[k], val, inv);
-  const patch = {};
-  for(const k of ['decay','flash_2_decay','base_decay','shadow_decay','spark_decay','spark_2_decay','strobe_decay','strobe_decay_rate','kick_decay','snare_decay','bass_decay_rate','sparks_decay_rate']){
-    if(has(k)){ const v = pick(k, true); if(v !== null) patch[k] = v; }
-  }
-  return patch;
+function buildSpeedPatch(effType, val, baseCfg, schemaOverride){
+  return buildRolePatch(effType, ['speed', 'gap'], val, baseCfg, schemaOverride);
 }
 
-function buildElementsPatch(effType, val, baseCfg){
-  const props = effectsSchema[effType]?.schema?.properties || {};
+function buildDecayPatch(effType, val, baseCfg, schemaOverride){
+  return buildRolePatch(effType, ['decay'], val, baseCfg, schemaOverride);
+}
+
+function buildElementsPatch(effType, val, baseCfg, schemaOverride){
+  const props = getSchemaPropsForEffect(effType, schemaOverride);
   const has = k => Object.prototype.hasOwnProperty.call(props, k);
   const pick = (k, inv) => scaleFromBase(props[k], baseCfg?.[k], val, inv);
   const patch = {};
@@ -147,8 +286,8 @@ function buildElementsPatch(effType, val, baseCfg){
   return patch;
 }
 
-function buildBeatSkipPatch(effType, energy, baseCfg, restore){
-  const props = effectsSchema[effType]?.schema?.properties || {};
+function buildBeatSkipPatch(effType, energy, baseCfg, restore, schemaOverride){
+  const props = getSchemaPropsForEffect(effType, schemaOverride);
   const p = props.beat_skip;
   if(!p || p.type !== 'integer') return {};
   const min = typeof p.minimum === 'number' ? p.minimum : 1;
@@ -166,8 +305,8 @@ function buildBeatSkipPatch(effType, energy, baseCfg, restore){
   return { beat_skip: Math.max(min, Math.min(max, Math.round(skip))) };
 }
 
-function buildAmbiencePatch(effType, energy, baseCfg, opts, restore){
-  const props = effectsSchema[effType]?.schema?.properties || {};
+function buildAmbiencePatch(effType, energy, baseCfg, opts, restore, schemaOverride){
+  const props = getSchemaPropsForEffect(effType, schemaOverride);
   const has = k => Object.prototype.hasOwnProperty.call(props, k);
   const patch = {};
   const e = Math.max(0, Math.min(1, Number(energy) || 0));
@@ -232,21 +371,8 @@ function buildAmbiencePatch(effType, energy, baseCfg, opts, restore){
   return patch;
 }
 
-function buildSensPatch(effType, val, baseCfg){
-  const props = effectsSchema[effType]?.schema?.properties || {};
-  const has = k => Object.prototype.hasOwnProperty.call(props, k);
-  const patch = {};
-  for(const k of [
-    'reactivity','sensitivity','flash_2_sensitivity','element_2_sensitivity',
-    'bloom_sensitivity','accent_sensitivity','multiplier','power_multiplier',
-    'spin_multiplier','size_multiplication','speed_multiplication'
-  ]){
-    if(has(k)){ const v = scaleFromBase(props[k], baseCfg?.[k], val, false); if(v !== null) patch[k] = v; }
-  }
-  for(const k of ['lows_sensitivity','mids_sensitivity','high_sensitivity','threshold','threshold_lows','threshold_mids','sparkles_threshold','strobe_threshold']){
-    if(has(k)){ const v = scaleFromBase(props[k], baseCfg?.[k], val, true); if(v !== null) patch[k] = v; }
-  }
-  return patch;
+function buildSensPatch(effType, val, baseCfg, schemaOverride){
+  return buildRolePatch(effType, ['sens'], val, baseCfg, schemaOverride);
 }
 
 const sceneCtlMemory = {};
@@ -545,5 +671,22 @@ async function applyHypeBatch(opts){
     );
   }
   if(jobs.length) await Promise.all(jobs);
+}
+
+if(typeof module !== 'undefined' && module.exports){
+  module.exports = {
+    KEY_ROLE_DEFAULTS,
+    EFFECT_SCALING_OVERRIDES,
+    resolveScalingRule,
+    scaleAroundDefault,
+    scaleFromBase,
+    buildRolePatch,
+    buildSpeedPatch,
+    buildDecayPatch,
+    buildSensPatch,
+    buildElementsPatch,
+    buildBeatSkipPatch,
+    buildAmbiencePatch,
+  };
 }
 

@@ -538,6 +538,9 @@ class LedFxCore:
         self.virtuals.reset_for_core(self)
         self.integrations = Integrations(self)
         self.scenes = Scenes(self)
+        from ledfx.live_state import LivePerformanceManager
+
+        self.live_state = LivePerformanceManager(self)
         self.playlists = PlaylistManager(self)
         self.silence_scene = SilenceSceneController(self)
         self.colors, self.gradients = build_user_collections(self)
@@ -778,6 +781,10 @@ class LedFxCore:
                 scenes_mgr = getattr(self, "scenes", None)
                 if scenes_mgr is not None and hasattr(scenes_mgr, "cancel_all_pending"):
                     scenes_mgr.cancel_all_pending()
+
+                live_mgr = getattr(self, "live_state", None)
+                if live_mgr is not None and hasattr(live_mgr, "stop"):
+                    live_mgr.stop()
 
                 # Stop shared DMX universe sender cleanly so final zeroed frame flushes
                 try:

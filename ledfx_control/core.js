@@ -108,7 +108,7 @@ window.uiConfirm = uiConfirm;
 window.uiPrompt = uiPrompt;
 
 async function refreshAfterConfigReload(){
-  await Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadDevices(), typeof loadAudioConfig === 'function' ? loadAudioConfig(true) : null, typeof loadGenrePacks === 'function' ? loadGenrePacks() : null, typeof loadPalettes === 'function' ? loadPalettes() : null, typeof loadLiveSettings === 'function' ? loadLiveSettings() : null, loadConfigFiles(), loadConfigBackups()]);
+  await Promise.all([loadLayouts(), loadScenes(), loadVirtuals(), loadDevices(), typeof loadAudioConfig === 'function' ? loadAudioConfig(true) : null, typeof loadGenrePacks === 'function' ? loadGenrePacks() : null, typeof loadPalettes === 'function' ? loadPalettes() : null, typeof loadLiveSettings === 'function' ? loadLiveSettings() : null, typeof loadLiveState === 'function' ? loadLiveState() : null, loadConfigFiles(), loadConfigBackups()]);
   if(typeof loadDmxState === 'function') await loadDmxState();
   if(typeof renderDmxVirtuals === 'function') renderDmxVirtuals();
   if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
@@ -713,7 +713,7 @@ async function connect(silent){
     setConnected(true); wsSeen=0; connectWS();
     const hr = new Date().getHours();
     toast((hr >= 3 && hr < 6) ? `Connected to ${info.name} ${info.version} — Still going strong 🌙` : `Connected to ${info.name} ${info.version}`);
-    await Promise.all([loadSchema(), loadGradients(), loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(true), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null, typeof loadPalettes === 'function' ? loadPalettes() : null, typeof loadLiveSettings === 'function' ? loadLiveSettings() : null, loadConfigFiles(), loadConfigBackups()]);
+    await Promise.all([loadSchema(), loadGradients(), loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(true), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null, typeof loadPalettes === 'function' ? loadPalettes() : null, typeof loadLiveSettings === 'function' ? loadLiveSettings() : null, typeof loadLiveState === 'function' ? loadLiveState() : null, loadConfigFiles(), loadConfigBackups()]);
     if(typeof migrateLocalSceneNotesToConfig === 'function') migrateLocalSceneNotesToConfig().catch(()=>{});
     if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
     renderDeckTabs();

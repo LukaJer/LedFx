@@ -62,6 +62,7 @@ class Event:
     AUDIO_SOURCE_ERROR = "audio_source_error"
     SILENCE_SCENE_ENTERED = "silence_scene_entered"
     SILENCE_SCENE_EXITED = "silence_scene_exited"
+    LIVE_STATE_UPDATE = "live_state_update"
 
     def __init__(self, type: str):
         """
@@ -80,6 +81,14 @@ class Event:
         return {
             key: value for key, value in self.__dict__.items() if key != "_automated"
         }
+
+
+class LiveStateUpdateEvent(Event):
+    """Event emitted whenever backend LivePerformanceManager state changes."""
+
+    def __init__(self, snapshot: Mapping[str, object]) -> None:
+        super().__init__(Event.LIVE_STATE_UPDATE)
+        self.live_state = dict(snapshot)
 
 
 class SongDetectedEvent(Event):

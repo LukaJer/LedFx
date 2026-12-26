@@ -1011,7 +1011,7 @@ class SceneTriggerEntry(LedFxModel):
 
 
 class LiveSettingsConfig(LedFxModel):
-    """Persisted DJ Live Settings (Smoke, Strobe, Break/Drop/Hit scenes & automation)."""
+    """Persisted DJ Live Settings (Smoke, Strobe, Break/Drop/Hit scenes, Energy & Palette prefs)."""
 
     smokeInterval: CoercedFloat = Field(90.0, ge=5.0, le=600.0)
     smokeDuration: CoercedFloat = Field(3.0, ge=0.5, le=30.0)
@@ -1027,6 +1027,26 @@ class LiveSettingsConfig(LedFxModel):
     sceneTriggers: dict[str, SceneTriggerEntry] = Field(default_factory=dict)
     hitSettings: dict[str, dict[str, object]] = Field(default_factory=dict)
     hitSync: dict[str, bool] = Field(default_factory=dict)
+    # Master Energy & Palette live preferences (migrated from browser localStorage)
+    hype: CoercedInt = Field(55, ge=0, le=100)
+    scaleSpeed: bool = True
+    scaleSens: bool = True
+    scaleDecay: bool = True
+    scaleBri: bool = False
+    scaleElements: bool = True
+    scaleBeatSkip: bool = True
+    scaleAmbience: bool = True
+    ambBaseline: CoercedInt = Field(0, ge=-50, le=80)
+    ambChillLift: CoercedInt = Field(65, ge=0, le=100)
+    ambPeakDarken: CoercedInt = Field(70, ge=0, le=100)
+    ambZeroThresh: CoercedInt = Field(30, ge=10, le=45)
+    breakLatch: bool = False
+    filterCycler: bool = False
+    cueOnDrop: bool = False
+    autoDropFlash: bool = False
+    applyBg: bool = True
+    keepPalette: dict[str, bool] = Field(default_factory=dict)
+    paletteCyclePool: list[str] = Field(default_factory=list)
 
 
 class LedFxConfig(LedFxModel):

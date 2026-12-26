@@ -1373,17 +1373,7 @@ window.addEventListener('resize', ()=>{ invalidateSpectrumSize(); const p=$('#pa
 
 // blackout & keyboard shortcuts
 let blackoutOn = false, blackoutBusy = false, savedBri = 80, blackoutBriSnap = {};
-try{
-  const savedBo = JSON.parse(localStorage.getItem('ledfx_blackout_state') || 'null');
-  if(savedBo && typeof savedBo === 'object'){
-    blackoutOn = !!savedBo.on;
-    if(typeof savedBo.savedBri === 'number') savedBri = savedBo.savedBri;
-    if(savedBo.snap && typeof savedBo.snap === 'object') blackoutBriSnap = savedBo.snap;
-  }
-}catch(e){}
-function saveBlackoutState(){
-  try{ localStorage.setItem('ledfx_blackout_state', JSON.stringify({on: blackoutOn, savedBri, snap: blackoutBriSnap})); }catch(e){}
-}
+function saveBlackoutState(){}
 function syncBlackoutUI(){
   const btn = $('#blackoutBtn');
   if(btn){
@@ -1396,10 +1386,6 @@ function syncBlackoutUI(){
     const b = bigBtn.querySelector('b');
     if(b) b.textContent = blackoutOn ? 'BLACKOUT ON' : 'BLACKOUT';
   }
-  if(blackoutOn){
-    if($('#briSlider')) $('#briSlider').value = 0;
-    if($('#briVal')) $('#briVal').textContent = '0%';
-  }
 }
 function syncWhiteoutUI(){
   const wBtn = $('#stWhiteoutBtn');
@@ -1410,84 +1396,25 @@ function syncWhiteoutUI(){
   }
 }
 syncBlackoutUI();
-async function applyBlackoutToVirtuals(ids){
-  const targetIds = ids || Object.keys(virtualsCache || {});
-  const errs = [];
-  await Promise.all(targetIds.map(async id => {
-    const v = virtualsCache[id];
-    if(!v?.active) return;
-    if(!(id in blackoutBriSnap)){
-      const curB = typeof v?.effect?.config?.brightness === 'number' ? v.effect.config.brightness : (savedBri / 100);
-      blackoutBriSnap[id] = curB;
-    }
-    try{ await api(`/virtuals/${id}/effects`, {method:'PUT', body:JSON.stringify({config:{brightness:0}})}); }
-    catch(e){ errs.push(e.message); }
-  }));
-  saveBlackoutState();
-  return errs;
+async function applyBlackoutToVirtuals(){
+  // Backed by persistent SolidHoldOverlay on the server; survives scene switches automatically.
+  return [];
 }
 async function toggleBlackout(){
   if(guardLock() || blackoutBusy || whiteoutBusy) return;
   blackoutBusy = true;
   try{
-    let fromWhiteoutSnap = null;
-    if(!blackoutOn && whiteoutOn){
-      whiteoutOn = false;
-      fromWhiteoutSnap = whiteoutSnap;
-      whiteoutSnap = null;
-      syncWhiteoutUI();
+    const nextOn = !blackoutOn;
+    blackoutOn = nextOn;
+    if(nextOn) whiteoutOn = false;
+    syncBlackoutUI();
+    syncWhiteoutUI();
+    if(typeof window.runLiveAction === 'function'){
+      await window.runLiveAction('set_out_mode', { mode: nextOn ? 'black' : 'normal' });
     }
-    blackoutOn = !blackoutOn;
-    if(blackoutOn){
-      const curSlider = Number($('#briSlider')?.value);
-      savedBri = curSlider > 0 ? curSlider : (savedBri || 80);
-      blackoutBriSnap = {};
-      syncBlackoutUI();
-      let errs = [];
-      if(fromWhiteoutSnap){
-        const handled = new Set();
-        const fallbackBri = savedBri / 100;
-        await Promise.all(Object.entries(fromWhiteoutSnap).map(async ([id, v]) => {
-          if(!v?.active || !v?.effect?.type) return;
-          handled.add(id);
-          const origB = typeof v.effect.config?.brightness === 'number' ? v.effect.config.brightness : fallbackBri;
-          blackoutBriSnap[id] = origB;
-          const cfg = { ...(v.effect.config || {}), brightness: 0 };
-          try{ await api(`/virtuals/${id}/effects`, {method:'POST', body: JSON.stringify({type: v.effect.type, config: cfg})}); }
-          catch(e){ errs.push(e.message); }
-        }));
-        const remaining = Object.keys(virtualsCache || {}).filter(id => virtualsCache[id]?.active && !handled.has(id));
-        if(remaining.length){
-          errs = errs.concat(await applyBlackoutToVirtuals(remaining));
-        }else{
-          saveBlackoutState();
-        }
-        if(typeof loadVirtuals === 'function') loadVirtuals().catch(()=>{});
-      }else{
-        errs = await applyBlackoutToVirtuals();
-      }
-      if(errs.length) toast(`Blackout ON (${errs.length} virtual(s) failed: ${errs[0]})`, true);
-      else toast('Blackout ON');
-    }else{
-      syncBlackoutUI();
-      if($('#briSlider')) $('#briSlider').value = savedBri;
-      if($('#briVal')) $('#briVal').textContent = savedBri + '%';
-      const errs = [];
-      const fallbackBri = savedBri / 100;
-      await Promise.all(Object.keys(virtualsCache || {}).map(async id => {
-        if(!virtualsCache[id]?.active) return;
-        const restoreB = typeof blackoutBriSnap[id] === 'number' ? blackoutBriSnap[id] : fallbackBri;
-        try{
-          await api(`/virtuals/${id}/effects`, {method:'PUT', body:JSON.stringify({config:{brightness:restoreB}})});
-          if(virtualsCache[id]?.effect?.config) virtualsCache[id].effect.config.brightness = restoreB;
-        }
-        catch(e){ errs.push(e.message); }
-      }));
-      blackoutBriSnap = {};
-      saveBlackoutState();
-      if(errs.length) toast(`Blackout OFF (${errs.length} virtual(s) failed: ${errs[0]})`, true);
-      else toast('Blackout OFF');
-    }
+    toast(nextOn ? 'Blackout ON' : 'Blackout OFF');
+  }catch(e){
+    toast('Blackout failed: ' + e.message, true);
   }finally{
     blackoutBusy = false;
   }
@@ -1500,43 +1427,17 @@ async function toggleWhiteout(){
   if(guardLock() || whiteoutBusy || blackoutBusy) return;
   whiteoutBusy = true;
   try{
-    const wasBlackout = blackoutOn;
-    whiteoutOn = !whiteoutOn;
+    const nextOn = !whiteoutOn;
+    whiteoutOn = nextOn;
+    if(nextOn) blackoutOn = false;
+    syncBlackoutUI();
     syncWhiteoutUI();
-    if(whiteoutOn){
-      if(wasBlackout){
-        blackoutOn = false;
-        syncBlackoutUI();
-        if($('#briSlider')) $('#briSlider').value = savedBri;
-        if($('#briVal')) $('#briVal').textContent = savedBri + '%';
-      }
-      let latest = virtualsCache;
-      try{ const d = await api('/virtuals'); latest = d.virtuals || d; }catch(e){}
-      const ids = Object.keys(latest || {}).filter(id => latest[id]?.active);
-      whiteoutSnap = {};
-      for(const id of ids){
-        const snap = JSON.parse(JSON.stringify(latest[id]));
-        if(wasBlackout && snap?.effect?.config && typeof blackoutBriSnap[id] === 'number'){
-          snap.effect.config.brightness = blackoutBriSnap[id];
-        }
-        whiteoutSnap[id] = snap;
-      }
-      if(wasBlackout){
-        blackoutBriSnap = {};
-        saveBlackoutState();
-      }
-      await Promise.all(ids.map(id => api(`/virtuals/${id}/effects`, {method:'POST', body: JSON.stringify({type:'singleColor', config:{color:'#ffffff', brightness:1.0}})}).catch(()=>{})));
-    }else if(whiteoutSnap){
-      await Promise.all(Object.entries(whiteoutSnap).map(([id, v]) => {
-        if(v?.active && v?.effect?.type){
-          return api(`/virtuals/${id}/effects`, {method:'POST', body: JSON.stringify({type: v.effect.type, config: v.effect.config || {}})}).catch(()=>{});
-        }
-        return Promise.resolve();
-      }));
-      whiteoutSnap = null;
+    if(typeof window.runLiveAction === 'function'){
+      await window.runLiveAction('set_out_mode', { mode: nextOn ? 'white' : 'normal' });
     }
-    if(typeof loadVirtuals === 'function') loadVirtuals().catch(()=>{});
-    toast(whiteoutOn ? 'Whiteout ON' : 'Whiteout OFF');
+    toast(nextOn ? 'Whiteout ON' : 'Whiteout OFF');
+  }catch(e){
+    toast('Whiteout failed: ' + e.message, true);
   }finally{
     whiteoutBusy = false;
   }

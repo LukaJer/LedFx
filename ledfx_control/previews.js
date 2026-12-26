@@ -163,36 +163,12 @@ async function toggleDeckOutMode(deckId, mode, card){
   deckOutBusy[deckId] = true;
   try{
     const cur = deckOutMode[deckId] || '';
-    if(cur === mode){
-      deckOutMode[deckId] = '';
-      const snap = deckOutSnapshot[deckId];
-      if(snap){
-        await Promise.all(Object.entries(snap).map(([vid, v]) => {
-          if(v?.active && v?.effect?.type){
-            return api(`/virtuals/${vid}/effects`, {method:'POST', body: JSON.stringify({type: v.effect.type, config: v.effect.config || {}})}).catch(()=>{});
-          }
-          return Promise.resolve();
-        }));
-        delete deckOutSnapshot[deckId];
-      }
-    }else{
-      let latest = virtualsCache;
-      try{ const d = await api('/virtuals'); latest = d.virtuals || d; }catch(e){}
-      const deck = layoutsCache[deckId];
-      const deckVirts = deck?.virtuals && Object.keys(deck.virtuals).length ? Object.keys(deck.virtuals) : targets(deckId);
-      const ids = deckVirts.filter(vid => latest[vid]?.active);
-      if(!cur){
-        const snap = {};
-        for(const vid of ids) if(latest[vid]) snap[vid] = JSON.parse(JSON.stringify(latest[vid]));
-        deckOutSnapshot[deckId] = snap;
-      }
-      deckOutMode[deckId] = mode;
-      const col = mode === 'white' ? '#ffffff' : '#000000';
-      await Promise.all(ids.map(vid => api(`/virtuals/${vid}/effects`, {method:'POST', body: JSON.stringify({type:'singleColor', config:{color: col, brightness: 1.0}})}).catch(()=>{})));
+    const nextMode = cur === mode ? '' : mode;
+    deckOutMode[deckId] = nextMode;
+    card?.querySelectorAll('[data-deck-out]').forEach(b => b.classList.toggle('on', b.dataset.deckOut === nextMode));
+    if(typeof window.runLiveAction === 'function'){
+      await window.runLiveAction('set_out_mode', { zone_id: deckId, mode: nextMode || 'normal' });
     }
-    const activeMode = deckOutMode[deckId] || '';
-    card?.querySelectorAll('[data-deck-out]').forEach(b => b.classList.toggle('on', b.dataset.deckOut === activeMode));
-    await loadVirtuals();
   }finally{
     deckOutBusy[deckId] = false;
   }

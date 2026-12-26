@@ -417,9 +417,15 @@ function cancelActiveHits(){
     if(meta?.linkedDmxStrobe){
       api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 0 }) }).catch(()=>{});
     }
+    if(meta?.overlayPadId && typeof window.runLiveAction === 'function'){
+      window.runLiveAction('hold_end', {
+        pad_id: meta.overlayPadId,
+        zone_id: meta.effZone || undefined,
+        params: { fade_ms: 0 },
+      }).catch(()=>{});
+    }
     if(meta?.holdKey && activeOverlayHolds[meta.holdKey]){
       delete activeOverlayHolds[meta.holdKey];
-      tool({ tool:'oneshot' }, 'PUT', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
     }
   }
   for(const [k, snap] of Object.entries(hitSnapshots)){
@@ -538,42 +544,46 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
     await tool({ tool:'oneshot', color:c, ramp:10, hold:Math.round(120*m), fade, brightness:bri }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids);
   }
   else if(h.kind === 'hold-overlay'){
-    activeHoldMeta[key] = meta;
-    const holdSet = zoneHoldSet(meta.holdKey);
-    holdSet.add(key);
     const isBlinder = h.id === 'hold-blinder';
     const col = isBlinder ? (fxs.blinderColor || '#fff5e4') : (h.color || '#000000');
     const bri = isBlinder ? Math.max(0.1, Math.min(1.0, (Number(fxs.blinderBri) || 100) / 100)) : 1.0;
+    meta.overlayPadId = h.id;
     meta.blinderColor = col;
     meta.blinderBri = bri;
-    meta.blinderFadeMs = isBlinder ? Math.max(0, Number(fxs.blinderFadeMs) || 0) : 0;
+    meta.blinderFadeMs = isBlinder ? Math.max(0, Number(fxs.blinderFadeMs) || 160) : 80;
+    activeHoldMeta[key] = meta;
+    zoneHoldSet(meta.holdKey).add(key);
     if(isBlinder && fxs.blinderLinkDmx){
       meta.linkedDmxStrobe = true;
       api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 255 }) }).catch(()=>{});
     }
-    const p = tool({ tool:'oneshot', color:col, ramp:1, hold:60000, fade:1, brightness:bri }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
-    hitHoldPending[key] = p;
-    await p;
-    if(hitHoldPending[key] === p) delete hitHoldPending[key];
+    if(typeof window.runLiveAction === 'function'){
+      const p = window.runLiveAction('hold_start', {
+        pad_id: h.id,
+        zone_id: meta.effZone || undefined,
+        latched: !!latchedHits[key],
+        params: { color: col, brightness: bri, ramp_ms: 10, fade_ms: meta.blinderFadeMs },
+      }).catch(()=>{});
+      hitHoldPending[key] = p;
+      await p;
+      if(hitHoldPending[key] === p) delete hitHoldPending[key];
+    }
   }
   else if(h.kind === 'hold-dim'){
-    activeHoldMeta[key] = meta;
     const dimBri = Math.max(0.05, Math.min(0.6, (Number(fxs.dimLevel) || 15) / 100));
-    const ids = activeHitVirtualIds(meta.effZone).filter(id => virtualsCache[id]?.effect?.type);
-    const snap = {};
-    for(const id of ids){
-      const curB = virtualsCache[id]?.effect?.config?.brightness;
-      snap[id] = typeof curB === 'number' ? curB : 1.0;
+    meta.overlayPadId = 'hold-dim';
+    activeHoldMeta[key] = meta;
+    if(typeof window.runLiveAction === 'function'){
+      const p = window.runLiveAction('hold_start', {
+        pad_id: 'hold-dim',
+        zone_id: meta.effZone || undefined,
+        latched: !!latchedHits[key],
+        params: { scale: dimBri, ramp_ms: 40, fade_ms: 180 },
+      }).catch(()=>{});
+      hitHoldPending[key] = p;
+      await p;
+      if(hitHoldPending[key] === p) delete hitHoldPending[key];
     }
-    hitSnapshots[key] = snap;
-    const p = Promise.all(ids.map(id =>
-      api(`/virtuals/${id}/effects`, { method:'PUT', body: JSON.stringify({ config:{ brightness: dimBri } }) })
-        .then(()=>{ patchVirtualConfigCache(id, { brightness: dimBri }); })
-        .catch(()=>{})
-    ));
-    hitHoldPending[key] = p;
-    await p;
-    if(hitHoldPending[key] === p) delete hitHoldPending[key];
   }
   else if(h.kind === 'buildup'){
     activeHoldMeta[key] = meta;
@@ -659,24 +669,42 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
     }, 200);
   }
   else if(h.kind === 'strobe'){
+    meta.overlayPadId = 'hold-strobe';
     activeHoldMeta[key] = meta;
     if(hitIntervals[key]){ clearInterval(hitIntervals[key]); delete hitIntervals[key]; }
     if(fxs.linkDmxStrobe){
       meta.linkedDmxStrobe = true;
       api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 255 }) }).catch(()=>{});
     }
-    let stepIdx = 0;
-    const fireStrobe = () => {
-      const sNow = getFxPadSettings(meta.effZone);
-      const sp = getStrobeParams(meta.effZone);
-      const rp = resolveZoneResolvedPalette(meta.effZone);
-      const palCols = (rp && Array.isArray(rp.colors) && rp.colors.length) ? rp.colors : ['#ffffff'];
-      const col = sNow.strobeUsePalette ? palCols[(stepIdx++) % palCols.length] : (sNow.strobeColor || '#ffffff');
-      tool({ tool:'oneshot', color:col, ramp:sp.ramp, hold:sp.hold, fade:sp.fade, brightness:sp.bri }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
-    };
-    const sp0 = getStrobeParams(meta.effZone);
-    fireStrobe();
-    hitIntervals[key] = setInterval(fireStrobe, sp0.ms);
+    const sp = getStrobeParams(meta.effZone);
+    const rp = resolveZoneResolvedPalette(meta.effZone);
+    const palCols = (rp && Array.isArray(rp.colors) && rp.colors.length) ? rp.colors : ['#ffffff'];
+    const col = fxs.strobeUsePalette ? palCols[0] : (fxs.strobeColor || '#ffffff');
+    const r = fxs.strobeRate || '1/4b';
+    const isBpm = r.endsWith('b');
+    const bpmDiv = r === '1/2b' ? 2 : (r === '1/8b' ? 8 : 4);
+    const rateHz = Math.max(1, Math.min(24, 1000 / Math.max(45, sp.ms)));
+    const duty = fxs.strobeFeel === 'sharp' ? 0.22 : (fxs.strobeFeel === 'wash' ? 0.45 : 0.30);
+    if(typeof window.runLiveAction === 'function'){
+      const p = window.runLiveAction('hold_start', {
+        pad_id: 'hold-strobe',
+        zone_id: meta.effZone || undefined,
+        latched: !!latchedHits[key],
+        params: {
+          color: col,
+          brightness: sp.bri,
+          rate_hz: rateHz,
+          duty_cycle: duty,
+          bpm_sync: isBpm,
+          bpm_div: bpmDiv,
+          blend_mode: col.toLowerCase() === '#000000' ? 'carve' : 'alpha',
+          fade_ms: 50,
+        },
+      }).catch(()=>{});
+      hitHoldPending[key] = p;
+      await p;
+      if(hitHoldPending[key] === p) delete hitHoldPending[key];
+    }
   }
 }
 
@@ -734,32 +762,39 @@ async function hitUpSingleZone(h, key, btn, effZone, isPrimaryProgress, sharedFi
       try{ await hitHoldPending[key]; }catch(_){}
       delete hitHoldPending[key];
     }
-    if(holdSet.size === 0 && hitPressTokens[key] === releaseTok){
-      await tool({ tool:'oneshot' }, 'PUT', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
-      if(h.id === 'hold-blinder' && meta.blinderFadeMs > 0 && holdSet.size === 0 && hitPressTokens[key] === releaseTok){
-        await tool({ tool:'oneshot', color:meta.blinderColor || '#fff5e4', ramp:1, hold:1, fade:meta.blinderFadeMs, brightness:meta.blinderBri ?? 1.0 }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
-      }
+    if(hitPressTokens[key] === releaseTok && typeof window.runLiveAction === 'function'){
+      await window.runLiveAction('hold_end', {
+        pad_id: h.id,
+        zone_id: meta.effZone || undefined,
+        params: { fade_ms: meta.blinderFadeMs ?? 120 },
+      }).catch(()=>{});
     }
   }
   else if(h.kind === 'hold-dim'){
-    const snap = hitSnapshots[key];
-    delete hitSnapshots[key];
     if(hitHoldPending[key]){
       try{ await hitHoldPending[key]; }catch(_){}
       delete hitHoldPending[key];
     }
-    if(snap){
-      await Promise.all(Object.entries(snap).map(([id, b]) =>
-        api(`/virtuals/${id}/effects`, { method:'PUT', body: JSON.stringify({ config:{ brightness: b } }) })
-          .then(()=>{ patchVirtualConfigCache(id, { brightness: b }); })
-          .catch(()=>{})
-      ));
+    if(hitPressTokens[key] === releaseTok && typeof window.runLiveAction === 'function'){
+      await window.runLiveAction('hold_end', {
+        pad_id: 'hold-dim',
+        zone_id: meta.effZone || undefined,
+        params: { fade_ms: 180 },
+      }).catch(()=>{});
     }
   }
   else if(h.kind === 'strobe'){
     if(hitIntervals[key]){ clearInterval(hitIntervals[key]); delete hitIntervals[key]; }
-    if(zoneHoldSet(meta.holdKey).size === 0){
-      tool({ tool:'oneshot' }, 'PUT', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
+    if(hitHoldPending[key]){
+      try{ await hitHoldPending[key]; }catch(_){}
+      delete hitHoldPending[key];
+    }
+    if(hitPressTokens[key] === releaseTok && typeof window.runLiveAction === 'function'){
+      await window.runLiveAction('hold_end', {
+        pad_id: 'hold-strobe',
+        zone_id: meta.effZone || undefined,
+        params: { fade_ms: 50 },
+      }).catch(()=>{});
     }
   }
 }
