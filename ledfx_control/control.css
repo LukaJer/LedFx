@@ -390,6 +390,16 @@
   .seg-pill button{background:transparent;border:0;color:var(--muted);font-size:11px;font-weight:600;padding:3px 8px;border-radius:5px;cursor:pointer;line-height:1.2;transition:background .12s,color .12s}
   .seg-pill button:hover{color:var(--text)}
   .seg-pill button.on{background:rgba(245,158,11,.18);color:#fde68a;box-shadow:inset 0 0 0 1px rgba(245,158,11,.45)}
+  .optics-tune-btn{padding:3px 7px;font-size:12px;line-height:1.15;border-radius:7px}
+  .optics-tune-btn.on{background:rgba(245,158,11,.18);border-color:rgba(245,158,11,.45);color:#fde68a}
+  .optics-drawer{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:8px 10px;margin-bottom:8px}
+  .optics-settings-block{background:rgba(12,14,19,.45);border:1px solid var(--line);border-radius:9px;padding:8px 10px;transition:opacity .15s}
+  .optics-settings-block.is-dimmed{opacity:.5}
+  .optics-grid{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap}
+  .optics-grid .tgl{padding:4px 9px;font-size:11px}
+  .optics-ctl{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);white-space:nowrap}
+  .optics-ctl input[type="range"]{width:84px;accent-color:var(--accent)}
+  .optics-val{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--text);min-width:30px;text-align:right}
   #tubePreviewCanvas{display:block;width:100%;height:300px;border-radius:8px}
   .pal-cyc{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
   .pal-hue-bar{display:flex;align-items:center;gap:10px;margin-top:10px;padding:9px 12px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;transition:opacity .15s}

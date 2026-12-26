@@ -166,6 +166,33 @@
           <button type="button" data-optics-mode="grid" class="on" title="Crisp raw 4×9 LED segment grid">Grid</button>
           <button type="button" data-optics-mode="optics" title="Simulate frosted polycarbonate diffuser bleed, 4-side wrap, and LED perceptual brightness">Optics</button>
         </div>
+        <button type="button" class="btn optics-tune-btn" id="opticsQuickBtn" title="Tune diffuse optics settings" hidden>&#9881;</button>
+      </div>
+    </div>
+    <div class="optics-drawer" id="opticsQuickDrawer" hidden>
+      <div class="optics-grid">
+        <button type="button" class="tgl on" data-optics-cfg="smooth" title="Smoothly interpolate across LED segments to remove hard element borders">Borderless: ON</button>
+        <label class="optics-ctl" title="Circumferential light bleed around the 4 tube sides">
+          <span>Side Wrap</span>
+          <input type="range" min="0" max="100" step="1" value="50" data-optics-cfg="wrap" />
+          <span class="optics-val" data-optics-val="wrap">50%</span>
+        </label>
+        <label class="optics-ctl" title="Longitudinal diffuser blur along the tube length">
+          <span>Length Blur</span>
+          <input type="range" min="0" max="100" step="1" value="55" data-optics-cfg="blur" />
+          <span class="optics-val" data-optics-val="blur">55%</span>
+        </label>
+        <label class="optics-ctl" title="LED perceptual brightness lift (inverse gamma)">
+          <span>Gamma</span>
+          <input type="range" min="1.0" max="2.8" step="0.1" value="2.2" data-optics-cfg="gamma" />
+          <span class="optics-val" data-optics-val="gamma">2.2</span>
+        </label>
+        <label class="optics-ctl" title="Ambient frosted halo around each tube">
+          <span>Outer Glow</span>
+          <input type="range" min="0" max="100" step="1" value="50" data-optics-cfg="glow" />
+          <span class="optics-val" data-optics-val="glow">50%</span>
+        </label>
+        <button type="button" class="btn" data-optics-reset style="padding:4px 9px;font-size:11px" title="Reset diffuse optics settings to defaults">Reset</button>
       </div>
     </div>
     <div id="multiPreviewGrid" class="multi-previews" hidden></div>
@@ -1419,6 +1446,32 @@
           <span class="live-set-lbl">Tube Optics</span>
           <div class="live-set-row-ctrl">
             <button class="tgl" id="tubeOpticsBtn" title="Simulate frosted tube diffuser bleed, 4-side wrap, and LED perceptual brightness (inverse gamma)">Grid (Raw LEDs)</button>
+          </div>
+        </div>
+        <div class="optics-settings-block" id="opticsSettingsBlock">
+          <div class="optics-grid">
+            <button type="button" class="tgl on" data-optics-cfg="smooth" title="Smoothly interpolate across LED segments to remove hard element borders">Borderless: ON</button>
+            <label class="optics-ctl" title="Circumferential light bleed around the 4 tube sides">
+              <span>Side Wrap</span>
+              <input type="range" min="0" max="100" step="1" value="50" data-optics-cfg="wrap" />
+              <span class="optics-val" data-optics-val="wrap">50%</span>
+            </label>
+            <label class="optics-ctl" title="Longitudinal diffuser blur along the tube length">
+              <span>Length Blur</span>
+              <input type="range" min="0" max="100" step="1" value="55" data-optics-cfg="blur" />
+              <span class="optics-val" data-optics-val="blur">55%</span>
+            </label>
+            <label class="optics-ctl" title="LED perceptual brightness lift (inverse gamma)">
+              <span>Gamma</span>
+              <input type="range" min="1.0" max="2.8" step="0.1" value="2.2" data-optics-cfg="gamma" />
+              <span class="optics-val" data-optics-val="gamma">2.2</span>
+            </label>
+            <label class="optics-ctl" title="Ambient frosted halo around each tube">
+              <span>Outer Glow</span>
+              <input type="range" min="0" max="100" step="1" value="50" data-optics-cfg="glow" />
+              <span class="optics-val" data-optics-val="glow">50%</span>
+            </label>
+            <button type="button" class="btn" data-optics-reset style="padding:4px 9px;font-size:11px" title="Reset diffuse optics settings to defaults">Reset</button>
           </div>
         </div>
         <div class="live-set-row is-controls">

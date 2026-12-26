@@ -72,6 +72,23 @@ function quantWait(mode){
 // live audio energy meter (LedFx websocket, graph_update events)
 let ws=null, wsReconnectT=null, wsWasDropped=false, lastAudio=0, lastWsMsg=0, runMax=0.0001, wsSeen=0, levels=null, energy=0;
 let previewLive = true, viewMode = localStorage.getItem('ledfx_view_mode') || 'sim', tubeOpticsMode = localStorage.getItem('ledfx_tube_optics') === 'optics' ? 'optics' : 'grid', visFrames = {}, visFrameAt = {}, virtualFrames = {}, virtualShapes = {}, virtualFrameAt = {}, previewRaf = 0;
+const TUBE_OPTICS_DEFAULTS = { smooth: true, wrap: 50, blur: 55, gamma: 2.2, glow: 50 };
+function loadTubeOpticsCfg(){
+  try{
+    const raw = JSON.parse(localStorage.getItem('ledfx_tube_optics_cfg') || 'null');
+    if(!raw || typeof raw !== 'object') return { ...TUBE_OPTICS_DEFAULTS };
+    return {
+      smooth: raw.smooth !== undefined ? !!raw.smooth : TUBE_OPTICS_DEFAULTS.smooth,
+      wrap: Number.isFinite(Number(raw.wrap)) ? Math.max(0, Math.min(100, Math.round(Number(raw.wrap)))) : TUBE_OPTICS_DEFAULTS.wrap,
+      blur: Number.isFinite(Number(raw.blur)) ? Math.max(0, Math.min(100, Math.round(Number(raw.blur)))) : TUBE_OPTICS_DEFAULTS.blur,
+      gamma: Number.isFinite(Number(raw.gamma)) ? Math.max(1.0, Math.min(2.8, Math.round(Number(raw.gamma) * 10) / 10)) : TUBE_OPTICS_DEFAULTS.gamma,
+      glow: Number.isFinite(Number(raw.glow)) ? Math.max(0, Math.min(100, Math.round(Number(raw.glow)))) : TUBE_OPTICS_DEFAULTS.glow,
+    };
+  }catch(_){
+    return { ...TUBE_OPTICS_DEFAULTS };
+  }
+}
+let tubeOpticsCfg = loadTubeOpticsCfg();
 function syncViewModeUI(){
   const isSim = viewMode === 'sim';
   const btn = $('#viewModeBtn');
@@ -97,6 +114,12 @@ function setViewMode(mode){
   if(typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview();
   if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview();
 }
+function scheduleAllTubePreviews(){
+  if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+  if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview();
+  if(typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview();
+  if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview();
+}
 function syncTubeOpticsUI(){
   const isOptics = tubeOpticsMode === 'optics';
   const btn = $('#tubeOpticsBtn');
@@ -110,6 +133,48 @@ function syncTubeOpticsUI(){
     el.classList.toggle('on', active);
     el.setAttribute('aria-pressed', active ? 'true' : 'false');
   });
+  const qBtn = $('#opticsQuickBtn');
+  const qDrawer = $('#opticsQuickDrawer');
+  if(qBtn) qBtn.hidden = !isOptics;
+  if(qDrawer && !isOptics){
+    qDrawer.hidden = true;
+    if(qBtn) qBtn.classList.remove('on');
+  }
+  const sBlock = $('#opticsSettingsBlock');
+  if(sBlock) sBlock.classList.toggle('is-dimmed', !isOptics);
+  document.querySelectorAll('[data-optics-cfg]').forEach(el => {
+    const k = el.dataset.opticsCfg;
+    if(!(k in tubeOpticsCfg)) return;
+    if(k === 'smooth'){
+      const on = !!tubeOpticsCfg.smooth;
+      el.classList.toggle('on', on);
+      el.setAttribute('aria-pressed', on ? 'true' : 'false');
+      el.textContent = on ? 'Borderless: ON' : 'Borderless: OFF';
+    }else if(el.tagName === 'INPUT'){
+      el.value = String(tubeOpticsCfg[k]);
+    }
+  });
+  document.querySelectorAll('[data-optics-val]').forEach(el => {
+    const k = el.dataset.opticsVal;
+    if(!(k in tubeOpticsCfg)) return;
+    el.textContent = k === 'gamma' ? Number(tubeOpticsCfg.gamma).toFixed(1) : `${Math.round(Number(tubeOpticsCfg[k]))}%`;
+  });
+}
+function setTubeOpticsCfg(patch){
+  if(!patch || typeof patch !== 'object') return;
+  const next = { ...tubeOpticsCfg };
+  if('smooth' in patch) next.smooth = !!patch.smooth;
+  if('wrap' in patch) next.wrap = Math.max(0, Math.min(100, Math.round(Number(patch.wrap) || 0)));
+  if('blur' in patch) next.blur = Math.max(0, Math.min(100, Math.round(Number(patch.blur) || 0)));
+  if('gamma' in patch) next.gamma = Math.max(1.0, Math.min(2.8, Math.round((Number(patch.gamma) || 2.2) * 10) / 10));
+  if('glow' in patch) next.glow = Math.max(0, Math.min(100, Math.round(Number(patch.glow) || 0)));
+  tubeOpticsCfg = next;
+  try{ localStorage.setItem('ledfx_tube_optics_cfg', JSON.stringify(tubeOpticsCfg)); }catch(_){}
+  syncTubeOpticsUI();
+  scheduleAllTubePreviews();
+}
+function resetTubeOpticsCfg(){
+  setTubeOpticsCfg(TUBE_OPTICS_DEFAULTS);
 }
 function setTubeOpticsMode(mode){
   const next = mode === 'optics' ? 'optics' : 'grid';
@@ -117,10 +182,7 @@ function setTubeOpticsMode(mode){
   tubeOpticsMode = next;
   localStorage.setItem('ledfx_tube_optics', tubeOpticsMode);
   syncTubeOpticsUI();
-  if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
-  if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview();
-  if(typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview();
-  if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview();
+  scheduleAllTubePreviews();
 }
 syncViewModeUI();
 syncTubeOpticsUI();
@@ -135,11 +197,31 @@ $('#viewModeBtn')?.addEventListener('click', ()=>{
 $('#tubeOpticsBtn')?.addEventListener('click', ()=>{
   setTubeOpticsMode(tubeOpticsMode === 'optics' ? 'grid' : 'optics');
 });
+$('#opticsQuickBtn')?.addEventListener('click', ()=>{
+  const drawer = $('#opticsQuickDrawer');
+  const btn = $('#opticsQuickBtn');
+  if(!drawer || !btn) return;
+  const nextOpen = drawer.hidden;
+  drawer.hidden = !nextOpen;
+  btn.classList.toggle('on', nextOpen);
+});
 document.addEventListener('click', e => {
   const vm = e.target?.closest?.('[data-view-mode]');
   if(vm){ setViewMode(vm.dataset.viewMode); return; }
   const om = e.target?.closest?.('[data-optics-mode]');
-  if(om){ setTubeOpticsMode(om.dataset.opticsMode); }
+  if(om){ setTubeOpticsMode(om.dataset.opticsMode); return; }
+  const sm = e.target?.closest?.('[data-optics-cfg="smooth"]');
+  if(sm){ setTubeOpticsCfg({ smooth: !tubeOpticsCfg.smooth }); return; }
+  const rst = e.target?.closest?.('[data-optics-reset]');
+  if(rst){ resetTubeOpticsCfg(); return; }
+});
+document.addEventListener('input', e => {
+  const inp = e.target?.closest?.('input[data-optics-cfg]');
+  if(!inp) return;
+  const k = inp.dataset.opticsCfg;
+  if(k && k !== 'smooth'){
+    setTubeOpticsCfg({ [k]: Number(inp.value) });
+  }
 });
 function decodeVisPixels(px, targetBuf){
   if(typeof px === 'string'){

@@ -820,21 +820,47 @@ function getTubeDevicesCached(){
 
 // ---- Tube Optics (frosted polycarbonate diffuser simulation) ----
 // Simulates: (1) 4-side circumferential wrap bleed, (2) ±2-ring longitudinal diffuser
-// scatter, and (3) human LED perceptual brightness (inverse sRGB gamma ~2.2).
-// Uses precomputed LUT + reusable scratch buffers for zero per-frame GC allocations.
+// scatter, (3) human LED perceptual brightness (inverse gamma), and (4) borderless
+// bilinear surface blending via a reusable offscreen tile canvas.
 const TUBE_OPTICS_LUT_SIZE = 1024;
-const TUBE_OPTICS_GAMMA_LUT = (() => {
-  const lut = new Uint8Array(TUBE_OPTICS_LUT_SIZE + 1);
-  const invGamma = 1 / 2.2;
-  for(let i = 0; i <= TUBE_OPTICS_LUT_SIZE; i++){
-    lut[i] = Math.round(Math.pow(i / TUBE_OPTICS_LUT_SIZE, invGamma) * 255);
+let _opticsGammaVal = -1;
+const _opticsGammaLut = new Uint8Array(TUBE_OPTICS_LUT_SIZE + 1);
+function getTubeOpticsGammaLut(gamma){
+  const g = Math.max(1.0, Math.min(2.8, Number(gamma) || 2.2));
+  if(g !== _opticsGammaVal){
+    _opticsGammaVal = g;
+    const invGamma = 1 / g;
+    for(let i = 0; i <= TUBE_OPTICS_LUT_SIZE; i++){
+      _opticsGammaLut[i] = Math.round(Math.pow(i / TUBE_OPTICS_LUT_SIZE, invGamma) * 255);
+    }
   }
-  return lut;
-})();
+  return _opticsGammaLut;
+}
 let _opticsWrapScratch = new Float32Array(36 * 3);
 let _opticsOutScratch = new Uint8Array(36 * 3);
+let _opticsTileCanvas = null;
+let _opticsTileCtx = null;
+let _opticsTileImg = null;
+function getOpticsTileSurface(cols, rows){
+  if(!_opticsTileCanvas && typeof document !== 'undefined'){
+    _opticsTileCanvas = document.createElement('canvas');
+    _opticsTileCtx = _opticsTileCanvas.getContext('2d');
+  }
+  if(!_opticsTileCanvas || !_opticsTileCtx) return null;
+  if(_opticsTileCanvas.width !== cols || _opticsTileCanvas.height !== rows || !_opticsTileImg){
+    _opticsTileCanvas.width = cols;
+    _opticsTileCanvas.height = rows;
+    _opticsTileImg = _opticsTileCtx.createImageData(cols, rows);
+  }
+  return { canvas: _opticsTileCanvas, ctx: _opticsTileCtx, img: _opticsTileImg };
+}
 
-function applyTubeOptics(pixels, pCount, sides, segsPerSide, outBuf){
+function getActiveTubeOpticsCfg(){
+  if(typeof tubeOpticsCfg !== 'undefined' && tubeOpticsCfg) return tubeOpticsCfg;
+  return { smooth: true, wrap: 50, blur: 55, gamma: 2.2, glow: 50 };
+}
+
+function applyTubeOptics(pixels, pCount, sides, segsPerSide, outBuf, cfg){
   const total = Math.max(0, Math.min(pCount | 0, (sides | 0) * (segsPerSide | 0)));
   const need = total * 3;
   if(!pixels || !need) return null;
@@ -844,12 +870,17 @@ function applyTubeOptics(pixels, pCount, sides, segsPerSide, outBuf){
     _opticsOutScratch = new Uint8Array(need);
     out = _opticsOutScratch;
   }
+  const oCfg = cfg || getActiveTubeOpticsCfg();
+  const wrapAmt = Math.max(0, Math.min(1, (Number(oCfg.wrap ?? 50)) / 100));
+  const blurAmt = Math.max(0, Math.min(1, (Number(oCfg.blur ?? 55)) / 100));
   const wrap = _opticsWrapScratch;
   const inv255 = 1 / 255;
 
   // Step 1: 4-side diffuser wrap bleed in linear light space (energy-conserving)
-  if(sides === 4){
-    const wSelf = 0.62, wAdj = 0.17, wOpp = 0.04;
+  if(sides === 4 && wrapAmt > 0.001){
+    const wOpp = 0.25 * Math.pow(wrapAmt, 1.8);
+    const wAdj = Math.min(0.25, 0.36 * wrapAmt - 0.11 * wrapAmt * wrapAmt);
+    const wSelf = Math.max(0, 1 - 2 * wAdj - wOpp);
     for(let s = 0; s < 4; s++){
       const sL = (s + 3) & 3;
       const sR = (s + 1) & 3;
@@ -875,27 +906,37 @@ function applyTubeOptics(pixels, pCount, sides, segsPerSide, outBuf){
   }
 
   // Step 2: ±2-ring longitudinal blur (renormalized at tube ends) + Step 3: inverse gamma LUT
-  const kWeights = [0.07, 0.21, 0.44, 0.21, 0.07];
-  const lut = TUBE_OPTICS_GAMMA_LUT;
+  const w1 = blurAmt > 0.001 ? 0.22 * (1 - Math.pow(1 - blurAmt, 2.5)) : 0;
+  const w2 = blurAmt > 0.001 ? 0.16 * Math.pow(blurAmt, 1.4) : 0;
+  const w0 = Math.max(0, 1 - 2 * w1 - 2 * w2);
+  const kWeights = [w2, w1, w0, w1, w2];
+  const lut = getTubeOpticsGammaLut(oCfg.gamma);
   const lutMax = TUBE_OPTICS_LUT_SIZE;
   for(let s = 0; s < sides; s++){
     const sBase = s * segsPerSide;
     for(let k = 0; k < segsPerSide; k++){
-      let r = 0, g = 0, b = 0, wSum = 0;
-      for(let d = -2; d <= 2; d++){
-        const nk = k + d;
-        if(nk < 0 || nk >= segsPerSide) continue;
-        const wt = kWeights[d + 2];
-        const noff = (sBase + nk) * 3;
-        r += wrap[noff] * wt;
-        g += wrap[noff + 1] * wt;
-        b += wrap[noff + 2] * wt;
-        wSum += wt;
+      let lr = 0, lg = 0, lb = 0;
+      if(blurAmt <= 0.001){
+        const noff = (sBase + k) * 3;
+        lr = wrap[noff]; lg = wrap[noff + 1]; lb = wrap[noff + 2];
+      }else{
+        let r = 0, g = 0, b = 0, wSum = 0;
+        for(let d = -2; d <= 2; d++){
+          const nk = k + d;
+          if(nk < 0 || nk >= segsPerSide) continue;
+          const wt = kWeights[d + 2];
+          if(wt <= 0) continue;
+          const noff = (sBase + nk) * 3;
+          r += wrap[noff] * wt;
+          g += wrap[noff + 1] * wt;
+          b += wrap[noff + 2] * wt;
+          wSum += wt;
+        }
+        const invW = wSum > 0 ? (1 / wSum) : 0;
+        lr = r * invW;
+        lg = g * invW;
+        lb = b * invW;
       }
-      const invW = wSum > 0 ? (1 / wSum) : 0;
-      const lr = r * invW;
-      const lg = g * invW;
-      const lb = b * invW;
       const ir = lr <= 0 ? 0 : (lr >= 1 ? lutMax : ((lr * lutMax + 0.5) | 0));
       const ig = lg <= 0 ? 0 : (lg >= 1 ? lutMax : ((lg * lutMax + 0.5) | 0));
       const ib = lb <= 0 ? 0 : (lb >= 1 ? lutMax : ((lb * lutMax + 0.5) | 0));
@@ -1161,6 +1202,8 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
   const slotH = Math.max(44, (h - padY * 2 - gapY * (nRows - 1)) / nRows);
 
   const useOptics = typeof tubeOpticsMode !== 'undefined' && tubeOpticsMode === 'optics';
+  const opticsCfg = useOptics ? getActiveTubeOpticsCfg() : null;
+  const glowScale = opticsCfg ? Math.max(0, Math.min(2, (Number(opticsCfg.glow ?? 50)) / 50)) : 0;
   items.forEach(({ id, dev, r: gr, c: gc, dir, flipX, flipY }) => {
     const sx = padX + gc * (slotW + gapX);
     const sy = padY + gr * (slotH + gapY);
@@ -1171,7 +1214,7 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
     const sides = (n >= 4 && n % 4 === 0) ? 4 : 1;
     const segsPerSide = Math.max(1, Math.floor(n / sides));
     const pixels = (useOptics && pCount > 0)
-      ? (applyTubeOptics(rawPixels, pCount, sides, segsPerSide) || rawPixels)
+      ? (applyTubeOptics(rawPixels, pCount, sides, segsPerSide, null, opticsCfg) || rawPixels)
       : rawPixels;
     const horiz = !!dir.horiz;
     const matCols = horiz ? segsPerSide : sides;
@@ -1192,7 +1235,7 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
     const by = Math.round(sy + (availH - bodyH) / 2);
 
     // Outer frosted diffuser ambient halo in Optics mode (2 fast fills, zero shadowBlur)
-    if(useOptics && pCount > 0){
+    if(useOptics && pCount > 0 && glowScale > 0.01){
       let sumR = 0, sumG = 0, sumB = 0;
       const sampleCount = Math.min(pCount, sides * segsPerSide);
       for(let i = 0; i < sampleCount; i++){
@@ -1204,11 +1247,13 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
       const avgB = Math.round(sumB / sampleCount);
       const avgBri = Math.max(avgR, avgG, avgB) / 255;
       if(avgBri > 0.04){
-        ctx.fillStyle = `rgba(${avgR},${avgG},${avgB},${(0.11 * avgBri).toFixed(3)})`;
+        const outerA = Math.min(0.45, 0.11 * avgBri * glowScale);
+        const innerA = Math.min(0.65, 0.20 * avgBri * glowScale);
+        ctx.fillStyle = `rgba(${avgR},${avgG},${avgB},${outerA.toFixed(3)})`;
         ctx.beginPath();
         ctx.roundRect(bx - 8, by - 8, bodyW + 16, bodyH + 16, 10);
         ctx.fill();
-        ctx.fillStyle = `rgba(${avgR},${avgG},${avgB},${(0.20 * avgBri).toFixed(3)})`;
+        ctx.fillStyle = `rgba(${avgR},${avgG},${avgB},${innerA.toFixed(3)})`;
         ctx.beginPath();
         ctx.roundRect(bx - 5, by - 5, bodyW + 10, bodyH + 10, 7);
         ctx.fill();
@@ -1235,36 +1280,58 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
       ctx.roundRect(bx, by, bodyW, bodyH, 4);
       ctx.clip();
     }
-    let lastRgb = -1;
-    for(let s = 0; s < sides; s++){
-      for(let k = 0; k < segsPerSide; k++){
-        const idx = s * segsPerSide + k;
-        let cr = 24, cg = 24, cb = 38;
-        if(idx < pCount){
-          const off = idx * 3;
-          cr = pixels[off]; cg = pixels[off + 1]; cb = pixels[off + 2];
+    const smoothTile = (useOptics && opticsCfg?.smooth) ? getOpticsTileSurface(matCols, matRows) : null;
+    if(smoothTile){
+      const d = smoothTile.img.data;
+      for(let s = 0; s < sides; s++){
+        for(let k = 0; k < segsPerSide; k++){
+          const idx = s * segsPerSide + k;
+          let cr = 24, cg = 24, cb = 38;
+          if(idx < pCount){
+            const off = idx * 3;
+            cr = pixels[off]; cg = pixels[off + 1]; cb = pixels[off + 2];
+          }
+          const posAlong = dir.inv ? (segsPerSide - 1 - k) : k;
+          let mc = horiz ? posAlong : s;
+          let mr = horiz ? s : posAlong;
+          if(flipX) mc = matCols - 1 - mc;
+          if(flipY) mr = matRows - 1 - mr;
+          const pOff = (mr * matCols + mc) * 4;
+          d[pOff] = cr;
+          d[pOff + 1] = cg;
+          d[pOff + 2] = cb;
+          d[pOff + 3] = 255;
         }
-        const rgb = (cr << 16) | (cg << 8) | cb;
-        if(rgb !== lastRgb){
-          lastRgb = rgb;
-          ctx.fillStyle = `rgb(${cr},${cg},${cb})`;
+      }
+      smoothTile.ctx.putImageData(smoothTile.img, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(smoothTile.canvas, 0, 0, matCols, matRows, bx, by, bodyW, bodyH);
+    }else{
+      let lastRgb = -1;
+      for(let s = 0; s < sides; s++){
+        for(let k = 0; k < segsPerSide; k++){
+          const idx = s * segsPerSide + k;
+          let cr = 24, cg = 24, cb = 38;
+          if(idx < pCount){
+            const off = idx * 3;
+            cr = pixels[off]; cg = pixels[off + 1]; cb = pixels[off + 2];
+          }
+          const rgb = (cr << 16) | (cg << 8) | cb;
+          if(rgb !== lastRgb){
+            lastRgb = rgb;
+            ctx.fillStyle = `rgb(${cr},${cg},${cb})`;
+          }
+          const posAlong = dir.inv ? (segsPerSide - 1 - k) : k;
+          let mc = horiz ? posAlong : s;
+          let mr = horiz ? s : posAlong;
+          if(flipX) mc = matCols - 1 - mc;
+          if(flipY) mr = matRows - 1 - mr;
+          ctx.fillRect(bx + mc * cellW + segGapX * 0.5, by + mr * cellH + segGapY * 0.5, drawW, drawH);
         }
-        const posAlong = dir.inv ? (segsPerSide - 1 - k) : k;
-        let mc = horiz ? posAlong : s;
-        let mr = horiz ? s : posAlong;
-        if(flipX) mc = matCols - 1 - mc;
-        if(flipY) mr = matRows - 1 - mr;
-        ctx.fillRect(bx + mc * cellW + segGapX * 0.5, by + mr * cellH + segGapY * 0.5, drawW, drawH);
       }
     }
     if(useOptics){
-      // Subtle frosted polycarbonate cylinder specular highlight
-      ctx.fillStyle = 'rgba(255,255,255,0.06)';
-      if(horiz){
-        ctx.fillRect(bx, by + bodyH * 0.22, bodyW, Math.max(1.5, bodyH * 0.18));
-      }else{
-        ctx.fillRect(bx + bodyW * 0.22, by, Math.max(1.5, bodyW * 0.18), bodyH);
-      }
       ctx.restore();
     }
 
