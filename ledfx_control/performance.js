@@ -67,27 +67,75 @@ function quantWait(mode){
 }
 // live audio energy meter (LedFx websocket, graph_update events)
 let ws=null, wsReconnectT=null, wsWasDropped=false, lastAudio=0, lastWsMsg=0, runMax=0.0001, wsSeen=0, levels=null, energy=0;
-let previewLive = true, viewMode = localStorage.getItem('ledfx_view_mode') || 'sim', visFrames = {}, visFrameAt = {}, virtualFrames = {}, virtualShapes = {}, virtualFrameAt = {}, previewRaf = 0;
+let previewLive = true, viewMode = localStorage.getItem('ledfx_view_mode') || 'sim', tubeOpticsMode = localStorage.getItem('ledfx_tube_optics') === 'optics' ? 'optics' : 'grid', visFrames = {}, visFrameAt = {}, virtualFrames = {}, virtualShapes = {}, virtualFrameAt = {}, previewRaf = 0;
 function syncViewModeUI(){
-  const btn = $('#viewModeBtn');
-  if(!btn) return;
   const isSim = viewMode === 'sim';
-  btn.classList.toggle('on', isSim);
-  btn.textContent = isSim ? 'Sim View' : 'Real View';
+  const btn = $('#viewModeBtn');
+  if(btn){
+    btn.classList.toggle('on', isSim);
+    btn.textContent = isSim ? 'Sim View' : 'Real View';
+  }
+  document.querySelectorAll('[data-view-mode]').forEach(el => {
+    const active = el.dataset.viewMode === viewMode;
+    el.classList.toggle('on', active);
+    el.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+function setViewMode(mode){
+  const next = mode === 'real' ? 'real' : 'sim';
+  if(viewMode === next) return;
+  viewMode = next;
+  localStorage.setItem('ledfx_view_mode', viewMode);
+  syncViewModeUI();
+  syncVisSubscription();
+  if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+  if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview();
+  if(typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview();
+  if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview();
+}
+function syncTubeOpticsUI(){
+  const isOptics = tubeOpticsMode === 'optics';
+  const btn = $('#tubeOpticsBtn');
+  if(btn){
+    btn.classList.toggle('on', isOptics);
+    btn.textContent = isOptics ? 'Optics (Diffused)' : 'Grid (Raw LEDs)';
+    btn.setAttribute('aria-pressed', isOptics ? 'true' : 'false');
+  }
+  document.querySelectorAll('[data-optics-mode]').forEach(el => {
+    const active = el.dataset.opticsMode === tubeOpticsMode;
+    el.classList.toggle('on', active);
+    el.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+function setTubeOpticsMode(mode){
+  const next = mode === 'optics' ? 'optics' : 'grid';
+  if(tubeOpticsMode === next) return;
+  tubeOpticsMode = next;
+  localStorage.setItem('ledfx_tube_optics', tubeOpticsMode);
+  syncTubeOpticsUI();
+  if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+  if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview();
+  if(typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview();
+  if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview();
 }
 syncViewModeUI();
+syncTubeOpticsUI();
 $('#openLedfxUiBtn')?.addEventListener('click', ()=>{
   const h = HOST || ($('#host')?.value || '').trim().replace(/^https?:\/\//,'').replace(/\/+$/,'') || location.host;
   const proto = location.protocol === 'https:' ? 'https:' : 'http:';
   window.open(`${proto}//${h}/`, '_blank', 'noopener');
 });
 $('#viewModeBtn')?.addEventListener('click', ()=>{
-  viewMode = viewMode === 'sim' ? 'real' : 'sim';
-  localStorage.setItem('ledfx_view_mode', viewMode);
-  syncViewModeUI();
-  syncVisSubscription();
-  if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
-  if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview();
+  setViewMode(viewMode === 'sim' ? 'real' : 'sim');
+});
+$('#tubeOpticsBtn')?.addEventListener('click', ()=>{
+  setTubeOpticsMode(tubeOpticsMode === 'optics' ? 'grid' : 'optics');
+});
+document.addEventListener('click', e => {
+  const vm = e.target?.closest?.('[data-view-mode]');
+  if(vm){ setViewMode(vm.dataset.viewMode); return; }
+  const om = e.target?.closest?.('[data-optics-mode]');
+  if(om){ setTubeOpticsMode(om.dataset.opticsMode); }
 });
 function decodeVisPixels(px, targetBuf){
   if(typeof px === 'string'){

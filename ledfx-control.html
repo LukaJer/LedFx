@@ -155,6 +155,19 @@
     </div>
   </div>
   <div class="section" id="tubePreviewSec">
+    <div class="preview-toolbar">
+      <span class="status" id="previewMeta"></span>
+      <div class="preview-toolbar-ctrls">
+        <div class="seg-pill" role="group" aria-label="Preview source">
+          <button type="button" data-view-mode="sim" class="on" title="Simulate virtual frames locally (works offline)">Sim</button>
+          <button type="button" data-view-mode="real" title="Show live streaming device frames only">Real</button>
+        </div>
+        <div class="seg-pill" role="group" aria-label="Tube optics mode">
+          <button type="button" data-optics-mode="grid" class="on" title="Crisp raw 4×9 LED segment grid">Grid</button>
+          <button type="button" data-optics-mode="optics" title="Simulate frosted polycarbonate diffuser bleed, 4-side wrap, and LED perceptual brightness">Optics</button>
+        </div>
+      </div>
+    </div>
     <div id="multiPreviewGrid" class="multi-previews" hidden></div>
     <canvas id="tubePreviewCanvas"></canvas>
   </div>
@@ -419,7 +432,13 @@
       <div class="section">
         <div class="sd-subhead">
           <h2 style="margin:0">Live Preview</h2>
-          <span class="status" id="sdPreviewMeta">connecting…</span>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span class="status" id="sdPreviewMeta">connecting…</span>
+            <div class="seg-pill" role="group" aria-label="Tube optics mode">
+              <button type="button" data-optics-mode="grid" class="on" title="Crisp raw 4×9 LED segment grid">Grid</button>
+              <button type="button" data-optics-mode="optics" title="Simulate frosted polycarbonate diffuser bleed, 4-side wrap, and LED perceptual brightness">Optics</button>
+            </div>
+          </div>
         </div>
         <div class="sd-preview-wrap"><canvas id="sdPreviewCanvas"></canvas></div>
         <div class="sd-coverage-head">
@@ -1389,6 +1408,12 @@
           <span class="live-set-lbl">Preview Mode</span>
           <div class="live-set-row-ctrl">
             <button class="tgl on" id="viewModeBtn" title="Toggle between Real device view and Simulated virtual view">Sim View</button>
+          </div>
+        </div>
+        <div class="live-set-row is-controls">
+          <span class="live-set-lbl">Tube Optics</span>
+          <div class="live-set-row-ctrl">
+            <button class="tgl" id="tubeOpticsBtn" title="Simulate frosted tube diffuser bleed, 4-side wrap, and LED perceptual brightness (inverse gamma)">Grid (Raw LEDs)</button>
           </div>
         </div>
         <div class="live-set-row is-controls">

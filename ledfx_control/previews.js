@@ -824,6 +824,96 @@ function getTubeDevicesCached(){
   return _tubeDevsCache;
 }
 
+// ---- Tube Optics (frosted polycarbonate diffuser simulation) ----
+// Simulates: (1) 4-side circumferential wrap bleed, (2) ±2-ring longitudinal diffuser
+// scatter, and (3) human LED perceptual brightness (inverse sRGB gamma ~2.2).
+// Uses precomputed LUT + reusable scratch buffers for zero per-frame GC allocations.
+const TUBE_OPTICS_LUT_SIZE = 1024;
+const TUBE_OPTICS_GAMMA_LUT = (() => {
+  const lut = new Uint8Array(TUBE_OPTICS_LUT_SIZE + 1);
+  const invGamma = 1 / 2.2;
+  for(let i = 0; i <= TUBE_OPTICS_LUT_SIZE; i++){
+    lut[i] = Math.round(Math.pow(i / TUBE_OPTICS_LUT_SIZE, invGamma) * 255);
+  }
+  return lut;
+})();
+let _opticsWrapScratch = new Float32Array(36 * 3);
+let _opticsOutScratch = new Uint8Array(36 * 3);
+
+function applyTubeOptics(pixels, pCount, sides, segsPerSide, outBuf){
+  const total = Math.max(0, Math.min(pCount | 0, (sides | 0) * (segsPerSide | 0)));
+  const need = total * 3;
+  if(!pixels || !need) return null;
+  if(_opticsWrapScratch.length < need) _opticsWrapScratch = new Float32Array(need);
+  let out = (outBuf instanceof Uint8Array && outBuf.length >= need) ? outBuf : _opticsOutScratch;
+  if(out.length < need){
+    _opticsOutScratch = new Uint8Array(need);
+    out = _opticsOutScratch;
+  }
+  const wrap = _opticsWrapScratch;
+  const inv255 = 1 / 255;
+
+  // Step 1: 4-side diffuser wrap bleed in linear light space (energy-conserving)
+  if(sides === 4){
+    const wSelf = 0.62, wAdj = 0.17, wOpp = 0.04;
+    for(let s = 0; s < 4; s++){
+      const sL = (s + 3) & 3;
+      const sR = (s + 1) & 3;
+      const sO = (s + 2) & 3;
+      const baseSelf = s * segsPerSide;
+      const baseL = sL * segsPerSide;
+      const baseR = sR * segsPerSide;
+      const baseO = sO * segsPerSide;
+      for(let k = 0; k < segsPerSide; k++){
+        const o0 = (baseSelf + k) * 3;
+        const oL = (baseL + k) * 3;
+        const oR = (baseR + k) * 3;
+        const oO = (baseO + k) * 3;
+        wrap[o0]     = (pixels[o0]     * wSelf + (pixels[oL]     + pixels[oR])     * wAdj + pixels[oO]     * wOpp) * inv255;
+        wrap[o0 + 1] = (pixels[o0 + 1] * wSelf + (pixels[oL + 1] + pixels[oR + 1]) * wAdj + pixels[oO + 1] * wOpp) * inv255;
+        wrap[o0 + 2] = (pixels[o0 + 2] * wSelf + (pixels[oL + 2] + pixels[oR + 2]) * wAdj + pixels[oO + 2] * wOpp) * inv255;
+      }
+    }
+  }else{
+    for(let i = 0; i < need; i++){
+      wrap[i] = pixels[i] * inv255;
+    }
+  }
+
+  // Step 2: ±2-ring longitudinal blur (renormalized at tube ends) + Step 3: inverse gamma LUT
+  const kWeights = [0.07, 0.21, 0.44, 0.21, 0.07];
+  const lut = TUBE_OPTICS_GAMMA_LUT;
+  const lutMax = TUBE_OPTICS_LUT_SIZE;
+  for(let s = 0; s < sides; s++){
+    const sBase = s * segsPerSide;
+    for(let k = 0; k < segsPerSide; k++){
+      let r = 0, g = 0, b = 0, wSum = 0;
+      for(let d = -2; d <= 2; d++){
+        const nk = k + d;
+        if(nk < 0 || nk >= segsPerSide) continue;
+        const wt = kWeights[d + 2];
+        const noff = (sBase + nk) * 3;
+        r += wrap[noff] * wt;
+        g += wrap[noff + 1] * wt;
+        b += wrap[noff + 2] * wt;
+        wSum += wt;
+      }
+      const invW = wSum > 0 ? (1 / wSum) : 0;
+      const lr = r * invW;
+      const lg = g * invW;
+      const lb = b * invW;
+      const ir = lr <= 0 ? 0 : (lr >= 1 ? lutMax : ((lr * lutMax + 0.5) | 0));
+      const ig = lg <= 0 ? 0 : (lg >= 1 ? lutMax : ((lg * lutMax + 0.5) | 0));
+      const ib = lb <= 0 ? 0 : (lb >= 1 ? lutMax : ((lb * lutMax + 0.5) | 0));
+      const doff = (sBase + k) * 3;
+      out[doff] = lut[ir];
+      out[doff + 1] = lut[ig];
+      out[doff + 2] = lut[ib];
+    }
+  }
+  return out;
+}
+
 function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtualOverrides, syntheticFrames){
   if(!canvas) return;
   const dpr = getPreviewDpr();
@@ -1076,15 +1166,19 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
   const slotW = Math.max(44, (w - padX * 2 - gapX * (nCols - 1)) / nCols);
   const slotH = Math.max(44, (h - padY * 2 - gapY * (nRows - 1)) / nRows);
 
+  const useOptics = typeof tubeOpticsMode !== 'undefined' && tubeOpticsMode === 'optics';
   items.forEach(({ id, dev, r: gr, c: gc, dir, flipX, flipY }) => {
     const sx = padX + gc * (slotW + gapX);
     const sy = padY + gr * (slotH + gapY);
     const online = dev?.online !== false;
-    const pixels = resolvedPixels[id];
-    const pCount = pixels ? Math.floor(pixels.length / 3) : 0;
+    const rawPixels = resolvedPixels[id];
+    const pCount = rawPixels ? Math.floor(rawPixels.length / 3) : 0;
     const n = pCount || dev?.config?.pixel_count || 36;
     const sides = (n >= 4 && n % 4 === 0) ? 4 : 1;
     const segsPerSide = Math.max(1, Math.floor(n / sides));
+    const pixels = (useOptics && pCount > 0)
+      ? (applyTubeOptics(rawPixels, pCount, sides, segsPerSide) || rawPixels)
+      : rawPixels;
     const horiz = !!dir.horiz;
     const matCols = horiz ? segsPerSide : sides;
     const matRows = horiz ? sides : segsPerSide;
@@ -1103,20 +1197,50 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
     const bx = Math.round(sx + (slotW - bodyW) / 2);
     const by = Math.round(sy + (availH - bodyH) / 2);
 
+    // Outer frosted diffuser ambient halo in Optics mode (2 fast fills, zero shadowBlur)
+    if(useOptics && pCount > 0){
+      let sumR = 0, sumG = 0, sumB = 0;
+      const sampleCount = Math.min(pCount, sides * segsPerSide);
+      for(let i = 0; i < sampleCount; i++){
+        const o = i * 3;
+        sumR += pixels[o]; sumG += pixels[o + 1]; sumB += pixels[o + 2];
+      }
+      const avgR = Math.round(sumR / sampleCount);
+      const avgG = Math.round(sumG / sampleCount);
+      const avgB = Math.round(sumB / sampleCount);
+      const avgBri = Math.max(avgR, avgG, avgB) / 255;
+      if(avgBri > 0.04){
+        ctx.fillStyle = `rgba(${avgR},${avgG},${avgB},${(0.11 * avgBri).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.roundRect(bx - 8, by - 8, bodyW + 16, bodyH + 16, 10);
+        ctx.fill();
+        ctx.fillStyle = `rgba(${avgR},${avgG},${avgB},${(0.20 * avgBri).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.roundRect(bx - 5, by - 5, bodyW + 10, bodyH + 10, 7);
+        ctx.fill();
+      }
+    }
+
     // Tube housing
-    ctx.fillStyle = '#0c0d14';
-    ctx.strokeStyle = online ? '#34344a' : '#6b2334';
+    ctx.fillStyle = useOptics ? '#12131c' : '#0c0d14';
+    ctx.strokeStyle = online ? (useOptics ? '#43455e' : '#34344a') : '#6b2334';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.roundRect(bx - 3, by - 3, bodyW + 6, bodyH + 6, 5);
+    ctx.roundRect(bx - 3, by - 3, bodyW + 6, bodyH + 6, useOptics ? 6 : 5);
     ctx.fill();
     ctx.stroke();
 
     // 4x9 (or 9x4 horizontal) segment matrix
-    const segGapX = cellW >= 5 ? 1 : 0.4;
-    const segGapY = cellH >= 5 ? 1 : 0.4;
-    const drawW = Math.max(1, cellW - segGapX);
-    const drawH = Math.max(1, cellH - segGapY);
+    const segGapX = useOptics ? 0 : (cellW >= 5 ? 1 : 0.4);
+    const segGapY = useOptics ? 0 : (cellH >= 5 ? 1 : 0.4);
+    const drawW = useOptics ? (cellW + 0.5) : Math.max(1, cellW - segGapX);
+    const drawH = useOptics ? (cellH + 0.5) : Math.max(1, cellH - segGapY);
+    if(useOptics){
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bodyW, bodyH, 4);
+      ctx.clip();
+    }
     let lastRgb = -1;
     for(let s = 0; s < sides; s++){
       for(let k = 0; k < segsPerSide; k++){
@@ -1138,6 +1262,16 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
         if(flipY) mr = matRows - 1 - mr;
         ctx.fillRect(bx + mc * cellW + segGapX * 0.5, by + mr * cellH + segGapY * 0.5, drawW, drawH);
       }
+    }
+    if(useOptics){
+      // Subtle frosted polycarbonate cylinder specular highlight
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      if(horiz){
+        ctx.fillRect(bx, by + bodyH * 0.22, bodyW, Math.max(1.5, bodyH * 0.18));
+      }else{
+        ctx.fillRect(bx + bodyW * 0.22, by, Math.max(1.5, bodyW * 0.18), bodyH);
+      }
+      ctx.restore();
     }
 
     // Start-of-tube marker (LED 0 edge, independent of Flip X/Y)
