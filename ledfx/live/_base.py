@@ -1,0 +1,183 @@
+"""Shared constants, helpers, and TYPE_CHECKING host stub for ledfx.live mixins."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable, Coroutine, Mapping
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ledfx.configuration.models import LiveSettingsConfig
+    from ledfx.core import LedFxCore
+    from ledfx.events import Event
+
+GLOBAL_ZONE = "__all__"
+
+_PREF_FIELDS: frozenset[str] = frozenset(
+    {
+        "hype",
+        "scaleSpeed",
+        "scaleSens",
+        "scaleDecay",
+        "scaleBri",
+        "scaleElements",
+        "scaleBeatSkip",
+        "scaleAmbience",
+        "ambBaseline",
+        "ambChillLift",
+        "ambPeakDarken",
+        "ambZeroThresh",
+        "breakLatch",
+        "filterCycler",
+        "cueOnDrop",
+        "autoDropFlash",
+        "autoBreak",
+        "autoDrop",
+        "packDriveEnergy",
+        "packDrivePalettes",
+        "applyBg",
+        "keepPalette",
+        "paletteCyclePool",
+    }
+)
+
+
+def _norm_zone(zone_id: str | None) -> str:
+    z = str(zone_id or "").strip()
+    return z if z else GLOBAL_ZONE
+
+
+if TYPE_CHECKING:
+
+    class _LiveStateHost:
+        """Type-checking host interface shared by LivePerformanceManager mixins."""
+
+        _ledfx: LedFxCore
+        _lock: asyncio.Lock
+        _schema_cache: dict[str, dict[str, dict[str, object]]]
+
+        energy_active: bool
+        hype: int
+        scale_speed: bool
+        scale_sens: bool
+        scale_decay: bool
+        scale_bri: bool
+        scale_elements: bool
+        scale_beat_skip: bool
+        scale_ambience: bool
+        amb_baseline: int
+        amb_chill_lift: int
+        amb_peak_darken: int
+        amb_zero_thresh: int
+        break_latch: bool
+        filter_cycler: bool
+        cue_on_drop: bool
+        auto_drop_flash: bool
+        auto_breakdown: bool
+        auto_drop: bool
+        pack_drive_energy: bool
+        pack_drive_palettes: bool
+        apply_bg: bool
+        keep_palette: dict[str, bool]
+        palette_cycle_pool: list[str]
+
+        master_blackout: bool
+        master_whiteout: bool
+        zone_out_mode: dict[str, str]
+        active_palette: dict[str, str]
+        palette_rot_offset: dict[str, int]
+        param_base_hue: dict[str, int]
+        hue_shift: dict[str, int]
+        active_scenes: dict[str, str]
+        active_holds: dict[str, dict[str, object]]
+        palette_cyclers: dict[str, dict[str, object]]
+        scene_cyclers: dict[str, dict[str, object]]
+        break_active: bool
+        break_zone: str
+        break_uses_scene: bool
+        auto_break_engaged: bool
+        drop_active: bool
+        drop_zone: str
+        drop_uses_scene: bool
+        hit_scene_active: dict[str, bool]
+        queued_scene: dict[str, str] | None
+        preview_raw_base: bool
+
+        _momentary_restores: dict[str, dict[str, object]]
+        _graph_unsub: Callable[[], None] | None
+        _cycler_task: asyncio.Task[None] | None
+        _bg_tasks: set[asyncio.Task[None]]
+        _last_smooth_broadcast_mono: float
+        _pal_bass_avg: float
+        _last_breakdown_active: bool
+        _last_drop_active: bool
+        _last_breakdown_at: float
+        _last_drop_at: float
+
+        # Facade methods
+        def _spawn_bg(self, coro: Coroutine[object, object, None]) -> None: ...
+        def _live_settings(self) -> LiveSettingsConfig: ...
+        def _sync_audio_listener(self) -> None: ...
+        def snapshot(self) -> dict[str, object]: ...
+        def broadcast(self) -> None: ...
+
+        # ComposerMixin methods
+        def _virtual_zones(self, virtual_id: str) -> list[str]: ...
+        def _resolve_scope_virtual_ids(
+            self, zone_id: str | None = None, *, include_inactive: bool = False
+        ) -> list[str]: ...
+        def _find_palette(self, name: str) -> dict[str, object] | None: ...
+        def recompose(
+            self,
+            *,
+            zone_id: str | None = None,
+            virtual_ids: list[str] | None = None,
+        ) -> int: ...
+
+        # TriggersMixin methods
+        def _resolve_scene_target_vids(
+            self, scene_id: str, zone_id: str | None
+        ) -> set[str]: ...
+        def _activate_scene_locked(
+            self,
+            scene_id: str,
+            *,
+            zone_id: str | None = None,
+            keep_palette: bool | None = None,
+            persist: bool = True,
+        ) -> bool: ...
+        async def _set_hit_scene_locked(
+            self, active: bool, *, zone_id: str | None = None
+        ) -> bool: ...
+        def _trigger_drop_flash_locked(
+            self, *, zone_id: str | None = None, guard: bool = False
+        ) -> None: ...
+        def _on_graph_update(self, event: Event) -> None: ...
+
+        # CyclersMixin methods
+        def _has_audio_palette_cycler(self) -> bool: ...
+        def _has_any_active_cycler(self) -> bool: ...
+        def _get_effective_bpm(self, default: float = 120.0) -> float: ...
+        def _set_zone_palette_locked(self, z_key: str, palette_name: str) -> None: ...
+        async def _step_audio_palette_cyclers(self, zone_keys: list[str]) -> None: ...
+        def _serialize_cyclers(
+            self, cyclers: dict[str, dict[str, object]]
+        ) -> dict[str, dict[str, object]]: ...
+        def _sync_cycler_task(self) -> None: ...
+
+        # HoldsMixin methods
+        def _sync_output_overlays(self) -> None: ...
+        async def set_hold(
+            self,
+            pad_id: str,
+            active: bool,
+            *,
+            zone_id: str | None = None,
+            latched: bool = False,
+            params: Mapping[str, object] | None = None,
+            toggle: bool = False,
+        ) -> dict[str, object]: ...
+
+    _MixinBase = _LiveStateHost
+else:
+    _MixinBase = object

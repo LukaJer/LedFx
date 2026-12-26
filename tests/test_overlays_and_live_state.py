@@ -792,6 +792,135 @@ class TestOverlaysAndLiveState(unittest.TestCase):
 
         asyncio.run(_scenario())
 
+    def test_wave4_live_mixins_exports_action_dispatch_and_patch_precedence(self) -> None:
+        from ledfx.live import (
+            GLOBAL_ZONE as LIVE_GLOBAL_ZONE,
+            ComposerMixin,
+            CyclersMixin,
+            HoldsMixin,
+            TriggersMixin,
+        )
+        from ledfx.live_state import GLOBAL_ZONE, _PREF_FIELDS, _norm_zone
+
+        self.assertEqual(GLOBAL_ZONE, LIVE_GLOBAL_ZONE)
+        self.assertEqual(_norm_zone(""), GLOBAL_ZONE)
+        self.assertIn("hype", _PREF_FIELDS)
+        for mixin in (ComposerMixin, HoldsMixin, TriggersMixin, CyclersMixin):
+            self.assertTrue(issubclass(LivePerformanceManager, mixin))
+
+        eff = _FakeEffect(_DummyEffectConfig())
+        virt = _FakeVirtual("v1", eff)
+        pal_param = ColorPalette(
+            name="Steel",
+            kind="parametric",
+            default_hue=200,
+            slots={
+                "bg": ParametricSlot(mode="hue", dh=0, s=75, l=14),
+                "low": ParametricSlot(mode="hue", dh=0, s=85, l=35),
+                "low_mid": ParametricSlot(mode="hue", dh=0, s=90, l=50),
+                "high_mid": ParametricSlot(mode="hue", dh=20, s=90, l=65),
+                "high": ParametricSlot(mode="neutral", dh=0, s=0, l=95),
+            },
+        )
+
+        class _FakeScenes:
+            def __init__(self) -> None:
+                self._map = {
+                    "s1": SimpleNamespace(
+                        virtuals={
+                            "v1": SimpleNamespace(
+                                action="activate", type="tube_beat_flash"
+                            )
+                        },
+                        scene_tags="",
+                    )
+                }
+
+            def keys(self) -> list[str]:
+                return list(self._map.keys())
+
+            def get(self, sid: str) -> object | None:
+                return self._map.get(sid)
+
+            def _resolve_role_map(self, layout_id: str | None = None) -> None:
+                return None
+
+            def activate(
+                self, sid: str, *, persist: bool = True, layout_id: str | None = None
+            ) -> bool:
+                return sid in self._map
+
+        fake_ledfx = SimpleNamespace(
+            loop=None,
+            events=Events(SimpleNamespace()),
+            config=SimpleNamespace(
+                live_settings=LiveSettingsConfig(),
+                layout_profiles={},
+                palettes=[pal_param],
+                genre_packs={},
+                active_genre_pack_id="",
+            ),
+            config_store=SimpleNamespace(request_save=lambda: None),
+            virtuals={"v1": virt},
+            effects=SimpleNamespace(get_class=lambda _t: _FakeEffect),
+            scenes=_FakeScenes(),
+            audio=None,
+        )
+        mgr = LivePerformanceManager(fake_ledfx)  # type: ignore[arg-type]
+
+        async def _scenario() -> None:
+            # Patch precedence: energyActive=False overrides hype enabling energy_active
+            snap = await mgr.patch_state({"hype": 80, "energyActive": False})
+            self.assertEqual(snap["hype"], 80)
+            self.assertFalse(snap["energyActive"])
+
+            # Patch precedence: masterWhiteout runs after masterBlackout
+            snap = await mgr.patch_state(
+                {"masterBlackout": True, "masterWhiteout": True}
+            )
+            self.assertFalse(snap["masterBlackout"])
+            self.assertTrue(snap["masterWhiteout"])
+
+            # Action dispatch table coverage
+            snap = await mgr.handle_action("set_out_mode", {"mode": "normal"})
+            self.assertFalse(snap["masterBlackout"])
+            self.assertFalse(snap["masterWhiteout"])
+
+            snap = await mgr.handle_action(
+                "set_palette", {"palette_name": "Steel", "base_hue": 370}
+            )
+            self.assertEqual(snap["activePalette"], {GLOBAL_ZONE: "Steel"})
+            self.assertEqual(snap["paramBaseHue"], {GLOBAL_ZONE: 10})
+
+            snap = await mgr.handle_action("clear_palette", {})
+            self.assertEqual(snap["activePalette"], {})
+
+            snap = await mgr.handle_action("queue_scene", {"scene_id": "s1"})
+            self.assertEqual(snap["queuedScene"], {"scene_id": "s1", "zone_id": ""})
+            snap = await mgr.handle_action("fire_queue", {})
+            self.assertIsNone(snap["queuedScene"])
+            self.assertEqual(snap["activeScenes"], {GLOBAL_ZONE: "s1"})
+
+            await mgr.handle_action("queue_scene", {"scene_id": "s1"})
+            snap = await mgr.handle_action("clear_queue", {})
+            self.assertIsNone(snap["queuedScene"])
+
+            snap = await mgr.handle_action("set_preview_raw_base", {"enabled": True})
+            self.assertTrue(snap["previewRawBase"])
+            await mgr.handle_action("set_preview_raw_base", {"enabled": False})
+
+            snap = await mgr.handle_action("recompose", {})
+            self.assertIsInstance(snap, dict)
+
+            with self.assertRaisesRegex(
+                ValueError, "Unknown live_state action: 'NoSuchAction'"
+            ):
+                await mgr.handle_action("NoSuchAction", {})
+
+            mgr.stop()
+
+        asyncio.run(_scenario())
+
 
 if __name__ == "__main__":
     unittest.main()

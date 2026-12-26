@@ -115,7 +115,7 @@ Two fork REST endpoints pack every action/branch into a single giant `post()` me
 
 ---
 
-## Wave 4 — Decompose `ledfx/live_state.py` into `ledfx/live/` Mixins *(Structural Win · Medium Risk)*
+## Wave 4 — Decompose `ledfx/live_state.py` into `ledfx/live/` Mixins *(Done)*
 
 ### Problem
 `ledfx/live_state.py` has grown to **2,549 lines** in a single class (`LivePerformanceManager`). Every new feature (like Plan A6 Audio Hue or Plan A4 Cross-Layout Sync) has to navigate 6 subsystems interleaved in one file.
