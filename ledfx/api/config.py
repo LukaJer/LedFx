@@ -131,23 +131,30 @@ class ConfigEndpoint(RestEndpoint):
 
     def _list_backups(self) -> list[dict[str, object]]:
         bdir = self._backups_dir()
-        if not bdir.is_dir():
+        try:
+            if not bdir.is_dir():
+                return []
+            items: list[tuple[float, dict[str, object]]] = []
+            for p in bdir.glob("*.json"):
+                try:
+                    st = p.stat()
+                except OSError:
+                    continue
+                items.append(
+                    (
+                        st.st_mtime,
+                        {
+                            "filename": p.name,
+                            "size": st.st_size,
+                            "mtime": int(st.st_mtime),
+                        },
+                    )
+                )
+            items.sort(key=lambda pair: pair[0], reverse=True)
+            return [entry for _, entry in items]
+        except OSError as exc:
+            _LOGGER.warning("Failed to list config backups: %s", exc)
             return []
-        entries: list[dict[str, object]] = []
-        for p in sorted(
-            bdir.glob("*.json"),
-            key=lambda x: x.stat().st_mtime,
-            reverse=True,
-        ):
-            st = p.stat()
-            entries.append(
-                {
-                    "filename": p.name,
-                    "size": st.st_size,
-                    "mtime": int(st.st_mtime),
-                }
-            )
-        return entries
 
     def _list_config_files(self) -> list[dict[str, object]]:
         store = self._ledfx.config_store
@@ -514,26 +521,47 @@ class ConfigEndpoint(RestEndpoint):
             target = self._resolve_backup(fname)
             if target is None or not target.is_file():
                 return await self.invalid_request("Backup file not found.")
+            try:
+                content = target.read_text(encoding="utf-8")
+            except OSError as exc:
+                return await self.internal_error(f"Failed to read backup: {exc}")
             return await self.bare_request_success(
                 {
                     "status": "success",
                     "filename": fname,
-                    "content": target.read_text(encoding="utf-8"),
+                    "content": content,
                 }
             )
         if action == "backup_create":
             label = str(raw.get("label") or "").strip()
             safe_lbl = re.sub(r"[^a-zA-Z0-9_-]+", "_", label).strip("_")[:32]
             store = self._ledfx.config_store
-            store.save_now()
+            if not store.read_only and not store.save_now():
+                return await self.internal_error(WRITE_FAILED)
             bdir = self._backups_dir()
-            bdir.mkdir(parents=True, exist_ok=True)
-            ts = time.strftime("%Y%m%d-%H%M%S")
-            fname = f"config_{ts}_{safe_lbl}.json" if safe_lbl else f"config_{ts}.json"
-            dst = bdir / fname
-            tmp = dst.with_suffix(".json.tmp")
-            tmp.write_text(store.serialise(), encoding="utf-8")
-            os.replace(tmp, dst)
+            try:
+                bdir.mkdir(parents=True, exist_ok=True)
+                ts = time.strftime("%Y%m%d-%H%M%S")
+                stem = f"config_{ts}_{safe_lbl}" if safe_lbl else f"config_{ts}"
+                fname = f"{stem}.json"
+                dst = bdir / fname
+                suffix = 2
+                while dst.exists():
+                    fname = f"{stem}_{suffix}.json"
+                    dst = bdir / fname
+                    suffix += 1
+                tmp = dst.with_suffix(".json.tmp")
+                try:
+                    tmp.write_text(store.serialise(), encoding="utf-8")
+                    os.replace(tmp, dst)
+                except OSError:
+                    try:
+                        tmp.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                    raise
+            except OSError as exc:
+                return await self.internal_error(f"Failed to create backup: {exc}")
             return await self.bare_request_success(
                 {
                     "status": "success",
@@ -578,7 +606,10 @@ class ConfigEndpoint(RestEndpoint):
             target = self._resolve_backup(fname)
             if target is None or not target.is_file():
                 return await self.invalid_request("Backup file not found.")
-            target.unlink()
+            try:
+                target.unlink()
+            except OSError as exc:
+                return await self.internal_error(f"Failed to delete backup: {exc}")
             return await self.bare_request_success(
                 {"status": "success", "backups": self._list_backups()}
             )

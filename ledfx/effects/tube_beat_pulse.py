@@ -154,7 +154,9 @@ class TubeBeatPulseEffect(TubeEffectBase):
         boost = 1.0 + float(self.config.reactivity) * self._smooth_energy * float(
             self.config.beat_speed_boost
         )
-        self._phase += dir_sign * dt * float(self.config.speed) * boost
+        self._phase = (
+            self._phase + dir_sign * dt * float(self.config.speed) * boost
+        ) % 1.0
 
         segs = (
             np.linspace(0.0, 1.0, self._segs, dtype=np.float64)[None, None, :]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 from typing import Any
@@ -20,7 +21,10 @@ ENTTEC_PRO_SEND_DMX_LABEL = 0x06
 
 
 def _clamp_u8(val: float | int) -> int:
-    return max(0, min(255, int(round(val))))
+    fval = float(val)
+    if not math.isfinite(fval):
+        return 0
+    return max(0, min(255, round(fval)))
 
 
 def parse_const_channel(ch: str) -> int | None:

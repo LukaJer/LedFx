@@ -176,7 +176,12 @@ class ExpFilter:
         filter takes as long at any frame rate."""
         # Handle deferred initilization
         if self.value is None:
-            self.value = value
+            if isinstance(value, np.ndarray):
+                self.value = value.copy()
+            elif isinstance(value, list):
+                self.value = list(value)
+            else:
+                self.value = value
             return self.value
 
         alpha_rise, alpha_decay = self.alpha_rise, self.alpha_decay

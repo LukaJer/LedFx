@@ -144,6 +144,12 @@ class Scenes:
         if handle := self._pending.pop(scene_id, None):
             handle.cancel()
 
+    def cancel_all_pending(self) -> None:
+        """Cancel all pending delayed scene activations (e.g. on shutdown)."""
+        for handle in list(self._pending.values()):
+            handle.cancel()
+        self._pending.clear()
+
     def _resolve_role_map(
         self,
         layout_id: str | None = None,

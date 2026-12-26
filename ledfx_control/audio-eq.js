@@ -169,6 +169,7 @@ async function loadDevices(){
     const devs = data.devices || {};
     devicesCache = devs;
     refreshArranger();
+    if(typeof syncLayoutUI === 'function') syncLayoutUI();
     if(typeof renderVirtualsList === 'function') renderVirtualsList();
     if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview();
     if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
@@ -1072,7 +1073,7 @@ let hoverZoneIdx = -1;
     }
     let hz = Math.max(20, Math.min(15000, r.hzForX(lx)));
     if(dragZoneIdx === 0){
-      eqState.beat_min_freq = Math.min(5000, hz, (eqState.beat_max_freq || 100) - 10);
+      eqState.beat_min_freq = Math.max(20, Math.min(5000, hz, (eqState.beat_max_freq || 100) - 10));
       scheduleSpectrumDraw();
       scheduleEqSave('beat_min_freq');
     }else if(dragZoneIdx === 1){
@@ -1476,7 +1477,10 @@ async function toggleBlackout(){
       await Promise.all(Object.keys(virtualsCache || {}).map(async id => {
         if(!virtualsCache[id]?.active) return;
         const restoreB = typeof blackoutBriSnap[id] === 'number' ? blackoutBriSnap[id] : fallbackBri;
-        try{ await api(`/virtuals/${id}/effects`, {method:'PUT', body:JSON.stringify({config:{brightness:restoreB}})}); }
+        try{
+          await api(`/virtuals/${id}/effects`, {method:'PUT', body:JSON.stringify({config:{brightness:restoreB}})});
+          if(virtualsCache[id]?.effect?.config) virtualsCache[id].effect.config.brightness = restoreB;
+        }
         catch(e){ errs.push(e.message); }
       }));
       blackoutBriSnap = {};

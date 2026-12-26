@@ -10,7 +10,7 @@ from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.audio import AudioReactiveEffect
-from ledfx.effects.tube_base import TubeEffectBase
+from ledfx.effects.tube_base import TubeEffectBase, read_gate_scales
 
 TriggerSource = Literal[
     "beat", "bass", "low_mids", "high_mids", "mids", "highs", "any_onset"
@@ -308,10 +308,7 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
     @override
     def audio_data_updated(self, data: object) -> None:
         now = time.monotonic()
-        spark_fn = getattr(data, "gate_spark_scale", None)
-        self._gate_spark_scale = (
-            max(0.0, min(1.0, float(spark_fn()))) if callable(spark_fn) else 1.0
-        )
+        _, _, self._gate_spark_scale, _, _ = read_gate_scales(data)
 
         # Optional audio-reactive monolith base pulse
         if float(self.config.base_pulse) > 0.005:

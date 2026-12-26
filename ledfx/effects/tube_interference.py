@@ -9,7 +9,7 @@ from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.audio import AudioReactiveEffect
-from ledfx.effects.tube_base import TubeEffectBase
+from ledfx.effects.tube_base import TubeEffectBase, read_gate_scales
 
 BandSource = Literal["bass", "low_mids", "high_mids", "highs"]
 PulseTrigger = Literal["beat", "bass", "low_mids", "high_mids"]
@@ -226,14 +226,13 @@ class TubeInterferenceEffect(AudioReactiveEffect):
         self._raw_grain = TubeEffectBase._read_band_power(
             data, str(self.config.grain_trigger), filtered=False
         )
-        flash_fn = getattr(data, "gate_flash_scale", None)
-        self._gate_flash_scale = (
-            max(0.0, min(1.0, float(flash_fn()))) if callable(flash_fn) else 1.0
-        )
-        spark_fn = getattr(data, "gate_spark_scale", None)
-        self._gate_spark_scale = (
-            max(0.0, min(1.0, float(spark_fn()))) if callable(spark_fn) else 1.0
-        )
+        (
+            self._gate_flash_scale,
+            _sputter_scale,
+            self._gate_spark_scale,
+            _glow,
+            _gate_active,
+        ) = read_gate_scales(data)
 
         # Beat / bass reactive element trigger
         if bool(self.config.pulse_enabled):
@@ -419,7 +418,8 @@ class TubeInterferenceEffect(AudioReactiveEffect):
             elif p_style == "crest_flare":
                 # Punch bright antinode crests while briefly ducking dim areas
                 crest_mask = np.power(raw_env, 1.6)
-                frame = frame * (1.0 - 0.35 * self._pulse_env) + (
+                duck = 0.35 * min(1.0, p_bri)
+                frame = frame * (1.0 - duck) + (
                     self._pulse_rgb[None, None, None, :] * (crest_mask * p_bri)[..., None]
                 )
             else:  # phase_kick

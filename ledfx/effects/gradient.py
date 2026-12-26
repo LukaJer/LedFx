@@ -130,7 +130,7 @@ class GradientEffect(Effect):
             )
 
     def roll_gradient(self):
-        if self.config.gradient_roll == 0:
+        if self.config.gradient_roll == 0 or self.pixel_count <= 0:
             return
 
         self._assert_gradient()

@@ -189,7 +189,8 @@ function connectWS(){
   clearTimeout(wsReconnectT);
   if(ws){ const old=ws; ws=null; try{old.onclose=null; old.close();}catch(e){} }
   if(!HOST) return;
-  const sock=new WebSocket(`ws://${HOST}/api/websocket`);
+  const wsProto = (typeof location !== 'undefined' && location.protocol === 'https:') ? 'wss' : 'ws';
+  const sock=new WebSocket(`${wsProto}://${HOST}/api/websocket`);
   ws=sock;
   sock.onopen=()=>{
     lastWsMsg = Date.now();
@@ -354,6 +355,7 @@ $('#autoBpmBtn')?.addEventListener('click', e => {
   autoBpm = !autoBpm;
   syncBpmModeUI();
   if(autoBpm){
+    clearTimeout(_bpmSyncT);
     _lastSyncedBpm = -1;
     api('/config', {method:'PUT', body:JSON.stringify({audio:{active_bpm: 0}})}).catch(()=>{});
   } else {

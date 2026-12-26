@@ -28,7 +28,9 @@ class TubeLighthouseEffect(TubeEffectBase):
     def render(self) -> None:
         dt = self._dt()
         boost = 1.0 + float(self.config.reactivity) * self._mid * 2.0
-        self._phase += dt * float(self.config.speed) * boost
+        self._phase = (
+            self._phase + dt * float(self.config.speed) * boost
+        ) % float(max(1, self._sides))
 
         tubes = self._tube_phase_offsets()[:, None, None]
         rot = int(getattr(getattr(self._virtual, "config", None), "rotate", 0) or 0)

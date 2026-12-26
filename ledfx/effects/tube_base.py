@@ -12,6 +12,99 @@ from ledfx.effects.gradient import GradientEffect
 from ledfx.utils import BaseRegistry
 
 
+def _read_unit_float(data: object, attr: str, default: float) -> float:
+    fn = getattr(data, attr, None)
+    if not callable(fn):
+        return default
+    raw = float(fn())
+    if not math.isfinite(raw):
+        return default
+    return max(0.0, min(1.0, raw))
+
+
+def read_gate_scales(data: object) -> tuple[float, float, float, float, bool]:
+    """Read (flash_scale, sputter_scale, spark_scale, breakdown_glow, gate_active) from audio data."""
+    flash_scale = _read_unit_float(data, "gate_flash_scale", 1.0)
+    sputter_scale = _read_unit_float(data, "gate_sputter_scale", flash_scale)
+    spark_scale = _read_unit_float(data, "gate_spark_scale", 1.0)
+    glow = _read_unit_float(data, "breakdown_glow", 0.0)
+    gate_fn = getattr(data, "bass_gate_active", None)
+    gate_active = bool(gate_fn()) if callable(gate_fn) else False
+    return flash_scale, sputter_scale, spark_scale, glow, gate_active
+
+
+def is_breakdown_inhibited(
+    gate_active: bool, breakdown_glow: float, gate_flash_scale: float
+) -> bool:
+    """True when the Breakdown Gate is firmly closed and bass/beat hits should be inhibited."""
+    return gate_active and breakdown_glow >= 0.65 and gate_flash_scale <= 0.50
+
+
+def eval_tube_trigger(
+    src: str,
+    sens: float = 1.0,
+    *,
+    low: float,
+    low_mid: float,
+    high_mid: float,
+    mid: float,
+    high: float,
+    prev_low_avg: float,
+    prev_low_mid_avg: float,
+    prev_high_mid_avg: float,
+    prev_mid_avg: float,
+    prev_high_avg: float,
+    onset: bool,
+    vol_beat: bool,
+    is_drop: bool,
+    require_low_on_beat: bool = False,
+) -> bool:
+    """Shared beat/band/onset/drop trigger evaluator for tube effects."""
+    hit = False
+    if src == "any_onset":
+        hit = onset or vol_beat
+    elif src == "bass":
+        thresh = max(0.16 / sens, prev_low_avg * (1.45 / (sens**0.35)))
+        hit = (low > thresh) and (onset or low - prev_low_avg > 0.12 / sens)
+    elif src == "low_mids":
+        thresh = max(0.16 / sens, prev_low_mid_avg * (1.45 / (sens**0.35)))
+        hit = low_mid > thresh
+    elif src == "high_mids":
+        thresh = max(0.16 / sens, prev_high_mid_avg * (1.45 / (sens**0.35)))
+        hit = high_mid > thresh
+    elif src == "mids":
+        thresh = max(0.16 / sens, prev_mid_avg * (1.45 / (sens**0.35)))
+        hit = mid > thresh
+    elif src == "highs":
+        thresh = max(0.16 / sens, prev_high_avg * (1.45 / (sens**0.35)))
+        hit = high > thresh
+    else:
+        if vol_beat:
+            hit = (
+                ((low * sens >= 0.12) or (sens >= 1.0))
+                if require_low_on_beat
+                else True
+            )
+    return hit or is_drop
+
+
+def blend_overlay_rgb(
+    base_rgb: np.ndarray,
+    overlay_rgb: np.ndarray,
+    weight: np.ndarray,
+    *,
+    mode: str = "additive",
+    dark_threshold: float = 12.0,
+) -> np.ndarray:
+    """Blend an RGB overlay onto base_rgb; dark/black overlays alpha-blend even in additive mode."""
+    over = base_rgb * (1.0 - weight) + overlay_rgb * weight
+    if mode != "additive":
+        return np.clip(over, 0.0, 255.0)
+    is_dark = np.max(overlay_rgb, axis=-1, keepdims=True) < dark_threshold
+    additive = np.clip(base_rgb + overlay_rgb * weight, 0.0, 255.0)
+    return np.where(is_dark, np.clip(over, 0.0, 255.0), additive)
+
+
 @BaseRegistry.no_registration
 class TubeEffectBase(AudioReactiveEffect, GradientEffect):
     """Shared 4x9 RGBW tube geometry & audio-envelope base for tube-native effects."""
@@ -55,6 +148,7 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
         self._breakdown_glow = 0.0
         self._energy_state: str = "normal"
         self._last_time = time.monotonic()
+        self._last_flash_ts = self._last_time
         self._phase = 0.0
         self._grid = np.zeros(
             (self._n_tubes, self._sides, self._segs), dtype=np.float64
@@ -118,11 +212,7 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
         mid = self._read_band_power(data, "mids", filtered=False)
         high = self._read_band_power(data, "highs", filtered=False)
         decay = float(self.config.decay)
-        glow_fn = getattr(data, "breakdown_glow", None)
-        raw_glow = float(glow_fn()) if callable(glow_fn) else 0.0
-        glow = (
-            max(0.0, min(1.0, raw_glow)) if math.isfinite(raw_glow) else 0.0
-        )
+        gate_scale, _sputter, spark_scale, glow, _gate_active = read_gate_scales(data)
         self._breakdown_glow = glow
         # During breakdowns, give mids/highs a slower, glowier decay
         mh_decay = decay ** (1.0 - 0.55 * glow) if glow > 0.01 else decay
@@ -131,14 +221,8 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
         self._high_mid = max(high_mid, getattr(self, "_high_mid", 0.0) * mh_decay)
         self._mid = max(mid, self._mid * mh_decay)
         self._high = max(high, self._high * mh_decay)
-        scale_fn = getattr(data, "gate_flash_scale", None)
-        raw_gate = float(scale_fn()) if callable(scale_fn) else 1.0
-        gate_scale = raw_gate if math.isfinite(raw_gate) else 1.0
-        self._gate_flash_scale = max(0.0, min(1.0, gate_scale))
-        spark_fn = getattr(data, "gate_spark_scale", None)
-        raw_spark = float(spark_fn()) if callable(spark_fn) else 1.0
-        spark_scale = raw_spark if math.isfinite(raw_spark) else 1.0
-        self._gate_spark_scale = max(0.0, min(1.0, spark_scale))
+        self._gate_flash_scale = gate_scale
+        self._gate_spark_scale = spark_scale
         if data.onset():  # type: ignore[attr-defined]
             self._onset = True
             self._flash = self._gate_flash_scale
@@ -186,6 +270,8 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
         return bool(self.config.mirror)
 
     def _render_grid(self, intensity: np.ndarray) -> None:
+        if self.pixel_count <= 0:
+            return
         mirror_sides = (
             self._should_mirror_sides()
             and self._n_tubes > 1
@@ -208,7 +294,10 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
             out[:n] = flat[:n]
             flat = out
         flash_amt = float(self.config.beat_flash) * self._flash
-        self._flash *= 0.84
+        now_f = time.monotonic()
+        dt_f = min(0.1, max(0.001, now_f - getattr(self, "_last_flash_ts", now_f)))
+        self._last_flash_ts = now_f
+        self._flash *= 0.84 ** (dt_f * 60.0)
         if flash_amt > 0.005:
             flat = np.clip(flat + (1.0 - flat) * (flash_amt * 0.65), 0.0, 1.0)
         if self.config.color_by_intensity:

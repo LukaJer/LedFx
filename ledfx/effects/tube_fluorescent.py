@@ -11,7 +11,11 @@ from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, CoercedInt, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.audio import AudioReactiveEffect
-from ledfx.effects.tube_base import TubeEffectBase
+from ledfx.effects.tube_base import (
+    TubeEffectBase,
+    is_breakdown_inhibited,
+    read_gate_scales,
+)
 
 
 @dataclass
@@ -404,22 +408,13 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         self._energy_state = cur_state
         is_drop = cur_state == "drop" and prev_state != "drop"
 
-        scale_fn = getattr(data, "gate_flash_scale", None)
-        self._gate_flash_scale = (
-            max(0.0, min(1.0, float(scale_fn()))) if callable(scale_fn) else 1.0
-        )
-        sputter_fn = getattr(data, "gate_sputter_scale", None)
-        self._gate_sputter_scale = (
-            max(0.0, min(1.0, float(sputter_fn())))
-            if callable(sputter_fn)
-            else self._gate_flash_scale
-        )
-        glow_fn = getattr(data, "breakdown_glow", None)
-        self._breakdown_glow = (
-            max(0.0, min(1.0, float(glow_fn()))) if callable(glow_fn) else 0.0
-        )
-        gate_fn = getattr(data, "bass_gate_active", None)
-        self._gate_active = bool(gate_fn()) if callable(gate_fn) else False
+        (
+            self._gate_flash_scale,
+            self._gate_sputter_scale,
+            _spark_scale,
+            self._breakdown_glow,
+            self._gate_active,
+        ) = read_gate_scales(data)
 
         # Sub-bass drives voltage sag / surge
         if low > max(0.18, prev_low_avg * 1.25):
@@ -445,10 +440,8 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         )
         if cur_state == "breakdown" and not (hit and high > 0.35):
             hit = False
-        gate_inhibit = (
-            self._gate_active
-            and self._breakdown_glow >= 0.65
-            and self._gate_flash_scale <= 0.50
+        gate_inhibit = is_breakdown_inhibited(
+            self._gate_active, self._breakdown_glow, self._gate_flash_scale
         )
         if t1_src in ("beat", "bass") and gate_inhibit:
             hit = False

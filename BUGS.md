@@ -12,157 +12,11 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
 
 ### Medium
 
-### M1. `/control`, `/dj`, and `/ledfx_control/*` return 404 in installed / frozen builds
-- **Where:** `ledfx/http_manager.py:70-85` (`dj_control`, `/ledfx_control`), `pyproject.toml:86-98` (`[tool.pdm.build].includes`).
-- **Problem:** Both `<repo root>/ledfx-control.html` and `<repo root>/ledfx_control/` live outside the `ledfx` package and are omitted from `includes`, so wheels and PyInstaller builds do not ship the DJ controller or its JS/CSS modules.
-- **Fix:** Move `ledfx-control.html` and `ledfx_control/` inside `ledfx/` or `ledfx_assets/` (or add them to `[tool.pdm.build].includes`) and update `ledfx/http_manager.py`.
-
-### M9. `beat_min_mel_index` / `beat_power_min_idx` wrap to `0` when `beat_min_freq` exceeds melbank 0 (~350 Hz)
-- **Where:** `ledfx/effects/audio.py:1272-1297, 1359-1363`, `ledfx/configuration/models.py:195-200`.
-- **Problem:** `AudioAnalysisConfig` allows `beat_min_freq` up to `5000` Hz and `beat_max_freq` `30..10000` Hz without validating `beat_min_freq < beat_max_freq`. Because melbank 0 ends at ~350 Hz, any `beat_min_hz > freqs_0[-1]` makes `next(..., 0)` fall back to `0` and max to `len(freqs_0)`, causing `volume_beat_now()` to average the entire `20–350 Hz` melbank. `beat_min_freq >= beat_max_freq` also silently collapses `beat_min_hz` to `beat_max_freq - 10`.
-- **Fix:** Validate `beat_min_freq < beat_max_freq` in `AudioAnalysisConfig`, and use melbank 2 (or clamp fallback index cleanly) when beat frequencies exceed melbank 0.
-
-### M10. Unchecked `freq_power()` / `lows_power()` multi-band assumptions & `bark` 24-bin collapse
-- **Where:** `ledfx/effects/audio.py:1332-1342, 1655-1706`, `ledfx/effects/melbank.py:106-118, 321`.
-- **Problem:** `lows_power()` averages `beat_power` (`beat_min_freq..beat_max_freq`) + `bass_power` (`100..250 Hz`), so moving beat cutoff above `100 Hz` loses `<100 Hz` sub-bass; under `bark` (`24` bins), `beat_slice` and `low_slice` collapse to the same `[0:1]` bin (`113 Hz`); `.astype(int)` truncates `melbank_frequencies` with duplicate integer Hz labels at high sample counts.
-- **Fix:** Decouple `lows_power()` sub-bass from `beat_*_freq` and keep fractional/unique bin frequencies for display/slicing.
-
-### M31. `AudioAnalysisSource` stale `pre_emphasis`/`minimum_volume` and `volume_beat_now()` bin scaling
-- **Where:** `ledfx/effects/audio.py:777-786, 1385-1397, 1520-1548`, `ledfx/effects/melbank.py:462`.
-- **Problem:** Live `coeffs_type`/`min_volume` edits don't refresh `AudioInputSource.pre_emphasis` or `Melbanks.minimum_volume`; `volume_beat_now()` sums bins (scaling with `samples`) and divides by `beat_power_history_len` during warmup. *(Live `fft_size` restart ordering was fixed in `H23`.)*
-- **Fix:** Refresh `pre_emphasis`/`minimum_volume` on live updates, average `volume_beat_now()` bins over `len(beat_power_history)`, and hold/decay `_auto_scale` smoothly during brief silence.
-
-### M11. `Bleep` reactive background clashes with `Effect.get_pixels()` additive background and overwrites `draw_test()`
-- **Where:** `ledfx/effects/bleep.py:336-353`, `ledfx/effects/__init__.py:468-469`.
-- **Problem:** `Bleep.draw()` calls `draw_test(self.m_draw)` (`:337`) and then overwrites the canvas with `self.matrix.paste(...)` (`:350`). With default `background_mode == "additive"`, `Effect.get_pixels()` later adds static `self._bg_color` on top, preventing dimming below static background level and blending static color over `bg_reactive_color`.
-- **Fix:** Apply the reactive background before `draw_test()`, and avoid adding `self._bg_color` in `get_pixels()` when `bg_reactive_*` overrides it.
-
-### M12. `--open-ui` defaults to `True` and `get_default_config_directory()` uses tracked `config/config.json`
-- **Where:** `ledfx/__main__.py:97, 101-106`, `ledfx/core.py:283-290`, `ledfx/configuration/paths.py:58-63`, `tests/conftest.py:214-228`, `config/config.json`.
-- **Problem:** `--open-ui` defaults to `True`, attempting to open a browser on headless/test runs (including `tests/conftest.py`). Additionally, because `config/config.json` is tracked in git, `get_default_config_directory()` picks `<repo>/config` over `~/.ledfx` on any source run without `-c`, modifying the repository's personal config.
-- **Fix:** Restore `default=False` on `--open-ui` (or pass `--no-open-ui` in `tests/conftest.py`), and untrack personal `config/config.json` / require an explicit flag for repo-local config.
-
-### M20. `connect()` / reconnect `Promise.all()` races `loadLayouts()` against `loadDevices()`, and layout editor cleanup leaks state
-- **Where:** `ledfx_control/core.js:52, 404-430, 459-472, 541-552`, `ledfx_control/audio-eq.js:85-95, 970-972`.
-- **Problem:** Concurrent `loadLayouts()` and `loadDevices()` in `connect()`/`connectWS()` lets `syncLayoutUI()` render raw device IDs and unfiltered device chips before `devicesCache` loads (`loadDevices()` only calls `refreshArranger()`, not `syncLayoutUI()`). Separately, `#delLayoutBtn` (`core.js:541-552`) fails to clear `activeDeckId` / `layoutEditingId` when deleting a layout, and `loadLayoutIntoEditor('')` (`+ New`, `:407-415`) retains previous `gridCells`, leaking them into `ledfx_stage_grid` and the next saved layout.
-- **Fix:** Refresh `syncLayoutUI()` after `loadDevices()`, clear `activeDeckId`/`layoutEditingId`/`loadLayoutIntoEditor('')` on `#delLayoutBtn`, and reset `gridCells` when creating a new layout.
-
-### M21. Gradient curve editor, Scene Studio, and `loadEffectSliders()` edge cases
-- **Where:** `ledfx_control/scenes-virtuals.js:166-214, 405-411, 1103-1109, 1211-1239`, `ledfx_control/performance.js:1342`.
-- **Problem:**
-  - `parseGradientStops()` (`:166-187`) only matches `#rrggbb` and `rgb()`/`rgba()`; 3-digit hex, CSS color names, and case-mismatched preset names fall back to `#ff0000 -> #0000ff`, and invalid numeric input in `[data-gs-pos]` yields `NaN` in `readStopsFromDOM()` (`:409`).
-  - Switching to the `Scenes` tab (`performance.js:1342`) unconditionally calls `renderSceneStudio()`, discarding unsaved Scene Studio drafts; `.se-grad-canvas` (`:219`) stays blank if rendered while hidden (`rect.width === 0`).
-  - `saveStudioScene()` (`:1107-1108`) omits `renderSceneStudio()` before `loadStudioScene(savedId)`, leaving `#stSceneSel` stale on `(New Scene)`.
-  - `loadEffectSliders()` (`:1223, 1231`) uses float step `(max - min) / 100 || 0.01` on `integer` fields and does not update `virtualsCache[id].effect.config[key]`.
-- **Fix:** Support 3-digit hex / CSS color names in `parseGradientStops()`, guard `Number.isFinite` in `readStopsFromDOM()`, redraw `.se-grad-canvas` when shown/resized, preserve dirty Studio drafts on tab switch, refresh `#stSceneSel` in `saveStudioScene()`, and use `step=1` for `integer` sliders.
-
-### M29. Minimal / Deep House Pack `scene_tags`/virtual conflicts and test validation gaps
-- **Where:** `config/config.json:3870-3888, 4399-4435, 4997-5015`, `tests/test_house_pack_scenes.py:9, 96-133`, `config/layouts.json`.
-- **Problem:**
-  - `deep-house-duo` includes `"all"` in `scene_tags`, showing it on unrelated `libelle`/`single` cards; `*-minimal-afterglow` activates `*-matrix` without stopping `*-pillars`; `config["virtuals"]` has duplicate entries for `wledbb06`–`09`; `config/layouts.json` `pair-ii` references missing virtual `pair-ii-copy`.
-  - `tests/test_house_pack_scenes.py` reads monolithic `config/config.json` instead of split `config/scenes.json` (currently failing with `KeyError: 'back-candle-shimmer'`), and lacks `Scene.model_validate`, `rows > 1`, `layout_profiles`, and unique-virtual-ID assertions.
-- **Fix:** Clean up `deep-house-duo`/`*-minimal-afterglow`/`wledbb06`–`09`/`pair-ii-copy`, and update `tests/test_house_pack_scenes.py` to load via `ConfigStore.load("config")` with full assertions.
+*(No open fork Medium bugs.)*
 
 ### Low
 
-### L3. 5-band EQ silently disables itself on a size mismatch
-- **Where:** `ledfx/effects/audio.py:41-60, 1172-1176`.
-- **Problem:** If the phase-vocoder spectrum length differs, `len(eq_curve) != len(self._frequency_domain.norm)` and EQ is silently skipped with no log message, so the UI shows "EQ Active" while nothing happens.
-- **Fix:** Log once (lazy `%s`) on mismatch or rebuild the curve to match `len(self._frequency_domain.norm)`.
-
-### L4. DJ controller: unescaped HTML, selectors, and CSS `style` attribute injection
-- **Where:** `ledfx_control/scenes-virtuals.js:40, 946, 1172-1188, 1226`, `ledfx_control/core.js:90-105`, `ledfx_control/performance.js:74, 1231`, `ledfx_control/previews.js:189, 199, 214, 222, 257`.
-- **Problem:** `virtualCard()` (`scenes-virtuals.js:1172-1182`) and `loadEffectSliders()` (`:1226`) still insert virtual IDs, names, effect types, and schema keys into `innerHTML` without `escHtml()` (and `wireVirtual()` `:1188` skips `CSS.escape(id)`). `sceneSegmentStyle()` (`core.js:94`) only checks prefix `/^(#|rgb|hsl|linear-gradient|radial-gradient)/i`, allowing `;` / `"` style-attribute injection via `eff.config` colors/gradients, and `performance.js:74, 1231` and `previews.js:199, 214, 222` interpolate `st` / `pal.colors` into `style="..."` unescaped.
-- **Fix:** Escape all dynamic text/attributes with `escHtml()`, use `CSS.escape(id)` in selectors, and sanitize/escape `sceneSegmentStyle()` and `pal.colors` outputs.
-
-### L5. DJ controller: `ws://` / `http://` hardcoded
-- **Where:** `ledfx_control/core.js:20, 44`, `ledfx_control/performance.js:535`.
-- **Problem:** `api()` hardcodes `http://${HOST}/api...` (`connect()` strips `https://`), and `connectWS()` hardcodes `ws://${HOST}/api/websocket`, blocking HTTPS deployments as mixed content.
-- **Fix:** Derive `http:`/`https:` and `ws:`/`wss:` from `location.protocol` when served over HTTPS or preserve scheme.
-
-### L8. Pyrefly strict type errors in fork Python modules and tests
-- **Where:** `ledfx/effects/tube_kick_strobe.py:61-135` (15 errors), `ledfx/effects/tube_tiktok.py:54, 56, 110` (3 errors), `ledfx/http_manager.py:80` (1 error), `tests/test_layouts.py:55, 76, 87, 101, 111, 117` (6 errors), `tests/test_audio_eq.py:79-88` (5 errors under Python 3.14 `.venv`).
-- **Problem:** Unannotated `audio_data_updated(self, data)`, `list[list[object]]` unpacking in `TubeKickStrobeEffect`, nullable `self.pixels.reshape(...)` in `TubeTikTokEffect`, unannotated `dj_control(self, request)`, untyped test lambdas / `resp.text` in `test_layouts.py`, and missing attributes/stub issues in `test_audio_eq.py` fail `tools/pyrefly_check.py`.
-- **Fix:** Add concrete parameter/tuple annotations and `None` assertions (and re-verify `--python 3.12` in CI).
-
-### L9. `LayoutsEndpoint.post()` validation gaps & `tests/test_layouts.py` coverage
-- **Where:** `ledfx/api/layouts.py:55, 84-87`, `ledfx/configuration/models.py:469`, `tests/test_layouts.py`.
-- **Problem:** `post()` does not check `isinstance(snapshot, bool)`, accepts empty/unstripped `name` when updating an existing layout, and `LayoutVirtualMapping.segments: list[list[object]]` defers segment tuple validation until `PUT`. `tests/test_layouts.py` only tests mocked happy-path CRUD.
-- **Fix:** Validate `snapshot` as `bool`, strip/reject blank `name` on updates, type-validate segments in `LayoutVirtualMapping`, and add tests for error, rollback, `SafeMode`, and metadata updates.
-
-### L11. `TubeTikTokEffect` & `GradientEffect.roll_gradient()` fail on `pixel_count == 0`, dt-less `_flash`, and unbounded `_phase`
-- **Where:** `ledfx/effects/tube_base.py:58-62, 100-101`, `ledfx/effects/tube_tiktok.py:110`, `ledfx/effects/gradient.py:139`, `ledfx/effects/tube_*.py`.
-- **Problem:** `TubeEffectBase._compute_grid(0)` returns `(1, 1, 1)`, causing `self.pixels.reshape(...)` `ValueError` in `TubeTikTokEffect` (`:110`) and `ZeroDivisionError` in `GradientEffect.roll_gradient()` (`:139`) when `pixel_count == 0`. `TubeEffectBase._flash *= 0.84` (`tube_base.py:101`) is frame-rate-dependent rather than `dt`-scaled, and `_phase` grows unboundedly in `tube_beat_pulse.py`, `tube_tiktok.py`, `tube_wave.py`, `tube_vortex.py`, `tube_strobe_helix.py`, `tube_lighthouse.py`, `tube_helix.py`, and `tube_gate.py`.
-- **Fix:** Guard `pixel_count <= 0`, convert `_flash` decay to exponential `dt`-based attenuation, and wrap `_phase` modulo `1.0` / `2π`.
-
-### L14. Pyrefly diagnostics on `aubio.digital_filter` and `tests/test_oneshot_hits.py` + missing `audio_energy` test coverage
-- **Where:** `ledfx/effects/audio.py:1427, 1433`, `tests/test_oneshot_hits.py:23, 27, 28, 41`, `ledfx/api/audio_energy.py`.
-- **Problem:** `tools/pyrefly_check.py --error-stale-baseline` reports `No attribute digital_filter in module aubio` in `audio.py:1427, 1433`, plus `implicit-any-lambda`, `Virtual._id`, and `VirtualConfig` diagnostics in `tests/test_oneshot_hits.py` (where `:41` also compares `(8, 3)` against `(1, 3)`, masking shape bugs via broadcasting). `ledfx/api/audio_energy.py` (`POST /api/audio/energy/reset`) also lacks dedicated endpoint test coverage.
-- **Fix:** Type/ignore `aubio.digital_filter` cleanly in `audio.py`, fix annotations and full-shape `(8, 3)` assertions in `tests/test_oneshot_hits.py`, and add a dedicated `AudioEnergyResetEndpoint` test.
-
-### L15. EQ `beat_min_freq >= 20` clamp, `BASS %` label overlap, `setGridPreset` active-device filter, and Blackout OFF `virtualsCache` sync
-- **Where:** `ledfx_control/audio-eq.js:524, 656-663, 847-854, 1183-1195`.
-- **Problem:** Dragging `beat_min_freq` does not clamp to `>= 20` when `beat_max_freq < 30`; `Math.max(zw, x1 - lx0) > 58` allows `BASS %` to overlap `BEAT`; `setGridPreset()` places all `getTubeDevices()` without filtering `getUsedActiveDevices(layoutEditingId)`, producing layout-conflict errors on Save; and Blackout OFF restores backend brightness without syncing `virtualsCache[id].effect.config.brightness`.
-- **Fix:** Clamp `beat_min_freq >= 20` and check `(x1 - lx0) > 58`, filter `setGridPreset()` like `renderStageGrid()`, and update `virtualsCache` brightness on Blackout OFF.
-
-### L16. Sequential slider/palette `PUT` loops, stale `Full Color` UI, dead DOM selectors, `ResizeObserver`, and single-variant Roman titles
-- **Where:** `ledfx_control/performance.js:78-83, 151, 246-271, 406-421, 1007, 1409-1410, 1591-1598`, `ledfx_control/previews.js:100-109, 410-416, 533, 546, 683`, `ledfx_control/audio-eq.js:34-36, 433-451, 649`, `ledfx_control/scenes-virtuals.js:7-19, 250-277`.
-- **Problem:** `applyPalette()`, `setSpeed()`, and `setZoneBrightness()` await per-virtual `api()` calls sequentially (and `setSpeed`/`setZoneBrightness` lack cancellation tokens); `Full Color` button styling stays stale after switching palettes/scenes; `#previewLiveBtn`/`#previewMeta`/`#stPal`/`#stVirt`/`#stMode` selectors are unused; `ResizeObserver` invalidates `specGeomKey` without calling `scheduleSpectrumDraw()`; `decodeVisPixels()` mis-decodes 3-pixel planar frames; `groupScenesByRoman()` strips trailing Roman numerals on 1-variant scenes; `renderTubeCanvas()` doesn't skip non-finite `[rr, cc]`.
-- **Fix:** Use `Promise.all`, clear `deckFullColor`/`globalFullColor` on palette/scene switch, trigger `scheduleSpectrumDraw()` in `ResizeObserver`, fix `decodeVisPixels` planar detection, and keep full name when `variants.length === 1`.
-
-### L17. Minor tube effect polish & `http_manager.py` async file read
-- **Where:** `ledfx/effects/tube_echo.py:34`, `tube_tide.py:145, 345-384`, `tube_halo.py:169, 466-469`, `tube_beat_flash.py:192-193, 441-448`, `ledfx/http_manager.py:30-39, 92-108`.
-- **Problem:** `_MAX_RIPPLES = 4` in `tube_echo` can clip slow overlapping ripples; `tube_tide` accent lacks attack hold; `tube_halo` zeros shimmer abruptly when disabled; `tube_beat_flash` `alternate_sides` sub-slot count lights `(n // 2) * flash_count` elements; initial `_last_*_time = 0.0` instead of `self._last_time - 10.0`; `control_no_cache_middleware` skips `HTTPException` responses and `dj_control` calls synchronous `read_text()` on the event loop.
-- **Fix:** Bump `_MAX_RIPPLES`, hold accent target during attack, decay shimmer smoothly, wrap `HTTPException` in no-cache middleware if needed.
-
-### L19. Remaining minor review polish (`84f8973..HEAD`)
-- **Where:** `ledfx_control/scenes-virtuals.js:1170-1182`, `ledfx_control/audio-eq.js:795-803`, `ledfx_control/performance.js:271-278, 2783-2794`, `ledfx_control/hype-drop.js:1350-1380`, `ledfx/effects/tube_monolith_shadow.py:390-396`, `ledfx/effects/tube_base.py:79-103`, `ledfx/devices/dmx_usb.py:6, 70-86`, `ledfx/configuration/models.py:590`.
-- **Problem:** `filterSeEnumOptions()` strips `'mids'` even if an unmigrated preset holds `val === 'mids'`; bottom half of BEAT handle dots in `#specCanvas` falls into `inBobStrip`; `#labFromActiveBtn` leaves `labSelectedIdx` and group/variant metadata stale; `clickPaletteGroupTile()` mutates active variant before `guardLock()` and collapses `Other Palettes` `<details>`; overlapping tri-slider handles can jam rightward drag; `tube_monolith_shadow` `bar_sweep` allows `t_prog` down to `-0.1` before modulo wrap; `TubeEffectBase._read_band_power()` lacks `np.nan_to_num`; `DmxUsbDevice.deactivate()` leaves `"dimmer"` at `255` and imports `override` from `typing` (3.12+) instead of `typing_extensions`.
-- **Fix:** Address as small cleanups in a future polish pass.
-
-### L21. Lazy-paused virtuals at boot (`EffectSetEvent` and `_reactivate_effect()`)
-- **Where:** `ledfx/virtuals.py:335-341, 1014-1017, 1748-1753`.
-- **Problem:** `Virtual.activate()` performs lazy effect activation without emitting `EffectSetEvent`, and `_reactivate_effect()` activates paused effects if `update_segments()` changes `pixel_count` while `self._active` is `False`.
-- **Fix:** Emit `EffectSetEvent` on lazy activation in `Virtual.activate()`, and skip `self._active_effect.activate(self)` in `_reactivate_effect()` while `not self._active`.
-
-### L22. Backup endpoint collision and `OSError` hardening
-- **Where:** `ledfx/api/config.py:130-148, 474-541`.
-- **Problem:** `backup_create` uses 1-second timestamp names without collision suffixing, ignores `store.save_now()` returning `False`, and doesn't clean up `.json.tmp` or catch `OSError`; `_list_backups`, `backup_download`, and `backup_delete` also lack `OSError` guards.
-- **Fix:** Add collision suffixing, `.tmp` cleanup, and `try/except OSError` across backup file I/O.
-
-### L25. Remaining minor dead `.lprev-card` listeners/CSS and 0-device canvas placeholder
-- **Where:** `ledfx_control/control.css:484-485, 1876-1887, 2166-2173`, `ledfx_control/previews.js:295, 401-415, 606-633, 842-845`.
-- **Problem:** Removed `.lprev-card` `[data-deck-out]`/`spd`/`sns` inputs left dead listeners and CSS; `renderTubeCanvas()` stays on `'Loading devices…'` when connected with 0 devices. *(Fixed `.pack-range-row` mobile media query, `blinderFadeMs` `Number.isFinite` guard, dead `data-hit-bloom-color` handler, sibling `[data-burst-group]` sync, and `Z` hotkey gating.)*
-- **Fix:** Prune remaining dead `.lprev-card` listeners/CSS and show `'No devices'` when connected with 0 devices.
-
-### L28. Frontend minor polish from deep bug hunt (`00ad59c9`)
-- **Where:** `ledfx_control/core.js:977-989, 1122-1123`, `ledfx_control/scenes-virtuals.js:166-176`, `ledfx_control/scene-designer.js:1393-1416`, `ledfx_control/previews.js:1246-1253`, `ledfx_control/palettes.js:439-448, 720-724, 1214-1237`, `ledfx_control/performance.js:293-331, 621-630`, `ledfx_control/palette-lab.js:1041-1052`, `ledfx_control/hype-drop.js:4-56`, `ledfx_control/audio-eq.js:114, 1821-1840`, `ledfx_control/dmx.js:778-789, 908-922`, `ledfx-control.html:921`, `ledfx_control/control.css:1612-1662`.
-- **Problem:** Layout conflict tooltip prints `"undefined"` (`inOther.layoutName`); `moveLayoutOrder()` swaps against hidden parent templates; `getActiveSceneForScope()` returns stale `lastDeckScene` without `isSceneLiveActive()`; `loadDesignerScene()` doesn't update `#sdLayoutPills`; `drawLayoutPreview()` uses stale `visFrames` for offline tubes; global parametric applies & `#plabApplyBtn` desync per-deck `paramBaseHueByZone`; `hypeState` loader omits `autoBreakdown`/`autoDrop`; `#autoBpmBtn` doesn't cancel `_bpmSyncT`; Color/Parametric palettes sharing a `group` name collide; `#hdrGatePill`/`#bassGateActiveBadge` stay stale when audio is idle; `1×N`/`2×5`/`#arrRows` don't refresh `#virtStageGrid`; `#peakIsolSlider` `value="0.4"` misaligns with `step="0.03"`; undefined `var(--acc)` in Genre Pack CSS; deleting DMX fixture/template while open in Edit drawer leaves stale state.
-- **Fix:** Address as small cleanups in a frontend polish pass.
-
-### L29. Backend Scene Preview, ConfigStore, DMX & Effects minor polish (`00ad59c9`)
-- **Where:** `ledfx/api/scene_preview.py:60-207, 482-488`, `ledfx/configuration/store.py:191-335`, `ledfx/dmx_universe.py:22-23`, `ledfx/effects/tube_interference.py:406-424`, `ledfx/effects/tube_beat_flash.py:588-597`, `ledfx/effects/tube_kick_strobe.py:17-22`, `ledfx/effects/tube_band_play.py:13-82`.
-- **Problem:** `_SyntheticAudioData` lacks `pitch()`/`_config` (breaks `pitchSpectrum`/`keybeat2d`/`vumeter` previews) and `_handle()` crashes on `NaN`/`Inf` params; `ConfigStore.load(save_on_repair=False)` still writes backups/quarantine logs/defaults; `DmxUniverseManager._clamp_u8()` crashes on `NaN`/`Inf`; `TubeInterference` ducks brightness 35% on beats at `pulse_brightness=0`; `TubeBeatFlash` caps 1-segment flashes at 15%; unhidden dead inherited sliders in `TubeKickStrobe` (+ `pc=0` shape), `TubeBandPlay`, and simpler tube effects.
-- **Fix:** Add `pitch()`/`_config` + finiteness validation, skip disk writes when `save_on_repair=False`, guard `math.isfinite` in `_clamp_u8`, gate `crest_flare` on `p_bri`, return `np.ones(1)` for `segs <= 1`, and hide unused inherited sliders via `HIDDEN_KEYS`.
-
-### L30. Audio, Melbank & Server lifecycle minor edge cases (Hold for `upstream-sync` / tubes)
-- **Where:** `ledfx/effects/audio.py:1765-1776, 1934-1948, 2268-2348`, `ledfx/effects/melbank.py:409-433`, `ledfx/effects/math.py:172-174`, `ledfx/core.py:321, 525-528, 655-662`, `ledfx/scenes.py:126-146`.
-- **Problem:** `beat_timer` gate floors delays `< 1.5 s` and slams closed on hop #1 after reset; resizing `beat_power_history`/`_iir_kick_history` drops newest samples instead of oldest; `ExpFilter.update()` aliases `filter_banks` on frame 1; `pystray` Quit passes `Icon` as `exit_code`; `Ctrl+C` during API shutdown spawns duplicate `async_stop()`; `cleanup_effects` registered twice on first boot; `Scenes._pending` timers uncancelled on shutdown.
-- **Fix:** Address alongside `upstream-sync` merge.
-
-### L26. Upstream-sync Waves 1–4 remaining minor polish & fork interactions
-- **Where:** `ledfx/effects/random_flash.py:68-71`, `ledfx/effects/temporal.py:61-65`, `ledfx/effects/audio.py:1516-1526, 1766-1771, 2738-2788`, `ledfx/effects/melbank.py:584-605, 622`, `ledfx/dmx_universe.py:94-108`, `openapi/ledfx-v2.json`.
-- **Problem:**
-  - `RandomFlashEffect` inherits `TemporalEffect`, which overrides `steps_passed` to always return `1.0`, making `(1 - self.probability_per_run) ** self.steps_passed` a no-op under `TemporalEffect`.
-  - Under `normalization="pcen"`, `Melbank.__call__()` takes `max(pcen, gain_path)`, so `_update_energy_envelope()` in `energy` Breakdown Gate mode can see PCEN-equalized band ratios (~0.5) during quiet breakdowns before `mel_gain` decays.
-  - `DmxUniverseManager.stop()` is not called during `LedFxCore.async_stop()`, so on very fast exit the `dmx-universe-sender` daemon thread can terminate before transmitting the final zeroed DMX frame over serial.
-  - Minor cleanups: `tempo_methods()` caches a mutable `list[str]` (should return `tuple[str, ...]`); `AudioAnalysisSource.__init__` runs `initialise_analysis()` twice on startup; unquoted `aubio.drums`/`aubio.pvoc` class annotations assume `aubio >= 0.6.0`; `GRAPH_BROADCAST_MIN_INTERVAL = 0.0` leaves the rate-limit branch in `send_melbank_event()` inactive unless overridden; `openapi/ledfx-v2.json` needs regeneration when syncing v2 schemas (including `EffectConfig_real_strobe-*`).
-- **Fix:** Address as follow-up polish (or during Wave 5 / OpenAPI v2 refresh).
-
-### L27. Upstream-sync Wave 5a minor polish
-- **Where:** `ledfx/api/config.py:656-664`, `ledfx/api/audio_devices.py:75-78`, `ledfx/effects/audio.py:275-286`.
-- **Problem:** `ConfigEndpoint` and `AudioDevicesEndpoint` call `AudioInputSource.input_devices()` followed by `AudioInputSource.input_id(index)` (which re-queries PortAudio a second time); `AudioInputSource.refresh_device_list()`'s 10 s `_activating` wait loop does not break early during shutdown.
-- **Fix:** Pass the already-fetched device dict to a helper for `input_id`, and allow `refresh_device_list()` to abort early when shutting down.
+*(All fork Low bugs `L3`–`L30` resolved; remaining upstream-sync polish items are tracked in [UPSTREAM_SYNC.md](UPSTREAM_SYNC.md).)*
 
 ## Open (Upstream / Core Codebase)
 
@@ -203,6 +57,11 @@ Remaining open findings from the full-codebase review (`28ad9d51`, excluding ite
 - **`MQTT` / `MQTT_HASS` call `username_pw_set("", "")` when `username` defaults to `""`** — `ledfx/integrations/mqtt.py:117-118`, `mqtt_hass.py:764-765`.
 
 ## Fixed
+- **Phase 1.1 Medium & Low Fork Bug Sweep (`M1`, `M9`–`M12`, `M20`, `M21`, `M29`, `M31`, `L3`–`L5`, `L8`, `L9`, `L11`, `L14`–`L17`, `L19`, `L21`, `L22`, `L25`, `L26`, `L28`–`L30`):**
+  - **Packaging, HTTP & CLI (`M1`, `M12`, `L17`):** Included `ledfx-control.html` and `ledfx_control/` in `[tool.pdm.build].includes` (`pyproject.toml`), added `_resolve_control_path()` for source/wheel/frozen builds, switched `dj_control()` to `asyncio.to_thread(path.read_text)`, wrapped `web.HTTPException` in `control_no_cache_middleware`, defaulted `--open-ui` to `False` (`ledfx/__main__.py`), and passed `--no-open-ui` in `tests/conftest.py`.
+  - **Audio, Melbanks & Effects (`M9`, `M10`, `M11`, `M31`, `L3`, `L8`, `L11`, `L14`, `L17`, `L26`, `L29`, `L30`):** Validated `beat_min_freq < beat_max_freq` (`AudioAnalysisConfig`), fell back to full-spectrum melbank when `beat_min_freq` exceeds melbank 0, decoupled `lows_power()` from `beat_*_freq`, kept fractional `melbank_frequencies`, refreshed `pre_emphasis` on `Melbanks.update_config()`, averaged `volume_beat_now()` bins, smoothly decayed `_auto_scale` during brief silence, rebuilt mismatched 5-band EQ curves, returned immutable `tuple[str, ...]` from `tempo_methods()`, kept newest samples when resizing `beat_power_history`/`_iir_kick_history`, copied frame-1 `ExpFilter` buffers, fixed `Bleep` reactive BG ordering and `bg_color_use = False`, typed `TubeKickStrobeEffect`/`TubeTikTokEffect` cleanly with `pixel_count == 0` guards, converted `TubeEffectBase._flash` to `dt`-scaled decay, wrapped `_phase` in tube effects, guarded `GradientEffect.roll_gradient()` on `pixel_count == 0`, gated `TubeInterference` `crest_flare` ducking on `p_bri`, fixed 1-segment `TubeBeatFlash._style_profile()`, and bumped `TubeEchoEffect._MAX_RIPPLES` to `8`.
+  - **Config, Layouts, DMX, Virtuals & Scene Preview (`M29`, `L9`, `L14`, `L19`, `L21`, `L22`, `L26`, `L29`, `L30`):** Deduplicated `wledbb06`–`09` and added `pair-ii-copy` in `config/virtuals.json`, updated `tests/test_house_pack_scenes.py` to load via `ConfigStore.load(..., save_on_repair=False)` with `Scene.model_validate`, `rows > 1`, unique-ID, and layout checks; validated `snapshot` bool and non-blank `name` in `LayoutsEndpoint.post()`; imported `override` from `typing_extensions` and zeroed all channels (`zero_range`) in `DmxUsbDevice.deactivate()`; guarded `math.isfinite` in `_clamp_u8`; stopped `DmxUniverseManager` and cancelled `Scenes._pending` timers in `LedFxCore._stop_everything()`; hardened backup endpoints with collision suffixing, `.tmp` cleanup, and `OSError` guards; added `pitch()`/`_config` and finiteness checks to `scene_preview.py`; prevented `ConfigStore.load(save_on_repair=False)` from writing to disk; fixed lazy `Virtual.activate()` `EffectSetEvent` and paused `_reactivate_effect()`; updated `tests/test_oneshot_hits.py` mock & full-shape `(8, 3)` assertions.
+  - **DJ Controller Frontend (`M20`, `M21`, `L4`, `L5`, `L15`, `L16`, `L25`, `L28`):** Refreshed `syncLayoutUI()` in `loadDevices()`; upgraded `parseGradientStops()` for 3-digit hex, CSS color names, case-insensitive presets, and `ResizeObserver` redraws; derived `http:`/`https:` and `ws:`/`wss:` from `location.protocol`; sanitized `sceneSegmentStyle()` CSS values; clamped `beat_min_freq >= 20` and synced `virtualsCache` brightness on Blackout OFF; preserved full single-variant Roman titles; showed `'No devices'` when connected with 0 devices; gated `drawLayoutPreview()` on online tubes; fixed `inOther` tooltip text, visible-only `moveLayoutOrder()`, `loadDesignerScene()` `#sdLayoutPills` sync, `hypeState` `autoBreakdown`/`autoDrop` persistence, `#autoBpmBtn` `_bpmSyncT` cancellation, `#peakIsolSlider` step alignment, and `var(--amber)` Genre Pack CSS fallback.
 - **UI Quick Wins & Hit/Hue Polish (`L24`, partial `L25`):**
   - **`ledfx_control/control.css`, `ledfx_control/hits.js`, `ledfx_control/palettes.js`, `ledfx_control/previews.js`, `ledfx_control/core.js`, `ledfx_control/scene-designer.js`, `ledfx-control.html`:** Removed border/padding around `.hit-burst-color`; hid duplicate `.lprev-hits-top` and `#hits` when `enabled.length <= 1` (keeping `#masterHitsBar` as the single Hit bar targeting the sole layout); added `Copy FX` / `Paste FX` (with Shift+click matching-keys-only paste) to Scene Designer virtual cards; clamped `#palHueSlider`, `[data-pal-hue-slider]`, and `#plabTestHue` to `max="359"` (`L24`); renamed mobile `.pack-slider-row` → `.pack-range-row`, synced sibling `[data-burst-group]` pickers via `syncAllHitBurstPickers()`, guarded `blinderFadeMs` with `Number.isFinite()`, removed dead `data-hit-bloom-color` listener, and stopped Main/single-layout hotkeys from falling through to hidden `#hits` (`L25`).
 - **Defensive Backend Hardening (`L13`, `L23`, Upstream `Virtual`/`Scenes` fixes):**

@@ -774,6 +774,19 @@ class LedFxCore:
                 self.events.fire_event(LedFxShutdownEvent())
                 await asyncio.sleep(0)
 
+                # Cancel any pending delayed scene activations
+                scenes_mgr = getattr(self, "scenes", None)
+                if scenes_mgr is not None and hasattr(scenes_mgr, "cancel_all_pending"):
+                    scenes_mgr.cancel_all_pending()
+
+                # Stop shared DMX universe sender cleanly so final zeroed frame flushes
+                try:
+                    from ledfx.dmx_universe import get_dmx_universe
+
+                    get_dmx_universe().stop()
+                except Exception as e:  # noqa: BLE001
+                    _LOGGER.debug("Error stopping DMX universe: %s", e)
+
                 # Stop audio device monitor
                 if self.audio_device_monitor:
                     try:

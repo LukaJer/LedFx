@@ -24,14 +24,21 @@ def test_flash_zero_ramp_and_fade_do_not_divide_by_zero():
 
 
 def test_virtual_fire_update_event_applies_oneshot_without_mutating_frame():
-    fired = []
+    fired: list[Event] = []
+
+    def _fire(ev: Event) -> None:
+        fired.append(ev)
+
+    def _has_listeners(_ev_type: str) -> bool:
+        return True
+
     ledfx = SimpleNamespace(
-        events=SimpleNamespace(fire_event=lambda ev: fired.append(ev)),
+        events=SimpleNamespace(fire_event=_fire, has_listeners=_has_listeners),
     )
     virtual = Virtual.__new__(Virtual)
     virtual._ledfx = ledfx
-    virtual._id = "test-virt"
-    virtual._config = SimpleNamespace(rows=1)
+    virtual.__dict__["_id"] = "test-virt"
+    virtual._config = VirtualConfig(name="test", rows=1)
     virtual.group_size = 1
     virtual.assembled_frame = np.full((8, 3), 20.0, dtype=np.float64)
 
@@ -44,7 +51,11 @@ def test_virtual_fire_update_event_applies_oneshot_without_mutating_frame():
     # Source assembled_frame must stay untouched while emitted frame reflects the flash
     assert np.allclose(virtual.assembled_frame, 20.0)
     assert len(fired) == 1
-    assert np.allclose(fired[0].pixels, np.array([[255, 245, 228]], dtype=np.uint8))
+    expected = np.broadcast_to(
+        np.array([255, 245, 228], dtype=np.uint8), (8, 3)
+    )
+    assert fired[0].pixels.shape == (8, 3)
+    assert np.array_equal(fired[0].pixels, expected)
 
 
 def _make_flush_virtual(
@@ -64,13 +75,16 @@ def _make_flush_virtual(
     def _fire_event(_ev: Event) -> None:
         return None
 
+    def _has_listeners(_ev_type: str) -> bool:
+        return True
+
     device = SimpleNamespace(
         is_active=_is_active,
         update_pixels=_update_pixels,
     )
     ledfx = SimpleNamespace(
         devices=SimpleNamespace(get=_get_device),
-        events=SimpleNamespace(fire_event=_fire_event),
+        events=SimpleNamespace(fire_event=_fire_event, has_listeners=_has_listeners),
     )
     virtual = Virtual.__new__(Virtual)
     virtual._ledfx = ledfx

@@ -1413,6 +1413,7 @@ async function loadDesignerScene(sid){
       });
       if(match){
         sdLayoutId = match[0];
+        if(typeof renderDesignerLayoutPills === 'function') renderDesignerLayoutPills();
       }
     }
   }

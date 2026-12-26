@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import override
+from typing_extensions import override
 
 import numpy as np
 from pydantic import Field
@@ -71,11 +71,9 @@ class DmxUsbDevice(Device):
     def deactivate(self) -> None:
         try:
             channels = self._resolve_channels()
-            px = max(1, int(self.config.pixel_count))
-            self._universe.write_fixture_pixels(
+            self._universe.zero_range(
                 int(self.config.start_address),
-                channels,
-                np.zeros((px, 3), dtype=np.float64),
+                len(channels),
             )
         except Exception:
             _LOGGER.debug(

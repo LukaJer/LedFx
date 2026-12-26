@@ -133,6 +133,8 @@ class LayoutsEndpoint(RestEndpoint):
             return await self.invalid_request(
                 '"provision_from_parent" must be a boolean'
             )
+        if has_snapshot and not isinstance(snapshot, bool):
+            return await self.invalid_request('"snapshot" must be a boolean')
 
         existing = None
         if raw_id:
@@ -144,7 +146,10 @@ class LayoutsEndpoint(RestEndpoint):
                 )
             profile_dict = existing.model_dump(mode="json")
             if raw_name is not None:
-                profile_dict["name"] = raw_name
+                stripped_name = raw_name.strip()
+                if not stripped_name:
+                    return await self.invalid_request("'name' cannot be empty")
+                profile_dict["name"] = stripped_name
             if scene_tag is not None:
                 profile_dict["scene_tag"] = scene_tag
         else:

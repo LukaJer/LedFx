@@ -319,126 +319,6 @@
         ]
     },
     {
-        "auto_generated": false,
-        "config": {
-            "center_offset": 0,
-            "complex_segments": false,
-            "frequency_max": 15000,
-            "frequency_min": 20,
-            "grouping": 1,
-            "icon_name": "wled",
-            "mapping": "span",
-            "max_brightness": 1.0,
-            "name": "WLEDBB06",
-            "preview_only": false,
-            "rotate": 0,
-            "rows": 1,
-            "transition_mode": "Add",
-            "transition_time": 0.4
-        },
-        "effects": {},
-        "id": "wledbb06",
-        "is_device": "wledbb06",
-        "segments": [
-            [
-                "wledbb06",
-                0,
-                35,
-                false
-            ]
-        ]
-    },
-    {
-        "auto_generated": false,
-        "config": {
-            "center_offset": 0,
-            "complex_segments": false,
-            "frequency_max": 15000,
-            "frequency_min": 20,
-            "grouping": 1,
-            "icon_name": "wled",
-            "mapping": "span",
-            "max_brightness": 1.0,
-            "name": "WLEDBB07",
-            "preview_only": false,
-            "rotate": 0,
-            "rows": 1,
-            "transition_mode": "Add",
-            "transition_time": 0.4
-        },
-        "effects": {},
-        "id": "wledbb07",
-        "is_device": "wledbb07",
-        "segments": [
-            [
-                "wledbb07",
-                0,
-                35,
-                false
-            ]
-        ]
-    },
-    {
-        "auto_generated": false,
-        "config": {
-            "center_offset": 0,
-            "complex_segments": false,
-            "frequency_max": 15000,
-            "frequency_min": 20,
-            "grouping": 1,
-            "icon_name": "wled",
-            "mapping": "span",
-            "max_brightness": 1.0,
-            "name": "WLEDBB08",
-            "preview_only": false,
-            "rotate": 0,
-            "rows": 1,
-            "transition_mode": "Add",
-            "transition_time": 0.4
-        },
-        "effects": {},
-        "id": "wledbb08",
-        "is_device": "wledbb08",
-        "segments": [
-            [
-                "wledbb08",
-                0,
-                35,
-                false
-            ]
-        ]
-    },
-    {
-        "auto_generated": false,
-        "config": {
-            "center_offset": 0,
-            "complex_segments": false,
-            "frequency_max": 15000,
-            "frequency_min": 20,
-            "grouping": 1,
-            "icon_name": "wled",
-            "mapping": "span",
-            "max_brightness": 1.0,
-            "name": "WLEDBB09",
-            "preview_only": false,
-            "rotate": 0,
-            "rows": 1,
-            "transition_mode": "Add",
-            "transition_time": 0.4
-        },
-        "effects": {},
-        "id": "wledbb09",
-        "is_device": "wledbb09",
-        "segments": [
-            [
-                "wledbb09",
-                0,
-                35,
-                false
-            ]
-        ]
-    },
-    {
         "active": false,
         "auto_generated": false,
         "config": {
@@ -10255,7 +10135,7 @@
                     "gradient_roll": 0.0,
                     "mirror": false,
                     "strobe_decay": 1.5,
-                    "strobe_frequency": "1/8 (◉◡◉ )",
+                    "strobe_frequency": "1/8 (\u25c9\u25e1\u25c9 )",
                     "strobe_pattern": "****"
                 },
                 "type": "strobe"
@@ -14218,6 +14098,61 @@
             ],
             [
                 "wledbb02",
+                0,
+                35,
+                false
+            ]
+        ]
+    },
+    {
+        "active": false,
+        "auto_generated": false,
+        "config": {
+            "center_offset": 0,
+            "complex_segments": false,
+            "frequency_max": 15000,
+            "frequency_min": 20,
+            "grouping": 1,
+            "icon_name": "mdi:led-strip",
+            "mapping": "copy",
+            "max_brightness": 1.0,
+            "name": "Pair II Copy",
+            "preview_only": false,
+            "rotate": 0,
+            "rows": 1,
+            "transition_mode": "Add",
+            "transition_time": 0.4
+        },
+        "effect": {
+            "config": {
+                "background_brightness": 1.0,
+                "background_color": "#f0a336",
+                "blur": 1.5,
+                "brightness": 1.0,
+                "color_high": "#a855f7",
+                "color_lows": "#f0a336",
+                "color_mids": "#ffffff",
+                "decay_per_sec": 0.45,
+                "diag": false,
+                "flip": false,
+                "mirror": false,
+                "scroll_per_sec": 0.72,
+                "threshold": 0.203
+            },
+            "type": "scroll_plus"
+        },
+        "effects": {},
+        "id": "pair-ii-copy",
+        "is_device": false,
+        "segments": [
+            [
+                "wledbb09",
+                0,
+                35,
+                false
+            ],
+            [
+                "wledbb08",
                 0,
                 35,
                 false

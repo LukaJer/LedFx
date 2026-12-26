@@ -75,6 +75,7 @@ class _SyntheticAudioData:
         self._high = 0.0
         self._beat_phase = 0.0
         self._bar_phase = 0.0
+        self._config = _PreviewConfig(min_volume=0.0, sample_rate=60)
         self.melbanks = _SyntheticMelbanks(n_bins=n_bins)
 
     def step(self, t: float) -> None:
@@ -201,6 +202,9 @@ class _SyntheticAudioData:
 
     def bar_oscillator(self) -> float:
         return self._bar_phase
+
+    def pitch(self) -> float:
+        return 220.0 + 110.0 * math.sin(2.0 * math.pi * self._bar_phase)
 
 
 class _PreviewConfig(dict[str, object]):
@@ -579,9 +583,27 @@ class ScenePreviewEndpoint(RestEndpoint):
         raw_frames = body.get("frames", 24)
         raw_fps = body.get("fps", 15.0)
         raw_bpm = body.get("bpm", 128.0)
-        frames = max(8, min(48, int(raw_frames) if isinstance(raw_frames, (int, float)) else 24))
-        fps = max(6.0, min(30.0, float(raw_fps) if isinstance(raw_fps, (int, float)) else 15.0))
-        bpm = max(60.0, min(200.0, float(raw_bpm) if isinstance(raw_bpm, (int, float)) else 128.0))
+        frames = (
+            max(8, min(48, int(raw_frames)))
+            if isinstance(raw_frames, (int, float))
+            and not isinstance(raw_frames, bool)
+            and math.isfinite(float(raw_frames))
+            else 24
+        )
+        fps = (
+            max(6.0, min(30.0, float(raw_fps)))
+            if isinstance(raw_fps, (int, float))
+            and not isinstance(raw_fps, bool)
+            and math.isfinite(float(raw_fps))
+            else 15.0
+        )
+        bpm = (
+            max(60.0, min(200.0, float(raw_bpm)))
+            if isinstance(raw_bpm, (int, float))
+            and not isinstance(raw_bpm, bool)
+            and math.isfinite(float(raw_bpm))
+            else 128.0
+        )
 
         raw_overrides = body.get("config_overrides")
         config_overrides: dict[str, dict[str, object]] = {}

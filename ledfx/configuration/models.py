@@ -387,6 +387,14 @@ class AudioAnalysisConfig(LedFxModel):
         description="How energy across melbank bars in each zone is combined (mean: smooth average, rms: punchy narrow hits, punch: 50/50 RMS + peak)",
     )
 
+    @model_validator(mode="after")
+    def _validate_beat_freq_range(self) -> AudioAnalysisConfig:
+        if self.beat_min_freq >= self.beat_max_freq:
+            raise ValueError(
+                f"beat_min_freq ({self.beat_min_freq}) must be less than beat_max_freq ({self.beat_max_freq})"
+            )
+        return self
+
 
 # Frozen: LedFxConfig and the live audio/melbank objects share these instances,
 # so a change must replace the model (replace_model), never write into it.

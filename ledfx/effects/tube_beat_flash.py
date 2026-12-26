@@ -10,7 +10,13 @@ from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, CoercedInt, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.audio import AudioReactiveEffect
-from ledfx.effects.tube_base import TubeEffectBase
+from ledfx.effects.tube_base import (
+    TubeEffectBase,
+    blend_overlay_rgb,
+    eval_tube_trigger,
+    is_breakdown_inhibited,
+    read_gate_scales,
+)
 
 
 class TubeBeatFlashEffect(AudioReactiveEffect):
@@ -278,28 +284,23 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         vol_beat: bool,
         is_drop: bool,
     ) -> bool:
-        hit = False
-        if src == "any_onset":
-            hit = onset or vol_beat
-        elif src == "bass":
-            thresh = max(0.16 / sens, prev_low_avg * (1.45 / (sens**0.35)))
-            hit = (low > thresh) and (onset or low - prev_low_avg > 0.12 / sens)
-        elif src == "low_mids":
-            thresh = max(0.16 / sens, prev_low_mid_avg * (1.45 / (sens**0.35)))
-            hit = low_mid > thresh
-        elif src == "high_mids":
-            thresh = max(0.16 / sens, prev_high_mid_avg * (1.45 / (sens**0.35)))
-            hit = high_mid > thresh
-        elif src == "mids":
-            thresh = max(0.16 / sens, prev_mid_avg * (1.45 / (sens**0.35)))
-            hit = mid > thresh
-        elif src == "highs":
-            thresh = max(0.16 / sens, prev_high_avg * (1.45 / (sens**0.35)))
-            hit = high > thresh
-        else:
-            # Strict beat trigger: respect AudioAnalysisSource's beat_threshold & BPM Lockout
-            hit = vol_beat
-        return hit or is_drop
+        return eval_tube_trigger(
+            src,
+            sens,
+            low=low,
+            low_mid=low_mid,
+            high_mid=high_mid,
+            mid=mid,
+            high=high,
+            prev_low_avg=prev_low_avg,
+            prev_low_mid_avg=prev_low_mid_avg,
+            prev_high_mid_avg=prev_high_mid_avg,
+            prev_mid_avg=prev_mid_avg,
+            prev_high_avg=prev_high_avg,
+            onset=onset,
+            vol_beat=vol_beat,
+            is_drop=is_drop,
+        )
 
     @override
     def audio_data_updated(self, data: object) -> None:
@@ -335,27 +336,25 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         self._energy_state = cur_state
         is_drop = cur_state == "drop" and prev_state != "drop"
 
-        scale_fn = getattr(data, "gate_flash_scale", None)
-        self._gate_flash_scale = (
-            max(0.0, min(1.0, float(scale_fn()))) if callable(scale_fn) else 1.0
-        )
-        glow_fn = getattr(data, "breakdown_glow", None)
-        self._breakdown_glow = (
-            max(0.0, min(1.0, float(glow_fn()))) if callable(glow_fn) else 0.0
-        )
-        gate_fn = getattr(data, "bass_gate_active", None)
-        self._gate_active = bool(gate_fn()) if callable(gate_fn) else False
+        (
+            self._gate_flash_scale,
+            _sputter_scale,
+            _spark_scale,
+            self._breakdown_glow,
+            self._gate_active,
+        ) = read_gate_scales(data)
 
         if vol_beat or is_drop:
             self._base_beat_env = 1.0 if is_drop else self._gate_flash_scale
 
+        gate_inhibit = is_breakdown_inhibited(
+            self._gate_active, self._breakdown_glow, self._gate_flash_scale
+        )
         src1 = str(self.config.trigger_source)
         inhibit1 = (
-            self._gate_active
+            gate_inhibit
             and not is_drop
             and src1 in ("beat", "bass", "any_onset")
-            and self._breakdown_glow >= 0.65
-            and self._gate_flash_scale <= 0.50
         )
         if not inhibit1 and self._eval_trigger(
             src1,
@@ -378,11 +377,9 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
 
         src2 = str(self.config.flash_2_trigger)
         inhibit2 = (
-            self._gate_active
+            gate_inhibit
             and not is_drop
             and src2 in ("beat", "bass", "any_onset")
-            and self._breakdown_glow >= 0.65
-            and self._gate_flash_scale <= 0.50
         )
         if self.config.flash_2_enabled and not inhibit2 and self._eval_trigger(
             src2,
@@ -587,6 +584,8 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
 
     def _style_profile(self) -> np.ndarray:
         segs = max(1, self._segs)
+        if segs <= 1:
+            return np.ones(1, dtype=np.float64)
         style = str(self.config.flash_style)
         if style == "head_fade":
             return np.linspace(1.0, 0.15, segs, dtype=np.float64)
@@ -751,13 +750,12 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
                     self._flash_alt_rgb[None, None, None, :],
                     self._flash_rgb[None, None, None, :],
                 )
-                if self.config.flash_blend_mode == "additive":
-                    is_dark = np.max(target1, axis=-1, keepdims=True) < 12.0
-                    additive = np.clip(grid_rgb + target1 * f1_w4, 0.0, 255.0)
-                    over = grid_rgb * (1.0 - f1_w4) + target1 * f1_w4
-                    grid_rgb = np.where(is_dark, over, additive)
-                else:
-                    grid_rgb = grid_rgb * (1.0 - f1_w4) + target1 * f1_w4
+                grid_rgb = blend_overlay_rgb(
+                    grid_rgb,
+                    target1,
+                    f1_w4,
+                    mode=str(self.config.flash_blend_mode),
+                )
 
         f2_raw = np.clip(self._f2_env, 0.0, 1.0)
         if flash2_bri > 0.0 and np.any(f2_raw > 0.0):
@@ -765,20 +763,12 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
                 np.where(f2_raw > 0.0, f2_raw**f2_curve, 0.0)[..., None]
                 * flash2_bri
             )
-            if (
-                self.config.flash_2_blend_mode == "additive"
-                and float(np.max(self._flash2_rgb)) >= 12.0
-            ):
-                grid_rgb = np.clip(
-                    grid_rgb + self._flash2_rgb[None, None, None, :] * f2_w,
-                    0.0,
-                    255.0,
-                )
-            else:
-                grid_rgb = (
-                    grid_rgb * (1.0 - f2_w)
-                    + self._flash2_rgb[None, None, None, :] * f2_w
-                )
+            grid_rgb = blend_overlay_rgb(
+                grid_rgb,
+                self._flash2_rgb[None, None, None, :],
+                f2_w,
+                mode=str(self.config.flash_2_blend_mode),
+            )
 
         grid_rgb = TubeEffectBase.mirror_tube_sides(
             grid_rgb,

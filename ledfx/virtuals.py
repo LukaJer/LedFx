@@ -357,7 +357,7 @@ class Virtual:
         self.transitions = Transitions(self.effective_pixel_count)
         if self._active_effect is not None:
             self._active_effect._deactivate()
-            if self.pixel_count > 0:
+            if self._active and self.pixel_count > 0:
                 self._active_effect.activate(self)
 
     def update_segments(self, segments_config):
@@ -1042,10 +1042,20 @@ class Virtual:
             _LOGGER.warning(error)
             raise RuntimeError(error)
 
+        lazy_activated = False
         if not self._active_effect.is_active:
             with self.lock:
                 if self._active_effect and not self._active_effect.is_active:
                     self._active_effect.activate(self)
+                    lazy_activated = True
+        if lazy_activated and self._active_effect is not None:
+            self._ledfx.events.fire_event(
+                EffectSetEvent(
+                    self._active_effect.name,
+                    self._active_effect.id,
+                    self.id,
+                )
+            )
 
         if hasattr(self, "_thread"):
             self._thread.join()

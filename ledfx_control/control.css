@@ -1609,9 +1609,9 @@
 }
 .pack-pill:hover { border-color: rgba(255,255,255,0.3); }
 .pack-pill.on {
-  border-color: var(--pack-col, var(--acc));
-  background: color-mix(in srgb, var(--pack-col, var(--acc)) 22%, var(--panel2));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--pack-col, var(--acc)) 45%, transparent);
+  border-color: var(--pack-col, var(--amber));
+  background: color-mix(in srgb, var(--pack-col, var(--amber)) 22%, var(--panel2));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--pack-col, var(--amber)) 45%, transparent);
 }
 .pack-dot {
   width: 8px;
@@ -1653,13 +1653,13 @@
 }
 .pack-tile:hover {
   border-color: rgba(255,255,255,0.28);
-  border-left-color: var(--pack-col, var(--acc));
+  border-left-color: var(--pack-col, var(--amber));
   transform: translateY(-1px);
 }
 .pack-tile.on {
-  background: color-mix(in srgb, var(--pack-col, var(--acc)) 16%, var(--panel2));
-  border-color: var(--pack-col, var(--acc));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--pack-col, var(--acc)) 40%, transparent);
+  background: color-mix(in srgb, var(--pack-col, var(--amber)) 16%, var(--panel2));
+  border-color: var(--pack-col, var(--amber));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--pack-col, var(--amber)) 40%, transparent);
 }
 .pack-tile-head {
   display: flex;

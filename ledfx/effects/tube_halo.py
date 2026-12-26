@@ -9,7 +9,7 @@ from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.audio import AudioReactiveEffect
-from ledfx.effects.tube_base import TubeEffectBase
+from ledfx.effects.tube_base import TubeEffectBase, eval_tube_trigger
 
 
 class TubeHaloEffect(AudioReactiveEffect):
@@ -227,19 +227,23 @@ class TubeHaloEffect(AudioReactiveEffect):
         vol_beat: bool,
         is_drop: bool,
     ) -> bool:
-        if band == "highs":
-            return high > max(0.16, prev_high_avg * 1.45)
-        if band == "low_mids":
-            return low_mid > max(0.16, prev_low_mid_avg * 1.45)
-        if band == "high_mids":
-            return high_mid > max(0.16, prev_high_mid_avg * 1.45)
-        if band == "mids":
-            return mid > max(0.16, prev_mid_avg * 1.45)
-        if band == "bass":
-            return (low > max(0.16, prev_low_avg * 1.45)) and (
-                onset or (low - prev_low_avg) > 0.12
-            )
-        return vol_beat or is_drop
+        return eval_tube_trigger(
+            band,
+            1.0,
+            low=low,
+            low_mid=low_mid,
+            high_mid=high_mid,
+            mid=mid,
+            high=high,
+            prev_low_avg=prev_low_avg,
+            prev_low_mid_avg=prev_low_mid_avg,
+            prev_high_mid_avg=prev_high_mid_avg,
+            prev_mid_avg=prev_mid_avg,
+            prev_high_avg=prev_high_avg,
+            onset=onset,
+            vol_beat=vol_beat,
+            is_drop=is_drop,
+        )
 
     @override
     def audio_data_updated(self, data: object) -> None:

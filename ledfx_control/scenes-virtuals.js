@@ -86,6 +86,9 @@ function groupScenesByRoman(ids){
       v.label = cnt === 1 ? v.roman : `${v.roman} (${cnt})`;
     }
     const primary = g.variants[0];
+    if(g.variants.length === 1 && primary?.name){
+      g.displayName = primary.name;
+    }
     const tagSet = new Set();
     for(const v of g.variants){
       for(const t of getSceneTags(scenesCache[v.id])){
@@ -685,26 +688,77 @@ function resolveGradientCss(val){
   return /^(#|rgb|hsl|linear-gradient|radial-gradient)/i.test(g) ? g : 'linear-gradient(90deg, #ff0000, #0000ff)';
 }
 
-function parseGradientStops(raw){
-  const resolved = String(LEDFX_GRADIENTS[raw] || raw || '').trim();
+let _cssColorCtx = null;
+function _resolveCssColorToHex(token){
+  const t = String(token || '').trim();
+  if(!t) return '';
+  if(/^#[0-9a-f]{6}$/i.test(t)) return t.toLowerCase();
+  const m3 = t.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i);
+  if(m3) return `#${m3[1]}${m3[1]}${m3[2]}${m3[2]}${m3[3]}${m3[3]}`.toLowerCase();
   const rgbToHex = (r, g, b) => '#' + [r, g, b].map(x => Math.max(0, Math.min(255, Math.round(Number(x)))).toString(16).padStart(2, '0')).join('');
-  if(/^#[0-9a-f]{6}$/i.test(resolved)) return [{color: resolved.toLowerCase(), pos: 0}, {color: resolved.toLowerCase(), pos: 100}];
-  const stops = [];
-  const re = /(#[0-9a-f]{6}|rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)|rgba\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*[\d.]+\s*\))(?:\s+([\d.]+)%)?/gi;
-  let m;
-  while((m = re.exec(resolved)) !== null){
-    let col = m[1].toLowerCase();
-    if(col.startsWith('rgb')){
-      const nums = col.match(/\d+/g);
-      if(nums && nums.length >= 3) col = rgbToHex(nums[0], nums[1], nums[2]);
+  if(/^rgba?\(/i.test(t)){
+    const nums = t.match(/\d+(?:\.\d+)?/g);
+    if(nums && nums.length >= 3) return rgbToHex(nums[0], nums[1], nums[2]);
+  }
+  if(typeof document !== 'undefined'){
+    if(!_cssColorCtx){
+      const c = document.createElement('canvas');
+      c.width = 1; c.height = 1;
+      _cssColorCtx = c.getContext('2d');
     }
-    stops.push({ color: col, pos: m[2] !== undefined ? Math.round(Number(m[2])) : null });
+    if(_cssColorCtx){
+      _cssColorCtx.fillStyle = '#010203';
+      _cssColorCtx.fillStyle = t;
+      const out = _cssColorCtx.fillStyle;
+      if(out !== '#010203' || t.toLowerCase() === '#010203'){
+        if(/^#[0-9a-f]{6}$/i.test(out)) return out.toLowerCase();
+        const nums = String(out).match(/\d+(?:\.\d+)?/g);
+        if(nums && nums.length >= 3) return rgbToHex(nums[0], nums[1], nums[2]);
+      }
+    }
+  }
+  return '';
+}
+
+function _lookupGradientPreset(raw){
+  if(typeof raw !== 'string') return '';
+  if(LEDFX_GRADIENTS[raw]) return LEDFX_GRADIENTS[raw];
+  const low = raw.trim().toLowerCase();
+  if(!low) return '';
+  for(const [k, v] of Object.entries(LEDFX_GRADIENTS)){
+    if(k.toLowerCase() === low) return v;
+  }
+  return '';
+}
+
+function parseGradientStops(raw){
+  const resolved = String(_lookupGradientPreset(raw) || raw || '').trim();
+  const singleHex = _resolveCssColorToHex(resolved);
+  if(singleHex) return [{color: singleHex, pos: 0}, {color: singleHex, pos: 100}];
+  const stops = [];
+  const inner = resolved.replace(/^(?:linear|radial)-gradient\(\s*(?:[^,]*deg\s*,|to\s+[^,]*,|circle[^,]*,)?/i, '').replace(/\)\s*$/, '');
+  const parts = [];
+  let depth = 0, cur = '';
+  for(const ch of inner){
+    if(ch === '(') depth++;
+    else if(ch === ')') depth = Math.max(0, depth - 1);
+    if(ch === ',' && depth === 0){ parts.push(cur.trim()); cur = ''; }
+    else cur += ch;
+  }
+  if(cur.trim()) parts.push(cur.trim());
+  for(const part of parts){
+    const m = part.match(/^(#[0-9a-f]{3,6}|rgba?\([^)]*\)|hsla?\([^)]*\)|[a-z]+)(?:\s+(-?[\d.]+)%)?$/i);
+    if(!m) continue;
+    const hex = _resolveCssColorToHex(m[1]);
+    if(!hex) continue;
+    const parsedPos = m[2] !== undefined ? Number(m[2]) : NaN;
+    stops.push({ color: hex, pos: Number.isFinite(parsedPos) ? Math.round(parsedPos) : null });
   }
   if(!stops.length) return [{color:'#ff0000', pos:0}, {color:'#0000ff', pos:100}];
   if(stops.length === 1) return [{color: stops[0].color, pos: 0}, {color: stops[0].color, pos: 100}];
   return stops.map((s, i) => ({
     color: s.color,
-    pos: s.pos !== null ? Math.max(0, Math.min(100, s.pos)) : Math.round((i / (stops.length - 1)) * 100),
+    pos: s.pos !== null && Number.isFinite(s.pos) ? Math.max(0, Math.min(100, s.pos)) : Math.round((i / (stops.length - 1)) * 100),
   }));
 }
 function buildGradientString(stops){
@@ -2225,6 +2279,10 @@ function wireEffectFields(container, draftMap, livePush){
       const redrawCanvas = (stopsList) => {
         drawGradCanvas(gradCanvas, stopsList || parseGradientStops(inp.value), dragStopIdx, hoverStopIdx);
       };
+      if(typeof ResizeObserver !== 'undefined'){
+        const ro = new ResizeObserver(() => redrawCanvas());
+        ro.observe(gradCanvas);
+      }
       const syncGradUI = (gVal, labelTxt, immediate, stopsList) => {
         inp.value = gVal;
         redrawCanvas(stopsList || parseGradientStops(gVal));

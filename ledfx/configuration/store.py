@@ -292,7 +292,8 @@ class ConfigStore:
         store = cls(config_dir, LedFxConfig())
         had_config_json = os.path.isfile(store.path)
         if not had_config_json and not cls._has_any_domain_file(config_dir):
-            store.save_now()
+            if save_on_repair:
+                store.save_now()
             return store
 
         raw: dict[str, object] = {}
@@ -321,9 +322,13 @@ class ConfigStore:
 
             version = schema_version_of(raw)
             if version > CURRENT_SCHEMA_VERSION:
-                backup_failed = store.backup("DOWNGRADE") is None
+                backup_failed = (
+                    save_on_repair and store.backup("DOWNGRADE") is None
+                )
             elif version < CURRENT_SCHEMA_VERSION:
-                backup_failed = store.backup("VERSION") is None
+                backup_failed = (
+                    save_on_repair and store.backup("VERSION") is None
+                )
                 try:
                     raw = run_migrations(raw, version)
                 except Exception as err:  # nothing may reach disk after a failed migration
@@ -353,7 +358,12 @@ class ConfigStore:
         if not cls._load_domain_files(config_dir, raw, store):
             return store
 
-        config = lenient_validate(LedFxConfig, raw, "", store.quarantine)
+        config = lenient_validate(
+            LedFxConfig,
+            raw,
+            "",
+            store.quarantine if save_on_repair else None,
+        )
         if config is None:
             store._enter_safe_mode(None, "config.json is not a LedFx config")
             return store
@@ -364,7 +374,8 @@ class ConfigStore:
         # only copy.
         dropped = store.quarantined or store.quarantine_failed
         if (
-            dropped
+            save_on_repair
+            and dropped
             and had_config_json
             and version == CURRENT_SCHEMA_VERSION
             and store.backup("QUARANTINE") is None

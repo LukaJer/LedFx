@@ -845,7 +845,8 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
   }
   if(!devs.length){
     if(!Object.keys(devicesCache || {}).length){
-      if(meta) meta.textContent = 'Loading devices…';
+      const isConn = $('#dot')?.classList.contains('on');
+      if(meta) meta.textContent = isConn ? 'No devices' : 'Loading devices…';
       return;
     }
     // Fallback: Live DMX / generic virtual spotlight preview (e.g. DMX PARs & Washers)
@@ -1247,7 +1248,8 @@ function drawLayoutPreview(){
     const stripH = Math.max(6, cellH - 24);
     const stripX = x + 6;
     const stripW = Math.max(12, cellW - 12);
-    let frame = visFrames[devId];
+    const isOnline = devicesCache[devId]?.online !== false;
+    let frame = isOnline ? visFrames[devId] : null;
     if(!frame && vFrame){
       if(!mappedByDev.has(devId)){
         const devPx = devicesCache[devId]?.config?.pixel_count || Math.max(36, end + 1);

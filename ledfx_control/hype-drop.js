@@ -19,6 +19,8 @@ let hypeState = (() => {
     filterCycler: false,
     cueOnDrop: false,
     autoDropFlash: false,
+    autoBreakdown: false,
+    autoDrop: false,
     packDriveEnergy: true,
     packDrivePalettes: true,
   };
@@ -47,6 +49,8 @@ let hypeState = (() => {
         filterCycler: !!raw.filterCycler,
         cueOnDrop: !!raw.cueOnDrop,
         autoDropFlash: !!raw.autoDropFlash,
+        autoBreakdown: !!raw.autoBreakdown,
+        autoDrop: !!raw.autoDrop,
         packDriveEnergy: raw.packDriveEnergy !== undefined ? !!raw.packDriveEnergy : true,
         packDrivePalettes: raw.packDrivePalettes !== undefined ? !!raw.packDrivePalettes : true,
       };

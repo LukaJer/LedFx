@@ -25,11 +25,14 @@ function setConnected(on){
   $('#dot').classList.toggle('on', on);
   $('#statusText').textContent = on ? 'connected · ' + HOST : 'disconnected';
 }
+function _apiProto(){
+  return (typeof location !== 'undefined' && location.protocol === 'https:') ? 'https' : 'http';
+}
 async function api(path, opts){
   const t0=performance.now();
   let res;
   try{
-    res = await fetch(`http://${HOST}/api${path}`, {
+    res = await fetch(`${_apiProto()}://${HOST}/api${path}`, {
       headers: {'Content-Type':'application/json'},
       ...opts
     });
@@ -779,20 +782,28 @@ function getSavedGradientsList(){
   return list;
 }
 
+function _safeCssColorVal(val){
+  if(typeof val !== 'string') return '';
+  const s = val.trim();
+  if(!s || /[;"'<>\\{}]/.test(s)) return '';
+  return s;
+}
 function sceneSegmentStyle(eff){
   const c = eff?.config || {};
   if(typeof c.gradient === 'string'){
-    const g = LEDFX_GRADIENTS[c.gradient] || c.gradient.trim();
-    if(/^(#|rgb|hsl|linear-gradient|radial-gradient)/i.test(g)) return `background:${g}`;
+    const g = _safeCssColorVal(LEDFX_GRADIENTS[c.gradient] || c.gradient);
+    if(g && /^(#|rgb|hsl|linear-gradient|radial-gradient)/i.test(g)) return `background:${g}`;
   }
   const colors = [];
   for(const [k, v] of Object.entries(c)){
     if(k === 'background_color' || typeof v !== 'string') continue;
-    if(/^#[0-9a-f]{3,8}$/i.test(v) || /^rgb/i.test(v) || /^linear-gradient/i.test(v)) colors.push(v);
+    const sv = _safeCssColorVal(v);
+    if(sv && (/^#[0-9a-f]{3,8}$/i.test(sv) || /^rgb/i.test(sv) || /^linear-gradient/i.test(sv))) colors.push(sv);
   }
   if(colors.length === 1) return `background:${colors[0]}`;
   if(colors.length > 1) return `background:linear-gradient(90deg,${colors.join(',')})`;
-  if(c.background_color && c.background_color !== '#000000') return `background:${c.background_color}`;
+  const bg = _safeCssColorVal(c.background_color);
+  if(bg && bg !== '#000000' && /^(#|rgb|hsl)/i.test(bg)) return `background:${bg}`;
   return 'background:linear-gradient(90deg,var(--amber),var(--amber2));opacity:.55';
 }
 
@@ -975,12 +986,21 @@ function getOrderedLayoutEntries(onlyEnabled){
 }
 
 function moveLayoutOrder(id, delta){
-  const ids = getOrderedLayoutEntries(false).map(([lid]) => lid);
-  const idx = ids.indexOf(id);
+  const parentTemplateIds = new Set(
+    Object.values(layoutsCache || {}).map(lp => lp?.parent_layout_id).filter(Boolean)
+  );
+  const visible = getOrderedLayoutEntries(false).filter(([lid, p]) => !(
+    lid === 'duo' || (!p?.parent_layout_id && p?.enabled === false && parentTemplateIds.has(lid))
+  )).map(([lid]) => lid);
+  const idx = visible.indexOf(id);
   const next = idx + delta;
-  if(idx < 0 || next < 0 || next >= ids.length) return;
-  [ids[idx], ids[next]] = [ids[next], ids[idx]];
-  layoutOrder = ids;
+  if(idx < 0 || next < 0 || next >= visible.length) return;
+  const allIds = getOrderedLayoutEntries(false).map(([lid]) => lid);
+  const a = allIds.indexOf(visible[idx]);
+  const b = allIds.indexOf(visible[next]);
+  if(a < 0 || b < 0) return;
+  [allIds[a], allIds[b]] = [allIds[b], allIds[a]];
+  layoutOrder = allIds;
   try{ localStorage.setItem('ledfx_layout_order', JSON.stringify(layoutOrder)); }catch(e){}
   multiPreviewKey = '';
   renderLayoutsOverview();
@@ -1125,7 +1145,7 @@ function renderLayoutEditorBoxes(){
       ? tubes.map(([id, d]) => {
           const isSel = layoutEditDevices.has(id);
           const inOther = used.get(id);
-          const title = inOther ? `Currently active in "${inOther.layoutName}" (deactivate that layout before activating this one)` : '';
+          const title = inOther ? `Currently active in "${inOther}" (deactivate that layout before activating this one)` : '';
           const badge = inOther ? ' •' : '';
           return `<button type="button" class="gchip ${isSel?'sel':''}" data-ldev="${escHtml(id)}" ${title ? `title="${escHtml(title)}"` : ''} ${!isSel && atLimit ? 'disabled style="opacity:.45;cursor:not-allowed"' : (inOther && !isSel ? 'style="border-color:rgba(245,158,11,.45)"' : '')}>${escHtml(d.config?.name || id)}${badge}</button>`;
         }).join('')

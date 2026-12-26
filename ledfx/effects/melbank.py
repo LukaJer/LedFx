@@ -404,7 +404,9 @@ class Melbank:
             self.filterbank.set_coeffs(melmat.astype(np.float32))
             self.melbank_frequencies = center_frequencies_hz
 
-        self.melbank_frequencies = self.melbank_frequencies.astype(int)
+        self.melbank_frequencies = np.round(
+            self.melbank_frequencies.astype(np.float64), 2
+        )
 
         coeffs = self.filterbank.get_coeffs().copy()
         peaks = np.max(coeffs, axis=-1)
@@ -739,6 +741,12 @@ class Melbanks:
             self._blocks_behind = [0 for _ in melbank_processors]
             self._loud = False
             if getattr(self._audio, "melbanks", None) is self:
+                if hasattr(self._audio, "pre_emphasis"):
+                    from ledfx.effects.audio import pre_emphasis_filter
+
+                    self._audio.pre_emphasis = pre_emphasis_filter(
+                        melbanks_config.coeffs_type
+                    )
                 update_mels = getattr(
                     self._audio, "_update_melbank_freq_indexes", None
                 )

@@ -51,9 +51,10 @@ class TubeTikTokEffect(TubeEffectBase):
         self._volume_beat = False
 
     @override
-    def audio_data_updated(self, data) -> None:
+    def audio_data_updated(self, data: object) -> None:
         super().audio_data_updated(data)
-        if data.volume_beat_now():
+        vb = getattr(data, "volume_beat_now", None)
+        if callable(vb) and vb():
             self._volume_beat = True
 
     @override
@@ -64,7 +65,7 @@ class TubeTikTokEffect(TubeEffectBase):
         boost = float(self.config.idle_speed) + self._low * (
             1.8 * float(self.config.reactivity) + 0.5
         )
-        self._phase += dt * float(self.config.speed) * boost
+        self._phase = (self._phase + dt * float(self.config.speed) * boost) % 1.0
 
         if self._volume_beat:
             self._volume_beat = False
@@ -107,6 +108,11 @@ class TubeTikTokEffect(TubeEffectBase):
         grid = np.broadcast_to((bands * amp)[:, None, :], self._grid.shape).copy()
         self._render_grid(grid)
 
+        if self.pixels is None or self.pixel_count <= 0:
+            return
+        expected_px = self._n_tubes * self._sides * self._segs
+        if len(self.pixels) != expected_px:
+            return
         fg = self.pixels.reshape(self._n_tubes, self._sides, self._segs, 3)
         if self._bg_flash > 0.01:
             flash_col = np.array(self.get_gradient_color(0.0), dtype=np.float64) * self._bg_flash

@@ -24,7 +24,9 @@ class TubeVortexEffect(TubeEffectBase):
     def render(self) -> None:
         dt = self._dt()
         boost = 1.0 + float(self.config.reactivity) * (self._low * 2.2 + self._mid)
-        self._phase += dt * float(self.config.speed) * boost
+        self._phase = (
+            self._phase + dt * float(self.config.speed) * boost
+        ) % 10.0
 
         sides = np.arange(self._sides, dtype=np.float64)[None, :, None] / max(
             1, self._sides

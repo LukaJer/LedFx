@@ -26,15 +26,34 @@ _NO_CACHE_HEADERS = {
 }
 
 
+def _resolve_control_path(*parts: str) -> Path:
+    """Locate DJ controller assets across source checkouts, wheel installs, and frozen builds."""
+    candidates = (
+        Path(__file__).resolve().parent.parent.joinpath(*parts),
+        Path(base_path).joinpath(*parts),
+        Path(__file__).resolve().parent.joinpath(*parts),
+    )
+    for candidate in candidates:
+        if candidate.exists():
+            return candidate
+    return candidates[0]
+
+
 @web.middleware
 async def control_no_cache_middleware(
     request: web.Request,
     handler: Callable[[web.Request], Awaitable[web.StreamResponse]],
 ) -> web.StreamResponse:
     """Prevent stale browser caching for the DJ controller HTML and assets."""
-    response = await handler(request)
     path = request.path
-    if path in ("/control", "/dj") or path.startswith("/ledfx_control/"):
+    is_control = path in ("/control", "/dj") or path.startswith("/ledfx_control/")
+    try:
+        response = await handler(request)
+    except web.HTTPException as exc:
+        if is_control:
+            exc.headers.update(_NO_CACHE_HEADERS)
+        raise
+    if is_control:
         response.headers.update(_NO_CACHE_HEADERS)
     return response
 
@@ -89,7 +108,7 @@ class HttpServer:
         self.app.router.add_route("get", "/fonts.css", self.fonts_css)
         self.app.router.add_route("get", "/control", self.dj_control)
         self.app.router.add_route("get", "/dj", self.dj_control)
-        control_dir = Path(__file__).resolve().parent.parent / "ledfx_control"
+        control_dir = _resolve_control_path("ledfx_control")
         if control_dir.is_dir():
             self.app.router.add_static(
                 "/ledfx_control",
@@ -98,11 +117,12 @@ class HttpServer:
             )
 
     async def dj_control(self, request: web.Request) -> web.StreamResponse:
-        path = Path(__file__).resolve().parent.parent / "ledfx-control.html"
+        path = _resolve_control_path("ledfx-control.html")
         if not path.is_file():
             return web.Response(status=404, text="ledfx-control.html not found")
+        html = await asyncio.to_thread(path.read_text, encoding="utf-8")
         return web.Response(
-            text=path.read_text(encoding="utf-8"),
+            text=html,
             content_type="text/html",
             headers=_NO_CACHE_HEADERS,
         )

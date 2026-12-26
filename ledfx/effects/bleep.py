@@ -262,6 +262,8 @@ class Bleep(Twod, GradientEffect):
         self.power_func = self.POWER_FUNCS_MAPPING[self.config.frequency_range]
         self.render_func = RENDER_MAPPINGS[self.config.draw]
         self.size = self.config.size
+        if self.config.bg_reactive_brightness or self.config.bg_reactive_color:
+            self.bg_color_use = False
 
     def do_once(self):
         """
@@ -333,9 +335,6 @@ class Bleep(Twod, GradientEffect):
         # self.matrix is the Image object
         # self.m_draw is the attached draw object
 
-        if self.test:
-            self.draw_test(self.m_draw)
-
         if self.config.bg_reactive_brightness or self.config.bg_reactive_color:
             rgb = parse_color(self.config.background_color)
             h, s, v = colorsys.rgb_to_hsv(rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0)
@@ -348,6 +347,9 @@ class Bleep(Twod, GradientEffect):
             v *= float(self.config.background_brightness)
             r, g, b = colorsys.hsv_to_rgb(h, s, min(1.0, v))
             self.matrix.paste((int(r * 255), int(g * 255), int(b * 255)), (0, 0, self.r_width, self.r_height))
+
+        if self.test:
+            self.draw_test(self.m_draw)
 
         mask = self.bleeper.render(self.m_draw)
         self.matrix = Image.composite(self.gradient_image, self.matrix, mask)

@@ -219,6 +219,7 @@ def _start_ledfx() -> None:
                 "-p",
                 f"{BASE_PORT}",
                 "--offline",
+                "--no-open-ui",
                 "-c",
                 TEST_CONFIG_DIR,
                 "-vv",

@@ -10,7 +10,7 @@ from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, CoercedInt, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.audio import AudioReactiveEffect
-from ledfx.effects.tube_base import TubeEffectBase
+from ledfx.effects.tube_base import TubeEffectBase, eval_tube_trigger
 
 
 @dataclass
@@ -31,7 +31,7 @@ class TubeEchoEffect(AudioReactiveEffect):
     USES_MELBANK_RANGE = False
     RESTART_ON_COLOR_CHANGE: ClassVar[bool] = False
 
-    _MAX_RIPPLES: ClassVar[int] = 4
+    _MAX_RIPPLES: ClassVar[int] = 8
 
     class Config(AudioReactiveEffect.Config):
         # Base Layer
@@ -236,26 +236,24 @@ class TubeEchoEffect(AudioReactiveEffect):
         vol_beat: bool,
         is_drop: bool,
     ) -> bool:
-        hit = False
-        if src == "bass":
-            thresh = max(0.16 / sens, prev_low_avg * (1.45 / (sens**0.35)))
-            hit = (low > thresh) and (onset or low - prev_low_avg > 0.12 / sens)
-        elif src == "low_mids":
-            thresh = max(0.16 / sens, prev_low_mid_avg * (1.45 / (sens**0.35)))
-            hit = low_mid > thresh
-        elif src == "high_mids":
-            thresh = max(0.16 / sens, prev_high_mid_avg * (1.45 / (sens**0.35)))
-            hit = high_mid > thresh
-        elif src == "mids":
-            thresh = max(0.16 / sens, prev_mid_avg * (1.45 / (sens**0.35)))
-            hit = mid > thresh
-        elif src == "highs":
-            thresh = max(0.16 / sens, prev_high_avg * (1.45 / (sens**0.35)))
-            hit = high > thresh
-        else:
-            if vol_beat:
-                hit = (low * sens >= 0.12) or (sens >= 1.0)
-        return hit or is_drop
+        return eval_tube_trigger(
+            src,
+            sens,
+            low=low,
+            low_mid=low_mid,
+            high_mid=high_mid,
+            mid=mid,
+            high=high,
+            prev_low_avg=prev_low_avg,
+            prev_low_mid_avg=prev_low_mid_avg,
+            prev_high_mid_avg=prev_high_mid_avg,
+            prev_mid_avg=prev_mid_avg,
+            prev_high_avg=prev_high_avg,
+            onset=onset,
+            vol_beat=vol_beat,
+            is_drop=is_drop,
+            require_low_on_beat=True,
+        )
 
     @override
     def audio_data_updated(self, data: object) -> None:

@@ -88,6 +88,8 @@ includes = [
     "ledfx",
     "ledfx_frontend",
     "ledfx_assets",
+    "ledfx-control.html",
+    "ledfx_control",
     "loopback",
     "README.rst",
     "AUTHORS.rst",

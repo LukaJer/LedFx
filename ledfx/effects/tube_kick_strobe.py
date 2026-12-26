@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 import time
 from typing import ClassVar, override
 
@@ -8,6 +9,17 @@ from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, CoercedInt, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.tube_base import TubeEffectBase
+
+
+@dataclass
+class _KickSegment:
+    tube: int
+    side: int
+    pos: float
+    seg_len: int
+    vel: float
+    color: np.ndarray
+    alpha: float
 
 
 class TubeKickStrobeEffect(TubeEffectBase):
@@ -55,7 +67,7 @@ class TubeKickStrobeEffect(TubeEffectBase):
     @override
     def on_activate(self, pixel_count: int) -> None:
         super().on_activate(pixel_count)
-        self._segments: list[list[object]] = []
+        self._segments: list[_KickSegment] = []
         self._bass_overlay = np.zeros(
             (self._n_tubes, self._sides, self._segs, 3), dtype=np.float64
         )
@@ -64,9 +76,10 @@ class TubeKickStrobeEffect(TubeEffectBase):
         self._volume_beat = False
 
     @override
-    def audio_data_updated(self, data) -> None:
+    def audio_data_updated(self, data: object) -> None:
         super().audio_data_updated(data)
-        if data.volume_beat_now():
+        vb = getattr(data, "volume_beat_now", None)
+        if callable(vb) and vb():
             self._volume_beat = True
 
     def _spawn_segment(self, base_col: np.ndarray) -> None:
@@ -77,7 +90,7 @@ class TubeKickStrobeEffect(TubeEffectBase):
         pos = float(np.random.randint(max(1, self._segs - seg_len + 1)))
         direction = -1.0 if np.random.random() < 0.5 else 1.0
         vel = direction * float(self.config.drift_speed) * (0.6 + 0.8 * np.random.random())
-        self._segments.append([t, s, pos, seg_len, vel, base_col, 1.0])
+        self._segments.append(_KickSegment(t, s, pos, seg_len, vel, base_col, 1.0))
 
     @override
     def render(self) -> None:
@@ -112,33 +125,29 @@ class TubeKickStrobeEffect(TubeEffectBase):
         self._bass_overlay *= bass_decay
 
         seg_layer = np.zeros_like(self._bass_overlay)
-        kept: list[list[object]] = []
+        kept: list[_KickSegment] = []
         for seg in self._segments:
-            t, s, pos, seg_len, vel, col, alpha = seg
-            alpha = float(alpha) * seg_decay
-            if alpha < 0.03:
+            seg.alpha *= seg_decay
+            if seg.alpha < 0.03:
                 continue
-            pos = float(pos) + float(vel) * dt
-            if pos < 0.0:
-                pos = 0.0
-                vel = abs(float(vel))
-            elif pos + int(seg_len) > self._segs:
-                pos = float(max(0, self._segs - int(seg_len)))
-                vel = -abs(float(vel))
-            seg[2] = pos
-            seg[4] = vel
-            seg[6] = alpha
+            seg.pos += seg.vel * dt
+            if seg.pos < 0.0:
+                seg.pos = 0.0
+                seg.vel = abs(seg.vel)
+            elif seg.pos + seg.seg_len > self._segs:
+                seg.pos = float(max(0, self._segs - seg.seg_len))
+                seg.vel = -abs(seg.vel)
             kept.append(seg)
 
-            i0 = round(pos)
-            i1 = min(self._segs, i0 + int(seg_len))
+            i0 = round(seg.pos)
+            i1 = min(self._segs, i0 + seg.seg_len)
             if self.config.single_side_line and self._sides > 1:
-                seg_layer[int(t), int(s), i0:i1] = np.maximum(
-                    seg_layer[int(t), int(s), i0:i1], col * alpha
+                seg_layer[seg.tube, seg.side, i0:i1] = np.maximum(
+                    seg_layer[seg.tube, seg.side, i0:i1], seg.color * seg.alpha
                 )
             else:
-                seg_layer[int(t), :, i0:i1] = np.maximum(
-                    seg_layer[int(t), :, i0:i1], col * alpha
+                seg_layer[seg.tube, :, i0:i1] = np.maximum(
+                    seg_layer[seg.tube, :, i0:i1], seg.color * seg.alpha
                 )
         self._segments = kept
 
@@ -152,5 +161,14 @@ class TubeKickStrobeEffect(TubeEffectBase):
         else:
             out = self._bass_overlay + seg_layer
 
+        if self.pixel_count <= 0:
+            return
         np.clip(out, 0.0, 255.0, out=out)
-        self.pixels = out.reshape(-1, 3)
+        flat_out = out.reshape(-1, 3)
+        if len(flat_out) != self.pixel_count:
+            resized = np.zeros((self.pixel_count, 3), dtype=np.float64)
+            n_copy = min(len(flat_out), self.pixel_count)
+            resized[:n_copy] = flat_out[:n_copy]
+            self.pixels = resized
+        else:
+            self.pixels = flat_out
