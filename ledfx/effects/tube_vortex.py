@@ -14,6 +14,9 @@ class TubeVortexEffect(TubeEffectBase):
     NAME = "Tube Vortex"
 
     class Config(TubeEffectBase.Config):
+        speed: CoercedFloat = Field(
+            0.55, description="Animation speed", ge=0.05, le=10.0
+        )
         twist: CoercedFloat = Field(
             1.5, description="Spiral twist density", ge=0.25, le=4.0
         )

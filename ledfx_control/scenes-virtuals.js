@@ -1773,7 +1773,7 @@ const EFFECT_FIELD_LAYOUTS = {
       sparkle_amount: ['Off', 'Dense'],
     },
     groups: [
-      { title: 'Piston Motion', sub: 'vertical audio-driven piston travel & beat punch', keys: ['speed', 'reactivity', 'decay', 'beat_flash'] },
+      { title: 'Piston Motion', sub: 'vertical audio-driven piston punch & decay', keys: ['reactivity', 'decay', 'beat_flash'] },
       { title: 'Sparkle Overlay', sub: 'high-frequency sparks (black carves through bright bars)', keys: ['sparkle_color', 'sparkle_amount', 'sparkle_sensitivity', 'sparkle_decay'] },
       { title: 'Colors & Background', sub: 'gradient mapping & resting backdrop', keys: ['gradient', 'gradient_roll', 'color_by_intensity', 'background_color', 'background_brightness'] },
       { title: 'Output', sub: 'virtual post-processing', keys: ['mirror', 'flip', 'blur', 'brightness'] },
@@ -1792,8 +1792,7 @@ const EFFECT_FIELD_LAYOUTS = {
       ring_width: ['Thin', 'Wide'],
     },
     groups: [
-      { title: 'Ring Pulse', sub: 'ring thickness, travel speed & beat pop', keys: ['ring_width', 'speed', 'beat_flash'] },
-      { title: 'Audio Response', sub: 'reactivity & decay tail', keys: ['reactivity', 'decay'] },
+      { title: 'Ring Pulse', sub: 'ring thickness, decay tail & beat pop', keys: ['ring_width', 'decay', 'beat_flash'] },
       { title: 'Colors & Background', sub: 'gradient mapping & resting backdrop', keys: ['gradient', 'gradient_roll', 'color_by_intensity', 'background_color', 'background_brightness'] },
       { title: 'Output', sub: 'virtual post-processing', keys: ['mirror', 'flip', 'blur', 'brightness'] },
     ],
@@ -1812,8 +1811,7 @@ const EFFECT_FIELD_LAYOUTS = {
       base_level: ['Black', 'Bright Floor'],
     },
     groups: [
-      { title: 'Beat Wash', sub: 'full-tube beat flash, resting floor & alternating tubes', keys: ['base_level', 'alternate', 'beat_flash'] },
-      { title: 'Audio & Motion', sub: 'color scroll speed, reactivity & decay', keys: ['speed', 'reactivity', 'decay'] },
+      { title: 'Beat Wash', sub: 'full-tube beat flash, resting floor & alternating tubes', keys: ['base_level', 'alternate', 'beat_flash', 'decay'] },
       { title: 'Colors & Background', sub: 'gradient mapping & resting backdrop', keys: ['gradient', 'gradient_roll', 'color_by_intensity', 'background_color', 'background_brightness'] },
       { title: 'Output', sub: 'virtual post-processing', keys: ['mirror', 'flip', 'blur', 'brightness'] },
     ],
@@ -1828,8 +1826,7 @@ const EFFECT_FIELD_LAYOUTS = {
       background_brightness: 'BG Brightness',
     },
     groups: [
-      { title: 'Gate Pattern', sub: 'stepped shutter cadence, speed & beat flash', keys: ['step_size', 'speed', 'beat_flash'] },
-      { title: 'Audio Response', sub: 'audio lift & decay tail', keys: ['reactivity', 'decay'] },
+      { title: 'Gate Pattern', sub: 'stepped shutter cadence, speed & beat flash', keys: ['step_size', 'speed', 'decay', 'beat_flash'] },
       { title: 'Colors & Background', sub: 'gradient mapping & resting backdrop', keys: ['gradient', 'gradient_roll', 'color_by_intensity', 'background_color', 'background_brightness'] },
       { title: 'Output', sub: 'virtual post-processing', keys: ['mirror', 'flip', 'blur', 'brightness'] },
     ],
@@ -1843,7 +1840,7 @@ const EFFECT_FIELD_LAYOUTS = {
       background_brightness: 'BG Brightness',
     },
     groups: [
-      { title: 'VU Meter', sub: 'split-band tube meter sensitivity, decay & motion', keys: ['reactivity', 'decay', 'speed', 'beat_flash'] },
+      { title: 'VU Meter', sub: 'split-band tube meter sensitivity, decay & beat flash', keys: ['reactivity', 'decay', 'beat_flash'] },
       { title: 'Colors & Background', sub: 'gradient mapping & resting backdrop', keys: ['gradient', 'gradient_roll', 'color_by_intensity', 'background_color', 'background_brightness'] },
       { title: 'Output', sub: 'virtual post-processing', keys: ['mirror', 'flip', 'blur', 'brightness'] },
     ],
@@ -2524,8 +2521,14 @@ function getEffectSliderMeta(key, def, val, labelText, explicitHints, effType){
     step = 1;
   }
 
+  const isWideSpeed = mode === 'pct'
+    && span >= 3.5
+    && /(speed|scroll_per_sec|spawn_rate|ring_drift|drift_speed)/.test(k)
+    && !/(cooldown_speed|release_speed|attack_speed)/.test(k);
+  const curve = isWideSpeed ? 'quad' : '';
+
   const hints = resolveEffectSliderHints(k, mode, explicitHints, effType);
-  return { mode, min, max, span, sliderMin, sliderMax, step, hints };
+  return { mode, curve, min, max, span, sliderMin, sliderMax, step, hints };
 }
 
 function rawToSeSliderVal(rawVal, meta){
@@ -2533,7 +2536,9 @@ function rawToSeSliderVal(rawVal, meta){
   const clamped = Math.max(meta.min, Math.min(meta.max, v));
   if(meta.mode === 'int') return Math.round(clamped);
   if(meta.mode === 'pct'){
-    return Math.round(((clamped - meta.min) / meta.span) * 100);
+    const u = Math.max(0, Math.min(1, (clamped - meta.min) / meta.span));
+    if(meta.curve === 'quad') return Math.round(Math.sqrt(u) * 100);
+    return Math.round(u * 100);
   }
   if(meta.mode === 'signed-pct'){
     if(clamped >= 0) return meta.max > 0 ? Math.round((clamped / meta.max) * 100) : 0;
@@ -2548,7 +2553,8 @@ function seSliderValToRaw(sliderVal, meta){
   if(meta.mode === 'int') return Math.round(Math.max(meta.min, Math.min(meta.max, sv)));
   let raw = sv;
   if(meta.mode === 'pct'){
-    raw = meta.min + (sv / 100) * meta.span;
+    const t = Math.max(0, Math.min(1, sv / 100));
+    raw = meta.min + (meta.curve === 'quad' ? (t * t) : t) * meta.span;
   }else if(meta.mode === 'signed-pct'){
     raw = sv >= 0 ? (sv / 100) * meta.max : (-sv / 100) * meta.min;
   }
@@ -2563,7 +2569,7 @@ function formatEffectSliderValue(rawVal, meta){
     case 'int':
       return String(Math.round(clamped));
     case 'pct':
-      return `${Math.round(((clamped - meta.min) / meta.span) * 100)}%`;
+      return `${rawToSeSliderVal(clamped, meta)}%`;
     case 'signed-pct': {
       const p = rawToSeSliderVal(clamped, meta);
       return p > 0 ? `+${p}%` : `${p}%`;
@@ -2591,15 +2597,16 @@ function formatEffectSliderRawTip(rawVal, meta){
   const r = Number(v.toFixed(4));
   const lo = Number(meta.min.toFixed(4));
   const hi = Number(meta.max.toFixed(4));
-  return `Raw: ${r} (${lo}–${hi})`;
+  return `Raw: ${r} (${lo}–${hi})${meta.curve === 'quad' ? ' [quad]' : ''}`;
 }
 
 function getSliderMetaFromInput(inp){
   const mode = inp.dataset.seMode || (inp.dataset.num === 'int' ? 'int' : 'pct');
+  const curve = inp.dataset.seCurve || '';
   const min = Number(inp.dataset.seMin ?? inp.min ?? 0);
   const max = Number(inp.dataset.seMax ?? inp.max ?? 1);
   const span = max > min ? (max - min) : 1;
-  return { mode, min, max, span };
+  return { mode, curve, min, max, span };
 }
 
 function updateSeFieldSliderValue(field, rawVal){
@@ -2687,7 +2694,7 @@ function renderSingleEffectField(vid, k, def, val, labelText, condKey, isDim, ex
       : '';
     return `<div class="se-field${dimCls}" data-vid="${escHtml(vid)}" data-key="${escHtml(k)}"${condAttr}>
       <label${tipAttr}><span>${escHtml(dispLbl)}</span><span data-se-val${rawTipAttr}>${escHtml(dispVal)}</span></label>
-      <input type="range" data-se-input data-num="${meta.mode==='int'?'int':'float'}" data-se-mode="${escHtml(meta.mode)}" data-se-min="${meta.min}" data-se-max="${meta.max}" min="${meta.sliderMin}" max="${meta.sliderMax}" step="${meta.step}" value="${sliderVal}" />
+      <input type="range" data-se-input data-num="${meta.mode==='int'?'int':'float'}" data-se-mode="${escHtml(meta.mode)}" data-se-curve="${escHtml(meta.curve || '')}" data-se-min="${meta.min}" data-se-max="${meta.max}" min="${meta.sliderMin}" max="${meta.sliderMax}" step="${meta.step}" value="${sliderVal}" />
       ${hintsHtml}
     </div>`;
   }

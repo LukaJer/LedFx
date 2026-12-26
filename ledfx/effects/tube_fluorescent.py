@@ -23,10 +23,11 @@ class _Element2Hit:
     """Active hit state for Element 2 overlays."""
 
     age: float
-    duration: float
+    travel_dur: float
     tubes: tuple[int, ...]
     side: int
     seg: int
+    env: float = 1.0
 
 
 class TubeFluorescentEffect(AudioReactiveEffect):
@@ -80,7 +81,7 @@ class TubeFluorescentEffect(AudioReactiveEffect):
             le=1.0,
         )
         wave_speed: CoercedFloat = Field(
-            1.6,
+            0.7,
             description="Speed of the background neon/plasma wave",
             ge=0.1,
             le=6.0,
@@ -132,7 +133,7 @@ class TubeFluorescentEffect(AudioReactiveEffect):
             le=3.0,
         )
         flicker_rate: CoercedFloat = Field(
-            18.0,
+            9.0,
             description="Ballast sputter oscillation rate (Hz)",
             ge=4.0,
             le=40.0,
@@ -144,7 +145,7 @@ class TubeFluorescentEffect(AudioReactiveEffect):
             le=0.96,
         )
         min_gap: CoercedFloat = Field(
-            0.09,
+            0.22,
             description="Minimum seconds between ignition strikes",
             ge=0.03,
             le=0.8,
@@ -214,7 +215,7 @@ class TubeFluorescentEffect(AudioReactiveEffect):
             le=1.0,
         )
         element_2_speed: CoercedFloat = Field(
-            2.0,
+            1.0,
             description="Travel / spin speed for the 2nd element",
             ge=0.3,
             le=6.0,
@@ -524,9 +525,8 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         self._e2_last_hit_time = now
         motion = str(self.config.element_2_motion)
         count = max(1, int(self.config.element_2_count))
-        decay_scale = 0.45 + 1.15 * float(self.config.element_2_decay)
-        dur = max(
-            0.14, (0.85 * decay_scale) / max(0.3, float(self.config.element_2_speed))
+        travel_dur = max(
+            0.12, 0.85 / max(0.3, float(self.config.element_2_speed))
         )
         if motion == "jump":
             self._e2_jump_tube = (self._e2_jump_tube + 1) % n
@@ -542,10 +542,11 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         self._e2_hits.append(
             _Element2Hit(
                 age=0.0,
-                duration=dur,
+                travel_dur=travel_dur,
                 tubes=tubes,
                 side=self._rng.randrange(sides),
                 seg=self._rng.randrange(segs),
+                env=1.0,
             )
         )
         if len(self._e2_hits) > self._MAX_E2_HITS:
@@ -651,19 +652,24 @@ class TubeFluorescentEffect(AudioReactiveEffect):
                 out[:, :, :] = lvl
             return np.clip(out * e2_bri, 0.0, 1.0)
 
-        # Discrete hit-driven overlays
+        # Discrete hit-driven overlays: element_2_speed governs travel velocity,
+        # element_2_decay governs exponential brightness persistence independently.
+        e2_decay = float(self.config.element_2_decay)
+        e2_decay_step = e2_decay ** (dt * 24.0)
+        is_travel = motion in ("travel_up", "travel_down", "center_out")
         keep: list[_Element2Hit] = []
         for h in self._e2_hits:
             h.age += dt
-            if h.age < h.duration:
+            h.env *= e2_decay_step
+            raw_prog = h.age / max(0.05, h.travel_dur)
+            if h.env > 0.015 and h.age < 5.0 and (not is_travel or raw_prog <= 1.35):
                 keep.append(h)
         self._e2_hits = keep
 
-        e2_decay = float(self.config.element_2_decay)
-        curve_exp = max(0.35, 2.2 - 1.7 * e2_decay)
         for h in self._e2_hits:
-            prog = min(1.0, h.age / max(0.05, h.duration))
-            env = max(0.0, min(1.0, (1.0 - prog) ** curve_exp))
+            raw_prog = h.age / max(0.05, h.travel_dur)
+            prog = min(1.0, raw_prog)
+            env = max(0.0, min(1.0, h.env))
             if shape == "ring":
                 if motion == "travel_up":
                     pos = prog * max(1, segs - 1)
@@ -684,7 +690,7 @@ class TubeFluorescentEffect(AudioReactiveEffect):
                     out[t, :, :] = np.maximum(out[t, :, :], w[None, :] * env)
             elif shape == "bar":
                 if motion == "spin":
-                    s_pos = (h.side + prog * sides) % sides
+                    s_pos = (h.side + raw_prog * sides) % sides
                     d = np.minimum(
                         np.abs(side_idx - s_pos), sides - np.abs(side_idx - s_pos)
                     )
@@ -704,7 +710,7 @@ class TubeFluorescentEffect(AudioReactiveEffect):
                     if motion == "travel_down"
                     else float(h.seg)
                 )
-                s = (h.side + int(prog * sides)) % sides if motion == "spin" else h.side
+                s = (h.side + int(raw_prog * sides)) % sides if motion == "spin" else h.side
                 w = np.exp(-0.5 * ((seg_idx - pos) / 0.6) ** 2) * env
                 for t in h.tubes:
                     out[t, s, :] = np.maximum(out[t, s, :], w)

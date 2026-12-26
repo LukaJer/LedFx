@@ -13,8 +13,8 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 
 - [ ] **Plan A1 — RGBW White-Channel Extraction + Output Gamma / Black-Crush** *(High · [plans/A1_rgbw_and_output_gamma.md](plans/A1_rgbw_and_output_gamma.md))*
   - `DDPRgbwSender` (`0x1B`), float64 `black_crush` / `output_gamma` / `temporal_dither`, and Physical Tubes bulk calibration UI.
-- [ ] **Plan A2 (Waves 2–4) — Speed vs. Decay Semantics Audit** *(Medium · [plans/A2_speed_vs_decay_audit.md](plans/A2_speed_vs_decay_audit.md))*
-  - *Wave 1 done.* Remaining: Wave 2 (hide dead `speed`/`reactivity` on static tube effects, `dt`-scale `TubeEffectBase.audio_data_updated()` & `rain.py`, wire `tube_beat_pulse` burst decay & decouple `tube_fluorescent`), Wave 3 (quadratic UI speed sliders, calmer defaults, wire `GenrePack.effect_feel`, dry-run stale-key cleanup), optional Wave 4 (unified `K=24.0` decay half-life + `scenes.json` migrator).
+- [ ] **Plan A2 (Optional Wave 4) — Speed vs. Decay Semantics Audit** *(Low–Medium · [plans/A2_speed_vs_decay_audit.md](plans/A2_speed_vs_decay_audit.md))*
+  - *Waves 1–3 done.* Optional Wave 4 remaining: unified `K=24.0` decay half-life + exact `scenes.json` migrator.
 
 ---
 

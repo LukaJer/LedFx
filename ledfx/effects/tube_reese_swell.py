@@ -37,7 +37,7 @@ class TubeReeseSwellEffect(AudioReactiveEffect):
             0.95, description="Peak brightness of the bass swell", ge=0.0, le=1.0
         )
         twist_speed: CoercedFloat = Field(
-            0.85,
+            0.55,
             description="Rotational twist speed around the 4 tube sides",
             ge=0.05,
             le=5.0,
@@ -58,7 +58,7 @@ class TubeReeseSwellEffect(AudioReactiveEffect):
             le=20.0,
         )
         release_speed: CoercedFloat = Field(
-            2.4,
+            1.6,
             description="How smoothly the swell releases between bass phrases",
             ge=0.4,
             le=10.0,

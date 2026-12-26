@@ -1,4 +1,4 @@
-from typing import override
+from typing import ClassVar, override
 
 import numpy as np
 from pydantic import Field
@@ -12,6 +12,7 @@ class TubeSolidBeatEffect(TubeEffectBase):
     """Whole-tube solid color flash that pumps and shifts on every beat."""
 
     NAME = "Tube Solid Beat"
+    HIDDEN_KEYS: ClassVar[list[str]] = ["speed", "reactivity"]
 
     class Config(TubeEffectBase.Config):
         beat_flash: CoercedFloat = Field(

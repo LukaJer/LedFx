@@ -1,4 +1,4 @@
-from typing import override
+from typing import ClassVar, override
 
 import numpy as np
 from pydantic import Field
@@ -12,6 +12,7 @@ class TubeGateEffect(TubeEffectBase):
     """Sharp step-sequenced techno blocks advancing along the 9 rings on transients."""
 
     NAME = "Tube Gate"
+    HIDDEN_KEYS: ClassVar[list[str]] = ["reactivity"]
 
     class Config(TubeEffectBase.Config):
         step_size: int = Field(

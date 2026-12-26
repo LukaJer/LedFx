@@ -2,7 +2,12 @@
     "dnb": {
         "builtin": true,
         "color": "#06b6d4",
-        "effect_feel": {},
+        "effect_feel": {
+            "tube_beat_flash": {
+                "decay_curve": 1.5,
+                "min_beat_gap": 0.08
+            }
+        },
         "energy_range": {
             "bri_max": 1.0,
             "bri_mid": 0.74,
@@ -50,7 +55,13 @@
     "house": {
         "builtin": true,
         "color": "#f59e0b",
-        "effect_feel": {},
+        "effect_feel": {
+            "tube_beat_flash": {
+                "base_decay": 0.84,
+                "decay_curve": 0.9,
+                "min_beat_gap": 0.22
+            }
+        },
         "energy_range": {
             "bri_max": 0.96,
             "bri_mid": 0.69,
@@ -100,7 +111,13 @@
     "techno": {
         "builtin": true,
         "color": "#ef4444",
-        "effect_feel": {},
+        "effect_feel": {
+            "tube_beat_flash": {
+                "attack_hold": 0.02,
+                "decay_curve": 1.8,
+                "min_beat_gap": 0.14
+            }
+        },
         "energy_range": {
             "bri_max": 1.0,
             "bri_mid": 0.7,
@@ -162,7 +179,12 @@
     "warehouse": {
         "builtin": true,
         "color": "#8b5cf6",
-        "effect_feel": {},
+        "effect_feel": {
+            "tube_beat_flash": {
+                "base_decay": 0.72,
+                "decay_curve": 2.0
+            }
+        },
         "energy_range": {
             "bri_max": 0.92,
             "bri_mid": 0.62,

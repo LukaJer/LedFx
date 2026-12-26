@@ -14,6 +14,9 @@ class TubeStrobeHelixEffect(TubeEffectBase):
     NAME = "Tube Strobe Helix"
 
     class Config(TubeEffectBase.Config):
+        speed: CoercedFloat = Field(
+            0.55, description="Animation speed", ge=0.05, le=10.0
+        )
         beat_flash: CoercedFloat = Field(
             0.75, description="Brightness flash / pump on beat transients", ge=0.0, le=1.0
         )

@@ -1,4 +1,4 @@
-from typing import override
+from typing import ClassVar, override
 
 import numpy as np
 from pydantic import Field
@@ -12,6 +12,7 @@ class TubeSplitVUEffect(TubeEffectBase):
     """Symmetric house VU: bass center-out on sides 0-1, mids/highs on sides 2-3."""
 
     NAME = "Tube Split VU"
+    HIDDEN_KEYS: ClassVar[list[str]] = ["speed"]
 
     class Config(TubeEffectBase.Config):
         blur: CoercedFloat = Field(

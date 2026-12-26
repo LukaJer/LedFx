@@ -14,6 +14,9 @@ class TubeWaveEffect(TubeEffectBase):
     NAME = "Tube Wave"
 
     class Config(TubeEffectBase.Config):
+        speed: CoercedFloat = Field(
+            0.35, description="Animation speed", ge=0.05, le=10.0
+        )
         ripple: CoercedFloat = Field(
             1.4, description="Wave frequency along each tube", ge=0.2, le=4.0
         )

@@ -44,6 +44,13 @@ def default_genre_packs() -> dict[str, GenrePack]:
                 "Sunset Ember",
                 "Forest",
             ],
+            effect_feel={
+                "tube_beat_flash": {
+                    "decay_curve": 0.9,
+                    "base_decay": 0.84,
+                    "min_beat_gap": 0.22,
+                },
+            },
         ),
         "dnb": GenrePack(
             name="DnB",
@@ -76,6 +83,12 @@ def default_genre_packs() -> dict[str, GenrePack]:
                 "Cold Laser",
                 "Police",
             ],
+            effect_feel={
+                "tube_beat_flash": {
+                    "decay_curve": 1.5,
+                    "min_beat_gap": 0.08,
+                },
+            },
         ),
         "techno": GenrePack(
             name="Techno",
@@ -107,6 +120,13 @@ def default_genre_packs() -> dict[str, GenrePack]:
                 "Subzero Pulse",
                 "Cold Steel",
             ],
+            effect_feel={
+                "tube_beat_flash": {
+                    "decay_curve": 1.8,
+                    "attack_hold": 0.02,
+                    "min_beat_gap": 0.14,
+                },
+            },
         ),
         "warehouse": GenrePack(
             name="Warehouse",
@@ -136,6 +156,12 @@ def default_genre_packs() -> dict[str, GenrePack]:
                 "Deep Ember",
                 "Smoldering Coal",
             ],
+            effect_feel={
+                "tube_beat_flash": {
+                    "decay_curve": 2.0,
+                    "base_decay": 0.72,
+                },
+            },
         ),
     }
 
@@ -236,6 +262,9 @@ class GenrePacksEndpoint(RestEndpoint):
         if data.get("activate") is True:
             self._ledfx.config.active_genre_pack_id = pack_id
         self._ledfx.config_store.request_save()
+        live_state = getattr(self._ledfx, "live_state", None)
+        if live_state is not None:
+            live_state.recompose()
         _LOGGER.info("Saved genre pack %s (%s)", pack_id, pack.name)
         return await self.bare_request_success(
             {
@@ -263,6 +292,9 @@ class GenrePacksEndpoint(RestEndpoint):
             for pid, pdef in default_genre_packs().items():
                 self._ledfx.config.genre_packs[pid] = pdef
             self._ledfx.config_store.request_save()
+            live_state = getattr(self._ledfx, "live_state", None)
+            if live_state is not None:
+                live_state.recompose()
             _LOGGER.info("Reset built-in genre packs to defaults")
             return await self.bare_request_success(
                 {
@@ -284,6 +316,9 @@ class GenrePacksEndpoint(RestEndpoint):
 
         self._ledfx.config.active_genre_pack_id = pack_id
         self._ledfx.config_store.request_save()
+        live_state = getattr(self._ledfx, "live_state", None)
+        if live_state is not None:
+            live_state.recompose()
         _LOGGER.info("Active genre pack set to %s", pack_id or "neutral")
         return await self.bare_request_success(
             {
@@ -316,6 +351,9 @@ class GenrePacksEndpoint(RestEndpoint):
         if self._ledfx.config.active_genre_pack_id == pack_id:
             self._ledfx.config.active_genre_pack_id = ""
         self._ledfx.config_store.request_save()
+        live_state = getattr(self._ledfx, "live_state", None)
+        if live_state is not None:
+            live_state.recompose()
         _LOGGER.info("Deleted genre pack %s", pack_id)
         return await self.bare_request_success(
             {

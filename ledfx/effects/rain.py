@@ -1,4 +1,5 @@
 from random import randint
+import time
 from typing import Annotated, Literal
 
 import numpy as np
@@ -51,6 +52,7 @@ class RainAudioEffect(AudioReactiveEffect):
         self.drop_frames = np.zeros(self.pixel_count, dtype=float)
         self.drop_colors = np.zeros((3, self.pixel_count))
         self.pulse_pixels = np.zeros((self.pixel_count, 3))
+        self._last_drop_time = time.monotonic()
 
     def config_updated(self, config):
         self.drop_animation = load_droplet(self.config.raindrop_animation)
@@ -72,12 +74,18 @@ class RainAudioEffect(AudioReactiveEffect):
         self.drop_colors[:, location] = color
 
     def update_drop_frames(self):
+        now = time.monotonic()
+        last_ts = getattr(self, "_last_drop_time", now - (1.0 / 60.0))
+        dt = min(0.1, max(0.001, now - last_ts))
+        self._last_drop_time = now
         # Set any drops at final frame back to 0 and remove color data
         finished_drops = self.drop_frames >= self.n_frames - 1
         self.drop_frames[finished_drops] = 0.0
         self.drop_colors[:, finished_drops] = 0
-        # Advance running frames by configured speed
-        self.drop_frames[self.drop_frames > 0] += self.config.speed
+        # Advance running frames by configured speed (dt-scaled to 60 Hz nominal)
+        self.drop_frames[self.drop_frames > 0] += float(self.config.speed) * (
+            dt * 60.0
+        )
 
     def render(self):
         """

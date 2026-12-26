@@ -114,7 +114,7 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
 
     class Config(GradientEffect.Config):
         speed: CoercedFloat = Field(
-            1.5, description="Animation speed", ge=0.05, le=10.0
+            0.8, description="Animation speed", ge=0.05, le=10.0
         )
         reactivity: CoercedFloat = Field(
             0.6, description="Audio reactivity amount", ge=0.0, le=1.0
@@ -148,6 +148,7 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
         self._breakdown_glow = 0.0
         self._energy_state: str = "normal"
         self._last_time = time.monotonic()
+        self._last_audio_time = self._last_time
         self._last_flash_ts = self._last_time
         self._phase = 0.0
         self._grid = np.zeros(
@@ -211,16 +212,23 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
         high_mid = self._read_band_power(data, "high_mids", filtered=False)
         mid = self._read_band_power(data, "mids", filtered=False)
         high = self._read_band_power(data, "highs", filtered=False)
+        now = time.monotonic()
+        last_audio = getattr(self, "_last_audio_time", now - (1.0 / 60.0))
+        dt_audio = min(0.1, max(0.001, now - last_audio))
+        self._last_audio_time = now
+        hop_scale = dt_audio * 60.0
         decay = float(self.config.decay)
+        decay_step = decay**hop_scale
         gate_scale, _sputter, spark_scale, glow, _gate_active = read_gate_scales(data)
         self._breakdown_glow = glow
         # During breakdowns, give mids/highs a slower, glowier decay
-        mh_decay = decay ** (1.0 - 0.55 * glow) if glow > 0.01 else decay
-        self._low = max(low, self._low * decay)
-        self._low_mid = max(low_mid, getattr(self, "_low_mid", 0.0) * mh_decay)
-        self._high_mid = max(high_mid, getattr(self, "_high_mid", 0.0) * mh_decay)
-        self._mid = max(mid, self._mid * mh_decay)
-        self._high = max(high, self._high * mh_decay)
+        mh_base = decay ** (1.0 - 0.55 * glow) if glow > 0.01 else decay
+        mh_decay_step = mh_base**hop_scale
+        self._low = max(low, self._low * decay_step)
+        self._low_mid = max(low_mid, getattr(self, "_low_mid", 0.0) * mh_decay_step)
+        self._high_mid = max(high_mid, getattr(self, "_high_mid", 0.0) * mh_decay_step)
+        self._mid = max(mid, self._mid * mh_decay_step)
+        self._high = max(high, self._high * mh_decay_step)
         self._gate_flash_scale = gate_scale
         self._gate_spark_scale = spark_scale
         if data.onset():  # type: ignore[attr-defined]

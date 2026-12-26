@@ -1,4 +1,4 @@
-from typing import override
+from typing import ClassVar, override
 
 import numpy as np
 from pydantic import Field
@@ -13,6 +13,7 @@ class TubePistonEffect(TubeEffectBase):
     """4-on-the-floor bass piston down the 9 rings with hi-hat sparkle."""
 
     NAME = "Tube Piston"
+    HIDDEN_KEYS: ClassVar[list[str]] = ["speed"]
 
     class Config(TubeEffectBase.Config):
         sparkle_color: Color = Field(

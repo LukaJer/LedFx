@@ -14,6 +14,9 @@ class TubeBeatPulseEffect(TubeEffectBase):
     NAME = "Tube Beat Pulse"
 
     class Config(TubeEffectBase.Config):
+        speed: CoercedFloat = Field(
+            0.85, description="Animation speed", ge=0.05, le=10.0
+        )
         beat_flash: CoercedFloat = Field(
             0.85,
             description="Brightness flash / pump on beat transients",
@@ -202,7 +205,7 @@ class TubeBeatPulseEffect(TubeEffectBase):
         # Beat-launched shockwave ring
         if self._burst_amp > 0.01 and punch > 0.01:
             self._burst_pos += dt * max(1.2, float(self.config.speed) * 1.5)
-            self._burst_amp *= max(0.0, 1.0 - dt * 2.6)
+            self._burst_amp *= float(self.config.decay) ** (dt * 14.0)
             ring = np.exp(-((coord - self._burst_pos) / 0.2) ** 2)
             grid = np.clip(
                 grid + ring * (self._burst_amp * punch * 0.75), 0.0, 1.0

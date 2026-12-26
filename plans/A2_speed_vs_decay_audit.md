@@ -1,6 +1,6 @@
 # Plan A2 — Speed vs. Decay Semantics Audit & De-"Turbo" Standardization
 
-> **Status:** Wave 1 implemented & verified (`tests/js/energy_scaling.test.mjs`); Waves 2–4 ready for review/execution
+> **Status:** Waves 1–3 implemented & verified (`tests/js/energy_scaling.test.mjs`, `tests/test_a2_waves_2_3.py`); optional Wave 4 ready for review
 > **Scope:** Clear `speed` vs. `decay` vs. `gap` semantics contract, fixing inverted scaling & double-scaling bugs in `energy-scaling.js`, cleaning dead/misleading fields across 25 `tube_*.py` + 25 classic effects, fixing "too turbo" defaults/curves, and activating `GenrePack.effect_feel` — **without breaking any of the 205 saved scenes in `config/scenes.json`**.
 > **Related docs:** [THOUGHTS.md](../THOUGHTS.md), [ROADMAP.md](../ROADMAP.md), [EFFECT_DESIGN.md](../EFFECT_DESIGN.md)
 

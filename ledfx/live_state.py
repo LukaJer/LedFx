@@ -366,6 +366,39 @@ class LivePerformanceManager:
             return er
         return None
 
+    def _active_effect_feel(self, eff_type: str) -> dict[str, object]:
+        if not self.pack_drive_energy:
+            return {}
+        pack_id = getattr(self._ledfx.config, "active_genre_pack_id", "") or ""
+        packs = getattr(self._ledfx.config, "genre_packs", None) or {}
+        pack = packs.get(pack_id)
+        if pack is None:
+            return {}
+        raw_feel = getattr(pack, "effect_feel", None)
+        if raw_feel is None and isinstance(pack, Mapping):
+            raw_feel = pack.get("effect_feel")
+        if not isinstance(raw_feel, Mapping):
+            return {}
+        eff_feel = raw_feel.get(eff_type)
+        if not isinstance(eff_feel, Mapping):
+            return {}
+        return dict(eff_feel)
+
+    def _active_pack_has_effect_feel(self) -> bool:
+        if not self.pack_drive_energy:
+            return False
+        pack_id = getattr(self._ledfx.config, "active_genre_pack_id", "") or ""
+        packs = getattr(self._ledfx.config, "genre_packs", None) or {}
+        pack = packs.get(pack_id)
+        if pack is None:
+            return False
+        raw_feel = getattr(pack, "effect_feel", None)
+        if raw_feel is None and isinstance(pack, Mapping):
+            raw_feel = pack.get("effect_feel")
+        if not isinstance(raw_feel, Mapping):
+            return False
+        return any(isinstance(v, Mapping) and bool(v) for v in raw_feel.values())
+
     def _zone_value(self, mapping: Mapping[str, object], zones: list[str]) -> object:
         for z in zones:
             if z in mapping and mapping[z] not in (None, ""):
@@ -389,12 +422,16 @@ class LivePerformanceManager:
             return True
         if self.drop_active and not self.drop_uses_scene:
             return True
+        if self._active_pack_has_effect_feel():
+            return True
         return False
 
     def modifier_summary(self) -> list[str]:
         parts: list[str] = []
         if self.energy_active:
             parts.append(f"Energy {self.hype}%")
+        if self._active_pack_has_effect_feel():
+            parts.append("Pack Feel")
         pals = [v for v in self.active_palette.values() if v]
         if pals:
             parts.append(f"Palette: {pals[0]}")
@@ -422,6 +459,33 @@ class LivePerformanceManager:
         zones = self._virtual_zones(virtual_id)
         schema_props = self._get_schema_props(eff_type)
 
+        # 0. Genre Pack per-effect feel override layer (acts as pack-tuned base)
+        scale_base: Mapping[str, object] = base_config
+        feel_overrides = self._active_effect_feel(eff_type)
+        if feel_overrides:
+            merged_base = dict(base_config)
+            for k, v in feel_overrides.items():
+                if schema_props and k not in schema_props:
+                    continue
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    prop = schema_props.get(k) if schema_props else None
+                    if isinstance(prop, Mapping):
+                        pmin = prop.get("minimum")
+                        pmax = prop.get("maximum")
+                        fv = float(v)
+                        if isinstance(pmin, (int, float)):
+                            fv = max(float(pmin), fv)
+                        if isinstance(pmax, (int, float)):
+                            fv = min(float(pmax), fv)
+                        v = (
+                            int(round(fv))
+                            if prop.get("type") == "integer"
+                            else round(fv, 4)
+                        )
+                merged_base[k] = v
+                effective[k] = v
+            scale_base = merged_base
+
         # 1. Master Energy scaling (only when DJ live energy has been engaged)
         if self.energy_active:
             mapped = get_hype_mapped_values(self.hype, self._active_energy_range())
@@ -430,26 +494,26 @@ class LivePerformanceManager:
                 effective["brightness"] = mapped["bri"]
             if self.scale_speed:
                 effective.update(
-                    build_speed_patch(eff_type, mapped["spd"], base_config, schema_props)
+                    build_speed_patch(eff_type, mapped["spd"], scale_base, schema_props)
                 )
             if self.scale_sens:
                 effective.update(
-                    build_sens_patch(eff_type, mapped["sns"], base_config, schema_props)
+                    build_sens_patch(eff_type, mapped["sns"], scale_base, schema_props)
                 )
             if self.scale_decay:
                 effective.update(
-                    build_decay_patch(eff_type, mapped["dec"], base_config, schema_props)
+                    build_decay_patch(eff_type, mapped["dec"], scale_base, schema_props)
                 )
             if self.scale_elements:
                 effective.update(
                     build_elements_patch(
-                        eff_type, mapped["elem"], base_config, schema_props
+                        eff_type, mapped["elem"], scale_base, schema_props
                     )
                 )
             if self.scale_beat_skip:
                 effective.update(
                     build_beat_skip_patch(
-                        eff_type, energy_frac, base_config, schema_props
+                        eff_type, energy_frac, scale_base, schema_props
                     )
                 )
             if self.scale_ambience:
@@ -457,7 +521,7 @@ class LivePerformanceManager:
                     build_ambience_patch(
                         eff_type,
                         energy_frac,
-                        base_config,
+                        scale_base,
                         schema_props,
                         baseline=self.amb_baseline / 100.0,
                         chill_lift=self.amb_chill_lift / 100.0,
@@ -470,13 +534,13 @@ class LivePerformanceManager:
         if self.break_active and not self.break_uses_scene:
             if self.break_zone == GLOBAL_ZONE or self.break_zone in zones:
                 effective.update(
-                    build_break_patch(eff_type, effective, base_config, schema_props)
+                    build_break_patch(eff_type, effective, scale_base, schema_props)
                 )
         elif self.drop_active and not self.drop_uses_scene:
             if self.drop_zone == GLOBAL_ZONE or self.drop_zone in zones:
                 effective.update(
                     build_drop_boost_patch(
-                        eff_type, effective, base_config, schema_props
+                        eff_type, effective, scale_base, schema_props
                     )
                 )
 
