@@ -66,7 +66,7 @@ All plans below involve UX taste, data-model tradeoffs, or physical hardware ver
 
 - [x] **Phase 1.1** — Clear remaining Medium & Low fork bugs in `BUGS.md` *(Medium)*
 - [x] **Phase 1.2** — Refactor `audio.py` & shared `tube_*.py` helpers *(High)*
-- [ ] **Phase 1.3** — Restructure `EFFECT_FIELD_LAYOUTS` for remaining tube & classic effects *(Medium)*
+- [x] **Phase 1.3** — Restructure `EFFECT_FIELD_LAYOUTS` for remaining tube & classic effects *(Medium)*
 - [ ] **Phase 1.4** — Implement **Tube Optics** diffuser-bleed preview toggle *(Medium)*
 - [ ] **Phase 2 (Tier 1)** — Draft detailed plans: **Transparent Overlays**, **RGBW + Contrast**, **Speed vs. Decay** *(High, parallel)*
 - [ ] **Phase 2 (Tier 2)** — Draft detailed plans: **Setups / Cross-Layout Sync**, **2D Stage Layout + DMX Angles** *(High, parallel)*
