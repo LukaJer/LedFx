@@ -6,11 +6,10 @@ from typing import ClassVar, Literal, override
 import numpy as np
 from pydantic import Field
 
-from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, CoercedInt, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects import Effect
-from ledfx.effects.tube_base import TubeEffectBase
+from ledfx.effects.tube_base import TubeEffectBase, parse_rgb
 
 
 class TubeTwinkleEffect(Effect):
@@ -152,21 +151,11 @@ class TubeTwinkleEffect(Effect):
     @override
     def config_updated(self, config: object) -> None:
         self.mirror = False
-        self._base_rgb = np.array(
-            parse_color(self.config.base_color), dtype=np.float64
-        )
-        self._ring_rgb = np.array(
-            parse_color(self.config.ring_color), dtype=np.float64
-        )
-        self._ring_alt_rgb = np.array(
-            parse_color(self.config.ring_alt_color), dtype=np.float64
-        )
-        self._twinkle_rgb = np.array(
-            parse_color(self.config.twinkle_color), dtype=np.float64
-        )
-        self._twinkle_alt_rgb = np.array(
-            parse_color(self.config.twinkle_alt_color), dtype=np.float64
-        )
+        self._base_rgb = parse_rgb(self.config.base_color)
+        self._ring_rgb = parse_rgb(self.config.ring_color)
+        self._ring_alt_rgb = parse_rgb(self.config.ring_alt_color)
+        self._twinkle_rgb = parse_rgb(self.config.twinkle_color)
+        self._twinkle_alt_rgb = parse_rgb(self.config.twinkle_alt_color)
 
     def _ring_positions(self, tube_idx: int) -> list[float]:
         segs = self._segs

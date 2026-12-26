@@ -5,11 +5,10 @@ from typing import ClassVar, Literal, override
 import numpy as np
 from pydantic import Field
 
-from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.audio import AudioReactiveEffect
-from ledfx.effects.tube_base import TubeEffectBase, eval_tube_trigger
+from ledfx.effects.tube_base import TubeBandTracker, TubeEffectBase, parse_rgb
 
 
 class TubeTideEffect(AudioReactiveEffect):
@@ -149,128 +148,29 @@ class TubeTideEffect(AudioReactiveEffect):
         self._last_acc_hit = 0.0
         self._last_acc_slot: tuple[int, int] = (-1, -1)
         self._acc_trigger = False
-        self._low = 0.0
-        self._low_mid = 0.0
-        self._high_mid = 0.0
-        self._mid = 0.0
-        self._high = 0.0
-        self._low_avg = 0.0
-        self._low_mid_avg = 0.0
-        self._high_mid_avg = 0.0
-        self._mid_avg = 0.0
-        self._high_avg = 0.0
-        self._energy_state = "normal"
+        self._bands = TubeBandTracker(ema_alpha=0.20)
         self._rng = random.Random()
         self._update_rgb()
 
     def _update_rgb(self) -> None:
-        self._base_rgb = np.array(
-            parse_color(self.config.base_color), dtype=np.float64
-        )
-        self._tide_rgb = np.array(
-            parse_color(self.config.tide_color), dtype=np.float64
-        )
-        self._accent_rgb = np.array(
-            parse_color(self.config.accent_color), dtype=np.float64
-        )
+        self._base_rgb = parse_rgb(self.config.base_color)
+        self._tide_rgb = parse_rgb(self.config.tide_color)
+        self._accent_rgb = parse_rgb(self.config.accent_color)
 
     @override
     def config_updated(self, config: object) -> None:
         self.mirror = False
         self._update_rgb()
 
-    @staticmethod
-    def _eval_accent_trigger(
-        src: str,
-        sens: float,
-        *,
-        low: float,
-        low_mid: float,
-        high_mid: float,
-        mid: float,
-        high: float,
-        prev_low_avg: float,
-        prev_low_mid_avg: float,
-        prev_high_mid_avg: float,
-        prev_mid_avg: float,
-        prev_high_avg: float,
-        onset: bool,
-        vol_beat: bool,
-        is_drop: bool,
-    ) -> bool:
-        return eval_tube_trigger(
-            src,
-            sens,
-            low=low,
-            low_mid=low_mid,
-            high_mid=high_mid,
-            mid=mid,
-            high=high,
-            prev_low_avg=prev_low_avg,
-            prev_low_mid_avg=prev_low_mid_avg,
-            prev_high_mid_avg=prev_high_mid_avg,
-            prev_mid_avg=prev_mid_avg,
-            prev_high_avg=prev_high_avg,
-            onset=onset,
-            vol_beat=vol_beat,
-            is_drop=is_drop,
-        )
-
     @override
     def audio_data_updated(self, data: object) -> None:
-        low = TubeEffectBase._read_band_power(data, "bass", filtered=False)
-        low_mid = TubeEffectBase._read_band_power(data, "low_mids", filtered=False)
-        high_mid = TubeEffectBase._read_band_power(data, "high_mids", filtered=False)
-        mid = TubeEffectBase._read_band_power(data, "mids", filtered=False)
-        high = TubeEffectBase._read_band_power(data, "highs", filtered=False)
-
+        accent_on = bool(self.config.accent_enabled)
         # Smooth envelopes avoid jitter on slow atmospheric waterlines
-        self._low = self._low * 0.80 + low * 0.20
-        self._low_mid = self._low_mid * 0.80 + low_mid * 0.20
-        self._high_mid = self._high_mid * 0.80 + high_mid * 0.20
-        self._mid = self._mid * 0.80 + mid * 0.20
-        self._high = self._high * 0.80 + high * 0.20
-
-        prev_low_avg = self._low_avg
-        prev_low_mid_avg = self._low_mid_avg
-        prev_high_mid_avg = self._high_mid_avg
-        prev_mid_avg = self._mid_avg
-        prev_high_avg = self._high_avg
-        self._low_avg = prev_low_avg * 0.88 + low * 0.12
-        self._low_mid_avg = prev_low_mid_avg * 0.88 + low_mid * 0.12
-        self._high_mid_avg = prev_high_mid_avg * 0.88 + high_mid * 0.12
-        self._mid_avg = prev_mid_avg * 0.88 + mid * 0.12
-        self._high_avg = prev_high_avg * 0.88 + high * 0.12
-
-        if not self.config.accent_enabled:
+        frame = self._bands.update(data, read_events=accent_on)
+        if not accent_on:
             return
-
-        onset = bool(data.onset())  # type: ignore[attr-defined]
-        beat_fn = getattr(data, "volume_beat_now", None)
-        vol_beat = bool(beat_fn()) if callable(beat_fn) else False
-
-        es_fn = getattr(data, "energy_state", None)
-        prev_state = self._energy_state
-        cur_state = str(es_fn()) if callable(es_fn) else "normal"
-        self._energy_state = cur_state
-        is_drop = cur_state == "drop" and prev_state != "drop"
-
-        if self._eval_accent_trigger(
-            str(self.config.accent_band),
-            float(self.config.accent_sensitivity),
-            low=low,
-            low_mid=low_mid,
-            high_mid=high_mid,
-            mid=mid,
-            high=high,
-            prev_low_avg=prev_low_avg,
-            prev_low_mid_avg=prev_low_mid_avg,
-            prev_high_mid_avg=prev_high_mid_avg,
-            prev_mid_avg=prev_mid_avg,
-            prev_high_avg=prev_high_avg,
-            onset=onset,
-            vol_beat=vol_beat,
-            is_drop=is_drop,
+        if frame.eval_trigger(
+            str(self.config.accent_band), float(self.config.accent_sensitivity)
         ):
             self._acc_trigger = True
 
@@ -422,18 +322,7 @@ class TubeTideEffect(AudioReactiveEffect):
         segs = max(1, self._segs)
 
         band = str(self.config.audio_band)
-        if band == "bass":
-            audio_lvl = self._low
-        elif band == "low_mids":
-            audio_lvl = self._low_mid
-        elif band == "high_mids":
-            audio_lvl = self._high_mid
-        elif band == "mids":
-            audio_lvl = self._mid
-        elif band == "highs":
-            audio_lvl = self._high
-        else:
-            audio_lvl = 0.0
+        audio_lvl = self._bands.band_level(band, default=0.0)
         audio_lift = float(np.clip(audio_lvl, 0.0, 1.5)) * float(
             self.config.reactivity
         )

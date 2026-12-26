@@ -6,11 +6,10 @@ from typing import ClassVar, Literal, override
 import numpy as np
 from pydantic import Field
 
-from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, CoercedInt, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.audio import AudioReactiveEffect
-from ledfx.effects.tube_base import TubeEffectBase, eval_tube_trigger
+from ledfx.effects.tube_base import TubeBandTracker, TubeEffectBase, parse_rgb
 
 
 @dataclass
@@ -183,151 +182,38 @@ class TubeEchoEffect(AudioReactiveEffect):
         self._ripple_hit = False
         self._bloom_hit = False
 
-        self._low = 0.0
-        self._low_mid = 0.0
-        self._high_mid = 0.0
-        self._mid = 0.0
-        self._high = 0.0
+        self._bands = TubeBandTracker(peak_decay=0.78)
         self._base_beat_env = 0.0
-        self._low_avg = 0.0
-        self._low_mid_avg = 0.0
-        self._high_mid_avg = 0.0
-        self._mid_avg = 0.0
-        self._high_avg = 0.0
-        self._energy_state = "normal"
         self._rng = random.Random()
         self._update_rgb()
 
     def _update_rgb(self) -> None:
-        self._base_rgb = np.array(
-            parse_color(self.config.base_color), dtype=np.float64
-        )
-        self._ripple_rgb = np.array(
-            parse_color(self.config.ripple_color), dtype=np.float64
-        )
-        self._ripple_alt_rgb = np.array(
-            parse_color(self.config.ripple_alt_color), dtype=np.float64
-        )
-        self._bloom_rgb = np.array(
-            parse_color(self.config.bloom_color), dtype=np.float64
-        )
+        self._base_rgb = parse_rgb(self.config.base_color)
+        self._ripple_rgb = parse_rgb(self.config.ripple_color)
+        self._ripple_alt_rgb = parse_rgb(self.config.ripple_alt_color)
+        self._bloom_rgb = parse_rgb(self.config.bloom_color)
 
     @override
     def config_updated(self, config: object) -> None:
         self.mirror = False
         self._update_rgb()
 
-    @staticmethod
-    def _eval_trigger(
-        src: str,
-        sens: float,
-        *,
-        low: float,
-        low_mid: float,
-        high_mid: float,
-        mid: float,
-        high: float,
-        prev_low_avg: float,
-        prev_low_mid_avg: float,
-        prev_high_mid_avg: float,
-        prev_mid_avg: float,
-        prev_high_avg: float,
-        onset: bool,
-        vol_beat: bool,
-        is_drop: bool,
-    ) -> bool:
-        return eval_tube_trigger(
-            src,
-            sens,
-            low=low,
-            low_mid=low_mid,
-            high_mid=high_mid,
-            mid=mid,
-            high=high,
-            prev_low_avg=prev_low_avg,
-            prev_low_mid_avg=prev_low_mid_avg,
-            prev_high_mid_avg=prev_high_mid_avg,
-            prev_mid_avg=prev_mid_avg,
-            prev_high_avg=prev_high_avg,
-            onset=onset,
-            vol_beat=vol_beat,
-            is_drop=is_drop,
-            require_low_on_beat=True,
-        )
-
     @override
     def audio_data_updated(self, data: object) -> None:
-        low = TubeEffectBase._read_band_power(data, "bass", filtered=False)
-        low_mid = TubeEffectBase._read_band_power(data, "low_mids", filtered=False)
-        high_mid = TubeEffectBase._read_band_power(data, "high_mids", filtered=False)
-        mid = TubeEffectBase._read_band_power(data, "mids", filtered=False)
-        high = TubeEffectBase._read_band_power(data, "highs", filtered=False)
-
-        self._low = max(low, self._low * 0.78)
-        self._low_mid = max(low_mid, self._low_mid * 0.78)
-        self._high_mid = max(high_mid, self._high_mid * 0.78)
-        self._mid = max(mid, self._mid * 0.78)
-        self._high = max(high, self._high * 0.78)
-        prev_low_avg = self._low_avg
-        prev_low_mid_avg = self._low_mid_avg
-        prev_high_mid_avg = self._high_mid_avg
-        prev_mid_avg = self._mid_avg
-        prev_high_avg = self._high_avg
-        self._low_avg = prev_low_avg * 0.88 + low * 0.12
-        self._low_mid_avg = prev_low_mid_avg * 0.88 + low_mid * 0.12
-        self._high_mid_avg = prev_high_mid_avg * 0.88 + high_mid * 0.12
-        self._mid_avg = prev_mid_avg * 0.88 + mid * 0.12
-        self._high_avg = prev_high_avg * 0.88 + high * 0.12
-
-        onset = bool(data.onset())  # type: ignore[attr-defined]
-        beat_fn = getattr(data, "volume_beat_now", None)
-        vol_beat = bool(beat_fn()) if callable(beat_fn) else False
-
-        es_fn = getattr(data, "energy_state", None)
-        prev_state = self._energy_state
-        cur_state = str(es_fn()) if callable(es_fn) else "normal"
-        self._energy_state = cur_state
-        is_drop = cur_state == "drop" and prev_state != "drop"
-
-        if vol_beat or is_drop:
+        frame = self._bands.update(data)
+        if frame.vol_beat or frame.is_drop:
             self._base_beat_env = 1.0
 
         ripple_src = str(self.config.ripple_trigger)
-        if ripple_src != "auto_slow" and self._eval_trigger(
-            ripple_src,
-            float(self.config.sensitivity),
-            low=low,
-            low_mid=low_mid,
-            high_mid=high_mid,
-            mid=mid,
-            high=high,
-            prev_low_avg=prev_low_avg,
-            prev_low_mid_avg=prev_low_mid_avg,
-            prev_high_mid_avg=prev_high_mid_avg,
-            prev_mid_avg=prev_mid_avg,
-            prev_high_avg=prev_high_avg,
-            onset=onset,
-            vol_beat=vol_beat,
-            is_drop=is_drop,
+        if ripple_src != "auto_slow" and frame.eval_trigger(
+            ripple_src, float(self.config.sensitivity), require_low_on_beat=True
         ):
             self._ripple_hit = True
 
-        if self.config.bloom_enabled and self._eval_trigger(
+        if self.config.bloom_enabled and frame.eval_trigger(
             str(self.config.bloom_trigger),
             float(self.config.bloom_sensitivity),
-            low=low,
-            low_mid=low_mid,
-            high_mid=high_mid,
-            mid=mid,
-            high=high,
-            prev_low_avg=prev_low_avg,
-            prev_low_mid_avg=prev_low_mid_avg,
-            prev_high_mid_avg=prev_high_mid_avg,
-            prev_mid_avg=prev_mid_avg,
-            prev_high_avg=prev_high_avg,
-            onset=onset,
-            vol_beat=vol_beat,
-            is_drop=is_drop,
+            require_low_on_beat=True,
         ):
             self._bloom_hit = True
 
@@ -542,18 +428,11 @@ class TubeEchoEffect(AudioReactiveEffect):
         pulse = float(self.config.base_pulse)
         if pulse > 0.0:
             pulse_src = str(self.config.base_pulse_source)
-            if pulse_src == "low_mids":
-                pulse_lvl = self._low_mid
-            elif pulse_src == "high_mids":
-                pulse_lvl = self._high_mid
-            elif pulse_src == "mids":
-                pulse_lvl = self._mid
-            elif pulse_src == "highs":
-                pulse_lvl = self._high
-            elif pulse_src == "beat":
-                pulse_lvl = self._base_beat_env
-            else:
-                pulse_lvl = self._low
+            pulse_lvl = (
+                self._base_beat_env
+                if pulse_src == "beat"
+                else self._bands.band_level(pulse_src)
+            )
             base_bri = min(1.0, base_bri * (1.0 + pulse * 1.2 * pulse_lvl))
         self._base_beat_env *= 0.78 ** (dt * 24.0)
         if self._base_beat_env < 1e-3:

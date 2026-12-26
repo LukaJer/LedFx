@@ -4,7 +4,7 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 
 - **Open Bugs:** [BUGS.md](BUGS.md)
 - **Human Brainstorming / Notes:** [THOUGHTS.md](THOUGHTS.md)
-- **Active Design Plans:** [`plans/`](plans/) (`A1`, `A2`, `A3`, `A6`, `UI_main_tab_simplification`)
+- **Active Design Plans:** [`plans/`](plans/) (`A1`, `A2`, `A3`, `A6`, `UI_main_tab_simplification`, `CLEANUP_code_dedup_and_modularization`)
 - **Reference Docs:** [`docs/fork/`](docs/fork/) (`EFFECT_DESIGN`, `PERFORMANCE`, `LATENCY`, `PALETTE_SLOTS`, `AUDIO_STARTUP`, `SLIDER_READOUTS`, `TUBE_SMOOTHNESS`, `UPSTREAM_SYNC`)
 
 ---
@@ -21,6 +21,7 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 ## Backlog & Ideas
 
 ### Quick Wins & Maintainability
+- [ ] **Codebase deduplication & modularization cleanup** *(Medium · [plans/CLEANUP_code_dedup_and_modularization.md](plans/CLEANUP_code_dedup_and_modularization.md))* — 5-wave zero-behavior-change refactor: `tube_*.py` base dedup, `api/layouts.py` & `api/dmx.py` dispatcher splits, `previews.js` deck-builder/canvas separation, `live_state.py` → `ledfx/live/` mixins, and oversized frontend builder/color-util cleanup.
 - [ ] **Merge / port remaining upstream `LedFx/LedFx` commits** *(Medium–High · [docs/fork/UPSTREAM_SYNC.md](docs/fork/UPSTREAM_SYNC.md))* — selectively port remaining high-value fixes without conflicting manager/device/render-loop refactors.
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — unify ordering or add a circular virtual for `Libelle` 6-tube effects.
 

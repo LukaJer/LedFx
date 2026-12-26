@@ -5,11 +5,10 @@ from typing import ClassVar, Literal, override
 import numpy as np
 from pydantic import Field
 
-from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.audio import AudioReactiveEffect
-from ledfx.effects.tube_base import TubeEffectBase
+from ledfx.effects.tube_base import TubeEffectBase, parse_rgb, tube_phase_offsets
 
 
 class TubeAmpGlowEffect(AudioReactiveEffect):
@@ -123,18 +122,10 @@ class TubeAmpGlowEffect(AudioReactiveEffect):
         self._sync_colors()
 
     def _sync_colors(self) -> None:
-        self._ember_rgb = np.asarray(
-            parse_color(self.config.ember_color), dtype=np.float64
-        )
-        self._filament_rgb = np.asarray(
-            parse_color(self.config.filament_color), dtype=np.float64
-        )
-        self._bloom_rgb = np.asarray(
-            parse_color(self.config.bloom_color), dtype=np.float64
-        )
-        self._spark_rgb = np.asarray(
-            parse_color(self.config.spark_color), dtype=np.float64
-        )
+        self._ember_rgb = parse_rgb(self.config.ember_color)
+        self._filament_rgb = parse_rgb(self.config.filament_color)
+        self._bloom_rgb = parse_rgb(self.config.bloom_color)
+        self._spark_rgb = parse_rgb(self.config.spark_color)
 
     @override
     def config_updated(self, config: object) -> None:
@@ -169,15 +160,6 @@ class TubeAmpGlowEffect(AudioReactiveEffect):
             self._flare = 0.3 if cur_state == "breakdown" else 1.0
         elif cur_state == "breakdown":
             self._flare = min(self._flare, 0.3)
-
-    def _tube_offsets(self, n_tubes: int) -> np.ndarray:
-        idx = np.arange(n_tubes, dtype=np.float64)
-        if not self.config.mirror or n_tubes <= 1:
-            return idx * 0.65
-        if n_tubes == 6:
-            return (idx % 3.0) * 0.65
-        mid = (n_tubes - 1) / 2.0
-        return np.abs(idx - mid) * 0.65
 
     @override
     def render(self) -> None:
@@ -226,7 +208,9 @@ class TubeAmpGlowEffect(AudioReactiveEffect):
             dist = seg_idx - center_seg
 
             # Subtle organic per-tube cathode breathing
-            offsets = self._tube_offsets(n)
+            offsets = tube_phase_offsets(
+                n, mirror=bool(self.config.mirror), scale=0.65
+            )
             hum_depth = float(self.config.hum_depth)
             hum = 1.0 + hum_depth * np.sin(self._phase * 2.3 + offsets)
             tube_heat = np.clip(heat * hum, 0.0, 1.0)  # (n,)

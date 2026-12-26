@@ -5,11 +5,10 @@ from typing import ClassVar, Literal, override
 import numpy as np
 from pydantic import Field
 
-from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, CoercedInt, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.audio import AudioReactiveEffect
-from ledfx.effects.tube_base import TubeEffectBase
+from ledfx.effects.tube_base import TubeEffectBase, parse_rgb
 
 
 class TubeBreakRelayEffect(AudioReactiveEffect):
@@ -193,18 +192,10 @@ class TubeBreakRelayEffect(AudioReactiveEffect):
         self._sync_colors()
 
     def _sync_colors(self) -> None:
-        self._base_rgb = np.asarray(
-            parse_color(self.config.base_color), dtype=np.float64
-        )
-        self._kick_rgb = np.asarray(
-            parse_color(self.config.kick_color), dtype=np.float64
-        )
-        self._snare_rgb = np.asarray(
-            parse_color(self.config.snare_color), dtype=np.float64
-        )
-        self._hat_rgb = np.asarray(
-            parse_color(self.config.hat_color), dtype=np.float64
-        )
+        self._base_rgb = parse_rgb(self.config.base_color)
+        self._kick_rgb = parse_rgb(self.config.kick_color)
+        self._snare_rgb = parse_rgb(self.config.snare_color)
+        self._hat_rgb = parse_rgb(self.config.hat_color)
 
     @override
     def config_updated(self, config: object) -> None:

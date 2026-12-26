@@ -6,11 +6,15 @@ from typing import ClassVar, Literal, override
 import numpy as np
 from pydantic import Field
 
-from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.audio import AudioReactiveEffect
-from ledfx.effects.tube_base import TubeEffectBase, decay_factor, read_gate_scales
+from ledfx.effects.tube_base import (
+    TubeEffectBase,
+    decay_factor,
+    parse_rgb,
+    read_gate_scales,
+)
 
 TriggerSource = Literal[
     "beat", "bass", "low_mids", "high_mids", "mids", "highs", "any_onset"
@@ -242,18 +246,10 @@ class TubeMonolithShadowEffect(AudioReactiveEffect):
         self._update_rgb()
 
     def _update_rgb(self) -> None:
-        self._base_rgb = np.array(
-            parse_color(self.config.base_color), dtype=np.float64
-        )
-        self._shadow_rgb = np.array(
-            parse_color(self.config.shadow_color), dtype=np.float64
-        )
-        self._accent_rgb = np.array(
-            parse_color(self.config.accent_color), dtype=np.float64
-        )
-        self._spark2_rgb = np.array(
-            parse_color(self.config.spark_2_color), dtype=np.float64
-        )
+        self._base_rgb = parse_rgb(self.config.base_color)
+        self._shadow_rgb = parse_rgb(self.config.shadow_color)
+        self._accent_rgb = parse_rgb(self.config.accent_color)
+        self._spark2_rgb = parse_rgb(self.config.spark_2_color)
 
     @override
     def config_updated(self, config: object) -> None:

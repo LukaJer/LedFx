@@ -6,15 +6,15 @@ from typing import ClassVar, Literal, override
 import numpy as np
 from pydantic import Field
 
-from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, CoercedInt, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.audio import AudioReactiveEffect
 from ledfx.effects.tube_base import (
+    TubeBandTracker,
     TubeEffectBase,
     blend_overlay_rgb,
-    eval_tube_trigger,
     is_breakdown_inhibited,
+    parse_rgb,
     read_gate_scales,
 )
 
@@ -227,19 +227,9 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         self._last_time = time.monotonic()
         self._trigger_hit = False
         self._f2_trigger_hit = False
-        self._low = 0.0
-        self._low_mid = 0.0
-        self._high_mid = 0.0
-        self._mid = 0.0
-        self._high = 0.0
+        self._bands = TubeBandTracker(peak_decay=0.78)
         self._base_beat_env = 0.0
         self._base_pulse_env = 0.0
-        self._low_avg = 0.0
-        self._low_mid_avg = 0.0
-        self._high_mid_avg = 0.0
-        self._mid_avg = 0.0
-        self._high_avg = 0.0
-        self._energy_state = "normal"
         self._gate_flash_scale = 1.0
         self._breakdown_glow = 0.0
         self._gate_active = False
@@ -247,95 +237,19 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         self._update_rgb()
 
     def _update_rgb(self) -> None:
-        self._base_rgb = np.array(
-            parse_color(self.config.base_color), dtype=np.float64
-        )
-        self._flash_rgb = np.array(
-            parse_color(self.config.flash_color), dtype=np.float64
-        )
-        self._flash_alt_rgb = np.array(
-            parse_color(self.config.flash_alt_color), dtype=np.float64
-        )
-        self._flash2_rgb = np.array(
-            parse_color(self.config.flash_2_color), dtype=np.float64
-        )
+        self._base_rgb = parse_rgb(self.config.base_color)
+        self._flash_rgb = parse_rgb(self.config.flash_color)
+        self._flash_alt_rgb = parse_rgb(self.config.flash_alt_color)
+        self._flash2_rgb = parse_rgb(self.config.flash_2_color)
 
     @override
     def config_updated(self, config: object) -> None:
         self.mirror = False
         self._update_rgb()
 
-    @staticmethod
-    def _eval_trigger(
-        src: str,
-        sens: float,
-        *,
-        low: float,
-        low_mid: float,
-        high_mid: float,
-        mid: float,
-        high: float,
-        prev_low_avg: float,
-        prev_low_mid_avg: float,
-        prev_high_mid_avg: float,
-        prev_mid_avg: float,
-        prev_high_avg: float,
-        onset: bool,
-        vol_beat: bool,
-        is_drop: bool,
-    ) -> bool:
-        return eval_tube_trigger(
-            src,
-            sens,
-            low=low,
-            low_mid=low_mid,
-            high_mid=high_mid,
-            mid=mid,
-            high=high,
-            prev_low_avg=prev_low_avg,
-            prev_low_mid_avg=prev_low_mid_avg,
-            prev_high_mid_avg=prev_high_mid_avg,
-            prev_mid_avg=prev_mid_avg,
-            prev_high_avg=prev_high_avg,
-            onset=onset,
-            vol_beat=vol_beat,
-            is_drop=is_drop,
-        )
-
     @override
     def audio_data_updated(self, data: object) -> None:
-        low = TubeEffectBase._read_band_power(data, "bass", filtered=False)
-        low_mid = TubeEffectBase._read_band_power(data, "low_mids", filtered=False)
-        high_mid = TubeEffectBase._read_band_power(data, "high_mids", filtered=False)
-        mid = TubeEffectBase._read_band_power(data, "mids", filtered=False)
-        high = TubeEffectBase._read_band_power(data, "highs", filtered=False)
-
-        self._low = max(low, self._low * 0.78)
-        self._low_mid = max(low_mid, self._low_mid * 0.78)
-        self._high_mid = max(high_mid, self._high_mid * 0.78)
-        self._mid = max(mid, self._mid * 0.78)
-        self._high = max(high, self._high * 0.78)
-        prev_low_avg = self._low_avg
-        prev_low_mid_avg = self._low_mid_avg
-        prev_high_mid_avg = self._high_mid_avg
-        prev_mid_avg = self._mid_avg
-        prev_high_avg = self._high_avg
-        self._low_avg = prev_low_avg * 0.88 + low * 0.12
-        self._low_mid_avg = prev_low_mid_avg * 0.88 + low_mid * 0.12
-        self._high_mid_avg = prev_high_mid_avg * 0.88 + high_mid * 0.12
-        self._mid_avg = prev_mid_avg * 0.88 + mid * 0.12
-        self._high_avg = prev_high_avg * 0.88 + high * 0.12
-
-        onset = bool(data.onset())  # type: ignore[attr-defined]
-        beat_fn = getattr(data, "volume_beat_now", None)
-        vol_beat = bool(beat_fn()) if callable(beat_fn) else False
-
-        es_fn = getattr(data, "energy_state", None)
-        prev_state = self._energy_state
-        cur_state = str(es_fn()) if callable(es_fn) else "normal"
-        self._energy_state = cur_state
-        is_drop = cur_state == "drop" and prev_state != "drop"
-
+        frame = self._bands.update(data)
         (
             self._gate_flash_scale,
             _sputter_scale,
@@ -344,8 +258,8 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             self._gate_active,
         ) = read_gate_scales(data)
 
-        if vol_beat or is_drop:
-            self._base_beat_env = 1.0 if is_drop else self._gate_flash_scale
+        if frame.vol_beat or frame.is_drop:
+            self._base_beat_env = 1.0 if frame.is_drop else self._gate_flash_scale
 
         gate_inhibit = is_breakdown_inhibited(
             self._gate_active, self._breakdown_glow, self._gate_flash_scale
@@ -353,50 +267,22 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         src1 = str(self.config.trigger_source)
         inhibit1 = (
             gate_inhibit
-            and not is_drop
+            and not frame.is_drop
             and src1 in ("beat", "bass", "any_onset")
         )
-        if not inhibit1 and self._eval_trigger(
-            src1,
-            float(self.config.sensitivity),
-            low=low,
-            low_mid=low_mid,
-            high_mid=high_mid,
-            mid=mid,
-            high=high,
-            prev_low_avg=prev_low_avg,
-            prev_low_mid_avg=prev_low_mid_avg,
-            prev_high_mid_avg=prev_high_mid_avg,
-            prev_mid_avg=prev_mid_avg,
-            prev_high_avg=prev_high_avg,
-            onset=onset,
-            vol_beat=vol_beat,
-            is_drop=is_drop,
-        ):
+        if not inhibit1 and frame.eval_trigger(src1, float(self.config.sensitivity)):
             self._trigger_hit = True
 
         src2 = str(self.config.flash_2_trigger)
         inhibit2 = (
             gate_inhibit
-            and not is_drop
+            and not frame.is_drop
             and src2 in ("beat", "bass", "any_onset")
         )
-        if self.config.flash_2_enabled and not inhibit2 and self._eval_trigger(
-            src2,
-            float(self.config.flash_2_sensitivity),
-            low=low,
-            low_mid=low_mid,
-            high_mid=high_mid,
-            mid=mid,
-            high=high,
-            prev_low_avg=prev_low_avg,
-            prev_low_mid_avg=prev_low_mid_avg,
-            prev_high_mid_avg=prev_high_mid_avg,
-            prev_mid_avg=prev_mid_avg,
-            prev_high_avg=prev_high_avg,
-            onset=onset,
-            vol_beat=vol_beat,
-            is_drop=is_drop,
+        if (
+            self.config.flash_2_enabled
+            and not inhibit2
+            and frame.eval_trigger(src2, float(self.config.flash_2_sensitivity))
         ):
             self._f2_trigger_hit = True
 
@@ -404,9 +290,9 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         scale = float(self.config.energy_count_scale)
         mult = 1.0
         if scale > 0.0:
-            if self._energy_state == "breakdown":
+            if self._bands.energy_state == "breakdown":
                 mult = 1.0 - 0.5 * scale
-            elif self._energy_state == "drop":
+            elif self._bands.energy_state == "drop":
                 mult = 1.0 + 1.0 * scale
         return max(1, min(round(base_count * mult), max_count))
 
@@ -678,16 +564,7 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
                 target_lvl = self._base_beat_env
                 attack_tau = 0.025
             else:
-                if pulse_src == "low_mids":
-                    target_lvl = self._low_mid
-                elif pulse_src == "high_mids":
-                    target_lvl = self._high_mid
-                elif pulse_src == "mids":
-                    target_lvl = self._mid
-                elif pulse_src == "highs":
-                    target_lvl = self._high
-                else:
-                    target_lvl = self._low
+                target_lvl = self._bands.band_level(pulse_src)
                 attack_tau = 0.055
             if target_lvl > self._base_pulse_env:
                 attack_alpha = 1.0 - math.exp(-dt / attack_tau)

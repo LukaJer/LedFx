@@ -5,11 +5,15 @@ from typing import ClassVar, Literal, override
 import numpy as np
 from pydantic import Field
 
-from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.audio import AudioReactiveEffect
-from ledfx.effects.tube_base import TubeEffectBase, decay_factor, read_gate_scales
+from ledfx.effects.tube_base import (
+    TubeEffectBase,
+    decay_factor,
+    parse_rgb,
+    read_gate_scales,
+)
 
 BandSource = Literal["bass", "low_mids", "high_mids", "highs"]
 PulseTrigger = Literal["beat", "bass", "low_mids", "high_mids"]
@@ -196,21 +200,11 @@ class TubeInterferenceEffect(AudioReactiveEffect):
         self._sync_colors()
 
     def _sync_colors(self) -> None:
-        self._base_rgb = np.asarray(
-            parse_color(self.config.base_color), dtype=np.float64
-        )
-        self._wave_a_rgb = np.asarray(
-            parse_color(self.config.wave_a_color), dtype=np.float64
-        )
-        self._wave_b_rgb = np.asarray(
-            parse_color(self.config.wave_b_color), dtype=np.float64
-        )
-        self._pulse_rgb = np.asarray(
-            parse_color(self.config.pulse_color), dtype=np.float64
-        )
-        self._grain_rgb = np.asarray(
-            parse_color(self.config.grain_color), dtype=np.float64
-        )
+        self._base_rgb = parse_rgb(self.config.base_color)
+        self._wave_a_rgb = parse_rgb(self.config.wave_a_color)
+        self._wave_b_rgb = parse_rgb(self.config.wave_b_color)
+        self._pulse_rgb = parse_rgb(self.config.pulse_color)
+        self._grain_rgb = parse_rgb(self.config.grain_color)
 
     @override
     def config_updated(self, config: object) -> None:
@@ -262,7 +256,7 @@ class TubeInterferenceEffect(AudioReactiveEffect):
                         math.pi * 1.5, self._pulse_phase_jolt + 1.15 * hit_strength
                     )
 
-    def _tube_phase_offsets(self) -> tuple[np.ndarray, np.ndarray]:
+    def _dual_phase_offsets(self) -> tuple[np.ndarray, np.ndarray]:
         """Return (offset_a, offset_b) per-tube phase arrays."""
         n = self._n_tubes
         mode = str(self.config.symmetry_mode)
@@ -329,7 +323,7 @@ class TubeInterferenceEffect(AudioReactiveEffect):
         n, sides, segs = self._n_tubes, self._sides, self._segs
         z = np.linspace(0.0, 1.0, segs, dtype=np.float64)[None, None, :]  # (1, 1, segs)
         s_idx = np.arange(sides, dtype=np.float64)[None, :, None] / max(1, sides)  # (1, sides, 1)
-        off_a, off_b = self._tube_phase_offsets()
+        off_a, off_b = self._dual_phase_offsets()
 
         freq_a = float(self.config.spatial_freq) * 2.0 * math.pi
         freq_b = freq_a * (1.0 + detune * 0.45)

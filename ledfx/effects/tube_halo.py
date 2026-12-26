@@ -5,11 +5,10 @@ from typing import ClassVar, Literal, override
 import numpy as np
 from pydantic import Field
 
-from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.audio import AudioReactiveEffect
-from ledfx.effects.tube_base import TubeEffectBase, eval_tube_trigger
+from ledfx.effects.tube_base import TubeBandTracker, TubeEffectBase, parse_rgb
 
 
 class TubeHaloEffect(AudioReactiveEffect):
@@ -161,17 +160,7 @@ class TubeHaloEffect(AudioReactiveEffect):
         self._flip_pending = False
 
         self._last_time = time.monotonic()
-        self._low = 0.0
-        self._low_mid = 0.0
-        self._high_mid = 0.0
-        self._mid = 0.0
-        self._high = 0.0
-        self._low_avg = 0.0
-        self._low_mid_avg = 0.0
-        self._high_mid_avg = 0.0
-        self._mid_avg = 0.0
-        self._high_avg = 0.0
-        self._energy_state = "normal"
+        self._bands = TubeBandTracker(peak_decay=0.85)
 
         self._shim_env = np.zeros(shape, dtype=np.float64)
         self._shim_target = np.zeros(shape, dtype=np.float64)
@@ -182,123 +171,27 @@ class TubeHaloEffect(AudioReactiveEffect):
         self._update_rgb()
 
     def _update_rgb(self) -> None:
-        self._base_rgb = np.array(parse_color(self.config.base_color), dtype=np.float64)
-        self._halo_rgb = np.array(parse_color(self.config.halo_color), dtype=np.float64)
-        self._halo_mid_rgb = np.array(
-            parse_color(self.config.halo_mid_color), dtype=np.float64
-        )
-        self._shimmer_rgb = np.array(
-            parse_color(self.config.shimmer_color), dtype=np.float64
-        )
+        self._base_rgb = parse_rgb(self.config.base_color)
+        self._halo_rgb = parse_rgb(self.config.halo_color)
+        self._halo_mid_rgb = parse_rgb(self.config.halo_mid_color)
+        self._shimmer_rgb = parse_rgb(self.config.shimmer_color)
 
     @override
     def config_updated(self, config: object) -> None:
         self.mirror = False
         self._update_rgb()
 
-    def _band_level(self, band: str) -> float:
-        if band == "bass":
-            return self._low
-        if band == "low_mids":
-            return self._low_mid
-        if band == "high_mids":
-            return self._high_mid
-        if band == "mids":
-            return self._mid
-        if band == "highs":
-            return self._high
-        return 0.0
-
-    @staticmethod
-    def _eval_shimmer_trigger(
-        band: str,
-        *,
-        low: float,
-        low_mid: float,
-        high_mid: float,
-        mid: float,
-        high: float,
-        prev_low_avg: float,
-        prev_low_mid_avg: float,
-        prev_high_mid_avg: float,
-        prev_mid_avg: float,
-        prev_high_avg: float,
-        onset: bool,
-        vol_beat: bool,
-        is_drop: bool,
-    ) -> bool:
-        return eval_tube_trigger(
-            band,
-            1.0,
-            low=low,
-            low_mid=low_mid,
-            high_mid=high_mid,
-            mid=mid,
-            high=high,
-            prev_low_avg=prev_low_avg,
-            prev_low_mid_avg=prev_low_mid_avg,
-            prev_high_mid_avg=prev_high_mid_avg,
-            prev_mid_avg=prev_mid_avg,
-            prev_high_avg=prev_high_avg,
-            onset=onset,
-            vol_beat=vol_beat,
-            is_drop=is_drop,
-        )
-
     @override
     def audio_data_updated(self, data: object) -> None:
-        low = TubeEffectBase._read_band_power(data, "bass", filtered=False)
-        low_mid = TubeEffectBase._read_band_power(data, "low_mids", filtered=False)
-        high_mid = TubeEffectBase._read_band_power(data, "high_mids", filtered=False)
-        mid = TubeEffectBase._read_band_power(data, "mids", filtered=False)
-        high = TubeEffectBase._read_band_power(data, "highs", filtered=False)
-
-        self._low = max(low, self._low * 0.85)
-        self._low_mid = max(low_mid, self._low_mid * 0.85)
-        self._high_mid = max(high_mid, self._high_mid * 0.85)
-        self._mid = max(mid, self._mid * 0.85)
-        self._high = max(high, self._high * 0.85)
-
-        prev_low_avg = self._low_avg
-        prev_low_mid_avg = self._low_mid_avg
-        prev_high_mid_avg = self._high_mid_avg
-        prev_mid_avg = self._mid_avg
-        prev_high_avg = self._high_avg
-        self._low_avg = prev_low_avg * 0.88 + low * 0.12
-        self._low_mid_avg = prev_low_mid_avg * 0.88 + low_mid * 0.12
-        self._high_mid_avg = prev_high_mid_avg * 0.88 + high_mid * 0.12
-        self._mid_avg = prev_mid_avg * 0.88 + mid * 0.12
-        self._high_avg = prev_high_avg * 0.88 + high * 0.12
-
-        onset = bool(data.onset())  # type: ignore[attr-defined]
-        beat_fn = getattr(data, "volume_beat_now", None)
-        vol_beat = bool(beat_fn()) if callable(beat_fn) else False
-
-        es_fn = getattr(data, "energy_state", None)
-        prev_state = self._energy_state
-        cur_state = str(es_fn()) if callable(es_fn) else "normal"
-        self._energy_state = cur_state
-        is_drop = cur_state == "drop" and prev_state != "drop"
-
-        strong_onset = is_drop or (onset and low > max(0.25, prev_low_avg * 1.40))
+        frame = self._bands.update(data)
+        strong_onset = frame.is_drop or (
+            frame.onset and frame.low > max(0.25, frame.prev_low_avg * 1.40)
+        )
         if strong_onset and str(self.config.halo_mode) == "breathe_orbit":
             self._flip_pending = True
 
-        if self.config.shimmer_enabled and self._eval_shimmer_trigger(
-            str(self.config.shimmer_band),
-            low=low,
-            low_mid=low_mid,
-            high_mid=high_mid,
-            mid=mid,
-            high=high,
-            prev_low_avg=prev_low_avg,
-            prev_low_mid_avg=prev_low_mid_avg,
-            prev_high_mid_avg=prev_high_mid_avg,
-            prev_mid_avg=prev_mid_avg,
-            prev_high_avg=prev_high_avg,
-            onset=onset,
-            vol_beat=vol_beat,
-            is_drop=is_drop,
+        if self.config.shimmer_enabled and frame.eval_trigger(
+            str(self.config.shimmer_band), 1.0
         ):
             self._shim_hit = True
 
@@ -308,7 +201,11 @@ class TubeHaloEffect(AudioReactiveEffect):
         mode = str(self.config.halo_mode)
         band = str(self.config.halo_band)
         react = float(self.config.reactivity)
-        band_lvl = min(1.2, self._band_level(band)) if band != "none" else 0.0
+        band_lvl = (
+            min(1.2, self._bands.band_level(band, default=0.0))
+            if band != "none"
+            else 0.0
+        )
 
         if mode == "breathe_orbit":
             if self._flip_pending:
@@ -377,7 +274,9 @@ class TubeHaloEffect(AudioReactiveEffect):
 
     def _compute_curtain(self, n: int, segs: int, dt: float) -> np.ndarray:
         mode = str(self.config.curtain_mode)
-        c_lvl = min(1.2, self._band_level(str(self.config.curtain_band)))
+        c_lvl = min(
+            1.2, self._bands.band_level(str(self.config.curtain_band), default=0.0)
+        )
         react = float(self.config.reactivity)
 
         z = np.linspace(0.0, 1.0, segs, dtype=np.float64)

@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 import math
 import time
 from typing import override
@@ -5,6 +6,7 @@ from typing import override
 import numpy as np
 from pydantic import Field
 
+from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.audio import AudioReactiveEffect
@@ -98,6 +100,25 @@ def eval_tube_trigger(
     return hit or is_drop
 
 
+def parse_rgb(color: str | list[int] | tuple[int, ...]) -> np.ndarray:
+    """Parse a LedFx color value into a float64 RGB 3-vector."""
+    return np.asarray(parse_color(color), dtype=np.float64)
+
+
+def tube_phase_offsets(
+    n_tubes: int, *, mirror: bool, scale: float = 1.0
+) -> np.ndarray:
+    """Per-tube symmetry phase offsets (pairs top/bottom columns on 2x3 rigs)."""
+    idx = np.arange(n_tubes, dtype=np.float64)
+    if not mirror or n_tubes <= 1:
+        return idx * scale
+    if n_tubes == 6:
+        # 2x3 physical rig: pair top/bottom columns (00<->03, 01<->04, 02<->05)
+        return (idx % 3.0) * scale
+    mid = (n_tubes - 1) / 2.0
+    return np.abs(idx - mid) * scale
+
+
 def blend_overlay_rgb(
     base_rgb: np.ndarray,
     overlay_rgb: np.ndarray,
@@ -113,6 +134,181 @@ def blend_overlay_rgb(
     is_dark = np.max(overlay_rgb, axis=-1, keepdims=True) < dark_threshold
     additive = np.clip(base_rgb + overlay_rgb * weight, 0.0, 255.0)
     return np.where(is_dark, np.clip(over, 0.0, 255.0), additive)
+
+
+@dataclass(frozen=True, slots=True)
+class TubeAudioFrame:
+    """Per-hop 5-band audio snapshot + beat/onset/drop events for tube effects."""
+
+    low: float
+    low_mid: float
+    high_mid: float
+    mid: float
+    high: float
+    prev_low_avg: float
+    prev_low_mid_avg: float
+    prev_high_mid_avg: float
+    prev_mid_avg: float
+    prev_high_avg: float
+    onset: bool
+    vol_beat: bool
+    energy_state: str
+    is_drop: bool
+
+    def eval_trigger(
+        self,
+        src: str,
+        sens: float = 1.0,
+        *,
+        require_low_on_beat: bool = False,
+    ) -> bool:
+        return eval_tube_trigger(
+            src,
+            sens,
+            low=self.low,
+            low_mid=self.low_mid,
+            high_mid=self.high_mid,
+            mid=self.mid,
+            high=self.high,
+            prev_low_avg=self.prev_low_avg,
+            prev_low_mid_avg=self.prev_low_mid_avg,
+            prev_high_mid_avg=self.prev_high_mid_avg,
+            prev_mid_avg=self.prev_mid_avg,
+            prev_high_avg=self.prev_high_avg,
+            onset=self.onset,
+            vol_beat=self.vol_beat,
+            is_drop=self.is_drop,
+            require_low_on_beat=require_low_on_beat,
+        )
+
+
+class TubeBandTracker:
+    """Tracks 5-band envelopes, rolling averages, and drop transitions for tube effects."""
+
+    __slots__ = (
+        "low",
+        "low_mid",
+        "high_mid",
+        "mid",
+        "high",
+        "low_avg",
+        "low_mid_avg",
+        "high_mid_avg",
+        "mid_avg",
+        "high_avg",
+        "energy_state",
+        "_peak_decays",
+        "_ema_alpha",
+        "_avg_alpha",
+    )
+
+    def __init__(
+        self,
+        *,
+        peak_decay: float | tuple[float, float, float, float, float] = 0.78,
+        ema_alpha: float | None = None,
+        avg_alpha: float = 0.12,
+    ) -> None:
+        self.low = 0.0
+        self.low_mid = 0.0
+        self.high_mid = 0.0
+        self.mid = 0.0
+        self.high = 0.0
+        self.low_avg = 0.0
+        self.low_mid_avg = 0.0
+        self.high_mid_avg = 0.0
+        self.mid_avg = 0.0
+        self.high_avg = 0.0
+        self.energy_state = "normal"
+        if isinstance(peak_decay, tuple):
+            self._peak_decays = peak_decay
+        else:
+            d = float(peak_decay)
+            self._peak_decays = (d, d, d, d, d)
+        self._ema_alpha = ema_alpha
+        self._avg_alpha = float(avg_alpha)
+
+    def band_level(self, band: str, *, default: float | None = None) -> float:
+        if band == "bass":
+            return self.low
+        if band == "low_mids":
+            return self.low_mid
+        if band == "high_mids":
+            return self.high_mid
+        if band == "mids":
+            return self.mid
+        if band == "highs":
+            return self.high
+        return self.low if default is None else default
+
+    def update(self, data: object, *, read_events: bool = True) -> TubeAudioFrame:
+        low = TubeEffectBase._read_band_power(data, "bass", filtered=False)
+        low_mid = TubeEffectBase._read_band_power(data, "low_mids", filtered=False)
+        high_mid = TubeEffectBase._read_band_power(data, "high_mids", filtered=False)
+        mid = TubeEffectBase._read_band_power(data, "mids", filtered=False)
+        high = TubeEffectBase._read_band_power(data, "highs", filtered=False)
+
+        if self._ema_alpha is not None:
+            a = self._ema_alpha
+            keep = 1.0 - a
+            self.low = self.low * keep + low * a
+            self.low_mid = self.low_mid * keep + low_mid * a
+            self.high_mid = self.high_mid * keep + high_mid * a
+            self.mid = self.mid * keep + mid * a
+            self.high = self.high * keep + high * a
+        else:
+            d0, d1, d2, d3, d4 = self._peak_decays
+            self.low = max(low, self.low * d0)
+            self.low_mid = max(low_mid, self.low_mid * d1)
+            self.high_mid = max(high_mid, self.high_mid * d2)
+            self.mid = max(mid, self.mid * d3)
+            self.high = max(high, self.high * d4)
+
+        prev_low_avg = self.low_avg
+        prev_low_mid_avg = self.low_mid_avg
+        prev_high_mid_avg = self.high_mid_avg
+        prev_mid_avg = self.mid_avg
+        prev_high_avg = self.high_avg
+        aa = self._avg_alpha
+        akeep = 1.0 - aa
+        self.low_avg = prev_low_avg * akeep + low * aa
+        self.low_mid_avg = prev_low_mid_avg * akeep + low_mid * aa
+        self.high_mid_avg = prev_high_mid_avg * akeep + high_mid * aa
+        self.mid_avg = prev_mid_avg * akeep + mid * aa
+        self.high_avg = prev_high_avg * akeep + high * aa
+
+        if read_events:
+            onset_fn = getattr(data, "onset", None)
+            onset = bool(onset_fn()) if callable(onset_fn) else False
+            beat_fn = getattr(data, "volume_beat_now", None)
+            vol_beat = bool(beat_fn()) if callable(beat_fn) else False
+            es_fn = getattr(data, "energy_state", None)
+            prev_state = self.energy_state
+            cur_state = str(es_fn()) if callable(es_fn) else "normal"
+            self.energy_state = cur_state
+            is_drop = cur_state == "drop" and prev_state != "drop"
+        else:
+            onset = False
+            vol_beat = False
+            cur_state = self.energy_state
+            is_drop = False
+
+        return TubeAudioFrame(
+            low=low,
+            low_mid=low_mid,
+            high_mid=high_mid,
+            mid=mid,
+            high=high,
+            prev_low_avg=prev_low_avg,
+            prev_low_mid_avg=prev_low_mid_avg,
+            prev_high_mid_avg=prev_high_mid_avg,
+            prev_mid_avg=prev_mid_avg,
+            prev_high_avg=prev_high_avg,
+            onset=onset,
+            vol_beat=vol_beat,
+            energy_state=cur_state,
+            is_drop=is_drop,
+        )
 
 
 @BaseRegistry.no_registration
@@ -255,14 +451,7 @@ class TubeEffectBase(AudioReactiveEffect, GradientEffect):
             self._flash = 1.0
 
     def _tube_phase_offsets(self) -> np.ndarray:
-        idx = np.arange(self._n_tubes, dtype=np.float64)
-        if not self.config.mirror or self._n_tubes <= 1:
-            return idx
-        if self._n_tubes == 6:
-            # 2x3 physical rig: pair top/bottom columns (00<->03, 01<->04, 02<->05)
-            return idx % 3.0
-        mid = (self._n_tubes - 1) / 2.0
-        return np.abs(idx - mid)
+        return tube_phase_offsets(self._n_tubes, mirror=bool(self.config.mirror))
 
     @staticmethod
     def mirror_tube_sides(

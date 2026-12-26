@@ -7,14 +7,17 @@ from typing import ClassVar, Literal, override
 import numpy as np
 from pydantic import Field
 
-from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, CoercedInt, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.audio import AudioReactiveEffect
 from ledfx.effects.tube_base import (
+    TubeAudioFrame,
+    TubeBandTracker,
     TubeEffectBase,
     is_breakdown_inhibited,
+    parse_rgb,
     read_gate_scales,
+    tube_phase_offsets,
 )
 
 
@@ -267,16 +270,7 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         self._color_toggle = 0
         self._dying_tube = 0
         self._dying_next_swap = 0.0
-        self._low = 0.0
-        self._low_mid = 0.0
-        self._high_mid = 0.0
-        self._mid = 0.0
-        self._high = 0.0
-        self._low_avg = 0.0
-        self._low_mid_avg = 0.0
-        self._high_mid_avg = 0.0
-        self._mid_avg = 0.0
-        self._high_avg = 0.0
+        self._bands = TubeBandTracker(peak_decay=(0.80, 0.78, 0.78, 0.78, 0.76))
         self._sag_env = 0.0
         self._trigger_hit = False
         self._drop_hit = False
@@ -291,7 +285,6 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         self._e2_phase = 0.0
         self._hum_phase = 0.0
         self._e2_cont_env = 0.0
-        self._energy_state = "normal"
         self._gate_flash_scale = 1.0
         self._gate_sputter_scale = 1.0
         self._gate_active = False
@@ -301,18 +294,10 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         self._update_rgb()
 
     def _update_rgb(self) -> None:
-        self._base_rgb = np.array(
-            parse_color(self.config.base_color), dtype=np.float64
-        )
-        self._wave_rgb = np.array(
-            parse_color(self.config.wave_color), dtype=np.float64
-        )
-        self._tube_rgb = np.array(
-            parse_color(self.config.tube_color), dtype=np.float64
-        )
-        self._tube_alt_rgb = np.array(
-            parse_color(self.config.tube_alt_color), dtype=np.float64
-        )
+        self._base_rgb = parse_rgb(self.config.base_color)
+        self._wave_rgb = parse_rgb(self.config.wave_color)
+        self._tube_rgb = parse_rgb(self.config.tube_color)
+        self._tube_alt_rgb = parse_rgb(self.config.tube_alt_color)
         # Auto-derive arc highlight & warm cathode end-cap glow from palette colors
         self._arc_rgb = np.clip(
             self._tube_rgb * 0.45 + np.array([255.0, 255.0, 255.0]) * 0.55,
@@ -329,86 +314,37 @@ class TubeFluorescentEffect(AudioReactiveEffect):
             0.0,
             255.0,
         )
-        self._e2_rgb = np.array(
-            parse_color(self.config.element_2_color), dtype=np.float64
-        )
+        self._e2_rgb = parse_rgb(self.config.element_2_color)
 
     @override
     def config_updated(self, config: object) -> None:
         self.mirror = False
         self._update_rgb()
 
-    def _band_hit(
-        self,
-        src: str,
-        sens: float,
-        low: float,
-        low_mid: float,
-        high_mid: float,
-        mid: float,
-        high: float,
-        prev_low_avg: float,
-        prev_low_mid_avg: float,
-        prev_high_mid_avg: float,
-        prev_mid_avg: float,
-        prev_high_avg: float,
-        onset: bool,
-        vol_beat: bool,
-    ) -> bool:
+    @staticmethod
+    def _band_hit(src: str, sens: float, frame: TubeAudioFrame) -> bool:
         if src == "any_onset":
-            return onset or vol_beat
+            return frame.onset or frame.vol_beat
         if src == "beat":
-            return vol_beat
+            return frame.vol_beat
         if src == "bass":
-            thresh = max(0.16 / sens, prev_low_avg * (1.35 / (sens**0.35)))
-            return low > thresh
+            thresh = max(0.16 / sens, frame.prev_low_avg * (1.35 / (sens**0.35)))
+            return frame.low > thresh
         if src == "low_mids":
-            thresh = max(0.16 / sens, prev_low_mid_avg * (1.42 / (sens**0.35)))
-            return low_mid > thresh
+            thresh = max(0.16 / sens, frame.prev_low_mid_avg * (1.42 / (sens**0.35)))
+            return frame.low_mid > thresh
         if src == "high_mids":
-            thresh = max(0.16 / sens, prev_high_mid_avg * (1.42 / (sens**0.35)))
-            return high_mid > thresh
+            thresh = max(0.16 / sens, frame.prev_high_mid_avg * (1.42 / (sens**0.35)))
+            return frame.high_mid > thresh
         if src == "mids":
-            thresh = max(0.16 / sens, prev_mid_avg * (1.42 / (sens**0.35)))
-            return mid > thresh
-        thresh = max(0.15 / sens, prev_high_avg * (1.40 / (sens**0.35)))
-        return high > thresh
+            thresh = max(0.16 / sens, frame.prev_mid_avg * (1.42 / (sens**0.35)))
+            return frame.mid > thresh
+        thresh = max(0.15 / sens, frame.prev_high_avg * (1.40 / (sens**0.35)))
+        return frame.high > thresh
 
     @override
     def audio_data_updated(self, data: object) -> None:
-        low = TubeEffectBase._read_band_power(data, "bass", filtered=False)
-        low_mid = TubeEffectBase._read_band_power(data, "low_mids", filtered=False)
-        high_mid = TubeEffectBase._read_band_power(data, "high_mids", filtered=False)
-        mid = TubeEffectBase._read_band_power(data, "mids", filtered=False)
-        high = TubeEffectBase._read_band_power(data, "highs", filtered=False)
-
-        self._low = max(low, self._low * 0.80)
-        self._low_mid = max(low_mid, self._low_mid * 0.78)
-        self._high_mid = max(high_mid, self._high_mid * 0.78)
-        self._mid = max(mid, self._mid * 0.78)
-        self._high = max(high, self._high * 0.76)
-
-        prev_low_avg = self._low_avg
-        prev_low_mid_avg = self._low_mid_avg
-        prev_high_mid_avg = self._high_mid_avg
-        prev_mid_avg = self._mid_avg
-        prev_high_avg = self._high_avg
-        self._low_avg = prev_low_avg * 0.88 + low * 0.12
-        self._low_mid_avg = prev_low_mid_avg * 0.88 + low_mid * 0.12
-        self._high_mid_avg = prev_high_mid_avg * 0.88 + high_mid * 0.12
-        self._mid_avg = prev_mid_avg * 0.88 + mid * 0.12
-        self._high_avg = prev_high_avg * 0.88 + high * 0.12
-
-        onset = bool(data.onset())  # type: ignore[attr-defined]
-        beat_fn = getattr(data, "volume_beat_now", None)
-        vol_beat = bool(beat_fn()) if callable(beat_fn) else False
-
-        es_fn = getattr(data, "energy_state", None)
-        prev_state = self._energy_state
-        cur_state = str(es_fn()) if callable(es_fn) else "normal"
-        self._energy_state = cur_state
-        is_drop = cur_state == "drop" and prev_state != "drop"
-
+        frame = self._bands.update(data)
         (
             self._gate_flash_scale,
             self._gate_sputter_scale,
@@ -418,64 +354,34 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         ) = read_gate_scales(data)
 
         # Sub-bass drives voltage sag / surge
-        if low > max(0.18, prev_low_avg * 1.25):
-            self._sag_env = min(1.0, max(self._sag_env, min(1.0, low * 1.15)))
+        if frame.low > max(0.18, frame.prev_low_avg * 1.25):
+            self._sag_env = min(1.0, max(self._sag_env, min(1.0, frame.low * 1.15)))
 
         sens = max(0.2, float(self.config.sensitivity))
         t1_src = str(self.config.trigger_source)
-        hit = self._band_hit(
-            t1_src,
-            sens,
-            low,
-            low_mid,
-            high_mid,
-            mid,
-            high,
-            prev_low_avg,
-            prev_low_mid_avg,
-            prev_high_mid_avg,
-            prev_mid_avg,
-            prev_high_avg,
-            onset,
-            vol_beat,
-        )
-        if cur_state == "breakdown" and not (hit and high > 0.35):
+        hit = self._band_hit(t1_src, sens, frame)
+        if frame.energy_state == "breakdown" and not (hit and frame.high > 0.35):
             hit = False
         gate_inhibit = is_breakdown_inhibited(
             self._gate_active, self._breakdown_glow, self._gate_flash_scale
         )
         if t1_src in ("beat", "bass") and gate_inhibit:
             hit = False
-        if hit or is_drop:
+        if hit or frame.is_drop:
             self._trigger_hit = True
-        if is_drop:
+        if frame.is_drop:
             self._drop_hit = True
 
         if self.config.element_2_enabled:
             e2_src = str(self.config.element_2_trigger)
             if e2_src != "continuous":
                 e2_sens = max(0.2, float(self.config.element_2_sensitivity))
-                e2_hit = self._band_hit(
-                    e2_src,
-                    e2_sens,
-                    low,
-                    low_mid,
-                    high_mid,
-                    mid,
-                    high,
-                    prev_low_avg,
-                    prev_low_mid_avg,
-                    prev_high_mid_avg,
-                    prev_mid_avg,
-                    prev_high_avg,
-                    onset,
-                    vol_beat,
-                )
-                if cur_state == "breakdown" and e2_src == "beat":
+                e2_hit = self._band_hit(e2_src, e2_sens, frame)
+                if frame.energy_state == "breakdown" and e2_src == "beat":
                     e2_hit = False
                 if e2_src in ("beat", "bass") and gate_inhibit:
                     e2_hit = False
-                if e2_hit or is_drop:
+                if e2_hit or frame.is_drop:
                     self._e2_trigger_hit = True
 
     def _paired_tubes(self, t_idx: int) -> list[int]:
@@ -561,25 +467,10 @@ class TubeFluorescentEffect(AudioReactiveEffect):
             return np.zeros((n, sides, segs), dtype=np.float64)
 
         wband = str(self.config.wave_band)
-        if wband == "bass":
-            blvl = self._low
-        elif wband == "low_mids":
-            blvl = self._low_mid
-        elif wband == "high_mids":
-            blvl = self._high_mid
-        elif wband == "mids":
-            blvl = self._mid
-        elif wband == "highs":
-            blvl = self._high
-        else:
-            blvl = 0.5
-
-        idx = np.arange(n, dtype=np.float64)
-        if self.config.mirror and n > 1:
-            t_off = (idx % 3.0) if n == 6 else np.abs(idx - (n - 1) / 2.0)
-        else:
-            t_off = idx
-        t_off = t_off[:, None, None] * 0.75
+        blvl = self._bands.band_level(wband, default=0.5)
+        t_off = tube_phase_offsets(
+            n, mirror=bool(self.config.mirror), scale=0.75
+        )[:, None, None]
 
         seg_idx = np.arange(segs, dtype=np.float64)[None, None, :]
         side_idx = np.arange(sides, dtype=np.float64)[None, :, None]
@@ -618,7 +509,10 @@ class TubeFluorescentEffect(AudioReactiveEffect):
         # Continuous mode (smooth audio-driven motion without discrete triggers)
         if str(self.config.element_2_trigger) == "continuous":
             sens = float(self.config.element_2_sensitivity)
-            target_lvl = min(1.0, max(self._low, self._mid, self._high) * sens)
+            target_lvl = min(
+                1.0,
+                max(self._bands.low, self._bands.mid, self._bands.high) * sens,
+            )
             rate = 6.5 if target_lvl > self._e2_cont_env else 2.2
             self._e2_cont_env += (target_lvl - self._e2_cont_env) * (
                 1.0 - math.exp(-rate * dt)

@@ -5,11 +5,10 @@ from typing import ClassVar, Literal, override
 import numpy as np
 from pydantic import Field
 
-from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, Color
 from ledfx.configuration.plugin import TypedConfig
 from ledfx.effects.audio import AudioReactiveEffect
-from ledfx.effects.tube_base import TubeEffectBase
+from ledfx.effects.tube_base import TubeEffectBase, parse_rgb, tube_phase_offsets
 
 
 class TubeReeseSwellEffect(AudioReactiveEffect):
@@ -97,15 +96,9 @@ class TubeReeseSwellEffect(AudioReactiveEffect):
         self._sync_colors()
 
     def _sync_colors(self) -> None:
-        self._base_rgb = np.asarray(
-            parse_color(self.config.base_color), dtype=np.float64
-        )
-        self._sub_rgb = np.asarray(
-            parse_color(self.config.sub_color), dtype=np.float64
-        )
-        self._reese_rgb = np.asarray(
-            parse_color(self.config.reese_color), dtype=np.float64
-        )
+        self._base_rgb = parse_rgb(self.config.base_color)
+        self._sub_rgb = parse_rgb(self.config.sub_color)
+        self._reese_rgb = parse_rgb(self.config.reese_color)
 
     @override
     def config_updated(self, config: object) -> None:
@@ -125,15 +118,6 @@ class TubeReeseSwellEffect(AudioReactiveEffect):
         self._low_floor = self._low_floor * 0.992 + self._raw_low * 0.008
         es_fn = getattr(data, "energy_state", None)
         self._energy_state = str(es_fn()) if callable(es_fn) else "normal"
-
-    def _tube_offsets(self, n: int) -> np.ndarray:
-        idx = np.arange(n, dtype=np.float64)
-        if not self.config.mirror or n <= 1:
-            return idx * 0.55
-        if n == 6:
-            return (idx % 3.0) * 0.55
-        mid = (n - 1) / 2.0
-        return np.abs(idx - mid) * 0.55
 
     @override
     def render(self) -> None:
@@ -200,7 +184,9 @@ class TubeReeseSwellEffect(AudioReactiveEffect):
 
         # Twisting 4-side helical bar phase
         side_idx = np.arange(sides, dtype=np.float64)[None, :, None]
-        t_off = self._tube_offsets(n)[:, None, None]
+        t_off = tube_phase_offsets(
+            n, mirror=bool(self.config.mirror), scale=0.55
+        )[:, None, None]
         twist = 0.5 + 0.5 * np.sin(
             self._phase * 2.2
             + side_idx * (math.pi * 0.5)

@@ -4,10 +4,9 @@ from typing import ClassVar, Literal, override
 import numpy as np
 from pydantic import Field
 
-from ledfx.color import parse_color
 from ledfx.configuration.fields import CoercedFloat, Color
 from ledfx.configuration.plugin import TypedConfig
-from ledfx.effects.tube_base import TubeEffectBase
+from ledfx.effects.tube_base import TubeEffectBase, parse_rgb
 
 
 class TubeBandPlayEffect(TubeEffectBase):
@@ -113,12 +112,8 @@ class TubeBandPlayEffect(TubeEffectBase):
         self._update_rgb()
 
     def _update_rgb(self) -> None:
-        self._base_rgb = np.array(
-            parse_color(self.config.base_color), dtype=np.float64
-        )
-        self._primary_rgb = np.array(
-            parse_color(self.config.color), dtype=np.float64
-        )
+        self._base_rgb = parse_rgb(self.config.base_color)
+        self._primary_rgb = parse_rgb(self.config.color)
 
     @override
     def config_updated(self, config: object) -> None:
