@@ -4,7 +4,7 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 
 - **Open Bugs:** [BUGS.md](BUGS.md)
 - **Human Brainstorming / Notes:** [THOUGHTS.md](THOUGHTS.md)
-- **Active Design Plans:** [`plans/`](plans/) (`A1`, `A2`, `A3`, `UI_main_tab_simplification`)
+- **Active Design Plans:** [`plans/`](plans/) (`A1`, `A2`, `A3`, `A6`, `UI_main_tab_simplification`)
 - **Reference Docs:** [`docs/fork/`](docs/fork/) (`EFFECT_DESIGN`, `PERFORMANCE`, `LATENCY`, `PALETTE_SLOTS`, `AUDIO_STARTUP`, `SLIDER_READOUTS`, `TUBE_SMOOTHNESS`, `UPSTREAM_SYNC`)
 
 ---
@@ -38,7 +38,7 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 - [ ] **Live Hardware Health Strip in Header** *(Low–Medium)* — compact online / FPS / dropped-frame / Wi-Fi RSSI indicator for `wledbb00`–`09`.
 - [ ] **Setlist / Cue Stack (Ordered Performance Flow)** *(Medium)* — drag-to-order cue list pairing optional Scene + Palette + Master Energy % per cue, stepped via **Next Cue** / hotkey / MIDI.
 - [ ] **Touch / iPad Kiosk Layout ("Performance Deck")** *(Medium–High)* — compact full-screen touch view for running `/control` on a tablet next to the decks.
-- [ ] **Per-scene palette controls** *(Low–Medium)* — per-scene "Keep Palette" override (use scene's own default palette on load), per-scene "Ignore BG" toggle, and optional preferred palettes per scene.
+- [ ] **Per-scene palette & audio-hue controls** *(Low–Medium · [plans/A6_music_aware_hue_and_scene_color.md](plans/A6_music_aware_hue_and_scene_color.md))* — compact "Color Behavior" block in Scene Designer: per-scene "Use Scene Colors" override, per-scene "Lock Scene BG" toggle, optional preferred palettes, and per-scene **Audio Hue Tracking** (`Off` / `Melodic` / `Energy` / `Both`, `±deg` range, `Melodic Bands` / `Non-BG` / `All` target) with a global mute override in Live Settings.
 - [ ] **Gradient Editor in Palette Lab + Palette Contrast Audit** *(Medium)* — bring the multi-stop gradient editor into `#pane-lab`, plus a live OKLCH `ΔL` contrast indicator between `BG` and each band.
 - [ ] **Energy / Break / Drop / Queue settings & Genre Pack extras** *(Low–Medium)* — Break strip-back targets, Drop boost extras, optional 2s auto-Drop after Break release, **Ambient** Genre Pack, per-pack `onset_method`, and Vibe Macros layering on Variants.
 - [ ] **Simple Virtual Layer Compositor (`Base` + `Motion/Pulse` + `Beat Flash/Carve` + `1–2 Spark` layers) (TBD)** *(High · evaluate real-tube styles first)* — compose standard layers with explicit blend/duck/carve modes at the `Virtual` level, plus separate Palette / Speed / Brightness controls per layer.
@@ -58,7 +58,7 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 - [ ] **Improve BPM detection (autocorrelation / comb-filter tracker)** *(High)* — bias toward `110–180 BPM` electronic tempos to replace noisy `aubio.tempo`.
 - [ ] **Audio source profile (Booth / Line-In vs. Room Mic) + `CLIP` warning badge** *(Low–Medium)* — input pre-filtering/noise-floor presets and peak-level clip indicator on the top VU bar.
 - [ ] **Beat Gate & Lockout refinements** *(Medium)* — configurable Beat Gate per scene/effect, tighter BPM-grid beat window, double-beat handling brainstorm, and long-term auto beat frequency detection / beat prediction.
-- [ ] **Audio-reactive & energy-driven hue shift** *(Medium)* — subtle hue/intensity shift driven by mid/high energy or Master Energy.
+- [ ] **Music-aware audio features (Melodic Centroid + Tonality & Snare/Hat triggers)** *(Medium · [plans/A6_music_aware_hue_and_scene_color.md](plans/A6_music_aware_hue_and_scene_color.md))* — compute log-weighted Melodic Centroid (`250 Hz–6 kHz`, slow rolling baseline delta) + Tonality (spectral flatness/peakiness) in `audio_dsp/` with an EQ tab live meter; feed per-scene Audio/Energy Hue Shift (via `LivePerformanceManager`), and optionally expose `Snare` / `Hi-Hat` triggers (from existing `aubio.drums`) and centroid-driven sparkle height for `tube_*` effects.
 - [ ] **Effect tweaks** *(Low–Medium)* — fix effects that struggle with fast music, clearer mirroring controls in UI, sparkles for `concentric`, more options for `real_strobe`, and finer base pulse settings for `tube_beat_flash`.
 - [ ] **New Tube-Native Effect Ideas** *(backlog)* — `tube_chase`/`tube_relay`, `tube_meteor`, `tube_scanner` (360° moving-head beam), `tube_band_stack` (3-band totem), `tube_riser`, `tube_lava` (cylindrical 3D plasma), `tube_alt_pulse`, `tube_ember_drift`, `tube_prism_veil`, `tube_rain_mist`, `tube_tape_dub`, `tube_strobe_blackout`, `tube_bass_cannon`, `tube_sub_pressure`, `tube_eclipse`, `tube_furnace`, `tube_bunker_scan`.
 
