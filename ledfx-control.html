@@ -16,6 +16,8 @@
         <canvas id="hdrSpecCanvas" title="Live audio spectrum (click to open EQ &amp; Spectrum)"></canvas>
       </div>
       <button type="button" class="hdr-gate-pill is-open" id="hdrGatePill" title="Breakdown Gate status (click to open EQ &amp; Spectrum)" onclick="document.querySelector('#tabs button[data-t=eq]')?.click()"><span class="hg-dot"></span><span id="hdrGateTxt">GATE</span></button>
+      <button type="button" class="btn sm hdr-util-btn" id="cmdPaletteBtn" title="Quick Command Palette (Ctrl+K or /)">&#8984;K</button>
+      <button type="button" class="tgl hdr-util-btn" id="compactModeBtn" title="Toggle Compact / Gig Density layout">Compact</button>
       <span class="dot" id="dot" title="Connection status (click to open Settings)" style="cursor:pointer;flex-shrink:0" onclick="document.querySelector('#tabs button[data-t=diag]')?.click()"></span>
     </header>
     <div class="tabs-bar">
@@ -200,30 +202,19 @@
   </div>
   <div class="deck-grid" id="deckGridMain">
     <div class="deck-col">
-      <div class="section live-set-card accent-purple">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
-          <h2 style="margin:0">Vibe Macros <span style="text-transform:none;font-weight:400">— palette + speed + sensitivity</span></h2>
-          <div class="row2" style="margin:0">
-            <button class="btn" id="macroSaveBtn" style="padding:5px 9px;font-size:11px" title="Save current palette, speed, and sensitivity as a custom macro">+ Save Current</button>
-            <button class="btn" id="macroResetBtn" style="padding:5px 9px;font-size:11px" title="Restore default DJ Vibe Macros">Reset</button>
-          </div>
-        </div>
-        <div class="macros" id="macros"></div>
-        <div class="status" style="margin-top:8px;line-height:1.45;font-size:11px">
-          One-click mood presets that apply a palette, speed, and audio sensitivity to the active <b>Control Zone</b> &amp; <b>Target</b> group (quantized when QNT &ne; Now). Hover any macro to remove it, or click <b>+ Save Current</b>.
-        </div>
-      </div>
       <div class="section live-set-card accent-sky" id="mainScenesSec">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
           <h2 class="fold" id="toggleMainScenesBtn" role="button" tabindex="0" aria-expanded="true" style="margin:0" title="Collapse or expand scenes"><span class="tri">&#9662;</span> Scenes</h2>
           <div class="row2" style="margin:0">
+            <button type="button" class="tgl cyc-pill-btn" id="sceneCycleTogglePill" title="Show or hide Scene Cycler controls">Cycle: OFF &#9662;</button>
             <button class="tgl" id="allScenesBtn" title="Show scenes from all layout tags">All Scenes</button>
-            <button class="btn" id="updateSceneBtn" title="Snapshot current live virtual effects back into the selected scene">Update Scene</button>
+            <button class="btn compact-hide" id="updateSceneBtn" title="Snapshot current live virtual effects back into the selected scene">Update Scene</button>
           </div>
         </div>
+        <div class="scene-vibe-bar" id="sceneVibeBar" role="tablist" aria-label="Scene vibe filter"></div>
         <div class="variant-bar" id="sceneVariantBar" hidden></div>
         <div class="scenes" id="scenes"><div class="empty">Connect to LedFx to load scenes.</div></div>
-        <div class="pal-cyc" style="margin-top:12px">
+        <div class="pal-cyc" id="sceneCycleRow" style="margin-top:10px" hidden>
           <button class="tgl" id="sceneCycleBtn">Scene Cycle OFF</button>
           <select id="sceneCycleDiv" title="Scene switch interval (beats or seconds)">
             <option value="4b">1 Bar (4 Beats)</option>
@@ -250,6 +241,16 @@
         </div>
         <div id="sceneEditorBody"></div>
       </div>
+      <div class="section live-set-card accent-purple compact-hide" id="mainMacrosSec">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+          <h2 style="margin:0" title="One-click mood presets that apply a palette, speed, and audio sensitivity to the active Control Zone &amp; Target group (quantized when QNT != Now). Hover any macro to remove it, or click + Save Current.">Vibe Macros <span style="text-transform:none;font-weight:400">— palette + speed + sensitivity</span></h2>
+          <div class="row2" style="margin:0">
+            <button class="btn" id="macroSaveBtn" style="padding:5px 9px;font-size:11px" title="Save current palette, speed, and sensitivity as a custom macro">+ Save Current</button>
+            <button class="btn" id="macroResetBtn" style="padding:5px 9px;font-size:11px" title="Restore default DJ Vibe Macros">Reset</button>
+          </div>
+        </div>
+        <div class="macros" id="macros"></div>
+      </div>
     </div>
     <div class="deck-col">
       <div class="section live-set-card accent-emerald" id="mainGlobalSec" style="padding:14px 18px !important">
@@ -258,23 +259,29 @@
         </div>
       </div>
       <div class="section live-set-card accent-amber" id="mainPaletteSec">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px">
-          <div style="display:flex;align-items:center;gap:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
             <h2 class="fold" id="toggleMainPaletteBtn" role="button" tabindex="0" aria-expanded="true" style="margin:0" title="Collapse or expand palettes"><span class="tri">&#9662;</span> Palette</h2>
+            <div class="seg-pill" id="mainPalTabSeg" role="tablist" aria-label="Palette view">
+              <button type="button" data-pal-tab="core" class="on">Core</button>
+              <button type="button" data-pal-tab="parametric">Parametric</button>
+              <button type="button" data-pal-tab="all">All</button>
+            </div>
             <button type="button" class="btn full-color-btn" id="fullColorBtn" title="Apply a solid pure color to this layout"><span class="fc-dot" id="fullColorDot"></span><span>Full Color</span></button>
             <button type="button" class="tgl on" id="applyBgBtn" aria-pressed="true" title="Apply palette background color to effects" style="padding:5px 10px;font-size:11px">Apply BG</button>
             <button type="button" class="tgl" id="keepPaletteBtn" aria-pressed="false" title="Keep the active palette when switching scenes" style="padding:5px 10px;font-size:11px">Keep Palette</button>
             <button type="button" class="btn" id="shiftPaletteBtn" title="Rotate the active palette's colors by 1 step" style="padding:5px 10px;font-size:11px">&#8635; Shift</button>
           </div>
-          <span class="status" id="palCycleInfo">manual</span>
+          <div style="display:flex;align-items:center;gap:6px">
+            <button type="button" class="tgl cyc-pill-btn" id="palCycleTogglePill" title="BPM: steps on beat timer. Audio Peak: triggers on bass spikes (>1.42x avg). Next Palette / Next Variant / Rotate Colors.">Cycle: OFF &#9662;</button>
+            <span class="status" id="palCycleInfo" hidden>manual</span>
+          </div>
         </div>
-        <div class="pal-split-boxes" id="mainPalSplitBoxes">
-          <div class="pal-box pal-box-color">
-            <div class="pal-box-hdr">Color Palettes</div>
+        <div class="pal-tab-body" id="mainPalSplitBoxes">
+          <div class="pal-box pal-box-color" id="mainPalColorPane">
             <div class="palette" id="palette"></div>
           </div>
-          <div class="pal-box pal-box-param">
-            <div class="pal-box-hdr">Parametric</div>
+          <div class="pal-box pal-box-param" id="mainPalParamPane" hidden>
             <div class="palette" id="paletteParam"></div>
           </div>
         </div>
@@ -284,7 +291,7 @@
           <span class="pal-hue-val" id="palHueVal">210°</span>
           <button type="button" class="btn pal-hue-rst" id="palHueReset" title="Reset Base Hue to recipe default" disabled>&#8634;</button>
         </div>
-        <div class="pal-cyc">
+        <div class="pal-cyc" id="palCycleRow" hidden>
           <button class="tgl" id="palCycleBtn">Cycle OFF</button>
           <select id="palCycleMode" title="Cycler mode">
             <option value="bpm_pal">BPM → Next Palette</option>
@@ -306,19 +313,12 @@
           <button class="btn" id="palPoolNoneBtn" style="padding:5px 9px;font-size:11px" title="Clear cycle selection">None</button>
           <label class="status" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer"><input type="checkbox" id="palCycleRand"> Shuffle</label>
         </div>
-        <div class="status pal-help" style="margin-top:8px;line-height:1.5;font-size:11px">
-          <b>BPM</b>: steps on a steady beat timer (synced to tapped/live BPM &times; divider).
-          <b>Audio Peak</b>: triggers on sudden bass spikes (&gt;1.42&times; rolling average).
-          <b>Next Palette</b>: steps across checked palette groups.
-          <b>Next Variant</b>: cycles only through variants of the active palette group.
-          <b>Rotate Colors</b>: shifts the 4 band colors by one step.
-        </div>
       </div>
-      <div class="section live-set-card accent-slate">
+      <div class="section live-set-card accent-slate" id="mainHitsSec">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
-          <h2 style="margin:0">Hold-to-FX Pads <span style="text-transform:none;font-weight:400">— hold to engage, or click the lock icon to latch</span></h2>
+          <h2 style="margin:0" title="Hold-to-FX Pads run while held and snap back on release (click the lock icon or Shift+click to latch). Shortcuts: Z Blackout, X Strobe, C Blinder, V Build Up.">Hold-to-FX Pads <span style="text-transform:none;font-weight:400">— hold or latch</span></h2>
           <div class="row2" style="margin:0">
-            <button type="button" class="btn" id="openHitLiveSettingsBtn" style="padding:4px 9px;font-size:11px" title="Configure per-layout Hit pad settings in Live Settings">Hit Settings →</button>
+            <button type="button" class="btn compact-hide" id="openHitLiveSettingsBtn" style="padding:4px 9px;font-size:11px" title="Configure per-layout Hit pad settings in Live Settings">Hit Settings →</button>
           </div>
         </div>
         <div class="hits" id="hits"></div>
@@ -327,9 +327,6 @@
           <div class="grp">INT <div class="seg" data-k="int"><button>Soft</button><button class="on">Normal</button><button>Peak</button></div></div>
           <div class="grp">TRANS <div class="seg" data-k="trans"><button class="on">Cut</button><button>Quantize</button></div></div>
           <button class="tgl warn" id="lockBtn">Perform-Lock OFF</button>
-        </div>
-        <div class="status" style="margin-top:8px;line-height:1.45;font-size:11px">
-          <b>Hold-to-FX Pads</b> run while held and snap back on release (click the lock icon or Shift+click to latch) — shortcuts: <b>Z</b> Blackout, <b>X</b> Strobe, <b>C</b> Blinder, <b>V</b> Build Up. Configure per-layout settings &amp; visible pads in <b>Live Settings</b>.
         </div>
       </div>
     </div>
@@ -1546,7 +1543,9 @@
 </div>
 
 <script defer src="ledfx_control/core.js?v=sd103"></script>
+<script defer src="ledfx_control/effect-layouts.js?v=sd103"></script>
 <script defer src="ledfx_control/scenes-virtuals.js?v=sd103"></script>
+<script defer src="ledfx_control/tubes-virtuals.js?v=sd103"></script>
 <script defer src="ledfx_control/palettes.js?v=sd103"></script>
 <script defer src="ledfx_control/energy-scaling.js?v=sd103"></script>
 <script defer src="ledfx_control/performance.js?v=sd103"></script>
@@ -1556,6 +1555,22 @@
 <script defer src="ledfx_control/previews.js?v=sd103"></script>
 <script defer src="ledfx_control/hype-drop.js?v=sd103"></script>
 <script defer src="ledfx_control/scene-designer.js?v=sd103"></script>
+<div class="cmd-pal-backdrop" id="cmdPalModal" hidden role="dialog" aria-modal="true" aria-label="Quick Command Palette">
+  <div class="cmd-pal-box">
+    <div class="cmd-pal-head">
+      <input type="text" id="cmdPalInput" placeholder="Jump to scene, palette, pack, layout, or action…" autocomplete="off" spellcheck="false">
+      <button type="button" class="btn sm" id="cmdPalCloseBtn" title="Close (Esc)">Esc</button>
+    </div>
+    <div class="cmd-pal-list" id="cmdPalList"></div>
+    <div class="cmd-pal-foot">
+      <span><b>↑↓</b> navigate</span>
+      <span><b>Enter</b> run</span>
+      <span><b>Shift+Enter</b> queue scene for Drop</span>
+      <span><b>Ctrl+K</b> or <b>/</b> open</span>
+    </div>
+  </div>
+</div>
 <script defer src="ledfx_control/dmx.js?v=sd103"></script>
+<script defer src="ledfx_control/command-palette.js?v=sd103"></script>
 </body>
 </html>

@@ -120,12 +120,14 @@ class BandPowerMixin:
         if not procs:
             self._band_weights = np.zeros((5, 0), dtype=np.float32)
             self._band_peak_mask = np.zeros((5, 0), dtype=np.float32)
+            self._band_weight_pack = (self._band_weights, self._band_peak_mask)
             return
         full_freqs = np.asarray(procs[-1].melbank_frequencies, dtype=np.float64)
         n = len(full_freqs)
         if n == 0:
             self._band_weights = np.zeros((5, 0), dtype=np.float32)
             self._band_peak_mask = np.zeros((5, 0), dtype=np.float32)
+            self._band_weight_pack = (self._band_weights, self._band_peak_mask)
             return
 
         # Compute bar frequency spans [edges[i], edges[i+1]] around each center.

@@ -914,6 +914,13 @@ function syncPalCycleUI(){
     if($('#palCycleRand')) $('#palCycleRand').checked = rand;
     btn.classList.toggle('on', on);
     btn.textContent = on ? 'Cycle ON' : 'Cycle OFF';
+    const palPill = $('#palCycleTogglePill');
+    const palRow = $('#palCycleRow');
+    if(palPill){
+      palPill.classList.toggle('on', on);
+      palPill.textContent = on ? 'Cycle: ON ▾' : 'Cycle: OFF ▾';
+    }
+    if(palRow && on) palRow.hidden = false;
     const info = $('#palCycleInfo');
     const poolCount = getPaletteGroups(isParam ? 'parametric' : 'color').filter(g => isGroupInPool(g, pool)).length;
     if(info){
@@ -1191,6 +1198,13 @@ function syncSceneCycleUI(){
     btn.classList.toggle('on', on);
     btn.textContent = on ? 'Scene Cycle ON' : 'Scene Cycle OFF';
   }
+  const scPill = $('#sceneCycleTogglePill');
+  const scRow = $('#sceneCycleRow');
+  if(scPill){
+    scPill.classList.toggle('on', on);
+    scPill.textContent = on ? 'Cycle: ON ▾' : 'Cycle: OFF ▾';
+  }
+  if(scRow && on) scRow.hidden = false;
   const apBtn = $('#apBtn');
   if(apBtn){
     apBtn.classList.toggle('on', on);
@@ -1332,3 +1346,28 @@ setInterval(()=>{
   updateStatus();
   if(sceneCycleOn || (activeDeckId && getDeckSceneCycle(activeDeckId).on)) syncSceneCycleUI();
 },1000);
+
+$('#sceneCycleTogglePill')?.addEventListener('click', () => {
+  const row = $('#sceneCycleRow');
+  if(row) row.hidden = !row.hidden;
+});
+$('#palCycleTogglePill')?.addEventListener('click', () => {
+  const row = $('#palCycleRow');
+  if(row) row.hidden = !row.hidden;
+});
+
+const COMPACT_MODE_KEY = 'ledfx_compact_mode_v1';
+let compactModeOn = localStorage.getItem(COMPACT_MODE_KEY) === '1';
+function applyCompactMode(on){
+  compactModeOn = !!on;
+  document.body.classList.toggle('compact-mode', compactModeOn);
+  const btn = $('#compactModeBtn');
+  if(btn){
+    btn.classList.toggle('on', compactModeOn);
+    btn.setAttribute('aria-pressed', String(compactModeOn));
+  }
+  try{ localStorage.setItem(COMPACT_MODE_KEY, compactModeOn ? '1' : '0'); }catch(_){}
+}
+$('#compactModeBtn')?.addEventListener('click', () => applyCompactMode(!compactModeOn));
+applyCompactMode(compactModeOn);
+window.toggleCompactMode = () => applyCompactMode(!compactModeOn);

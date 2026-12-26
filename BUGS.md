@@ -6,19 +6,7 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
 
 ## Open (Fork)
 
-### Low
-- **Swallowed exceptions in `LivePerformanceManager`** — `ledfx/live_state.py:170,196,306,508,796,846,856,1059` — Bare `except Exception: pass` blocks hide unsubscribe/cleanup errors; log at debug level with lazy `%s` formatting.
-- **`_restart_tempo()` keeps stale BPM and biquad state after silence** — `ledfx/effects/audio.py:2455`, `ledfx/effects/audio_dsp/bpm_beat.py` — Replacing the aubio tempo tracker keeps `_stable_bpm`, `_bpm_history`, `_bpm_outlier_count`, and `_tempo_lpf` state into the next track. Reset them or document if intentional.
-- **`detected_bpm()` mutates shared state without `_get_analysis_lock()`** — `ledfx/effects/audio_dsp/bpm_beat.py` — Called from both audio thread and WS/graph path; wrap mutations in `_get_analysis_lock()`.
-- **`_SyntheticAudioData.beat_counter` is a method instead of an `int` attribute** — `ledfx/api/scene_preview.py:197` — `effects/bar.py:52` assigns `data.beat_counter`, storing a bound method in previews. Make it a `@property` or attribute.
-- **`_rebuild_band_weights()` leaves `_band_weight_pack` stale when procs are empty** — `ledfx/effects/audio_dsp/band_power.py:117-178` — Protected by shape check in `freq_power`, but should reset `_band_weight_pack` alongside `_band_weights`.
-- **`subscribe()` checks `len(callbacks) > 0` instead of `> self._subscriber_threshold`** — `ledfx/effects/audio.py:896,1384-1394` — Inconsistent with idle-stream logic in `update_config`/`_wants_stream` (`0995ea64`). Align after threshold initialization.
-- **Class-wide `@lru_cache` on `_melbank_interp_linspaces` holds strong refs** — `ledfx/effects/audio_dsp/reactive.py` — Upstream pattern: holds up to 16 effect instances and `cache_clear()` affects all effects.
-- **Swallowed errors on `sdRawBaseBtn` (`set_preview_raw_base`)** — `ledfx_control/scene-designer.js:739-743` — `.catch(()=>{})` gives no user feedback; toast on error.
-- **Swallowed errors on `hold_start` / `hold_end` pads** — `ledfx_control/hits.js:420-425,560-600,765-795` — Failed `hold_end` can leave overlays stuck on tubes; retry once or toast.
-- **`loadLiveState()` migration retries every load until `energyActive` is true** — `ledfx_control/hype-drop.js:1162-1200` — First PATCH also immediately applies stale `localStorage` Master Energy to all virtuals; confirm this one-time upgrade behavior is intended.
-
-*(Remaining upstream-sync polish items are tracked in [docs/fork/UPSTREAM_SYNC.md](docs/fork/UPSTREAM_SYNC.md).)*
+*(No open fork bugs — remaining upstream-sync polish items are tracked in [docs/fork/UPSTREAM_SYNC.md](docs/fork/UPSTREAM_SYNC.md).)*
 
 ## Open (Upstream / Core Codebase)
 

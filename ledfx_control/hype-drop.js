@@ -1261,38 +1261,46 @@ async function loadLiveState(){
     const st = res?.live_state;
     if(!st) return null;
     const migKey = 'ledfx_live_state_migrated_v1';
-    if(!st.energyActive && localStorage.getItem(migKey) !== '1'){
-      const kpOut = {};
-      if(typeof keepPaletteMap === 'object' && keepPaletteMap){
-        for(const [k, v] of Object.entries(keepPaletteMap)){
-          kpOut[k === '__global__' ? '__all__' : k] = !!v;
-        }
-      }
-      const migPatch = {
-        hype: hypeState.hype,
-        scaleSpeed: hypeState.scaleSpeed,
-        scaleSens: hypeState.scaleSens,
-        scaleDecay: hypeState.scaleDecay,
-        scaleBri: hypeState.scaleBri,
-        scaleElements: hypeState.scaleElements,
-        scaleBeatSkip: hypeState.scaleBeatSkip,
-        scaleAmbience: hypeState.scaleAmbience,
-        ambBaseline: hypeState.ambBaseline,
-        ambChillLift: hypeState.ambChillLift,
-        ambPeakDarken: hypeState.ambPeakDarken,
-        ambZeroThresh: hypeState.ambZeroThresh,
-        breakLatch: hypeState.breakLatch,
-        filterCycler: hypeState.filterCycler,
-        cueOnDrop: hypeState.cueOnDrop,
-        autoDropFlash: hypeState.autoDropFlash,
-        applyBg: typeof applyBgEnabled === 'boolean' ? applyBgEnabled : true,
-        ...(Object.keys(kpOut).length ? { keepPalette: kpOut } : {}),
-      };
-      try{
-        await patchLiveState(migPatch);
+    if(localStorage.getItem(migKey) !== '1'){
+      const hasLegacyLocal = !!(
+        localStorage.getItem('ledfx_hype_v1') ||
+        localStorage.getItem('ledfx_keep_pal_v1')
+      );
+      if(st.energyActive || !hasLegacyLocal){
         localStorage.setItem(migKey, '1');
-        return window.serverLiveState;
-      }catch(_e){}
+      }else{
+        const kpOut = {};
+        if(typeof keepPaletteMap === 'object' && keepPaletteMap){
+          for(const [k, v] of Object.entries(keepPaletteMap)){
+            kpOut[k === '__global__' ? '__all__' : k] = !!v;
+          }
+        }
+        const migPatch = {
+          hype: hypeState.hype,
+          scaleSpeed: hypeState.scaleSpeed,
+          scaleSens: hypeState.scaleSens,
+          scaleDecay: hypeState.scaleDecay,
+          scaleBri: hypeState.scaleBri,
+          scaleElements: hypeState.scaleElements,
+          scaleBeatSkip: hypeState.scaleBeatSkip,
+          scaleAmbience: hypeState.scaleAmbience,
+          ambBaseline: hypeState.ambBaseline,
+          ambChillLift: hypeState.ambChillLift,
+          ambPeakDarken: hypeState.ambPeakDarken,
+          ambZeroThresh: hypeState.ambZeroThresh,
+          breakLatch: hypeState.breakLatch,
+          filterCycler: hypeState.filterCycler,
+          cueOnDrop: hypeState.cueOnDrop,
+          autoDropFlash: hypeState.autoDropFlash,
+          applyBg: typeof applyBgEnabled === 'boolean' ? applyBgEnabled : true,
+          ...(Object.keys(kpOut).length ? { keepPalette: kpOut } : {}),
+        };
+        try{
+          await patchLiveState(migPatch);
+          localStorage.setItem(migKey, '1');
+          return window.serverLiveState;
+        }catch(_e){}
+      }
     }
     applyServerLiveState(st);
     return st;

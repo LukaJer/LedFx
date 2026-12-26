@@ -738,7 +738,9 @@ window.syncDesignerLiveModifiersBadge = syncDesignerLiveModifiersBadge;
 $('#sdRawBaseBtn')?.addEventListener('click', () => {
   const next = !window.serverLiveState?.previewRawBase;
   if(typeof window.runLiveAction === 'function'){
-    window.runLiveAction('set_preview_raw_base', { enabled: next }).catch(()=>{});
+    window.runLiveAction('set_preview_raw_base', { enabled: next }).catch(e => {
+      if(typeof toast === 'function') toast('Raw base toggle failed: ' + (e?.message || e), 'err');
+    });
   }
 });
 

@@ -66,70 +66,71 @@ class BpmBeatMixin:
 
     def detected_bpm(self) -> float | None:
         """Return a confidence-gated, octave-normalized, time-averaged BPM."""
-        tempo = getattr(self, "_tempo", None)
-        if tempo is None:
-            return None
         vol = self.volume(filtered=True)
-        if vol is None or vol <= self._config.min_volume:
-            return self._stable_bpm
-        # Freeze Auto BPM updates during breakdowns; only gate on bass_present()
-        # once an initial stable BPM has been acquired so high beat_threshold
-        # doesn't block initial tempo lock.
-        if getattr(self, "_breakdown_hold", False) or (
-            self._stable_bpm is not None and not self.bass_present()
-        ):
-            return self._stable_bpm
-        now = time.monotonic()
-        if now - self._bpm_last_sample_ts < 0.25:
-            return self._stable_bpm
-        self._bpm_last_sample_ts = now
-        try:
-            raw_bpm = float(tempo.get_bpm())
-            conf = float(tempo.get_confidence())
-        except (TypeError, ValueError):
-            return self._stable_bpm
-        if not (30.0 <= raw_bpm <= 300.0) or not (conf >= 0.12):
-            return self._stable_bpm
-
-        # Fold only clear double-time (>195) / half-time (<62) estimates so
-        # tempos in 120-190 BPM aren't mistakenly halved into the 80-95 range.
-        val = raw_bpm
-        while val > 195.0:
-            val *= 0.5
-        while val < 62.0:
-            val *= 2.0
-        if self._stable_bpm is not None:
-            if (
-                val * 0.5 >= 65.0
-                and abs(val * 0.5 - self._stable_bpm) < 0.06 * self._stable_bpm
+        with self._get_analysis_lock():
+            tempo = getattr(self, "_tempo", None)
+            if tempo is None:
+                return None
+            if vol is None or vol <= self._config.min_volume:
+                return self._stable_bpm
+            # Freeze Auto BPM updates during breakdowns; only gate on bass_present()
+            # once an initial stable BPM has been acquired so high beat_threshold
+            # doesn't block initial tempo lock.
+            if getattr(self, "_breakdown_hold", False) or (
+                self._stable_bpm is not None and not self.bass_present()
             ):
+                return self._stable_bpm
+            now = time.monotonic()
+            if now - self._bpm_last_sample_ts < 0.25:
+                return self._stable_bpm
+            self._bpm_last_sample_ts = now
+            try:
+                raw_bpm = float(tempo.get_bpm())
+                conf = float(tempo.get_confidence())
+            except (TypeError, ValueError):
+                return self._stable_bpm
+            if not (30.0 <= raw_bpm <= 300.0) or not (conf >= 0.12):
+                return self._stable_bpm
+
+            # Fold only clear double-time (>195) / half-time (<62) estimates so
+            # tempos in 120-190 BPM aren't mistakenly halved into the 80-95 range.
+            val = raw_bpm
+            while val > 195.0:
                 val *= 0.5
-            elif (
-                val * 2.0 <= 190.0
-                and abs(val * 2.0 - self._stable_bpm) < 0.06 * self._stable_bpm
-            ):
+            while val < 62.0:
                 val *= 2.0
-            # Reject sudden >10% jumps unless sustained for 4+ consecutive readings
-            if abs(val - self._stable_bpm) > 0.10 * self._stable_bpm:
-                self._bpm_outlier_count += 1
-                if self._bpm_outlier_count < 4:
-                    return self._stable_bpm
-                self._bpm_outlier_count = 0
-                self._bpm_history.clear()
-            else:
-                self._bpm_outlier_count = 0
+            if self._stable_bpm is not None:
+                if (
+                    val * 0.5 >= 65.0
+                    and abs(val * 0.5 - self._stable_bpm) < 0.06 * self._stable_bpm
+                ):
+                    val *= 0.5
+                elif (
+                    val * 2.0 <= 190.0
+                    and abs(val * 2.0 - self._stable_bpm) < 0.06 * self._stable_bpm
+                ):
+                    val *= 2.0
+                # Reject sudden >10% jumps unless sustained for 4+ consecutive readings
+                if abs(val - self._stable_bpm) > 0.10 * self._stable_bpm:
+                    self._bpm_outlier_count += 1
+                    if self._bpm_outlier_count < 4:
+                        return self._stable_bpm
+                    self._bpm_outlier_count = 0
+                    self._bpm_history.clear()
+                else:
+                    self._bpm_outlier_count = 0
 
-        self._bpm_history.append(val)
-        if len(self._bpm_history) < 3 and self._stable_bpm is None:
-            return None
-        med = float(np.median(self._bpm_history))
-        if self._stable_bpm is None:
-            self._stable_bpm = round(med, 1)
-        elif abs(med - self._stable_bpm) >= 0.4:
-            self._stable_bpm = round(
-                self._stable_bpm + 0.25 * (med - self._stable_bpm), 1
-            )
-        return self._stable_bpm
+            self._bpm_history.append(val)
+            if len(self._bpm_history) < 3 and self._stable_bpm is None:
+                return None
+            med = float(np.median(self._bpm_history))
+            if self._stable_bpm is None:
+                self._stable_bpm = round(med, 1)
+            elif abs(med - self._stable_bpm) >= 0.4:
+                self._stable_bpm = round(
+                    self._stable_bpm + 0.25 * (med - self._stable_bpm), 1
+                )
+            return self._stable_bpm
 
     @cache  # noqa: B019
     def volume_beat_now(self):

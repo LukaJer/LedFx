@@ -2337,3 +2337,48 @@ html, body {
   background: rgba(56, 189, 248, 0.28);
   border-color: rgba(56, 189, 248, 0.65);
 }
+
+/* ---- Main Tab UI Simplification & Compact Mode ---- */
+.hdr-util-btn{padding:4px 9px !important;font-size:11px !important;line-height:1.2;flex-shrink:0}
+.cyc-pill-btn{padding:4px 9px !important;font-size:11px !important}
+.scene-vibe-bar{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px}
+.vibe-pill{appearance:none;background:var(--panel2);border:1px solid var(--border);color:var(--muted);border-radius:999px;padding:3px 9px;font-size:11px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:5px;transition:background .12s,border-color .12s,color .12s}
+.vibe-pill:hover{border-color:var(--accent);color:var(--fg)}
+.vibe-pill.on{background:rgba(139,92,246,.22);border-color:var(--accent);color:var(--fg)}
+.vibe-pill.is-empty{opacity:.45}
+.vibe-cnt{font-size:10px;opacity:.75;font-variant-numeric:tabular-nums}
+.scene-star{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;font-size:12px;line-height:1;color:var(--muted);opacity:.45;cursor:pointer;flex-shrink:0;transition:opacity .12s,color .12s,transform .12s}
+.scene:hover .scene-star,.scene-star.on{opacity:1}
+.scene-star.on{color:#f59e0b}
+.scene-star:hover{transform:scale(1.18);color:#fbbf24}
+.pal-tab-body .pal-box{background:transparent;border:none;padding:0}
+body.compact-mode .compact-hide{display:none !important}
+body.compact-mode main{padding:10px 14px 20px}
+body.compact-mode .section{padding:10px 14px;margin-bottom:10px}
+body.compact-mode .deck-grid{gap:10px}
+body.compact-mode .scene{padding:7px 9px}
+body.compact-mode .swatch{padding:6px 8px}
+body.compact-mode .scene-vibe-bar{margin-bottom:6px}
+body.compact-mode #tubePreviewCanvas{max-height:110px}
+
+/* ---- Quick Command Palette (Ctrl+K) ---- */
+.cmd-pal-backdrop{position:fixed;inset:0;z-index:1200;background:rgba(4,6,12,.72);backdrop-filter:blur(6px);display:flex;align-items:flex-start;justify-content:center;padding:10vh 16px 24px}
+.cmd-pal-backdrop[hidden]{display:none !important}
+.cmd-pal-box{width:min(580px,100%);background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:0 24px 60px rgba(0,0,0,.6);overflow:hidden;display:flex;flex-direction:column;max-height:74vh}
+.cmd-pal-head{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--border)}
+.cmd-pal-head input{flex:1;background:transparent;border:none;color:var(--fg);font-size:15px;outline:none}
+.cmd-pal-list{overflow-y:auto;padding:6px;display:flex;flex-direction:column;gap:2px}
+.cmd-pal-item{appearance:none;width:100%;text-align:left;background:transparent;border:1px solid transparent;border-radius:8px;padding:8px 10px;display:flex;align-items:center;gap:10px;cursor:pointer;color:var(--fg)}
+.cmd-pal-item:hover,.cmd-pal-item.sel{background:rgba(139,92,246,.16);border-color:rgba(139,92,246,.45)}
+.cmd-pal-kind{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:2px 6px;border-radius:5px;background:var(--panel2);color:var(--muted);min-width:56px;text-align:center;flex-shrink:0}
+.cmd-pal-kind.kind-scene{color:#38bdf8;background:rgba(56,189,248,.12)}
+.cmd-pal-kind.kind-palette{color:#f59e0b;background:rgba(245,158,11,.12)}
+.cmd-pal-kind.kind-pack{color:#c084fc;background:rgba(192,132,252,.12)}
+.cmd-pal-kind.kind-action{color:#34d399;background:rgba(52,211,153,.12)}
+.cmd-pal-main{display:flex;flex-direction:column;min-width:0;flex:1}
+.cmd-pal-title{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cmd-pal-sub{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cmd-pal-swatches{display:inline-flex;gap:2px;flex-shrink:0}
+.cmd-pal-swatches i{width:10px;height:14px;border-radius:2px;display:block}
+.cmd-pal-empty{padding:24px 12px;text-align:center;color:var(--muted);font-size:13px}
+.cmd-pal-foot{display:flex;flex-wrap:wrap;gap:12px;padding:8px 14px;border-top:1px solid var(--border);font-size:11px;color:var(--muted);background:var(--panel2)}

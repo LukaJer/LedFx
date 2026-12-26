@@ -422,6 +422,24 @@ function releaseMomentaryHits(){
 }
 window.releaseMomentaryHits = releaseMomentaryHits;
 
+async function runHoldLiveAction(action, payload){
+  if(typeof window.runLiveAction !== 'function') return;
+  try{
+    return await window.runLiveAction(action, payload);
+  }catch(err){
+    if(action === 'hold_end'){
+      await new Promise(r => setTimeout(r, 120));
+      try{
+        return await window.runLiveAction(action, payload);
+      }catch(retryErr){
+        if(typeof toast === 'function') toast('Hold release failed (' + (payload?.pad_id || 'pad') + '): ' + (retryErr?.message || retryErr), 'err');
+      }
+    }else if(typeof toast === 'function'){
+      toast('Hold start failed (' + (payload?.pad_id || 'pad') + '): ' + (err?.message || err), 'err');
+    }
+  }
+}
+
 function cancelActiveHits(){
   for(const k of Object.keys(latchedHits)) delete latchedHits[k];
   for(const btn of document.querySelectorAll('.hit-btn.active, .hit-btn.latched')){
@@ -446,11 +464,11 @@ function cancelActiveHits(){
       api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 0 }) }).catch(()=>{});
     }
     if(meta?.overlayPadId && typeof window.runLiveAction === 'function'){
-      window.runLiveAction('hold_end', {
+      runHoldLiveAction('hold_end', {
         pad_id: meta.overlayPadId,
         zone_id: meta.effZone || undefined,
         params: { fade_ms: 0 },
-      }).catch(()=>{});
+      });
     }
     if(meta?.holdKey && activeOverlayHolds[meta.holdKey]){
       delete activeOverlayHolds[meta.holdKey];
@@ -586,12 +604,12 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
       api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 255 }) }).catch(()=>{});
     }
     if(typeof window.runLiveAction === 'function'){
-      const p = window.runLiveAction('hold_start', {
+      const p = runHoldLiveAction('hold_start', {
         pad_id: h.id,
         zone_id: meta.effZone || undefined,
         latched: !!latchedHits[key],
         params: { color: col, brightness: bri, ramp_ms: 10, fade_ms: meta.blinderFadeMs },
-      }).catch(()=>{});
+      });
       hitHoldPending[key] = p;
       await p;
       if(hitHoldPending[key] === p) delete hitHoldPending[key];
@@ -602,12 +620,12 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
     meta.overlayPadId = 'hold-dim';
     activeHoldMeta[key] = meta;
     if(typeof window.runLiveAction === 'function'){
-      const p = window.runLiveAction('hold_start', {
+      const p = runHoldLiveAction('hold_start', {
         pad_id: 'hold-dim',
         zone_id: meta.effZone || undefined,
         latched: !!latchedHits[key],
         params: { scale: dimBri, ramp_ms: 40, fade_ms: 180 },
-      }).catch(()=>{});
+      });
       hitHoldPending[key] = p;
       await p;
       if(hitHoldPending[key] === p) delete hitHoldPending[key];
@@ -627,7 +645,7 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
       btn,
     };
     if(typeof window.runLiveAction === 'function'){
-      const p = window.runLiveAction('hold_start', {
+      const p = runHoldLiveAction('hold_start', {
         pad_id: 'buildup',
         zone_id: meta.effZone || undefined,
         latched: !!latchedHits[key],
@@ -640,7 +658,7 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
           fire_queue: !!fxs.buildFireQueue,
           fade_ms: 180,
         },
-      }).catch(()=>{});
+      });
       hitHoldPending[key] = p;
       await p;
       if(hitHoldPending[key] === p) delete hitHoldPending[key];
@@ -712,12 +730,12 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
       meta.releaseFadeMs = 240;
     }
     if(typeof window.runLiveAction === 'function'){
-      const p = window.runLiveAction('hold_start', {
+      const p = runHoldLiveAction('hold_start', {
         pad_id: h.id,
         zone_id: meta.effZone || undefined,
         latched: !!latchedHits[key],
         params,
-      }).catch(()=>{});
+      });
       hitHoldPending[key] = p;
       await p;
       if(hitHoldPending[key] === p) delete hitHoldPending[key];
@@ -741,7 +759,7 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
     const rateHz = Math.max(1, Math.min(24, 1000 / Math.max(45, sp.ms)));
     const duty = fxs.strobeFeel === 'sharp' ? 0.22 : (fxs.strobeFeel === 'wash' ? 0.45 : 0.30);
     if(typeof window.runLiveAction === 'function'){
-      const p = window.runLiveAction('hold_start', {
+      const p = runHoldLiveAction('hold_start', {
         pad_id: 'hold-strobe',
         zone_id: meta.effZone || undefined,
         latched: !!latchedHits[key],
@@ -755,7 +773,7 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
           blend_mode: col.toLowerCase() === '#000000' ? 'carve' : 'alpha',
           fade_ms: 50,
         },
-      }).catch(()=>{});
+      });
       hitHoldPending[key] = p;
       await p;
       if(hitHoldPending[key] === p) delete hitHoldPending[key];
@@ -791,11 +809,11 @@ async function hitUpSingleZone(h, key, btn, effZone, isPrimaryProgress, sharedFi
       delete hitHoldPending[key];
     }
     if(hitPressTokens[key] === releaseTok && typeof window.runLiveAction === 'function'){
-      await window.runLiveAction('hold_end', {
+      await runHoldLiveAction('hold_end', {
         pad_id: 'buildup',
         zone_id: meta.effZone || undefined,
         params: { fade_ms: 180 },
-      }).catch(()=>{});
+      });
     }
   }
   else if(h.kind === 'overlay-fx'){
@@ -804,11 +822,11 @@ async function hitUpSingleZone(h, key, btn, effZone, isPrimaryProgress, sharedFi
       delete hitHoldPending[key];
     }
     if(hitPressTokens[key] === releaseTok && typeof window.runLiveAction === 'function'){
-      await window.runLiveAction('hold_end', {
+      await runHoldLiveAction('hold_end', {
         pad_id: h.id,
         zone_id: meta.effZone || undefined,
         params: { fade_ms: meta.releaseFadeMs ?? 180 },
-      }).catch(()=>{});
+      });
     }
   }
   else if(h.kind === 'hold-overlay'){
@@ -819,11 +837,11 @@ async function hitUpSingleZone(h, key, btn, effZone, isPrimaryProgress, sharedFi
       delete hitHoldPending[key];
     }
     if(hitPressTokens[key] === releaseTok && typeof window.runLiveAction === 'function'){
-      await window.runLiveAction('hold_end', {
+      await runHoldLiveAction('hold_end', {
         pad_id: h.id,
         zone_id: meta.effZone || undefined,
         params: { fade_ms: meta.blinderFadeMs ?? 120 },
-      }).catch(()=>{});
+      });
     }
   }
   else if(h.kind === 'hold-dim'){
@@ -832,11 +850,11 @@ async function hitUpSingleZone(h, key, btn, effZone, isPrimaryProgress, sharedFi
       delete hitHoldPending[key];
     }
     if(hitPressTokens[key] === releaseTok && typeof window.runLiveAction === 'function'){
-      await window.runLiveAction('hold_end', {
+      await runHoldLiveAction('hold_end', {
         pad_id: 'hold-dim',
         zone_id: meta.effZone || undefined,
         params: { fade_ms: 180 },
-      }).catch(()=>{});
+      });
     }
   }
   else if(h.kind === 'strobe'){
@@ -846,11 +864,11 @@ async function hitUpSingleZone(h, key, btn, effZone, isPrimaryProgress, sharedFi
       delete hitHoldPending[key];
     }
     if(hitPressTokens[key] === releaseTok && typeof window.runLiveAction === 'function'){
-      await window.runLiveAction('hold_end', {
+      await runHoldLiveAction('hold_end', {
         pad_id: 'hold-strobe',
         zone_id: meta.effZone || undefined,
         params: { fade_ms: 50 },
-      }).catch(()=>{});
+      });
     }
   }
 }

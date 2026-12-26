@@ -1348,7 +1348,8 @@ class AudioInputSource:
             self._callbacks.append(callback)
             self._idle_gen += 1
             should_activate = (
-                len(self._callbacks) > 0 and not AudioInputSource._audio_stream_active
+                len(self._callbacks) > self._subscriber_threshold
+                and not AudioInputSource._audio_stream_active
             )
         if should_activate:
             self.activate()
@@ -2128,20 +2129,23 @@ class AudioAnalysisSource(
         super().__init__(ledfx, config)
         self.initialise_analysis()
 
-        # Subscribe functions to be run on every frame of audio
-        self.subscribe(self._update_iir_kick_and_bass)
-        self.subscribe(self._update_melbanks)
-        self.subscribe(self._pitch_tick)
-        self.subscribe(self.onset)
-        self.subscribe(self.bar_oscillator)
-        self.subscribe(self._update_energy_envelope)
-        self.subscribe(self.volume_beat_now)
-        self.subscribe(self.freq_power)
-        self.subscribe(self._sections_tick)
-        self.subscribe(self._drums_frame)
-
-        # ensure any new analysis callbacks are above this line
-        self._subscriber_threshold = len(self._callbacks)
+        # Subscribe internal analysis callbacks without triggering stream activation
+        internal_callbacks = (
+            self._update_iir_kick_and_bass,
+            self._update_melbanks,
+            self._pitch_tick,
+            self.onset,
+            self.bar_oscillator,
+            self._update_energy_envelope,
+            self.volume_beat_now,
+            self.freq_power,
+            self._sections_tick,
+            self._drums_frame,
+        )
+        with self.lock:
+            self._callbacks.extend(internal_callbacks)
+            # ensure any new analysis callbacks are above this line
+            self._subscriber_threshold = len(self._callbacks)
 
     def initialise_analysis(self):
         # melbanks
@@ -2462,6 +2466,11 @@ class AudioAnalysisSource(
         )
         self._tempo = aubio.tempo(self._tempo_method, *fft_params)
         apply_tempo_prior(self._tempo, self._config)
+        self._tempo_lpf = self._make_lowpass_biquad(160.0, MIC_RATE)
+        self._bpm_history.clear()
+        self._stable_bpm = None
+        self._bpm_outlier_count = 0
+        self._bpm_last_sample_ts = 0.0
         self._tempo_waiting = True
         # The drums' running means would carry the silence over too.
         self._reset_drums()

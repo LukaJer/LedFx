@@ -180,8 +180,8 @@ class LivePerformanceManager:
         if self._graph_unsub is not None:
             try:
                 self._graph_unsub()
-            except Exception:
-                pass
+            except Exception as exc:
+                _LOGGER.debug("LiveState stop graph unsubscribe failed: %s", exc)
             self._graph_unsub = None
 
     def _live_settings(self) -> LiveSettingsConfig:
@@ -222,8 +222,8 @@ class LivePerformanceManager:
         elif not needs_audio and self._graph_unsub is not None:
             try:
                 self._graph_unsub()
-            except Exception:
-                pass
+            except Exception as exc:
+                _LOGGER.debug("LiveState audio listener unsubscribe failed: %s", exc)
             self._graph_unsub = None
 
     def sync_from_live_settings(self, *, broadcast: bool = True) -> None:
@@ -332,7 +332,8 @@ class LivePerformanceManager:
             return cached
         try:
             cls = self._ledfx.effects.get_class(eff_type)
-        except Exception:
+        except Exception as exc:
+            _LOGGER.debug("LiveState schema lookup failed for %s: %s", eff_type, exc)
             return {}
         props = extract_effect_schema_props(cls)
         self._schema_cache[eff_type] = props
@@ -1012,8 +1013,12 @@ class LivePerformanceManager:
                     self._ledfx.virtuals.clear_effect(
                         VirtualIdStr(vid), store=persist
                     )
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _LOGGER.debug(
+                        "LiveState failed clearing overlapping virtual %s: %s",
+                        vid,
+                        exc,
+                    )
 
         ok = self._ledfx.scenes.activate(
             scene_id,
@@ -1072,8 +1077,12 @@ class LivePerformanceManager:
             else:
                 try:
                     self._ledfx.virtuals.clear_effect(VirtualIdStr(vid), store=False)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _LOGGER.debug(
+                        "LiveState failed clearing restored virtual %s: %s",
+                        vid,
+                        exc,
+                    )
 
     def _collect_trigger_jobs(
         self, zone_id: str | None, field: str
@@ -1275,8 +1284,12 @@ class LivePerformanceManager:
                 continue
             try:
                 self._ledfx.virtuals.oneshot(VirtualIdStr(vid), params)
-            except Exception:
-                pass
+            except Exception as exc:
+                _LOGGER.debug(
+                    "LiveState drop flash oneshot failed for %s: %s",
+                    vid,
+                    exc,
+                )
 
     # ---- Audio Graph Reactor (Auto Breakdown / Auto Drop / Cue on Drop) ----
 

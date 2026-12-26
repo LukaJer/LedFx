@@ -461,7 +461,7 @@ document.addEventListener('toggle', e => {
   }
 }, true);
 
-function renderPaletteGridHtml(pool, activeName, idxAttr, zoneId, kindFilter){
+function renderPaletteGridHtml(pool, activeName, idxAttr, zoneId, kindFilter, opts){
   const moodSet = typeof getActiveMoodPaletteSet === 'function' ? getActiveMoodPaletteSet() : null;
   const pack = typeof getActiveGenrePack === 'function' ? getActiveGenrePack() : null;
   const groups = getPaletteGroups(kindFilter);
@@ -470,6 +470,7 @@ function renderPaletteGridHtml(pool, activeName, idxAttr, zoneId, kindFilter){
   const zKey = zoneId || (activeDeckId || '');
   const hasZoneHue = zKey in paramBaseHueByZone;
   const zoneHue = hasZoneHue ? paramBaseHueByZone[zKey] : null;
+  const coreLimit = Number(opts?.coreLimit) || 0;
   const swatchHtml = g => {
     const inPool = isGroupInPool(g, pool);
     const isCur = !!activeGroupKey && g.key === activeGroupKey;
@@ -493,30 +494,50 @@ function renderPaletteGridHtml(pool, activeName, idxAttr, zoneId, kindFilter){
     </div>`;
   };
   if(!moodSet){
+    if(coreLimit > 0 && groups.length > coreLimit){
+      const coreHtml = groups.slice(0, coreLimit).map(swatchHtml).join('');
+      const rest = groups.slice(coreLimit);
+      const activeInRest = rest.some(g => activeGroupKey && g.key === activeGroupKey);
+      const moreKey = `${zoneId || '__main__'}:${idxAttr || 'i'}:coremore`;
+      const isMoreOpen = (moreKey in palOtherOpenByZone) ? !!palOtherOpenByZone[moreKey] : activeInRest;
+      return coreHtml + `<details class="pal-other-details" data-other-key="${escHtml(moreKey)}"${isMoreOpen ? ' open' : ''}><summary>More (${rest.length})</summary><div class="pal-other-grid">${rest.map(swatchHtml).join('')}</div></details>`;
+    }
     return groups.map(swatchHtml).join('');
   }
-  const moodItems = [];
+  const moodGroups = [];
   const otherItems = [];
   let activeInOther = false;
   for(const g of groups){
     if(moodSet.has(g.key) || g.items.some(p => moodSet.has(p.name))){
-      moodItems.push(swatchHtml(g));
+      moodGroups.push(g);
     }else{
       otherItems.push(swatchHtml(g));
       if(activeGroupKey && g.key === activeGroupKey) activeInOther = true;
     }
   }
-  if(!moodItems.length){
+  if(!moodGroups.length){
     return groups.map(swatchHtml).join('');
   }
   const packName = pack?.name || 'Pack';
-  const hdrHtml = `<div class="pal-mood-hdr"><span>${escHtml(packName)} Mood (${moodItems.length})</span></div>`;
+  let moodBodyHtml = '';
+  if(coreLimit > 0 && moodGroups.length > coreLimit){
+    const coreGroups = moodGroups.slice(0, coreLimit);
+    const extraGroups = moodGroups.slice(coreLimit);
+    const activeInExtra = extraGroups.some(g => activeGroupKey && g.key === activeGroupKey);
+    const moreKey = `${zoneId || '__main__'}:${idxAttr || 'i'}:packmore`;
+    const isMoreOpen = (moreKey in palOtherOpenByZone) ? !!palOtherOpenByZone[moreKey] : activeInExtra;
+    moodBodyHtml = coreGroups.map(swatchHtml).join('')
+      + `<details class="pal-other-details" data-other-key="${escHtml(moreKey)}"${isMoreOpen ? ' open' : ''}><summary>More in ${escHtml(packName)} (${extraGroups.length})</summary><div class="pal-other-grid">${extraGroups.map(swatchHtml).join('')}</div></details>`;
+  }else{
+    moodBodyHtml = moodGroups.map(swatchHtml).join('');
+  }
+  const hdrHtml = `<div class="pal-mood-hdr"><span>${escHtml(packName)} Mood (${moodGroups.length})</span></div>`;
   const otherKey = `${zoneId || '__main__'}:${idxAttr || 'i'}:${kindFilter || 'all'}`;
   const isOtherOpen = (otherKey in palOtherOpenByZone) ? !!palOtherOpenByZone[otherKey] : activeInOther;
   const otherHtml = otherItems.length
     ? `<details class="pal-other-details" data-other-key="${escHtml(otherKey)}"${isOtherOpen ? ' open' : ''}><summary>Other (${otherItems.length})</summary><div class="pal-other-grid">${otherItems.join('')}</div></details>`
     : '';
-  return hdrHtml + moodItems.join('') + otherHtml;
+  return hdrHtml + moodBodyHtml + otherHtml;
 }
 window.renderPaletteGridHtml = renderPaletteGridHtml;
 
@@ -712,14 +733,52 @@ function extractLivePaletteForZone(zoneId){
 }
 window.extractLivePaletteForZone = extractLivePaletteForZone;
 
+const MAIN_PAL_TAB_KEY = 'ledfx_main_pal_tab_v1';
+let mainPalTab = localStorage.getItem(MAIN_PAL_TAB_KEY) || 'core';
+function syncMainPalTabUI(){
+  const colorGroups = getPaletteGroups('color');
+  const paramGroups = getPaletteGroups('parametric');
+  const moodSet = typeof getActiveMoodPaletteSet === 'function' ? getActiveMoodPaletteSet() : null;
+  const moodCount = moodSet
+    ? colorGroups.filter(g => moodSet.has(g.key) || g.items.some(p => moodSet.has(p.name))).length
+    : colorGroups.length;
+  const coreCount = Math.min(8, moodCount || colorGroups.length);
+  document.querySelectorAll('#mainPalTabSeg button[data-pal-tab]').forEach(b => {
+    const t = b.dataset.palTab;
+    b.classList.toggle('on', t === mainPalTab);
+    if(t === 'core') b.textContent = `Core (${coreCount})`;
+    else if(t === 'parametric') b.textContent = `Parametric (${paramGroups.length})`;
+    else if(t === 'all') b.textContent = `All (${colorGroups.length})`;
+  });
+  const cPane = $('#mainPalColorPane');
+  const pPane = $('#mainPalParamPane');
+  if(cPane) cPane.hidden = mainPalTab === 'parametric';
+  if(pPane) pPane.hidden = mainPalTab !== 'parametric';
+}
+$('#mainPalTabSeg')?.addEventListener('click', e => {
+  const b = e.target.closest('button[data-pal-tab]');
+  if(!b) return;
+  mainPalTab = b.dataset.palTab || 'core';
+  try{ localStorage.setItem(MAIN_PAL_TAB_KEY, mainPalTab); }catch(_){}
+  renderPalettes();
+});
+window.setMainPalTab = function(tab){
+  if(!['core', 'parametric', 'all'].includes(tab)) return;
+  mainPalTab = tab;
+  try{ localStorage.setItem(MAIN_PAL_TAB_KEY, mainPalTab); }catch(_){}
+  renderPalettes();
+};
+
 function renderPalettes(){
   const dc = activeDeckId ? getDeckCycle(activeDeckId) : null;
   const activeName = dc ? (dc.pal?.name || '') : (curPalette?.name || '');
   const pool = dc ? dc.pool : palCycleSelected;
   const colorBox = $('#palette');
   const paramBox = $('#paletteParam');
-  if(colorBox) colorBox.innerHTML = renderPaletteGridHtml(pool, activeName, 'i', activeDeckId || '', 'color');
+  const coreOpts = mainPalTab === 'core' ? { coreLimit: 8 } : undefined;
+  if(colorBox) colorBox.innerHTML = renderPaletteGridHtml(pool, activeName, 'i', activeDeckId || '', 'color', coreOpts);
   if(paramBox) paramBox.innerHTML = renderPaletteGridHtml(pool, activeName, 'i', activeDeckId || '', 'parametric');
+  syncMainPalTabUI();
   document.querySelectorAll('#palette .swatch, #paletteParam .swatch').forEach(el=>el.addEventListener('click', e => {
     if(e.target.closest('.cyc-pick')) return;
     const gk = el.dataset.pgroup;

@@ -194,6 +194,7 @@ class _SyntheticAudioData:
     def detected_bpm(self) -> float:
         return self._bpm
 
+    @property
     def beat_counter(self) -> int:
         return max(0, self._beat_idx)
 

@@ -16,6 +16,15 @@ from ledfx.effects.melbank import Melbanks
 _LOGGER = logging.getLogger(__name__)
 
 
+@lru_cache(maxsize=64)
+def _cached_melbank_interp_linspaces(
+    input_len: int, size: int
+) -> tuple[np.ndarray, np.ndarray]:
+    old = np.linspace(0, 1, input_len)
+    new = np.linspace(0, 1, size)
+    return (new, old)
+
+
 @Effect.no_registration
 class AudioReactiveEffect(Effect):
     """
@@ -111,7 +120,6 @@ class AudioReactiveEffect(Effect):
                 # Not hasattr: it would work the value out first.
                 self.__dict__.pop(prop, None)
 
-            self._melbank_interp_linspaces.cache_clear()
             self._melbank_cache.clear()
 
     @cached_property
@@ -179,11 +187,8 @@ class AudioReactiveEffect(Effect):
             return 1
         return length
 
-    @lru_cache(maxsize=16)  # noqa: B019
     def _melbank_interp_linspaces(self, size):
-        old = np.linspace(0, 1, self._input_mel_length)
-        new = np.linspace(0, 1, size)
-        return (new, old)
+        return _cached_melbank_interp_linspaces(self._input_mel_length, size)
 
     def melbank_no_nan(self, melbank):
         # Check for NaN values in the melbank array, replace with 0 in place
