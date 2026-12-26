@@ -1,6 +1,6 @@
 # Plan A3 — Transparent Overlays (`Virtual._oneshots`) & Backend Live Performance State
 
-> **Status:** Phases 1–3 implemented & verified (`tests/test_overlays_and_live_state.py`); Phase 4 (`SparkleOverlay`, `BuildRiserOverlay`, server-side cyclers) pending
+> **Status:** Complete (Phases 1–4 implemented & verified in `tests/test_overlays_and_live_state.py`)
 > **Scope:** (1) Persistent, named **Transparent Overlay Layers** on `Virtual` (upgrading `Virtual._oneshots` with explicit blend modes & release fades), and (2) **Backend `LivePerformanceManager` & Non-Destructive Runtime Modifiers** (moving live performance state out of browser RAM/`localStorage` + `PUT /api/virtuals/{id}/effects` bursts into an atomic server-side engine with WebSocket sync).
 > **Related docs:** [ROADMAP.md](../ROADMAP.md), [TODO.md](../TODO.md), [EFFECT_DESIGN.md](../EFFECT_DESIGN.md)
 

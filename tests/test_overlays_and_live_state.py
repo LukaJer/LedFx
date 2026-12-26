@@ -18,8 +18,10 @@ from ledfx.configuration.models import (
 from ledfx.configuration.plugin import PluginConfig
 from ledfx.effects.oneshots.oneshot import Flash
 from ledfx.effects.overlays import (
+    BuildRiserOverlay,
     DimOverlay,
     SolidHoldOverlay,
+    SparkleOverlay,
     StrobeOverlay,
     create_overlay,
 )
@@ -102,6 +104,10 @@ class _FakeVirtual:
             return True
 
     def set_overlay(self, overlay: object) -> bool:
+        setattr(overlay, "pixel_count", self.pixel_count)
+        init_fn = getattr(overlay, "init", None)
+        if callable(init_fn):
+            init_fn()
         oid = getattr(overlay, "overlay_id", None)
         with self.lock:
             if oid is not None:
@@ -410,6 +416,228 @@ class TestOverlaysAndLiveState(unittest.TestCase):
         self.assertEqual(hue_patch.get("flash_color"), "#00ff00")
         self.assertNotIn("flash_2_color", hue_patch)
         self.assertEqual(resolve_scaling_rule("strobe", "strobe_decay").inv, False)  # type: ignore[union-attr]
+
+    def test_sparkle_and_build_riser_overlays_idempotency_and_geometry(self) -> None:
+        base = np.full((72, 3), [80.0, 100.0, 120.0], dtype=np.float64)
+
+        # SparkleOverlay: ring granularity on 72px (2 x 36px tubes), dark carve & idempotency
+        sp = SparkleOverlay(
+            overlay_id="hold:hold-sparkles:__all__",
+            color="#ffffff",
+            density=0.95,
+            source="auto",
+            granularity="ring",
+            blend_mode="alpha",
+            ramp_ms=0.0,
+            fade_ms=200.0,
+        )
+        sp.pixel_count = 72
+        sp.init()
+        sp.update(0.05, None)
+        seg_a = base.copy()
+        seg_b = base.copy()
+        sp.apply(seg_a[:36], 0, 36)
+        sp.apply(seg_a[36:], 36, 72)
+        sp.apply(seg_b, 0, 72)
+        np.testing.assert_allclose(seg_a, seg_b)
+        self.assertGreater(float(np.max(seg_a - base)), 0.0)
+        # Ring granularity: every 4-pixel ring has identical sparkle weight
+        for r in range(0, 72, 4):
+            np.testing.assert_allclose(seg_a[r], seg_a[r + 3])
+
+        # Dark-carve sparkles darken pixels without brightening
+        sp_carve = create_overlay(
+            "sparkle",
+            "hold:carve-sp",
+            {"color": "#000000", "density": 1.0, "source": "auto", "ramp_ms": 0.0},
+            blend_mode="carve",
+        )
+        sp_carve.pixel_count = 36
+        sp_carve.init()
+        sp_carve.update(0.05, None)
+        carved = base[:36].copy()
+        sp_carve.apply(carved, 0, 36)
+        self.assertLess(float(np.min(carved)), 80.0)
+        self.assertLessEqual(float(np.max(carved)), 120.0)
+
+        # BuildRiserOverlay: 2 x 36px tubes rise simultaneously from bottom to top
+        riser = BuildRiserOverlay(
+            overlay_id="hold:buildup:__all__",
+            color="#ffffff",
+            bars=1.0,
+            bpm=120.0,  # 1 bar = 4 beats = 2.0s
+            pulses=True,
+            tube_stride=36,
+            ramp_ms=0.0,
+            fade_ms=100.0,
+        )
+        riser.pixel_count = 72
+        riser.init()
+        riser.update(1.0, None)  # 50% progress
+        self.assertAlmostEqual(riser.progress, 0.5, places=2)
+        self.assertFalse(riser.completed)
+        out_split = base.copy()
+        out_full = base.copy()
+        riser.apply(out_split[:36], 0, 36)
+        riser.apply(out_split[36:], 36, 72)
+        riser.apply(out_full, 0, 72)
+        np.testing.assert_allclose(out_split, out_full)
+        # Both tubes have identical bottom-to-top fill
+        np.testing.assert_allclose(out_full[:36], out_full[36:])
+        # Bottom of tube is brighter than top at 50% progress
+        self.assertGreater(float(out_full[0, 0]), float(out_full[35, 0]))
+        riser.update(1.1, None)
+        self.assertTrue(riser.completed)
+        self.assertAlmostEqual(riser.progress, 1.0, places=2)
+
+    def test_server_side_cyclers_and_buildup_hold(self) -> None:
+        eff = _FakeEffect(_DummyEffectConfig())
+        virt = _FakeVirtual("v1", eff)
+        pal_a = ColorPalette(
+            name="Warm A",
+            kind="color",
+            bg="#100500",
+            low="#aa2200",
+            low_mid="#dd5500",
+            high_mid="#ff9900",
+            high="#ffeeaa",
+        )
+        pal_b = ColorPalette(
+            name="Cool B",
+            kind="color",
+            bg="#000814",
+            low="#003388",
+            low_mid="#0077cc",
+            high_mid="#33bbff",
+            high="#ccffff",
+        )
+        pal_param = ColorPalette(
+            name="Steel",
+            kind="parametric",
+            default_hue=200,
+            slots={
+                "bg": ParametricSlot(mode="hue", dh=0, s=75, l=14),
+                "low": ParametricSlot(mode="hue", dh=0, s=85, l=35),
+                "low_mid": ParametricSlot(mode="hue", dh=0, s=90, l=50),
+                "high_mid": ParametricSlot(mode="hue", dh=20, s=90, l=65),
+                "high": ParametricSlot(mode="neutral", dh=0, s=0, l=95),
+            },
+        )
+        events = Events(SimpleNamespace())
+        oneshot_calls: list[str] = []
+        activated_scenes: list[str] = []
+
+        class _FakeVirtuals(dict):
+            def oneshot(self, vid: str, _params: object) -> None:
+                oneshot_calls.append(str(vid))
+
+        class _FakeScenes:
+            def __init__(self) -> None:
+                self._map = {
+                    "sc1": SimpleNamespace(virtuals={}, scene_tags="groove"),
+                    "sc2": SimpleNamespace(virtuals={}, scene_tags="peak"),
+                }
+
+            def keys(self) -> list[str]:
+                return list(self._map.keys())
+
+            def get(self, sid: str) -> object | None:
+                return self._map.get(sid)
+
+            def _resolve_role_map(self, layout_id: str | None = None) -> None:
+                return None
+
+            def activate(
+                self, sid: str, *, persist: bool = True, layout_id: str | None = None
+            ) -> bool:
+                activated_scenes.append(sid)
+                return True
+
+        fake_ledfx = SimpleNamespace(
+            config=SimpleNamespace(
+                live_settings=LiveSettingsConfig(),
+                layout_profiles={},
+                palettes=[pal_a, pal_b, pal_param],
+                genre_packs={},
+                active_genre_pack_id="",
+            ),
+            config_store=SimpleNamespace(request_save=lambda: None),
+            virtuals=_FakeVirtuals({"v1": virt}),
+            effects=SimpleNamespace(get_class=lambda _t: _FakeEffect),
+            scenes=_FakeScenes(),
+            events=events,
+            audio=SimpleNamespace(active_bpm=lambda: 120.0),
+            loop=None,
+        )
+        mgr = LivePerformanceManager(fake_ledfx)  # type: ignore[arg-type]
+
+        async def _scenario() -> None:
+            loop = asyncio.get_running_loop()
+            fake_ledfx.loop = loop
+            events._ledfx.loop = loop
+
+            # 1. Build Up hold uses BuildRiserOverlay and fires drop flash + queued scene on release
+            await mgr.handle_action("queue_scene", {"scene_id": "sc2"})
+            await mgr.handle_action(
+                "hold_start",
+                {
+                    "pad_id": "buildup",
+                    "params": {"bars": 1, "bpm": 120, "drop_flash": True, "fire_queue": True},
+                },
+            )
+            ov_list = virt.list_overlays()
+            self.assertTrue(any(o.get("type") == "build_riser" for o in ov_list))
+            # Advance overlay past 25% progress
+            for o in virt._oneshots:
+                o.update(1.0, fake_ledfx.audio)  # type: ignore[attr-defined]
+            await mgr.handle_action("hold_end", {"pad_id": "buildup"})
+            self.assertIn("v1", oneshot_calls)
+            self.assertIn("sc2", activated_scenes)
+            self.assertIsNone(mgr.queued_scene)
+
+            # 2. Creative overlay pads (Sparkles, Carve Strobe, Tint)
+            await mgr.handle_action("hold_start", {"pad_id": "hold-sparkles", "latched": True})
+            await mgr.handle_action("hold_start", {"pad_id": "hold-carve-strobe", "latched": True})
+            await mgr.handle_action("hold_start", {"pad_id": "hold-tint", "latched": True})
+            types = {o.get("type") for o in virt.list_overlays()}
+            self.assertTrue({"sparkle", "strobe", "solid_hold"}.issubset(types))
+
+            # 3. Server-side Palette Cycler (color + smooth parametric hue drift)
+            snap = await mgr.handle_action(
+                "cycler_set",
+                {"kind": "palette", "on": True, "mode": "bpm_pal", "div": 1, "pool": ["Warm A", "Cool B"]},
+            )
+            self.assertTrue(snap["paletteCyclers"]["__all__"]["on"])  # type: ignore[index]
+            st = mgr.palette_cyclers["__all__"]
+            self.assertTrue(mgr._step_palette_cycler_locked("__all__", st))
+            first_pal = mgr.active_palette.get("__all__")
+            self.assertIn(first_pal, ("Warm A", "Cool B"))
+            self.assertTrue(mgr._step_palette_cycler_locked("__all__", st))
+            self.assertNotEqual(mgr.active_palette.get("__all__"), first_pal)
+
+            # Smooth parametric hue drift advances param_base_hue without touching base config
+            await mgr.handle_action("set_palette", {"palette_name": "Steel", "base_hue": 200})
+            await mgr.handle_action(
+                "cycler_set",
+                {"kind": "palette", "on": True, "mode": "param_smooth", "div": 1},
+            )
+            self.assertTrue(mgr._step_smooth_param_hue_locked("__all__", mgr.palette_cyclers["__all__"], 0.25))
+            self.assertGreater(mgr.param_base_hue["__all__"], 200)
+            self.assertEqual(virt.base_effect_config.as_dict()["flash_color"], "#ff4400")  # type: ignore[union-attr]
+
+            # 4. Server-side Scene Cycler
+            snap_sc = await mgr.handle_action(
+                "cycler_set",
+                {"kind": "scene", "on": True, "div": "16b", "pool": ["sc1", "sc2"]},
+            )
+            self.assertTrue(snap_sc["sceneCyclers"]["__all__"]["on"])  # type: ignore[index]
+            self.assertTrue(mgr._step_scene_cycler_locked("__all__", mgr.scene_cyclers["__all__"]))
+            self.assertGreaterEqual(len(activated_scenes), 2)
+
+            mgr.stop()
+            self.assertIsNone(mgr._cycler_task)
+
+        asyncio.run(_scenario())
 
 
 if __name__ == "__main__":

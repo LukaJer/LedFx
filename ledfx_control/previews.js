@@ -551,12 +551,17 @@ function drawTubePreview(){
           dc.nextAt = Date.now();
           cycBtn.classList.toggle('on', dc.on);
           cycBtn.textContent = dc.on ? 'Cycle ON' : 'Cycle OFF';
+          if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(deckId);
         });
-        cycMode?.addEventListener('change', e => { getDeckCycle(deckId).mode = e.target.value; });
+        cycMode?.addEventListener('change', e => {
+          getDeckCycle(deckId).mode = e.target.value;
+          if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(deckId);
+        });
         cycDiv?.addEventListener('change', e => {
           const dc = getDeckCycle(deckId);
           dc.div = Number(e.target.value) || 1;
           dc.nextAt = Date.now();
+          if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(deckId);
         });
         card.querySelector('[data-keep-pal]')?.addEventListener('click', e => {
           e.stopPropagation();
@@ -567,15 +572,18 @@ function drawTubePreview(){
           const dc = getDeckCycle(deckId);
           dc.pool = new Set(typeof getPaletteGroups === 'function' ? getPaletteGroups().map(g => g.key) : PALETTES.map(p => p.name));
           card.querySelectorAll('.lprev-pal .cyc-pick').forEach(pk => { pk.classList.add('on'); pk.textContent = '✓'; });
+          if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(deckId);
         });
         card.querySelector('[data-cyc-none]')?.addEventListener('click', e => {
           e.stopPropagation();
           getDeckCycle(deckId).pool.clear();
           card.querySelectorAll('.lprev-pal .cyc-pick').forEach(pk => { pk.classList.remove('on'); pk.textContent = ''; });
+          if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(deckId);
         });
         card.querySelector('[data-cyc-rand]')?.addEventListener('change', e => {
           e.stopPropagation();
           getDeckCycle(deckId).rand = e.target.checked;
+          if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(deckId);
         });
         let zBriT, zSpdT, zSnsT;
         card.querySelector('[data-ctl="bri"]')?.addEventListener('input', e => {
@@ -618,6 +626,7 @@ function drawTubePreview(){
           scyc.nextAt = Date.now() + sceneIntervalMs(scyc.div);
           e.currentTarget.classList.toggle('on', scyc.on);
           e.currentTarget.textContent = scyc.on ? 'Scene Cycle ON' : 'Scene Cycle OFF';
+          if(typeof pushSceneCyclerToServer === 'function') pushSceneCyclerToServer(deckId);
         });
         card.querySelector('[data-scyc-all]')?.addEventListener('click', e => {
           e.stopPropagation();
@@ -629,21 +638,25 @@ function drawTubePreview(){
           });
           scyc.pool = new Set(allIds);
           card.querySelectorAll('.lprev-scenes .cyc-pick').forEach(pk => { pk.classList.add('on'); pk.textContent = '✓'; });
+          if(typeof pushSceneCyclerToServer === 'function') pushSceneCyclerToServer(deckId);
         });
         card.querySelector('[data-scyc-none]')?.addEventListener('click', e => {
           e.stopPropagation();
           getDeckSceneCycle(deckId).pool = new Set();
           card.querySelectorAll('.lprev-scenes .cyc-pick').forEach(pk => { pk.classList.remove('on'); pk.textContent = ''; });
+          if(typeof pushSceneCyclerToServer === 'function') pushSceneCyclerToServer(deckId);
         });
         card.querySelector('[data-scyc-div]')?.addEventListener('change', e => {
           e.stopPropagation();
           const scyc = getDeckSceneCycle(deckId);
           scyc.div = e.target.value;
           scyc.nextAt = Date.now() + sceneIntervalMs(scyc.div);
+          if(typeof pushSceneCyclerToServer === 'function') pushSceneCyclerToServer(deckId);
         });
         card.querySelector('[data-scyc-rand]')?.addEventListener('change', e => {
           e.stopPropagation();
           getDeckSceneCycle(deckId).rand = e.target.checked;
+          if(typeof pushSceneCyclerToServer === 'function') pushSceneCyclerToServer(deckId);
         });
         card.querySelector('[data-hit-sync]')?.addEventListener('click', e => {
           e.stopPropagation();

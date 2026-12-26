@@ -73,6 +73,44 @@ def _blend_uniform(
         seg[:] = np.clip(work, info.min, info.max).astype(seg.dtype)
 
 
+def _blend_per_pixel(
+    seg: np.ndarray,
+    rgb: np.ndarray,
+    weights: np.ndarray,
+    blend_mode: BlendMode,
+) -> None:
+    """Apply an RGB overlay with per-pixel weights (shape ``(N,)``) in place."""
+    if seg.size == 0 or weights.size == 0:
+        return
+    if len(weights) != len(seg):
+        return
+    if not np.any(weights > 0.0):
+        return
+    w = np.clip(weights, 0.0, 1.0)[:, None]
+    is_float = np.issubdtype(seg.dtype, np.floating)
+    work = seg if is_float else seg.astype(np.float64)
+
+    if blend_mode == "carve":
+        np.multiply(work, 1.0 - w, out=work)
+        if np.any(rgb):
+            np.add(work, w * rgb, out=work)
+    elif blend_mode == "additive":
+        np.add(work, w * rgb, out=work)
+        np.clip(work, 0.0, 255.0, out=work)
+    elif blend_mode == "multiply":
+        factor = (1.0 - w) + w * (rgb / 255.0)
+        np.multiply(work, factor, out=work)
+    elif blend_mode == "max":
+        np.maximum(work, w * rgb, out=work)
+    else:  # "alpha"
+        np.multiply(work, 1.0 - w, out=work)
+        np.add(work, w * rgb, out=work)
+
+    if not is_float:
+        info = np.iinfo(seg.dtype)
+        seg[:] = np.clip(work, info.min, info.max).astype(seg.dtype)
+
+
 class OverlayLayer(Oneshot):
     """Named persistent transparent overlay layer on a ``Virtual``.
 
@@ -386,10 +424,328 @@ class StrobeOverlay(OverlayLayer):
         return base
 
 
+class SparkleOverlay(OverlayLayer):
+    """Persistent audio-reactive or autonomous pixel/ring sparkle overlay.
+
+    Supports ``#000000`` dark-carve sparkles when ``blend_mode`` is ``"alpha"``
+    or ``"carve"``. All PRNG and decay progression runs strictly inside
+    ``update(dt, audio)`` so ``apply(seg, start, stop)`` is 100% idempotent.
+    """
+
+    overlay_type = "sparkle"
+
+    def __init__(
+        self,
+        *,
+        overlay_id: str | None = None,
+        color: str | tuple[float, float, float] | list[float] = "#ffffff",
+        brightness: float = 1.0,
+        density: float = 0.35,
+        decay_ms: float = 220.0,
+        source: str = "highs",
+        granularity: str = "pixel",
+        z_order: int = 35,
+        blend_mode: BlendMode = "alpha",
+        ramp_ms: float = 60.0,
+        fade_ms: float = 240.0,
+    ) -> None:
+        super().__init__(
+            overlay_id=overlay_id,
+            z_order=z_order,
+            blend_mode=blend_mode,
+            persistent=True,
+            ramp_ms=ramp_ms,
+            fade_ms=fade_ms,
+        )
+        self._color_str: str = color if isinstance(color, str) else ""
+        self._brightness: float = _clamp01(float(brightness))
+        self._rgb: np.ndarray = (
+            np.zeros(3, dtype=np.float64)
+            if self.blend_mode == "carve"
+            else _parse_rgb_array(color) * self._brightness
+        )
+        self._density: float = max(0.05, min(1.0, float(density)))
+        self._decay_ms: float = max(40.0, min(2000.0, float(decay_ms)))
+        src = str(source or "highs").strip().lower()
+        self._source: str = src if src in ("highs", "high_mids", "beat", "auto") else "highs"
+        gran = str(granularity or "pixel").strip().lower()
+        self._granularity: str = gran if gran in ("pixel", "ring") else "pixel"
+        self._rng = np.random.default_rng()
+        self._levels: np.ndarray = np.zeros(0, dtype=np.float64)
+        self._frame_weights: np.ndarray = np.zeros(0, dtype=np.float64)
+
+    def _ensure_buffer(self) -> int:
+        n = max(0, int(getattr(self, "pixel_count", 0) or 0))
+        if len(self._levels) != n:
+            self._levels = np.zeros(n, dtype=np.float64)
+            self._frame_weights = np.zeros(n, dtype=np.float64)
+        return n
+
+    def init(self) -> None:
+        self._ensure_buffer()
+
+    def preserve_weight_from(self, previous: OverlayLayer) -> None:
+        super().preserve_weight_from(previous)
+        if isinstance(previous, SparkleOverlay) and len(previous._levels) == len(self._levels):
+            self._levels = previous._levels.copy()
+
+    def _sample_drive(self, audio: object) -> tuple[float, bool]:
+        if self._source == "auto" or audio is None:
+            return (1.0 if self._source == "auto" else 0.35), False
+        gate_scale = 1.0
+        gate_fn = getattr(audio, "gate_spark_scale", None)
+        if callable(gate_fn):
+            try:
+                gate_scale = _clamp01(float(gate_fn()))
+            except (TypeError, ValueError):
+                gate_scale = 1.0
+        if self._source == "beat":
+            beat_fn = getattr(audio, "volume_beat_now", None)
+            if callable(beat_fn):
+                try:
+                    if bool(beat_fn()):
+                        return gate_scale, True
+                except (TypeError, ValueError):
+                    pass
+            return 0.0, False
+        fn_name = "high_mids_power" if self._source == "high_mids" else "high_power"
+        power_fn = getattr(audio, fn_name, None)
+        if callable(power_fn):
+            try:
+                raw = float(power_fn())
+                if math.isfinite(raw):
+                    return _clamp01(raw) * gate_scale, False
+            except (TypeError, ValueError):
+                pass
+        return 0.25 * gate_scale, False
+
+    def update(self, dt: float = 0.0, audio: object = None) -> None:
+        self._step_envelope(dt)
+        n = self._ensure_buffer()
+        if n <= 0 or not self._active:
+            if len(self._frame_weights) > 0:
+                self._frame_weights.fill(0.0)
+            return
+
+        step = max(0.0, float(dt))
+        decay_s = max(0.04, self._decay_ms / 1000.0)
+        if step > 0.0:
+            self._levels *= math.exp(-step / decay_s)
+            self._levels[self._levels < 0.005] = 0.0
+
+        if not self.releasing:
+            drive, is_beat = self._sample_drive(audio)
+            if drive > 0.06:
+                use_ring = self._granularity == "ring" and n >= 8 and (n % 4 == 0)
+                n_units = (n // 4) if use_ring else n
+                if is_beat:
+                    count = max(1, int(round(n_units * self._density * 0.45 * drive)))
+                else:
+                    lam = n_units * self._density * drive * max(step, 1.0 / 60.0) * 6.5
+                    count = int(self._rng.poisson(min(lam, float(n_units))))
+                count = min(count, n_units)
+                if count > 0:
+                    picks = self._rng.choice(n_units, size=count, replace=False)
+                    amps = self._rng.uniform(0.65, 1.0, size=count)
+                    if use_ring:
+                        for idx, amp in zip(picks, amps, strict=True):
+                            s0 = int(idx) * 4
+                            self._levels[s0 : s0 + 4] = np.maximum(
+                                self._levels[s0 : s0 + 4], float(amp)
+                            )
+                    else:
+                        self._levels[picks] = np.maximum(self._levels[picks], amps)
+
+        np.multiply(self._levels, self._weight, out=self._frame_weights)
+        np.clip(self._frame_weights, 0.0, 1.0, out=self._frame_weights)
+
+    def apply(self, seg: np.ndarray, start: int, stop: int) -> None:
+        if self._frame_weights.size == 0 or seg.size == 0:
+            return
+        if 0 <= start and stop <= self._frame_weights.size and (stop - start) == len(seg):
+            weights = self._frame_weights[start:stop]
+        elif self._frame_weights.size >= len(seg):
+            weights = self._frame_weights[: len(seg)]
+        else:
+            return
+        _blend_per_pixel(seg, self._rgb, weights, self.blend_mode)
+
+    def to_dict(self) -> dict[str, object]:
+        base = super().to_dict()
+        base["params"] = {
+            "color": self._color_str or [round(float(c), 1) for c in self._rgb],
+            "brightness": round(self._brightness, 4),
+            "density": round(self._density, 3),
+            "decay_ms": round(self._decay_ms, 1),
+            "source": self._source,
+            "granularity": self._granularity,
+            "ramp_ms": round(self._ramp_s * 1000.0, 1),
+            "fade_ms": round(self._fade_s * 1000.0, 1),
+        }
+        return base
+
+
+class BuildRiserOverlay(OverlayLayer):
+    """BPM-locked bottom-to-top riser + accelerating flicker overlay.
+
+    Replaces browser 200 ms ``buildup`` ``PUT`` bursts with a frame-accurate
+    virtual-FPS riser. On multi-tube virtuals (multiples of 36 px), each tube
+    rises simultaneously from bottom to top.
+    """
+
+    overlay_type = "build_riser"
+
+    def __init__(
+        self,
+        *,
+        overlay_id: str | None = None,
+        color: str | tuple[float, float, float] | list[float] = "#ffffff",
+        brightness: float = 1.0,
+        bars: float = 4.0,
+        bpm: float = 128.0,
+        pulses: bool = True,
+        tube_stride: int = 36,
+        z_order: int = 55,
+        blend_mode: BlendMode = "alpha",
+        ramp_ms: float = 20.0,
+        fade_ms: float = 180.0,
+    ) -> None:
+        super().__init__(
+            overlay_id=overlay_id,
+            z_order=z_order,
+            blend_mode=blend_mode,
+            persistent=True,
+            ramp_ms=ramp_ms,
+            fade_ms=fade_ms,
+        )
+        self._color_str: str = color if isinstance(color, str) else ""
+        self._brightness: float = _clamp01(float(brightness))
+        self._rgb: np.ndarray = _parse_rgb_array(color) * self._brightness
+        self._bars: float = max(0.5, min(16.0, float(bars)))
+        self._bpm: float = max(30.0, min(240.0, float(bpm)))
+        self._pulses: bool = bool(pulses)
+        self._tube_stride: int = max(0, int(tube_stride))
+        self._progress: float = 0.0
+        self._completed: bool = False
+        self._flicker_phase: float = 0.0
+        self._pos_norm: np.ndarray = np.zeros(0, dtype=np.float64)
+        self._frame_weights: np.ndarray = np.zeros(0, dtype=np.float64)
+
+    @property
+    def progress(self) -> float:
+        return self._progress
+
+    @property
+    def completed(self) -> bool:
+        return self._completed
+
+    def _ensure_buffer(self) -> int:
+        n = max(0, int(getattr(self, "pixel_count", 0) or 0))
+        if len(self._frame_weights) != n:
+            self._frame_weights = np.zeros(n, dtype=np.float64)
+            if n <= 1:
+                self._pos_norm = np.zeros(n, dtype=np.float64)
+            elif (
+                self._tube_stride > 1
+                and n >= self._tube_stride
+                and (n % self._tube_stride == 0)
+            ):
+                self._pos_norm = (
+                    np.arange(n, dtype=np.float64) % float(self._tube_stride)
+                ) / float(self._tube_stride - 1)
+            else:
+                self._pos_norm = np.linspace(0.0, 1.0, n, dtype=np.float64)
+        return n
+
+    def init(self) -> None:
+        self._ensure_buffer()
+
+    def preserve_weight_from(self, previous: OverlayLayer) -> None:
+        super().preserve_weight_from(previous)
+        if isinstance(previous, BuildRiserOverlay):
+            self._progress = previous._progress
+            self._completed = previous._completed
+            self._flicker_phase = previous._flicker_phase
+
+    def update(self, dt: float = 0.0, audio: object = None) -> None:
+        self._step_envelope(dt)
+        if not self._active:
+            if len(self._frame_weights) > 0:
+                self._frame_weights.fill(0.0)
+            return
+
+        step = max(0.0, float(dt))
+        eff_bpm = self._bpm
+        if audio is not None:
+            active_bpm_fn = getattr(audio, "active_bpm", None)
+            if callable(active_bpm_fn):
+                try:
+                    val = float(active_bpm_fn())
+                    if math.isfinite(val) and 30.0 <= val <= 240.0:
+                        eff_bpm = val
+                except (TypeError, ValueError):
+                    pass
+
+        total_s = max(0.25, (60.0 / eff_bpm) * (self._bars * 4.0))
+        if not self.releasing:
+            self._progress = min(1.0, self._progress + step / total_s)
+            if self._progress >= 1.0:
+                self._completed = True
+
+        n = self._ensure_buffer()
+        if n <= 0:
+            return
+
+        # Smooth bottom-to-top fill across each tube (or full strip)
+        fill = np.clip((self._progress * 1.08 - self._pos_norm) / 0.10, 0.0, 1.0)
+        base_w = fill * (0.18 + 0.77 * (self._progress ** 1.25))
+
+        # Accelerating pre-drop flicker/strobe ramp in the final 35%
+        if self._pulses and self._progress >= 0.65:
+            t_p = min(1.0, (self._progress - 0.65) / 0.35)
+            rate_hz = 3.0 + 13.0 * (t_p ** 1.5)
+            if self._flicker_phase < 0.38:
+                pulse_floor = 0.32 + 0.68 * t_p
+                np.maximum(base_w, pulse_floor, out=base_w)
+            self._flicker_phase = (self._flicker_phase + step * rate_hz) % 1.0
+
+        np.multiply(base_w, self._weight, out=self._frame_weights)
+        np.clip(self._frame_weights, 0.0, 1.0, out=self._frame_weights)
+
+    def apply(self, seg: np.ndarray, start: int, stop: int) -> None:
+        if self._frame_weights.size == 0 or seg.size == 0:
+            return
+        if 0 <= start and stop <= self._frame_weights.size and (stop - start) == len(seg):
+            weights = self._frame_weights[start:stop]
+        elif self._frame_weights.size >= len(seg):
+            weights = self._frame_weights[: len(seg)]
+        else:
+            return
+        _blend_per_pixel(seg, self._rgb, weights, self.blend_mode)
+
+    def to_dict(self) -> dict[str, object]:
+        base = super().to_dict()
+        base["progress"] = round(self._progress, 4)
+        base["completed"] = self._completed
+        base["params"] = {
+            "color": self._color_str or [round(float(c), 1) for c in self._rgb],
+            "brightness": round(self._brightness, 4),
+            "bars": round(self._bars, 2),
+            "bpm": round(self._bpm, 1),
+            "pulses": self._pulses,
+            "tube_stride": self._tube_stride,
+            "ramp_ms": round(self._ramp_s * 1000.0, 1),
+            "fade_ms": round(self._fade_s * 1000.0, 1),
+        }
+        return base
+
+
 OVERLAY_TYPES: dict[str, type[OverlayLayer]] = {
     "solid_hold": SolidHoldOverlay,
     "dim": DimOverlay,
     "strobe": StrobeOverlay,
+    "sparkle": SparkleOverlay,
+    "build_riser": BuildRiserOverlay,
 }
 
 
@@ -477,6 +833,53 @@ def create_overlay(
             blend_mode=bm,
             ramp_ms=_opt_float(p, "ramp_ms", 0.0),
             fade_ms=_opt_float(p, "fade_ms", 50.0),
+        )
+    if kind == "sparkle":
+        color_raw = p.get("color", "#ffffff")
+        color = (
+            color_raw
+            if isinstance(color_raw, (str, list, tuple))
+            else "#ffffff"
+        )
+        return SparkleOverlay(
+            overlay_id=overlay_id,
+            color=color,  # type: ignore[arg-type]
+            brightness=_opt_float(p, "brightness", 1.0),
+            density=_opt_float(p, "density", 0.35),
+            decay_ms=_opt_float(p, "decay_ms", 220.0),
+            source=str(p.get("source", "highs")),
+            granularity=str(p.get("granularity", "pixel")),
+            z_order=35 if z_order is None else int(z_order),
+            blend_mode=bm,
+            ramp_ms=_opt_float(p, "ramp_ms", 60.0),
+            fade_ms=_opt_float(p, "fade_ms", 240.0),
+        )
+    if kind == "build_riser":
+        color_raw = p.get("color", "#ffffff")
+        color = (
+            color_raw
+            if isinstance(color_raw, (str, list, tuple))
+            else "#ffffff"
+        )
+        stride_raw = p.get("tube_stride", 36)
+        tube_stride = (
+            int(stride_raw)
+            if isinstance(stride_raw, (int, float))
+            and not isinstance(stride_raw, bool)
+            else 36
+        )
+        return BuildRiserOverlay(
+            overlay_id=overlay_id,
+            color=color,  # type: ignore[arg-type]
+            brightness=_opt_float(p, "brightness", 1.0),
+            bars=_opt_float(p, "bars", 4.0),
+            bpm=_opt_float(p, "bpm", 128.0),
+            pulses=_opt_bool(p, "pulses", True),
+            tube_stride=tube_stride,
+            z_order=55 if z_order is None else int(z_order),
+            blend_mode=bm,
+            ramp_ms=_opt_float(p, "ramp_ms", 20.0),
+            fade_ms=_opt_float(p, "fade_ms", 180.0),
         )
     raise ValueError(
         f"Unknown overlay type {overlay_type!r}. Supported: {sorted(OVERLAY_TYPES)}"

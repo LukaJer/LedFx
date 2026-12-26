@@ -1179,9 +1179,17 @@ function applyServerLiveState(st){
     if(typeof syncKeepPaletteUI === 'function') syncKeepPaletteUI();
   }
   if(st.paramBaseHue && typeof st.paramBaseHue === 'object' && typeof paramBaseHueByZone === 'object'){
+    let hueChanged = false;
     for(const [zk, h] of Object.entries(st.paramBaseHue)){
       const localKey = zk === '__all__' ? '' : zk;
-      paramBaseHueByZone[localKey] = h;
+      if(paramBaseHueByZone[localKey] !== h){
+        paramBaseHueByZone[localKey] = h;
+        hueChanged = true;
+      }
+    }
+    if(hueChanged){
+      if(typeof updateParametricSwatchPreviews === 'function') updateParametricSwatchPreviews('');
+      if(typeof syncPaletteHueUI === 'function') syncPaletteHueUI();
     }
   }
   if(st.activePalette && typeof st.activePalette === 'object' && typeof PALETTES !== 'undefined'){
@@ -1212,6 +1220,12 @@ function applyServerLiveState(st){
       ? { id: st.queuedScene.scene_id, deckId: st.queuedScene.zone_id || '' }
       : null;
     syncDropQueueUI();
+  }
+  if(st.activeHolds && typeof st.activeHolds === 'object' && typeof window.syncActiveHoldsFromServer === 'function'){
+    window.syncActiveHoldsFromServer(st.activeHolds);
+  }
+  if((st.paletteCyclers || st.sceneCyclers) && typeof window.syncCyclersFromServer === 'function'){
+    window.syncCyclersFromServer(st.paletteCyclers, st.sceneCyclers);
   }
   if(typeof window.syncDesignerLiveModifiersBadge === 'function'){
     window.syncDesignerLiveModifiersBadge();

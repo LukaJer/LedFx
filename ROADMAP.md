@@ -15,8 +15,6 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
   - `DDPRgbwSender` (`0x1B`), float64 `black_crush` / `output_gamma` / `temporal_dither`, and Physical Tubes bulk calibration UI.
 - [ ] **Plan A2 (Waves 2–4) — Speed vs. Decay Semantics Audit** *(Medium · [plans/A2_speed_vs_decay_audit.md](plans/A2_speed_vs_decay_audit.md))*
   - *Wave 1 done.* Remaining: Wave 2 (hide dead `speed`/`reactivity` on static tube effects, `dt`-scale `TubeEffectBase.audio_data_updated()` & `rain.py`, wire `tube_beat_pulse` burst decay & decouple `tube_fluorescent`), Wave 3 (quadratic UI speed sliders, calmer defaults, wire `GenrePack.effect_feel`, dry-run stale-key cleanup), optional Wave 4 (unified `K=24.0` decay half-life + `scenes.json` migrator).
-- [ ] **Plan A3 (Phase 4) — Creative Overlays & Server-Side Cyclers** *(Medium–High · [plans/A3_overlays_and_live_state.md](plans/A3_overlays_and_live_state.md))*
-  - *Phases 1–3 done.* Remaining: `SparkleOverlay`, `BuildRiserOverlay` (replacing 200 ms browser `buildup` PUT bursts), toggleable Overlay Pads in `/control`, and server-side Palette/Scene/Smooth-Hue Cyclers.
 
 ---
 

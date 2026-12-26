@@ -1158,6 +1158,8 @@ class Virtual:
         audio = getattr(self._ledfx, "audio", None)
         alive = []
         for oneshot in self._oneshots:
+            if getattr(oneshot, "pixel_count", None) != self.pixel_count:
+                oneshot.pixel_count = self.pixel_count
             oneshot.update(dt, audio)
             if oneshot.active:
                 alive.append(oneshot)

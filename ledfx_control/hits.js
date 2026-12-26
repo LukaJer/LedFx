@@ -7,12 +7,15 @@ const HITS = [
   { id:'punch',         name:'Palette Punch', short:'Punch',    kind:'punch',        cls:'hit-burst',   holdable:false },
   { id:'flash',         name:'Flash',         short:'Flash',    kind:'oneshot',      color:'white', ramp:10,  hold:150, fade:300,  cls:'hit-blinder', holdable:false },
   { id:'hold-strobe',   name:'Hold Strobe',   short:'Strobe',   kind:'strobe',       cls:'hit-strobe',  kbd:'X', holdable:true },
+  { id:'hold-carve-strobe', name:'Carve Strobe', short:'Carve', kind:'overlay-fx',   cls:'hit-carve',   holdable:true },
+  { id:'hold-sparkles', name:'Sparkles',      short:'Sparkles', kind:'overlay-fx',   cls:'hit-sparkle', holdable:true },
+  { id:'hold-tint',     name:'Color Wash',    short:'Wash',     kind:'overlay-fx',   cls:'hit-tint',    holdable:true },
   { id:'buildup',       name:'Build Up',      short:'Build',    kind:'buildup',      cls:'hit-build',   kbd:'V', holdable:true },
   { id:'hit-scene',     name:'Hit Scene',     short:'Hit Scene',kind:'hit-scene',    cls:'hit-scene',   holdable:true },
 ];
 const HIT_LATCH_SVG = '<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true"><path d="M9.8 2.2l4 4-1.2 1.2-.9-.4-2.7 2.7.5 1.8-1.1 1.1-2.5-2.5-3.4 3.4-.9-.9 3.4-3.4-2.5-2.5 1.1-1.1 1.8.5 2.7-2.7-.4-.9 1.2-1.2z" fill="currentColor"/></svg>';
-const DEFAULT_MASTER_VISIBLE_PADS = ['hold-blackout', 'hold-blinder', 'bloom', 'punch', 'hold-strobe', 'buildup', 'hit-scene'];
-const DEFAULT_LAYOUT_VISIBLE_PADS = ['hold-blackout', 'hold-dim', 'hold-blinder', 'bloom', 'punch', 'hold-strobe', 'hit-scene'];
+const DEFAULT_MASTER_VISIBLE_PADS = ['hold-blackout', 'hold-blinder', 'bloom', 'punch', 'hold-strobe', 'hold-carve-strobe', 'hold-sparkles', 'buildup', 'hit-scene'];
+const DEFAULT_LAYOUT_VISIBLE_PADS = ['hold-blackout', 'hold-dim', 'hold-blinder', 'bloom', 'punch', 'hold-strobe', 'hold-sparkles', 'hit-scene'];
 const DEFAULT_VISIBLE_PADS = [...DEFAULT_MASTER_VISIBLE_PADS];
 const DEFAULT_FX_SETTINGS = {
   strobeColor: '#ffffff',
@@ -21,6 +24,17 @@ const DEFAULT_FX_SETTINGS = {
   strobeFeel: 'punch',
   strobeBri: 100,
   linkDmxStrobe: false,
+  carveRate: '1/4b',
+  carveDuty: 35,
+  sparkleColor: '#ffffff',
+  sparkleUsePalette: false,
+  sparkleCarve: false,
+  sparkleSource: 'highs',
+  sparkleGranularity: 'pixel',
+  sparkleDensity: 35,
+  tintColor: '#ff6600',
+  tintUsePalette: true,
+  tintOpacity: 45,
   blinderColor: '#fff5e4',
   blinderBri: 100,
   blinderFadeMs: 220,
@@ -394,6 +408,20 @@ function bindHitPadEvents(btn, h, zoneOverride){
 }
 window.bindHitPadEvents = bindHitPadEvents;
 
+function releaseMomentaryHits(){
+  for(const btn of document.querySelectorAll('.hit-btn.active')){
+    if(btn.classList.contains('latched')) continue;
+    if(typeof btn._hitRelease === 'function'){
+      btn._hitRelease();
+    }else{
+      btn.classList.remove('active');
+      const prog = btn.querySelector('.hit-prog');
+      if(prog) prog.style.width = '0%';
+    }
+  }
+}
+window.releaseMomentaryHits = releaseMomentaryHits;
+
 function cancelActiveHits(){
   for(const k of Object.keys(latchedHits)) delete latchedHits[k];
   for(const btn of document.querySelectorAll('.hit-btn.active, .hit-btn.latched')){
@@ -586,87 +614,114 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
     }
   }
   else if(h.kind === 'buildup'){
+    meta.overlayPadId = 'buildup';
     activeHoldMeta[key] = meta;
     if(hitIntervals[key]){ clearInterval(hitIntervals[key]); delete hitIntervals[key]; }
     const bars = Number(fxs.buildBars) || 4;
     const effBpm = bpm >= 30 ? bpm : 128;
     const totalMs = (60000 / effBpm) * (bars * 4);
-    const ids = activeHitVirtualIds(meta.effZone).filter(id => virtualsCache[id]?.effect?.type);
-    const baseVirt = {};
-    for(const id of ids){
-      const eff = virtualsCache[id].effect;
-      const cfg = eff.config || {};
-      const restoreCfg = {};
-      for(const k of Object.keys(buildSpeedPatch(eff.type, 0.5, cfg))){
-        if(k in cfg) restoreCfg[k] = cfg[k];
-      }
-      if('brightness' in cfg) restoreCfg.brightness = cfg.brightness;
-      baseVirt[id] = { type: eff.type, restoreCfg, baseCfg: { ...cfg } };
-    }
     const st = buildUpState[key] = {
       startAt: Date.now(),
       totalMs,
-      baseSpd: readHitSpeed(btn),
-      baseBri: readHitBri(btn, meta.effZone),
-      baseVirt,
-      pct: 0,
       zoneOverride: meta.effZone,
       btn,
-      lastPulseAt: 0,
-      dropped: false,
-      busy: false,
-      pending: null,
-      buildPulses: fxs.buildPulses !== false,
-      buildDropFlash: fxs.buildDropFlash !== false,
-      buildFireQueue: !!fxs.buildFireQueue,
     };
-    hitIntervals[key] = setInterval(()=>{
-      if(!btn.classList.contains('active') || hitPressTokens[key] !== tok){
-        clearInterval(hitIntervals[key]);
-        delete hitIntervals[key];
-        return;
-      }
-      const now = Date.now();
-      const pct = Math.min(1, (now - st.startAt) / st.totalMs);
-      st.pct = pct;
-      if(isPrimaryProgress){
-        const prog = btn.querySelector('.hit-prog');
-        if(prog) prog.style.width = (pct * 100).toFixed(1) + '%';
-      }
-      if(!st.dropped){
-        const spd = st.baseSpd + (1 - st.baseSpd) * pct;
-        const bri = Math.min(1, st.baseBri + (1 - st.baseBri) * (pct * 0.85));
-        syncHitSliders(spd, bri, btn, meta.effZone);
-        if(!st.busy){
-          st.busy = true;
-          const reqs = Object.entries(st.baseVirt).map(([id, info]) => {
-            const patch = { ...buildSpeedPatch(info.type, spd, info.baseCfg), brightness: Number(bri.toFixed(3)) };
-            return api(`/virtuals/${id}/effects`, { method:'PUT', body: JSON.stringify({ config: patch }) })
-              .then(()=>{ patchVirtualConfigCache(id, patch); })
-              .catch(()=>{});
-          });
-          st.pending = Promise.all(reqs).finally(()=>{ st.busy = false; });
-        }
-        if(st.buildPulses && pct >= 0.72 && now - st.lastPulseAt >= 280){
-          st.lastPulseAt = now;
-          tool({ tool:'oneshot', color:'white', ramp:5, hold:35, fade:80 }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
-        }
-        if(pct >= 1){
-          st.dropped = true;
+    if(typeof window.runLiveAction === 'function'){
+      const p = window.runLiveAction('hold_start', {
+        pad_id: 'buildup',
+        zone_id: meta.effZone || undefined,
+        latched: !!latchedHits[key],
+        params: {
+          color: '#ffffff',
+          bars,
+          bpm: effBpm,
+          pulses: fxs.buildPulses !== false,
+          drop_flash: fxs.buildDropFlash !== false,
+          fire_queue: !!fxs.buildFireQueue,
+          fade_ms: 180,
+        },
+      }).catch(()=>{});
+      hitHoldPending[key] = p;
+      await p;
+      if(hitHoldPending[key] === p) delete hitHoldPending[key];
+    }
+    // Lightweight local UI-only progress bar (zero HTTP requests)
+    if(isPrimaryProgress){
+      hitIntervals[key] = setInterval(() => {
+        if(!btn.classList.contains('active') || hitPressTokens[key] !== tok){
           clearInterval(hitIntervals[key]);
           delete hitIntervals[key];
-          if(st.buildDropFlash){
-            tool({ tool:'oneshot', color:'white', ramp:5, hold:160, fade:450 }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
-          }
-          if(st.buildFireQueue && isPrimaryProgress && typeof fireQueuedScene === 'function'){
-            st.fireQueuePromise = fireQueuedScene().then(ok => {
-              st.firedQueued = !!ok;
-              return st.firedQueued;
-            }).catch(() => false);
-          }
+          return;
         }
-      }
-    }, 200);
+        const pct = Math.min(1, (Date.now() - st.startAt) / st.totalMs);
+        const prog = btn.querySelector('.hit-prog');
+        if(prog) prog.style.width = (pct * 100).toFixed(1) + '%';
+        if(pct >= 1){
+          clearInterval(hitIntervals[key]);
+          delete hitIntervals[key];
+        }
+      }, 60);
+    }
+  }
+  else if(h.kind === 'overlay-fx'){
+    meta.overlayPadId = h.id;
+    activeHoldMeta[key] = meta;
+    let params = {};
+    if(h.id === 'hold-sparkles'){
+      const col = fxs.sparkleCarve
+        ? '#000000'
+        : (fxs.sparkleUsePalette ? resolveZonePaletteSlotColor(meta.effZone, 'high') : (fxs.sparkleColor || '#ffffff'));
+      params = {
+        color: col,
+        brightness: 1.0,
+        density: Math.max(0.05, Math.min(1.0, (Number(fxs.sparkleDensity) || 35) / 100)),
+        decay_ms: 220,
+        source: fxs.sparkleSource || 'highs',
+        granularity: fxs.sparkleGranularity || 'pixel',
+        blend_mode: fxs.sparkleCarve ? 'carve' : 'alpha',
+        fade_ms: 240,
+      };
+      meta.releaseFadeMs = 240;
+    }else if(h.id === 'hold-carve-strobe'){
+      const r = fxs.carveRate || '1/4b';
+      const isBpm = r.endsWith('b');
+      const bpmDiv = r === '1/2b' ? 2 : (r === '1/8b' ? 8 : 4);
+      const rateHz = r === '3hz' ? 3 : (r === '6hz' ? 6 : (r === '10hz' ? 10 : (r === '14hz' ? 14 : 10)));
+      params = {
+        color: '#000000',
+        rate_hz: rateHz,
+        duty_cycle: Math.max(0.1, Math.min(0.85, (Number(fxs.carveDuty) || 35) / 100)),
+        bpm_sync: isBpm,
+        bpm_div: bpmDiv,
+        blend_mode: 'carve',
+        fade_ms: 40,
+      };
+      meta.releaseFadeMs = 40;
+    }else if(h.id === 'hold-tint'){
+      const col = fxs.tintUsePalette
+        ? resolveZonePaletteSlotColor(meta.effZone, 'high_mid')
+        : (fxs.tintColor || '#ff6600');
+      params = {
+        color: col,
+        brightness: 1.0,
+        opacity: Math.max(0.1, Math.min(0.95, (Number(fxs.tintOpacity) || 45) / 100)),
+        blend_mode: 'alpha',
+        ramp_ms: 120,
+        fade_ms: 240,
+      };
+      meta.releaseFadeMs = 240;
+    }
+    if(typeof window.runLiveAction === 'function'){
+      const p = window.runLiveAction('hold_start', {
+        pad_id: h.id,
+        zone_id: meta.effZone || undefined,
+        latched: !!latchedHits[key],
+        params,
+      }).catch(()=>{});
+      hitHoldPending[key] = p;
+      await p;
+      if(hitHoldPending[key] === p) delete hitHoldPending[key];
+    }
   }
   else if(h.kind === 'strobe'){
     meta.overlayPadId = 'hold-strobe';
@@ -730,29 +785,30 @@ async function hitUpSingleZone(h, key, btn, effZone, isPrimaryProgress, sharedFi
   const releaseTok = hitPressTokens[key];
   if(h.kind === 'buildup'){
     if(hitIntervals[key]){ clearInterval(hitIntervals[key]); delete hitIntervals[key]; }
-    const st = buildUpState[key];
     delete buildUpState[key];
-    if(st){
-      if(st.pending){ try{ await st.pending; }catch(_){} }
-      if(st.fireQueuePromise){ try{ await st.fireQueuePromise; }catch(_){} }
-      let firedQueued = !!(sharedFiredQueued || st.firedQueued);
-      if(!st.dropped && st.pct >= 0.25){
-        if(st.buildDropFlash){
-          tool({ tool:'oneshot', color:'white', ramp:5, hold:160, fade:450 }, 'POST', meta.effZone, meta.useGlobalAll ? null : meta.ids).catch(()=>{});
-        }
-        if(!firedQueued && st.buildFireQueue && isPrimaryProgress && typeof fireQueuedScene === 'function'){
-          firedQueued = await fireQueuedScene().catch(()=>false);
-        }
-      }
-      if(!firedQueued){
-        syncHitSliders(st.baseSpd, st.baseBri, btn, meta.effZone);
-        await Promise.all(Object.entries(st.baseVirt).map(([id, info]) => {
-          const cfg = Object.keys(info.restoreCfg).length ? info.restoreCfg : { ...buildSpeedPatch(info.type, st.baseSpd), brightness: st.baseBri };
-          return api(`/virtuals/${id}/effects`, { method:'PUT', body: JSON.stringify({ config: cfg }) })
-            .then(()=>{ patchVirtualConfigCache(id, cfg); })
-            .catch(()=>{});
-        }));
-      }
+    if(hitHoldPending[key]){
+      try{ await hitHoldPending[key]; }catch(_){}
+      delete hitHoldPending[key];
+    }
+    if(hitPressTokens[key] === releaseTok && typeof window.runLiveAction === 'function'){
+      await window.runLiveAction('hold_end', {
+        pad_id: 'buildup',
+        zone_id: meta.effZone || undefined,
+        params: { fade_ms: 180 },
+      }).catch(()=>{});
+    }
+  }
+  else if(h.kind === 'overlay-fx'){
+    if(hitHoldPending[key]){
+      try{ await hitHoldPending[key]; }catch(_){}
+      delete hitHoldPending[key];
+    }
+    if(hitPressTokens[key] === releaseTok && typeof window.runLiveAction === 'function'){
+      await window.runLiveAction('hold_end', {
+        pad_id: h.id,
+        zone_id: meta.effZone || undefined,
+        params: { fade_ms: meta.releaseFadeMs ?? 180 },
+      }).catch(()=>{});
     }
   }
   else if(h.kind === 'hold-overlay'){
@@ -1047,6 +1103,60 @@ function renderLiveHitSettingsUI(){
       </div>
 
       <div class="live-hit-box">
+        <div class="live-hit-box-hdr">Creative Overlays (Sparkles, Carve Strobe, Wash)</div>
+        <div class="live-set-rows">
+          <div class="live-set-row is-controls">
+            <span class="live-set-lbl">Sparkles</span>
+            <div class="live-set-row-ctrl" style="flex-wrap:wrap">
+              <input type="color" data-hs="sparkleColor" class="fx-color-in" value="${escHtml(s.sparkleColor || '#ffffff')}">
+              <button type="button" class="tgl ${s.sparkleUsePalette?'on':''}" data-hs-tgl="sparkleUsePalette">${s.sparkleUsePalette?'Palette ON':'Palette'}</button>
+              <button type="button" class="tgl ${s.sparkleCarve?'on':''}" data-hs-tgl="sparkleCarve">${s.sparkleCarve?'Dark Carve ON':'Dark Carve'}</button>
+              <select data-hs="sparkleSource">
+                <option value="highs" ${s.sparkleSource==='highs'?'selected':''}>Highs</option>
+                <option value="high_mids" ${s.sparkleSource==='high_mids'?'selected':''}>High-Mids</option>
+                <option value="beat" ${s.sparkleSource==='beat'?'selected':''}>On Beat</option>
+                <option value="auto" ${s.sparkleSource==='auto'?'selected':''}>Autonomous</option>
+              </select>
+              <select data-hs="sparkleGranularity">
+                <option value="pixel" ${s.sparkleGranularity==='pixel'?'selected':''}>Pixels</option>
+                <option value="ring" ${s.sparkleGranularity==='ring'?'selected':''}>Tube Rings</option>
+              </select>
+            </div>
+          </div>
+          <label class="live-set-row">
+            <span class="live-set-lbl">Sparkle Density</span>
+            <input type="range" data-hs-num="sparkleDensity" min="10" max="100" step="5" value="${Number(s.sparkleDensity)||35}">
+            <span class="live-set-val" data-hs-val="sparkleDensity">${Number(s.sparkleDensity)||35}%</span>
+          </label>
+          <div class="live-set-row is-controls">
+            <span class="live-set-lbl">Carve Strobe</span>
+            <div class="live-set-row-ctrl">
+              <select data-hs="carveRate">
+                <option value="1/2b" ${s.carveRate==='1/2b'?'selected':''}>1/2 Beat</option>
+                <option value="1/4b" ${s.carveRate==='1/4b'?'selected':''}>1/4 Beat</option>
+                <option value="1/8b" ${s.carveRate==='1/8b'?'selected':''}>1/8 Beat</option>
+                <option value="3hz" ${s.carveRate==='3hz'?'selected':''}>3 Hz</option>
+                <option value="6hz" ${s.carveRate==='6hz'?'selected':''}>6 Hz</option>
+                <option value="10hz" ${s.carveRate==='10hz'?'selected':''}>10 Hz</option>
+                <option value="14hz" ${s.carveRate==='14hz'?'selected':''}>14 Hz</option>
+              </select>
+              <input type="range" data-hs-num="carveDuty" min="15" max="75" step="5" value="${Number(s.carveDuty)||35}" style="max-width:95px" title="Blackout carve duty cycle">
+              <span class="live-set-val" data-hs-val="carveDuty">${Number(s.carveDuty)||35}%</span>
+            </div>
+          </div>
+          <div class="live-set-row is-controls">
+            <span class="live-set-lbl">Color Wash</span>
+            <div class="live-set-row-ctrl">
+              <input type="color" data-hs="tintColor" class="fx-color-in" value="${escHtml(s.tintColor || '#ff6600')}">
+              <button type="button" class="tgl ${s.tintUsePalette!==false?'on':''}" data-hs-tgl="tintUsePalette">${s.tintUsePalette!==false?'Palette ON':'Palette'}</button>
+              <input type="range" data-hs-num="tintOpacity" min="15" max="90" step="5" value="${Number(s.tintOpacity)||45}" style="max-width:95px" title="Wash opacity">
+              <span class="live-set-val" data-hs-val="tintOpacity">${Number(s.tintOpacity)||45}%</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="live-hit-box">
         <div class="live-hit-box-hdr">Bloom &amp; Punch (Shared Color)</div>
         <div class="live-set-rows">
           <div class="live-set-row is-controls">
@@ -1183,8 +1293,51 @@ function renderLiveHitSettingsUI(){
 }
 window.renderLiveHitSettingsUI = renderLiveHitSettingsUI;
 
-window.addEventListener('blur', cancelActiveHits);
-document.addEventListener('visibilitychange', () => { if(document.hidden) cancelActiveHits(); });
+function syncActiveHoldsFromServer(activeHolds){
+  if(!activeHolds || typeof activeHolds !== 'object') return;
+  const activeByZone = new Map();
+  for(const info of Object.values(activeHolds)){
+    if(!info || !info.pad_id) continue;
+    const z = (info.zone_id && info.zone_id !== '__all__') ? info.zone_id : '';
+    const k = `${z}:${info.pad_id}`;
+    activeByZone.set(k, !!info.latched);
+  }
+  const syncStrip = (container, zoneOverride) => {
+    if(!container) return;
+    const z = zoneOverride === '__master__' ? '' : (zoneOverride || '');
+    container.querySelectorAll('.hit-btn[data-hit-id]').forEach(btn => {
+      const pid = btn.dataset.hitId;
+      const h = HITS.find(x => x.id === pid);
+      if(!h || !h.holdable) return;
+      const key = hitKey(h, zoneOverride);
+      const isGlobalMatch = activeByZone.has(`:${pid}`);
+      const isZoneMatch = z ? activeByZone.has(`${z}:${pid}`) : false;
+      const matched = isZoneMatch || (zoneOverride === '__master__' && isGlobalMatch);
+      const isLatched = matched && (activeByZone.get(`${z}:${pid}`) || activeByZone.get(`:${pid}`));
+      if(matched){
+        btn.classList.add('active');
+        if(isLatched){
+          latchedHits[key] = true;
+          btn.classList.add('latched');
+          btn.querySelector('.hit-latch-btn')?.classList.add('on');
+        }
+      }else if(!activeHoldMeta[key] && !latchedHits[key]){
+        btn.classList.remove('active');
+        btn.classList.remove('latched');
+        btn.querySelector('.hit-latch-btn')?.classList.remove('on');
+      }
+    });
+  };
+  syncStrip($('#masterHitsBar'), '__master__');
+  syncStrip($('#hits'), (typeof activeDeckId === 'string' && activeDeckId) ? activeDeckId : '');
+  document.querySelectorAll('.lprev-card[data-deck]').forEach(card => {
+    syncStrip(card.querySelector('.lprev-hits'), card.dataset.deck || '');
+  });
+}
+window.syncActiveHoldsFromServer = syncActiveHoldsFromServer;
+
+window.addEventListener('blur', releaseMomentaryHits);
+document.addEventListener('visibilitychange', () => { if(document.hidden) releaseMomentaryHits(); });
 document.addEventListener('keydown', e => {
   if(e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   const tag = (e.target?.tagName || '').toUpperCase();

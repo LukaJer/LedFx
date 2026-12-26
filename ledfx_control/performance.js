@@ -311,7 +311,7 @@ function connectWS(){
       levels[i] = Math.min(1, a / runMax);
     }
     energy = sumV / arr.length / runMax; lastAudio = Date.now();
-    if(typeof checkAudioPeakCycler === 'function') checkAudioPeakCycler(levels);
+    // Audio-peak palette cycling now runs natively on the backend (LivePerformanceManager).
     const freqs = Array.isArray(m.frequencies) ? m.frequencies : (Array.isArray(m.data?.frequencies) ? m.data.frequencies : null);
     const detBpm = m.bpm ?? m.data?.bpm;
     if(autoBpm && typeof detBpm === 'number' && detBpm >= 30 && detBpm <= 240){
@@ -900,6 +900,110 @@ function stepPalCycler(){
   palCycleBusy = true;
   applyPalette(nextPal, true, '').finally(() => { palCycleBusy = false; });
 }
+function pushPaletteCyclerToServer(zoneId){
+  if(typeof window.runLiveAction !== 'function') return;
+  const z = zoneId || '';
+  const dc = z ? getDeckCycle(z) : null;
+  const on = dc ? !!dc.on : !!palCycleOn;
+  const mode = dc ? dc.mode : palCycleMode;
+  const div = Number(dc ? dc.div : palCycleDiv) || 1;
+  const rand = dc ? !!dc.rand : !!palCycleRand;
+  const poolSet = dc ? dc.pool : palCycleSelected;
+  const pool = poolSet ? [...poolSet] : [];
+  window.runLiveAction('cycler_set', {
+    kind: 'palette',
+    zone_id: z || undefined,
+    on,
+    mode,
+    div,
+    rand,
+    pool,
+  }).catch(()=>{});
+}
+window.pushPaletteCyclerToServer = pushPaletteCyclerToServer;
+
+function pushSceneCyclerToServer(zoneId){
+  if(typeof window.runLiveAction !== 'function') return;
+  const z = zoneId || '';
+  const scyc = z ? getDeckSceneCycle(z) : null;
+  const on = scyc ? !!scyc.on : !!sceneCycleOn;
+  const div = String(scyc ? scyc.div : sceneCycleDiv || '16b');
+  const rand = scyc ? !!scyc.rand : !!sceneCycleRand;
+  const poolSet = scyc ? scyc.pool : sceneCycleSelected;
+  const pool = poolSet ? [...poolSet] : [];
+  window.runLiveAction('cycler_set', {
+    kind: 'scene',
+    zone_id: z || undefined,
+    on,
+    div,
+    rand,
+    pool,
+  }).catch(()=>{});
+}
+window.pushSceneCyclerToServer = pushSceneCyclerToServer;
+
+function syncCyclersFromServer(palCyclers, sceneCyclers){
+  if(palCyclers && typeof palCyclers === 'object'){
+    const g = palCyclers.__all__;
+    if(g && typeof g === 'object'){
+      palCycleOn = !!g.on;
+      if(typeof g.mode === 'string' && g.mode) palCycleMode = g.mode;
+      if(typeof g.div === 'number' && Number.isFinite(g.div)) palCycleDiv = g.div;
+      palCycleRand = !!g.rand;
+      if(typeof g.nextAtMs === 'number') palCycleNextAt = g.nextAtMs;
+    }
+    for(const [zk, st] of Object.entries(palCyclers)){
+      if(zk === '__all__' || !st || typeof st !== 'object') continue;
+      const dc = getDeckCycle(zk);
+      dc.on = !!st.on;
+      if(typeof st.mode === 'string' && st.mode) dc.mode = st.mode;
+      if(typeof st.div === 'number' && Number.isFinite(st.div)) dc.div = st.div;
+      dc.rand = !!st.rand;
+      if(typeof st.nextAtMs === 'number') dc.nextAt = st.nextAtMs;
+      const card = document.querySelector(`.lprev-card[data-deck="${CSS.escape(zk)}"]`);
+      if(card){
+        const btn = card.querySelector('[data-cyc-btn]');
+        if(btn){ btn.classList.toggle('on', dc.on); btn.textContent = dc.on ? 'Cycle ON' : 'Cycle OFF'; }
+        const sel = card.querySelector('[data-cyc-mode]');
+        if(sel && sel.value !== dc.mode) sel.value = dc.mode;
+        const dSel = card.querySelector('[data-cyc-div]');
+        if(dSel && dSel.value !== String(dc.div)) dSel.value = String(dc.div);
+        const rChk = card.querySelector('[data-cyc-rand]');
+        if(rChk) rChk.checked = dc.rand;
+      }
+    }
+    syncPalCycleUI();
+  }
+  if(sceneCyclers && typeof sceneCyclers === 'object'){
+    const g = sceneCyclers.__all__;
+    if(g && typeof g === 'object'){
+      sceneCycleOn = !!g.on;
+      if(g.div) sceneCycleDiv = String(g.div);
+      sceneCycleRand = !!g.rand;
+      if(typeof g.nextAtMs === 'number') sceneCycleNextAt = g.nextAtMs;
+    }
+    for(const [zk, st] of Object.entries(sceneCyclers)){
+      if(zk === '__all__' || !st || typeof st !== 'object') continue;
+      const scyc = getDeckSceneCycle(zk);
+      scyc.on = !!st.on;
+      if(st.div) scyc.div = String(st.div);
+      scyc.rand = !!st.rand;
+      if(typeof st.nextAtMs === 'number') scyc.nextAt = st.nextAtMs;
+      const card = document.querySelector(`.lprev-card[data-deck="${CSS.escape(zk)}"]`);
+      if(card){
+        const btn = card.querySelector('[data-scyc-btn]');
+        if(btn){ btn.classList.toggle('on', scyc.on); btn.textContent = scyc.on ? 'Scene Cycle ON' : 'Scene Cycle OFF'; }
+        const dSel = card.querySelector('[data-scyc-div]');
+        if(dSel && dSel.value !== scyc.div) dSel.value = scyc.div;
+        const rChk = card.querySelector('[data-scyc-rand]');
+        if(rChk) rChk.checked = scyc.rand;
+      }
+    }
+    syncSceneCycleUI();
+  }
+}
+window.syncCyclersFromServer = syncCyclersFromServer;
+
 $('#palPoolAllBtn')?.addEventListener('click', () => {
   const allKeys = getPaletteGroups().map(g => g.key);
   if(activeDeckId){
@@ -910,6 +1014,7 @@ $('#palPoolAllBtn')?.addEventListener('click', () => {
     savePalCyclePool();
   }
   renderPalettes(); syncPalCycleUI();
+  pushPaletteCyclerToServer(activeDeckId || '');
 });
 $('#palPoolNoneBtn')?.addEventListener('click', () => {
   if(activeDeckId){
@@ -920,6 +1025,7 @@ $('#palPoolNoneBtn')?.addEventListener('click', () => {
     savePalCyclePool();
   }
   renderPalettes(); syncPalCycleUI();
+  pushPaletteCyclerToServer(activeDeckId || '');
 });
 $('#palCycleBtn')?.addEventListener('click', () => {
   if(activeDeckId){
@@ -932,11 +1038,13 @@ $('#palCycleBtn')?.addEventListener('click', () => {
     palCycleNextAt = Date.now();
   }
   syncPalCycleUI();
+  pushPaletteCyclerToServer(activeDeckId || '');
 });
 $('#palCycleMode')?.addEventListener('change', e => {
   if(activeDeckId){ getDeckCycle(activeDeckId).mode = e.target.value; multiPreviewKey = ''; }
   else{ palCycleMode = e.target.value; }
   syncPalCycleUI();
+  pushPaletteCyclerToServer(activeDeckId || '');
 });
 $('#palCycleDiv')?.addEventListener('change', e => {
   if(activeDeckId){
@@ -949,10 +1057,12 @@ $('#palCycleDiv')?.addEventListener('change', e => {
     palCycleNextAt = Date.now();
   }
   syncPalCycleUI();
+  pushPaletteCyclerToServer(activeDeckId || '');
 });
 $('#palCycleRand')?.addEventListener('change', e => {
   if(activeDeckId){ getDeckCycle(activeDeckId).rand = e.target.checked; multiPreviewKey = ''; }
   else{ palCycleRand = e.target.checked; }
+  pushPaletteCyclerToServer(activeDeckId || '');
 });
 
 let sceneCycleSelected = null;
@@ -1027,6 +1137,7 @@ function toggleSceneCycle(){
     sceneCycleNextAt = Date.now() + sceneIntervalMs(sceneCycleDiv);
   }
   syncSceneCycleUI();
+  pushSceneCyclerToServer(activeDeckId || '');
 }
 function stepSceneCycler(){
   if(S.lock || sceneCycleBusy) return;
@@ -1065,10 +1176,12 @@ $('#sceneCycleDiv')?.addEventListener('change', e => {
     sceneCycleNextAt = Date.now() + sceneIntervalMs(sceneCycleDiv);
   }
   syncSceneCycleUI();
+  pushSceneCyclerToServer(activeDeckId || '');
 });
 $('#sceneCycleRand')?.addEventListener('change', e => {
   if(activeDeckId){ getDeckSceneCycle(activeDeckId).rand = e.target.checked; multiPreviewKey = ''; }
   else{ sceneCycleRand = e.target.checked; }
+  pushSceneCyclerToServer(activeDeckId || '');
 });
 $('#scenePoolAllBtn')?.addEventListener('click', () => {
   if(activeDeckId){
@@ -1080,6 +1193,7 @@ $('#scenePoolAllBtn')?.addEventListener('click', () => {
   }
   renderScenes();
   syncSceneCycleUI();
+  pushSceneCyclerToServer(activeDeckId || '');
 });
 $('#scenePoolNoneBtn')?.addEventListener('click', () => {
   if(activeDeckId){
@@ -1091,74 +1205,18 @@ $('#scenePoolNoneBtn')?.addEventListener('click', () => {
   }
   renderScenes();
   syncSceneCycleUI();
+  pushSceneCyclerToServer(activeDeckId || '');
 });
 
+// Palette, Scene, and Smooth Parametric Hue Drift cyclers now run on the backend
+// (LivePerformanceManager._cycler_loop). Keep only lightweight local UI variant ticks.
 setInterval(() => {
-  if(!HOST) return;
-  const now = Date.now();
-  if(palCycleOn){
-    const mode = palCycleMode;
-    if(mode === 'param_smooth'){
-      if(!palCycleBusy && !S.lock && now - palCycleSmoothAt >= 150){
-        const dt = palCycleSmoothAt ? Math.min(500, now - palCycleSmoothAt) : 150;
-        palCycleSmoothAt = now;
-        palCycleBusy = true;
-        stepSmoothParamHue('', palCycleDiv, dt, () => { palCycleBusy = false; });
-      }
-    }else if(mode.startsWith('bpm')){
-      const effBpm = bpm || 120;
-      const div = Number(palCycleDiv) || 1;
-      const intervalMs = (60000 / effBpm) * div;
-      if(now >= palCycleNextAt){
-        palCycleNextAt = now + intervalMs;
-        stepPalCycler();
-      }
-    }
-  }
-  for(const [did, dc] of Object.entries(deckCycleState)){
-    if(!dc.on) continue;
-    if(!layoutsCache[did] || layoutsCache[did].enabled === false){
-      dc.on = false;
-      continue;
-    }
-    if(dc.mode === 'param_smooth'){
-      if(!dc.busy && !S.lock && now - (dc.smoothAt || 0) >= 150){
-        const dt = dc.smoothAt ? Math.min(500, now - dc.smoothAt) : 150;
-        dc.smoothAt = now;
-        dc.busy = true;
-        stepSmoothParamHue(did, dc.div, dt, () => { dc.busy = false; });
-      }
-      continue;
-    }
-    if(!dc.mode.startsWith('bpm')) continue;
-    const effBpm = bpm || 120;
-    const intervalMs = (60000 / effBpm) * (dc.div || 1);
-    if(now >= dc.nextAt){
-      dc.nextAt = now + intervalMs;
-      stepDeckPalCycler(did);
-    }
-  }
-  if(sceneCycleOn && now >= sceneCycleNextAt){
-    sceneCycleNextAt = now + sceneIntervalMs(sceneCycleDiv);
-    stepSceneCycler();
-    syncSceneCycleUI();
-  }
-  for(const [did, scyc] of Object.entries(deckSceneCycleState)){
-    if(!scyc.on) continue;
-    if(!layoutsCache[did] || layoutsCache[did].enabled === false){
-      scyc.on = false;
-      continue;
-    }
-    if(now >= scyc.nextAt){
-      scyc.nextAt = now + sceneIntervalMs(scyc.div);
-      stepDeckSceneCycler(did);
-    }
-  }
-  if(typeof tickVariantCyclers === 'function') tickVariantCyclers(now);
-}, 50);
+  if(!HOST || document.hidden) return;
+  if(typeof tickVariantCyclers === 'function') tickVariantCyclers(Date.now());
+}, 100);
 // tabs
 $('#tabs').addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return;
-  cancelActiveHits();
+  if(typeof releaseMomentaryHits === 'function') releaseMomentaryHits(); else cancelActiveHits();
   if(b.dataset.t==='main') activeDeckId = b.dataset.deck || '';
   document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));
   document.querySelectorAll('.pane').forEach(p=>p.hidden=p.id!=='pane-'+b.dataset.t);

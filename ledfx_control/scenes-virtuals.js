@@ -436,6 +436,7 @@ function renderScenes(){
     }
     renderScenes();
     if(typeof syncSceneCycleUI === 'function') syncSceneCycleUI();
+    if(typeof pushSceneCyclerToServer === 'function') pushSceneCyclerToServer(activeDeckId || '');
   }));
   syncVariantBars();
   if(typeof scheduleTubePreview === 'function') scheduleTubePreview();

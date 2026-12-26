@@ -743,6 +743,7 @@ function renderPalettes(){
     else savePalCyclePool();
     renderPalettes();
     if(typeof syncPalCycleUI === 'function') syncPalCycleUI();
+    if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(activeDeckId || '');
   }));
 }
 function toGradientString(colors){
