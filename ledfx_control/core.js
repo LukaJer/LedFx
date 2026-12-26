@@ -2,6 +2,32 @@ const IS_SERVED_FROM_LEDFX = location.protocol.startsWith('http') && (location.p
 let HOST = IS_SERVED_FROM_LEDFX ? location.host : (localStorage.getItem('ledfx_host') || '');
 let effectTypes = [];
 let virtualsCache = {};
+let devicesCache = {};
+let _tubeDevsCache = null;
+let _tubeDevsCacheSource = null;
+let _tubeDevsCacheDevCount = -1;
+let _tubeDevsCacheAt = 0;
+function invalidateTubeDevicesCache(){
+  _tubeDevsCache = null;
+  _tubeDevsCacheSource = null;
+  _tubeDevsCacheDevCount = -1;
+  _tubeDevsCacheAt = 0;
+}
+function getTubeDevices(){
+  const src = (typeof devicesCache !== 'undefined' && devicesCache) ? devicesCache : {};
+  const now = (typeof performance !== 'undefined' && typeof performance.now === 'function') ? performance.now() : Date.now();
+  const devCount = Object.keys(src).length;
+  if(_tubeDevsCache && _tubeDevsCache.length && _tubeDevsCacheSource === src && devCount === _tubeDevsCacheDevCount && (now - _tubeDevsCacheAt) < 500){
+    return _tubeDevsCache;
+  }
+  _tubeDevsCache = Object.entries(src)
+    .filter(([, d]) => d && d.type !== 'dummy' && d.type !== 'dmx_usb')
+    .sort((a, b) => (a[1]?.config?.name || a[0]).localeCompare(b[1]?.config?.name || b[0], undefined, {numeric:true, sensitivity:'base'}));
+  _tubeDevsCacheSource = src;
+  _tubeDevsCacheDevCount = devCount;
+  _tubeDevsCacheAt = now;
+  return _tubeDevsCache;
+}
 document.getElementById('host').value = HOST;
 
 const $ = s => document.querySelector(s);

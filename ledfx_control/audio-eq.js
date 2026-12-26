@@ -160,7 +160,6 @@ function syncAutoConnBtn(){
   b.textContent = autoReconnectDevices ? 'Auto-Connect ON' : 'Auto-Connect OFF';
 }
 
-let devicesCache = {};
 async function loadDevices(){
   const holder = $('#offlineDevices');
   const btn = $('#connOfflineBtn');
@@ -168,6 +167,7 @@ async function loadDevices(){
     const data = await api('/devices');
     const devs = data.devices || {};
     devicesCache = devs;
+    if(typeof invalidateTubeDevicesCache === 'function') invalidateTubeDevicesCache();
     refreshArranger();
     if(typeof syncLayoutUI === 'function') syncLayoutUI();
     if(typeof renderVirtualsList === 'function') renderVirtualsList();
@@ -1896,12 +1896,6 @@ function sanitizeGridCells(cells){
 }
 function saveStageGrid(){
   try{ localStorage.setItem('ledfx_stage_grid', JSON.stringify({cols:gridCols, rows:gridRows, cells:gridCells})); }catch(e){}
-}
-
-function getTubeDevices(){
-  return Object.entries(devicesCache)
-    .filter(([, d]) => d && d.type !== 'dummy' && d.type !== 'dmx_usb')
-    .sort((a, b) => (a[1]?.config?.name || a[0]).localeCompare(b[1]?.config?.name || b[0], undefined, {numeric:true, sensitivity:'base'}));
 }
 
 function renderStageGrid(){

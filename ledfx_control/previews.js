@@ -180,6 +180,534 @@ async function toggleDeckOutMode(deckId, mode, card){
 }
 
 let multiPreviewKey = '', multiCardRefs = {};
+
+function buildDeckSceneButtonHtml(g, { chosenActive, orient, activeTag, orientOn, scyc }){
+  const sid = g.primaryId;
+  const s = scenesCache[sid];
+  const vis = typeof buildSceneCardVisuals === 'function'
+    ? buildSceneCardVisuals(s, g.variants, chosenActive)
+    : { styleAttr: '', glyphHtml: '', pipsHtml: '', activeEffs: Object.entries(s?.virtuals || {}).filter(([,eff]) => eff && eff.type) };
+  const activeEffs = vis.activeEffs;
+  const segStyles = [...new Set(activeEffs.map(([,eff]) => sceneSegmentStyle(eff)))];
+  const strip = segStyles.length ? segStyles.map(st => `<span style="${st}"></span>`).join('') : '<span style="background:var(--panel2);opacity:.4"></span>';
+  const isCur = g.variants.some(v => v.id === chosenActive);
+  const orientOk = !orient || g.variants.some(v => typeof sceneMatchesOrientation !== 'function' || sceneMatchesOrientation(scenesCache[v.id], orient));
+  const hide = !!(activeTag && !g.allTags.includes(activeTag)) || !!(orientOn && !orientOk);
+  const inPool = !scyc.pool || g.variants.some(v => scyc.pool.has(v.id));
+  const groupIdsStr = g.variants.map(v => v.id).join(',');
+  const tagTip = g.allTags.length ? `\nTags: ${g.allTags.join(', ')}` : '';
+  const tip = (g.variants.length > 1
+    ? g.variants.map(v => `${v.label}: ${v.name}`).join('\n')
+    : g.displayName) + tagTip;
+  return `<button class="scene ${isCur?'cur':''}" ${vis.styleAttr} data-id="${escHtml(sid)}" data-group-key="${escHtml(g.baseKey)}" data-group-ids="${escHtml(groupIdsStr)}" data-tags="${escHtml(g.allTags.join(','))}" data-orient-ok="${orientOk?'1':'0'}" data-fullname="${escHtml(g.displayName)}" title="${escHtml(tip)}" ${hide?'hidden':''}><div class="scene-head">${vis.glyphHtml}<span class="scene-name">${escHtml(g.displayName)}</span><span class="cyc-pick ${inPool?'on':''}" data-scyc="${escHtml(sid)}" data-group-ids="${escHtml(groupIdsStr)}" title="Include in scene cycle">${inPool?'&#10003;':''}</span></div>${renderTagBadges(g.allTags)}${vis.pipsHtml}<div class="scene-strip">${strip}</div></button>`;
+}
+
+function buildDeckSceneCardsHtml(deckId, layoutProfile, scyc){
+  const zIds = Object.keys(scenesCache).filter(sid => !isSceneHidden(sid) && sceneMatchesLayoutFor(scenesCache[sid], deckId));
+  const activeIds = zIds.filter(sid => isSceneLiveActive(scenesCache[sid], deckId));
+  const preferred = lastDeckScene[deckId];
+  let chosenActive = null;
+  if(preferred && activeIds.includes(preferred)){
+    chosenActive = preferred;
+  }else if(activeIds.length){
+    chosenActive = activeIds.sort((a,b)=>{
+      const ca = Object.values(scenesCache[a]?.virtuals||{}).filter(e=>e&&e.type).length;
+      const cb = Object.values(scenesCache[b]?.virtuals||{}).filter(e=>e&&e.type).length;
+      return cb - ca;
+    })[0];
+  }
+  const allTags = [...new Set(zIds.flatMap(sid => getSceneTags(scenesCache[sid])))].filter(t => !(typeof HIDDEN_MAIN_TAGS !== 'undefined' && HIDDEN_MAIN_TAGS.has(t))).sort();
+  const activeTag = allTags.includes(deckTagFilter[deckId]) ? deckTagFilter[deckId] : '';
+  const orient = (layoutProfile?.orientation || '').toLowerCase();
+  const orientOn = !!(orient && deckOrientFilter[deckId]);
+  const orientPillHtml = (orient === 'vertical' || orient === 'horizontal')
+    ? `<button type="button" class="tag-pill ${orientOn ? 'on' : ''}" data-orient-filter="${escHtml(orient)}" title="Filter scenes compatible with ${escHtml(orient)} tubes">${orient === 'vertical' ? 'Vert Fit' : 'Horiz Fit'}</button>`
+    : '';
+  const tagBarHtml = (allTags.length || orientPillHtml)
+    ? `<div class="tag-bar">${allTags.length ? `<button class="tag-pill ${!activeTag?'on':''}" data-tag="">All</button>${allTags.map(t => `<button class="tag-pill ${activeTag===t?'on':''}" data-tag="${escHtml(t)}">${escHtml(t)}</button>`).join('')}` : ''}${orientPillHtml}</div>`
+    : '';
+  const zGroups = typeof groupScenesByRoman === 'function'
+    ? groupScenesByRoman(zIds)
+    : zIds.map(sid => ({
+        baseKey: sid.toLowerCase(),
+        displayName: scenesCache[sid]?.name || sid,
+        primaryId: sid,
+        variants: [{ id: sid, label: 'I', name: scenesCache[sid]?.name || sid }],
+        allTags: getSceneTags(scenesCache[sid]),
+      }));
+  const zHtml = zGroups.length
+    ? zGroups.map(g => buildDeckSceneButtonHtml(g, { chosenActive, orient, activeTag, orientOn, scyc })).join('')
+    : '<span class="status">No scenes for this layout</span>';
+  return { tagBarHtml, zHtml };
+}
+
+function buildMultiDeckCardHtml(id, p, enabledCount, deckCollapsed){
+  const scyc = getDeckSceneCycle(id);
+  const { tagBarHtml, zHtml } = buildDeckSceneCardsHtml(id, p, scyc);
+  const dc = getDeckCycle(id);
+  const palColorHtml = typeof renderPaletteGridHtml === 'function'
+    ? renderPaletteGridHtml(dc.pool, dc.pal?.name || '', 'pi', id, 'color')
+    : '';
+  const palParamHtml = typeof renderPaletteGridHtml === 'function'
+    ? renderPaletteGridHtml(dc.pool, dc.pal?.name || '', 'pi', id, 'parametric')
+    : '';
+  const deckIsParam = dc.pal?.kind === 'parametric';
+  const deckDefHue = Math.round(dc.pal?.default_hue ?? 210);
+  const deckLiveHue = typeof getParamBaseHue === 'function' ? getParamBaseHue(id, deckDefHue) : deckDefHue;
+  const deckHueTrack = typeof buildParametricHueTrackGradient === 'function' ? buildParametricHueTrackGradient() : '';
+  const hitsHtml = typeof renderHitStripHtml === 'function'
+    ? renderHitStripHtml(id, { compact: true, showKbd: false, dataAttr: 'data-hi' })
+    : '';
+  const hitSynced = typeof isLayoutHitSynced === 'function' ? isLayoutHitSynced(id) : true;
+  const macrosHtml = (typeof MACROS !== 'undefined' ? MACROS : []).map((m, mi) => {
+    const pal = macroPalette(m);
+    const tip = `${pal.name} · Speed ${Math.round(m.sp*100)}% · Sens ${Math.round(m.se*100)}%`;
+    return `<div class="macro-wrap"><button type="button" class="macro" data-mi="${mi}" title="${escHtml(tip)}" style="background:linear-gradient(135deg,${pal.colors.join(',')})">${escHtml(m.n)}</button></div>`;
+  }).join('');
+  const scCol = !!(deckCollapsed && deckCollapsed[id + ':scenes']);
+  const palCol = !!(deckCollapsed && deckCollapsed[id + ':pal']);
+  const ctl = typeof getDeckCardCtl === 'function' ? getDeckCardCtl(id) : { bri: 80, spd: 50, sns: 50 };
+  const orient = (p.orientation || '').toLowerCase();
+  const inheritParts = [];
+  if(p.parent_layout_id) inheritParts.push(`&crarr; ${escHtml(layoutsCache[p.parent_layout_id]?.name || p.parent_layout_id)}`);
+  if(orient) inheritParts.push(escHtml(orient === 'horizontal' ? 'horiz' : orient));
+  const inheritHtml = inheritParts.length ? `<span class="status" style="font-size:10px">${inheritParts.join(' &middot; ')}</span>` : '';
+  const applyBgOn = typeof isApplyBgEnabled === 'function' && isApplyBgEnabled();
+  const keepPalOn = typeof isKeepPalette === 'function' && isKeepPalette(id);
+  const palModeOptsHtml = typeof renderPalCycleModeOptionsHtml === 'function'
+    ? renderPalCycleModeOptionsHtml(deckIsParam, dc.mode)
+    : `
+      <option value="bpm_pal" ${dc.mode==='bpm_pal'?'selected':''}>BPM → Next Palette</option>
+      <option value="bpm_var" ${dc.mode==='bpm_var'?'selected':''}>BPM → Next Variant</option>
+      <option value="bpm_rot" ${dc.mode==='bpm_rot'?'selected':''}>BPM → Rotate Colors</option>
+      <option value="audio_pal" ${dc.mode==='audio_pal'?'selected':''}>Audio Peak → Next Palette</option>
+      <option value="audio_var" ${dc.mode==='audio_var'?'selected':''}>Audio Peak → Next Variant</option>
+      <option value="audio_rot" ${dc.mode==='audio_rot'?'selected':''}>Audio Peak → Rotate Colors</option>`;
+  return `
+  <div class="lprev-card" data-deck="${escHtml(id)}">
+    <div class="lprev-top">
+      <div class="lprev-top-left">
+        <div class="lprev-head" data-open-tab title="Click to open ${escHtml(p.name || id)} tab">
+          <span class="lprev-title">${escHtml(p.name || id)}</span>${inheritHtml}
+          <span class="status" data-meta></span>
+        </div>
+        <div class="lprev-bri"><input type="range" data-ctl="bri" min="0" max="100" value="${ctl.bri}" title="Layout Brightness"><span class="lprev-bri-val" data-val="bri">${ctl.bri}%</span></div>
+      </div>
+    </div>
+    ${enabledCount > 1 ? `<div class="lprev-hits-top">
+      <div class="lprev-hits">${hitsHtml}</div>
+      <button type="button" class="tgl lprev-hit-sync ${hitSynced?'on':''}" data-hit-sync title="Sync this layout to Master Hits in the top bar">${hitSynced?'Sync':'Indep'}</button>
+    </div>` : ''}
+    <canvas data-open-tab title="Click to open ${escHtml(p.name || id)} tab"></canvas>
+    <div class="lprev-sub compact-hide">Vibe Macros</div>
+    <div class="macros lprev-macros compact-hide">${macrosHtml}</div>
+    <div class="lprev-sub"><span class="lprev-fold ${scCol?'collapsed':''}" data-fold-toggle="scenes"><span class="tri">&#9662;</span> Scenes</span></div>
+    <div class="variant-bar" data-variant-bar hidden></div>
+    <div data-fold-body="scenes" class="${scCol?'lprev-box-collapsed':''}">
+    ${tagBarHtml}
+    <div class="lprev-scenes">${zHtml}</div>
+    <div class="pal-cyc" style="margin-top:6px">
+      <button class="tgl ${scyc.on?'on':''}" data-scyc-btn>${scyc.on?'Scene Cycle ON':'Scene Cycle OFF'}</button>
+      <select data-scyc-div title="Scene switch interval">
+        <option value="4b" ${scyc.div==='4b'?'selected':''}>1 Bar</option>
+        <option value="8b" ${scyc.div==='8b'?'selected':''}>2 Bars</option>
+        <option value="16b" ${scyc.div==='16b'?'selected':''}>4 Bars</option>
+        <option value="32b" ${scyc.div==='32b'?'selected':''}>8 Bars</option>
+        <option value="15s" ${scyc.div==='15s'?'selected':''}>15 s</option>
+        <option value="30s" ${scyc.div==='30s'?'selected':''}>30 s</option>
+        <option value="60s" ${scyc.div==='60s'?'selected':''}>60 s</option>
+      </select>
+      <button class="btn" data-scyc-all style="padding:5px 9px;font-size:11px" title="Include all scenes in cycle">All</button>
+      <button class="btn" data-scyc-none style="padding:5px 9px;font-size:11px" title="Clear scene cycle selection">None</button>
+      <label class="status" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" data-scyc-rand ${scyc.rand?'checked':''}> Shuffle</label>
+    </div>
+    </div>
+    <div class="lprev-sub" style="display:flex;align-items:center;justify-content:space-between;gap:8px"><span class="lprev-fold ${palCol?'collapsed':''}" data-fold-toggle="pal"><span class="tri">&#9662;</span> Palette</span><span style="display:inline-flex;align-items:center;gap:6px"><button type="button" class="btn" data-shift-pal title="Rotate the active palette's colors by 1 step" style="padding:4px 9px;font-size:11px">&#8635; Shift</button><button type="button" class="tgl ${applyBgOn?'on':''}" data-apply-bg aria-pressed="${applyBgOn?'true':'false'}" title="Apply palette background color to effects" style="padding:4px 9px;font-size:11px">Apply BG</button><button type="button" class="tgl ${keepPalOn?'on':''}" data-keep-pal="${escHtml(id)}" aria-pressed="${keepPalOn?'true':'false'}" title="Keep the active palette when switching scenes on this layout" style="padding:4px 9px;font-size:11px">Keep Palette</button><button type="button" class="btn full-color-btn" data-full-color style="${deckFullColor[id]?`border-color:${deckFullColor[id]}`:''}" title="Apply a solid pure color to this layout"><span class="fc-dot" style="${deckFullColor[id]?`background:${deckFullColor[id]}`:''}"></span><span>Full Color</span></button></span></div>
+    <div data-fold-body="pal" class="${palCol?'lprev-box-collapsed':''}">
+    <div class="lprev-pal-split">
+      <div class="pal-box pal-box-color">
+        <div class="pal-box-hdr">Color Palettes</div>
+        <div class="lprev-pal">${palColorHtml}</div>
+      </div>
+      <div class="pal-box pal-box-param">
+        <div class="pal-box-hdr">Parametric</div>
+        <div class="lprev-pal lprev-pal-param">${palParamHtml}</div>
+      </div>
+    </div>
+    <div class="pal-hue-bar ${deckIsParam?'':'is-disabled'}" data-pal-hue-bar="${escHtml(id)}" title="Base Hue (0°–360°) for the active Parametric palette. Double-click or press ↺ to reset to recipe default.">
+      <span class="pal-hue-lbl">Base Hue</span>
+      <input type="range" class="pal-hue-slider" data-pal-hue-slider aria-label="Base Hue" min="0" max="359" step="1" value="${deckLiveHue}" style="${deckHueTrack?`background:${deckHueTrack}`:''}" ${deckIsParam?'':'disabled'}>
+      <span class="pal-hue-val ${deckIsParam?'is-shifted':''}" data-pal-hue-val>${deckIsParam?`${deckLiveHue}°`:'—'}</span>
+      <button type="button" class="btn pal-hue-rst" data-pal-hue-reset title="Reset Base Hue to recipe default" ${deckIsParam && deckLiveHue !== deckDefHue ? '' : 'disabled'}>&#8634;</button>
+    </div>
+    <div class="pal-cyc">
+      <button class="tgl ${dc.on?'on':''}" data-cyc-btn>${dc.on?'Cycle ON':'Cycle OFF'}</button>
+      <select data-cyc-mode title="Cycler mode">
+        ${palModeOptsHtml}
+      </select>
+      <select data-cyc-div title="BPM divider">
+        <option value="0.5" ${dc.div===0.5?'selected':''}>1/2 Beat</option>
+        <option value="1" ${dc.div===1?'selected':''}>1 Beat</option>
+        <option value="2" ${dc.div===2?'selected':''}>2 Beats</option>
+        <option value="4" ${dc.div===4?'selected':''}>1 Bar (4 Beats)</option>
+        <option value="8" ${dc.div===8?'selected':''}>2 Bars (8 Beats)</option>
+        <option value="16" ${dc.div===16?'selected':''}>4 Bars (16 Beats)</option>
+      </select>
+      <button class="btn" data-cyc-all style="padding:5px 9px;font-size:11px" title="Include all palettes in cycle">All</button>
+      <button class="btn" data-cyc-none style="padding:5px 9px;font-size:11px" title="Clear cycle selection">None</button>
+      <label class="status" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" data-cyc-rand ${dc.rand?'checked':''}> Shuffle</label>
+    </div>
+    <div class="status" style="margin-top:6px;line-height:1.45;font-size:10px">
+      <b>BPM</b>: steady beat timer &middot; <b>Audio Peak</b>: bass spike trigger &middot; <b>Next Palette</b>: next pooled palette &middot; <b>Rotate Colors</b>: shifts current palette stops.
+    </div>
+    </div>
+  </div>`;
+}
+
+function wireDeckScenes(card, deckId){
+  card.querySelectorAll('.tag-bar .tag-pill[data-tag]').forEach(tb => tb.addEventListener('click', e => {
+    e.stopPropagation();
+    const tag = tb.dataset.tag || '';
+    deckTagFilter[deckId] = tag;
+    applyDeckTagFilter(card, tag);
+  }));
+  card.querySelectorAll('.tag-bar [data-orient-filter]').forEach(ob => ob.addEventListener('click', e => {
+    e.stopPropagation();
+    deckOrientFilter[deckId] = !deckOrientFilter[deckId];
+    ob.classList.toggle('on', !!deckOrientFilter[deckId]);
+    applyDeckTagFilter(card, deckTagFilter[deckId] || '');
+  }));
+  card.querySelectorAll('.lprev-scenes .scene').forEach(btn => {
+    const resolveTargetId = () => {
+      const groupIds = (btn.dataset.groupIds || btn.dataset.id || '').split(',').filter(Boolean);
+      const activeSid = typeof getActiveSceneForScope === 'function' ? getActiveSceneForScope(deckId) : '';
+      if(groupIds.length >= 2 && activeSid && groupIds.includes(activeSid)){
+        const idx = groupIds.indexOf(activeSid);
+        return groupIds[(idx + 1) % groupIds.length];
+      }
+      const gKey = btn.dataset.groupKey || '';
+      const remembered = (typeof lastGroupVariant !== 'undefined' && gKey) ? lastGroupVariant[`${deckId}::${gKey}`] : '';
+      return (remembered && groupIds.includes(remembered)) ? remembered : btn.dataset.id;
+    };
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      if(e.target.closest('.cyc-pick')) return;
+      const pip = e.target.closest('.scene-pip[data-var-id]');
+      const targetId = pip ? pip.dataset.varId : resolveTargetId();
+      if(e.shiftKey && typeof queueDropScene === 'function'){
+        queueDropScene(targetId, deckId);
+        return;
+      }
+      activateScene(targetId, deckId);
+    });
+    btn.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      if(typeof queueDropScene === 'function') queueDropScene(resolveTargetId(), deckId);
+    });
+  });
+  card.querySelectorAll('.lprev-scenes .cyc-pick').forEach(pk => pk.addEventListener('click', e => {
+    e.stopPropagation();
+    const scyc = getDeckSceneCycle(deckId);
+    if(!scyc.pool) scyc.pool = new Set(typeof getSceneCycleTargetIds === 'function' ? getSceneCycleTargetIds(deckId) : [...card.querySelectorAll('.lprev-scenes .scene')].map(b => b.dataset.id));
+    const groupIds = (pk.dataset.groupIds || pk.dataset.scyc || '').split(',').filter(Boolean);
+    const allIn = groupIds.every(gid => scyc.pool.has(gid));
+    for(const gid of groupIds){
+      if(allIn) scyc.pool.delete(gid);
+      else scyc.pool.add(gid);
+    }
+    pk.classList.toggle('on', !allIn);
+    pk.textContent = !allIn ? '✓' : '';
+    if(typeof pushSceneCyclerToServer === 'function') pushSceneCyclerToServer(deckId);
+  }));
+}
+
+function wireDeckPalettes(card, deckId){
+  card.querySelector('[data-shift-pal]')?.addEventListener('click', e => {
+    e.stopPropagation();
+    if(typeof shiftPaletteColors === 'function') shiftPaletteColors(deckId);
+  });
+  const hueBar = card.querySelector('[data-pal-hue-bar]');
+  if(hueBar){
+    hueBar.addEventListener('click', e => e.stopPropagation());
+    const hSl = hueBar.querySelector('[data-pal-hue-slider]');
+    const hRst = hueBar.querySelector('[data-pal-hue-reset]');
+    hSl?.addEventListener('input', e => {
+      e.stopPropagation();
+      if(typeof applyLivePaletteHueShift === 'function') applyLivePaletteHueShift(deckId, Number(e.target.value), false);
+    });
+    hSl?.addEventListener('change', e => {
+      e.stopPropagation();
+      if(typeof applyLivePaletteHueShift === 'function') applyLivePaletteHueShift(deckId, Number(e.target.value), true);
+    });
+    hSl?.addEventListener('dblclick', e => {
+      e.stopPropagation();
+      if(typeof applyLivePaletteHueShift === 'function') applyLivePaletteHueShift(deckId, null, true);
+    });
+    hRst?.addEventListener('click', e => {
+      e.stopPropagation();
+      if(typeof applyLivePaletteHueShift === 'function') applyLivePaletteHueShift(deckId, null, true);
+    });
+  }
+  card.querySelector('[data-full-color]')?.addEventListener('click', e => {
+    e.stopPropagation();
+    const btn = e.currentTarget;
+    const curHex = deckFullColor[deckId] || getDeckCycle(deckId).pal?.colors?.[0] || '#ff0000';
+    openPureColorPopover(btn, curHex, (hex, isLiveInput) => {
+      const pal = { name: `Full ${hex}`, colors: [hex, hex, hex, hex] };
+      deckFullColor[deckId] = hex;
+      getDeckCycle(deckId).pal = pal;
+      const dot = btn.querySelector('.fc-dot');
+      if(dot) dot.style.background = hex;
+      btn.style.borderColor = hex;
+      applyPalette(pal, !!isLiveInput, deckId);
+    });
+  });
+  card.querySelectorAll('.lprev-pal .swatch').forEach(sw => sw.addEventListener('click', e => {
+    e.stopPropagation();
+    if(e.target.closest('.cyc-pick')) return;
+    const groupKey = sw.dataset.pgroup || '';
+    if(typeof clickPaletteGroupTile === 'function' && groupKey){
+      clickPaletteGroupTile(groupKey, deckId);
+    }else{
+      const pal = PALETTES[Number(sw.dataset.pi)];
+      if(pal){ getDeckCycle(deckId).pal = pal; applyPalette(pal, false, deckId, { userClick: true }); }
+    }
+  }));
+  card.querySelectorAll('.lprev-pal .cyc-pick').forEach(pk => pk.addEventListener('click', e => {
+    e.stopPropagation();
+    const dc = getDeckCycle(deckId);
+    const groupKey = pk.dataset.cycGroup || '';
+    if(!groupKey) return;
+    if(dc.pool.has(groupKey)) dc.pool.delete(groupKey);
+    else dc.pool.add(groupKey);
+    const on = dc.pool.has(groupKey);
+    pk.classList.toggle('on', on);
+    pk.textContent = on ? '✓' : '';
+    if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(deckId);
+  }));
+  card.querySelector('[data-apply-bg]')?.addEventListener('click', e => {
+    e.stopPropagation();
+    if(typeof toggleApplyBg === 'function') toggleApplyBg();
+  });
+  card.querySelector('[data-keep-pal]')?.addEventListener('click', e => {
+    e.stopPropagation();
+    if(typeof toggleKeepPalette === 'function') toggleKeepPalette(deckId);
+  });
+}
+
+function wireDeckCyclers(card, deckId){
+  const cycBtn = card.querySelector('[data-cyc-btn]');
+  const cycMode = card.querySelector('[data-cyc-mode]');
+  const cycDiv = card.querySelector('[data-cyc-div]');
+  cycBtn?.addEventListener('click', e => {
+    e.stopPropagation();
+    const dc = getDeckCycle(deckId);
+    dc.on = !dc.on;
+    dc.nextAt = Date.now();
+    cycBtn.classList.toggle('on', dc.on);
+    cycBtn.textContent = dc.on ? 'Cycle ON' : 'Cycle OFF';
+    if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(deckId);
+  });
+  cycMode?.addEventListener('change', e => {
+    getDeckCycle(deckId).mode = e.target.value;
+    if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(deckId);
+  });
+  cycDiv?.addEventListener('change', e => {
+    const dc = getDeckCycle(deckId);
+    dc.div = Number(e.target.value) || 1;
+    dc.nextAt = Date.now();
+    if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(deckId);
+  });
+  card.querySelector('[data-cyc-all]')?.addEventListener('click', e => {
+    e.stopPropagation();
+    const dc = getDeckCycle(deckId);
+    dc.pool = new Set(typeof getPaletteGroups === 'function' ? getPaletteGroups().map(g => g.key) : PALETTES.map(p => p.name));
+    card.querySelectorAll('.lprev-pal .cyc-pick').forEach(pk => { pk.classList.add('on'); pk.textContent = '✓'; });
+    if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(deckId);
+  });
+  card.querySelector('[data-cyc-none]')?.addEventListener('click', e => {
+    e.stopPropagation();
+    getDeckCycle(deckId).pool.clear();
+    card.querySelectorAll('.lprev-pal .cyc-pick').forEach(pk => { pk.classList.remove('on'); pk.textContent = ''; });
+    if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(deckId);
+  });
+  card.querySelector('[data-cyc-rand]')?.addEventListener('change', e => {
+    e.stopPropagation();
+    getDeckCycle(deckId).rand = e.target.checked;
+    if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(deckId);
+  });
+
+  card.querySelector('[data-scyc-btn]')?.addEventListener('click', e => {
+    e.stopPropagation();
+    const scyc = getDeckSceneCycle(deckId);
+    scyc.on = !scyc.on;
+    scyc.nextAt = Date.now() + sceneIntervalMs(scyc.div);
+    e.currentTarget.classList.toggle('on', scyc.on);
+    e.currentTarget.textContent = scyc.on ? 'Scene Cycle ON' : 'Scene Cycle OFF';
+    if(typeof pushSceneCyclerToServer === 'function') pushSceneCyclerToServer(deckId);
+  });
+  card.querySelector('[data-scyc-all]')?.addEventListener('click', e => {
+    e.stopPropagation();
+    const scyc = getDeckSceneCycle(deckId);
+    const allIds = [];
+    card.querySelectorAll('.lprev-scenes .scene').forEach(b => {
+      const gids = (b.dataset.groupIds || b.dataset.id || '').split(',').filter(Boolean);
+      for(const gid of gids) allIds.push(gid);
+    });
+    scyc.pool = new Set(allIds);
+    card.querySelectorAll('.lprev-scenes .cyc-pick').forEach(pk => { pk.classList.add('on'); pk.textContent = '✓'; });
+    if(typeof pushSceneCyclerToServer === 'function') pushSceneCyclerToServer(deckId);
+  });
+  card.querySelector('[data-scyc-none]')?.addEventListener('click', e => {
+    e.stopPropagation();
+    getDeckSceneCycle(deckId).pool = new Set();
+    card.querySelectorAll('.lprev-scenes .cyc-pick').forEach(pk => { pk.classList.remove('on'); pk.textContent = ''; });
+    if(typeof pushSceneCyclerToServer === 'function') pushSceneCyclerToServer(deckId);
+  });
+  card.querySelector('[data-scyc-div]')?.addEventListener('change', e => {
+    e.stopPropagation();
+    const scyc = getDeckSceneCycle(deckId);
+    scyc.div = e.target.value;
+    scyc.nextAt = Date.now() + sceneIntervalMs(scyc.div);
+    if(typeof pushSceneCyclerToServer === 'function') pushSceneCyclerToServer(deckId);
+  });
+  card.querySelector('[data-scyc-rand]')?.addEventListener('change', e => {
+    e.stopPropagation();
+    getDeckSceneCycle(deckId).rand = e.target.checked;
+    if(typeof pushSceneCyclerToServer === 'function') pushSceneCyclerToServer(deckId);
+  });
+}
+
+function wireDeckControlsAndHits(card, deckId){
+  card.querySelectorAll('.lprev-macros .macro').forEach(mb => mb.addEventListener('click', async e => {
+    e.stopPropagation();
+    if(guardLock()) return;
+    const m = MACROS[Number(mb.dataset.mi)];
+    if(!m) return;
+    const pal = macroPalette(m);
+    await quantWait(S.qnt);
+    const spEl = card.querySelector('[data-ctl="spd"]'), spVal = card.querySelector('[data-val="spd"]');
+    if(spEl) spEl.value = m.sp * 100;
+    if(spVal) spVal.textContent = Math.round(m.sp * 100) + '%';
+    const snEl = card.querySelector('[data-ctl="sns"]'), snVal = card.querySelector('[data-val="sns"]');
+    if(snEl) snEl.value = m.se * 100;
+    if(snVal) snVal.textContent = Math.round(m.se * 100) + '%';
+    getDeckCycle(deckId).pal = pal;
+    applyPalette(pal, false, deckId);
+    setSpeed(m.sp, deckId);
+    setSensitivity(m.se, deckId);
+  }));
+  card.querySelectorAll('[data-deck-out]').forEach(ob => ob.addEventListener('click', e => {
+    e.stopPropagation();
+    toggleDeckOutMode(deckId, ob.dataset.deckOut, card);
+  }));
+  card.querySelectorAll('[data-open-tab]').forEach(el => el.addEventListener('click', e => {
+    e.stopPropagation();
+    const tabBtn = [...document.querySelectorAll('#tabs button[data-t="main"]')].find(b => (b.dataset.deck || '') === deckId);
+    if(tabBtn){
+      tabBtn.click();
+    }else if(typeof renderDeckTabs === 'function'){
+      activeDeckId = deckId;
+      renderDeckTabs();
+      if(typeof renderScenes === 'function') renderScenes();
+      if(typeof renderPalettes === 'function') renderPalettes();
+      if(typeof syncPaletteHueUI === 'function') syncPaletteHueUI();
+      if(typeof syncKeepPaletteUI === 'function') syncKeepPaletteUI();
+      if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+    }
+  }));
+  card.querySelectorAll('[data-fold-toggle]').forEach(ft => ft.addEventListener('click', e => {
+    e.stopPropagation();
+    const which = ft.dataset.foldToggle;
+    const body = card.querySelector(`[data-fold-body="${which}"]`);
+    const nowCol = !ft.classList.contains('collapsed');
+    ft.classList.toggle('collapsed', nowCol);
+    if(body) body.classList.toggle('lprev-box-collapsed', nowCol);
+    try{
+      const map = JSON.parse(localStorage.getItem('ledfx_deck_collapsed') || '{}');
+      map[deckId + ':' + which] = nowCol;
+      localStorage.setItem('ledfx_deck_collapsed', JSON.stringify(map));
+    }catch(err){}
+  }));
+
+  let zBriT, zSpdT, zSnsT;
+  card.querySelector('[data-ctl="bri"]')?.addEventListener('input', e => {
+    const v = Number(e.target.value);
+    const lbl = card.querySelector('[data-val="bri"]'); if(lbl) lbl.textContent = v + '%';
+    clearTimeout(zBriT); zBriT = setTimeout(() => setZoneBrightness(v / 100, deckId), 150);
+  });
+  card.querySelector('[data-ctl="spd"]')?.addEventListener('input', e => {
+    const v = Number(e.target.value);
+    const lbl = card.querySelector('[data-val="spd"]'); if(lbl) lbl.textContent = v + '%';
+    clearTimeout(zSpdT); zSpdT = setTimeout(() => setSpeed(v / 100, deckId), 150);
+  });
+  card.querySelector('[data-ctl="spd"]')?.addEventListener('dblclick', e => {
+    clearTimeout(zSpdT);
+    const sid = lastDeckScene[deckId];
+    if(sid && sceneCtlMemory[sid]){ delete sceneCtlMemory[sid].spd; saveSceneCtlMemory(); }
+    const { spd } = inferSceneCtlPct(sid);
+    e.target.value = spd;
+    const lbl = card.querySelector('[data-val="spd"]'); if(lbl) lbl.textContent = spd + '%';
+    setSpeed(spd / 100, deckId, true);
+  });
+  card.querySelector('[data-ctl="sns"]')?.addEventListener('input', e => {
+    const v = Number(e.target.value);
+    const lbl = card.querySelector('[data-val="sns"]'); if(lbl) lbl.textContent = v + '%';
+    clearTimeout(zSnsT); zSnsT = setTimeout(() => setSensitivity(v / 100, deckId), 150);
+  });
+  card.querySelector('[data-ctl="sns"]')?.addEventListener('dblclick', e => {
+    clearTimeout(zSnsT);
+    const sid = lastDeckScene[deckId];
+    if(sid && sceneCtlMemory[sid]){ delete sceneCtlMemory[sid].sns; saveSceneCtlMemory(); }
+    const { sns } = inferSceneCtlPct(sid);
+    e.target.value = sns;
+    const lbl = card.querySelector('[data-val="sns"]'); if(lbl) lbl.textContent = sns + '%';
+    setSensitivity(sns / 100, deckId, true);
+  });
+
+  card.querySelector('[data-hit-sync]')?.addEventListener('click', e => {
+    e.stopPropagation();
+    if(typeof isLayoutHitSynced !== 'function' || typeof setLayoutHitSynced !== 'function') return;
+    const next = !isLayoutHitSynced(deckId);
+    setLayoutHitSynced(deckId, next);
+    e.currentTarget.classList.toggle('on', next);
+    e.currentTarget.textContent = next ? 'Sync' : 'Indep';
+    if(typeof renderLiveHitSettingsUI === 'function') renderLiveHitSettingsUI();
+  });
+  card.querySelectorAll('.lprev-hits .hit-btn').forEach(hb => {
+    const h = HITS[Number(hb.dataset.hi)];
+    if(!h) return;
+    if(typeof bindHitPadEvents === 'function') bindHitPadEvents(hb, h, deckId);
+  });
+  if(typeof bindHitStripBurstPicker === 'function') bindHitStripBurstPicker(card.querySelector('.lprev-hits'), deckId);
+}
+
+function wireMultiDeckCard(card, deckId){
+  wireDeckControlsAndHits(card, deckId);
+  wireDeckScenes(card, deckId);
+  wireDeckPalettes(card, deckId);
+  wireDeckCyclers(card, deckId);
+}
+
+function rebuildMultiDeckGrid(multiGrid, enabledLayouts){
+  if(typeof cancelActiveHits === 'function') cancelActiveHits();
+  let deckCollapsed = {};
+  try{ deckCollapsed = JSON.parse(localStorage.getItem('ledfx_deck_collapsed') || '{}'); }catch(e){}
+  multiGrid.innerHTML = enabledLayouts.map(([id, p]) => buildMultiDeckCardHtml(id, p, enabledLayouts.length, deckCollapsed)).join('');
+  multiCardRefs = {};
+  multiGrid.querySelectorAll('.lprev-card').forEach(card => {
+    const deckId = card.dataset.deck;
+    multiCardRefs[deckId] = {
+      canvas: card.querySelector('canvas'),
+      meta: card.querySelector('[data-meta]'),
+    };
+    wireMultiDeckCard(card, deckId);
+  });
+  if(typeof syncVariantBars === 'function') syncVariantBars();
+  if(typeof syncDropQueueUI === 'function') syncDropQueueUI();
+}
+
 function drawTubePreview(){
   if(document.hidden || !isPreviewVisible()) return;
   const singleCanvas = $('#tubePreviewCanvas');
@@ -191,493 +719,7 @@ function drawTubePreview(){
     const key = enabledLayouts.map(([id, p]) => `${id}:${p.name}:${p.scene_tag||''}:${p.parent_layout_id||''}:${p.orientation||''}`).join('|') + '::' + Object.keys(scenesCache).map(k => `${k}=${scenesCache[k]?.scene_tags||''}`).join(',');
     if(key !== multiPreviewKey){
       multiPreviewKey = key;
-      if(typeof cancelActiveHits === 'function') cancelActiveHits();
-      multiGrid.innerHTML = enabledLayouts.map(([id, p]) => {
-        const zIds = Object.keys(scenesCache).filter(sid => !isSceneHidden(sid) && sceneMatchesLayoutFor(scenesCache[sid], id));
-        const activeIds = zIds.filter(sid => isSceneLiveActive(scenesCache[sid], id));
-        const preferred = lastDeckScene[id];
-        let chosenActive = null;
-        if(preferred && activeIds.includes(preferred)){
-          chosenActive = preferred;
-        }else if(activeIds.length){
-          chosenActive = activeIds.sort((a,b)=>{
-            const ca = Object.values(scenesCache[a]?.virtuals||{}).filter(e=>e&&e.type).length;
-            const cb = Object.values(scenesCache[b]?.virtuals||{}).filter(e=>e&&e.type).length;
-            return cb - ca;
-          })[0];
-        }
-        const allTags = [...new Set(zIds.flatMap(sid => getSceneTags(scenesCache[sid])))].filter(t => !(typeof HIDDEN_MAIN_TAGS !== 'undefined' && HIDDEN_MAIN_TAGS.has(t))).sort();
-        const activeTag = allTags.includes(deckTagFilter[id]) ? deckTagFilter[id] : '';
-        const orient = (p.orientation || '').toLowerCase();
-        const orientOn = !!(orient && deckOrientFilter[id]);
-        const orientPillHtml = (orient === 'vertical' || orient === 'horizontal')
-          ? `<button type="button" class="tag-pill ${orientOn ? 'on' : ''}" data-orient-filter="${escHtml(orient)}" title="Filter scenes compatible with ${escHtml(orient)} tubes">${orient === 'vertical' ? 'Vert Fit' : 'Horiz Fit'}</button>`
-          : '';
-        const tagBarHtml = (allTags.length || orientPillHtml)
-          ? `<div class="tag-bar">${allTags.length ? `<button class="tag-pill ${!activeTag?'on':''}" data-tag="">All</button>${allTags.map(t => `<button class="tag-pill ${activeTag===t?'on':''}" data-tag="${escHtml(t)}">${escHtml(t)}</button>`).join('')}` : ''}${orientPillHtml}</div>`
-          : '';
-        const scyc = getDeckSceneCycle(id);
-        const zGroups = typeof groupScenesByRoman === 'function'
-          ? groupScenesByRoman(zIds)
-          : zIds.map(sid => ({
-              baseKey: sid.toLowerCase(),
-              displayName: scenesCache[sid]?.name || sid,
-              primaryId: sid,
-              variants: [{ id: sid, label: 'I', name: scenesCache[sid]?.name || sid }],
-              allTags: getSceneTags(scenesCache[sid]),
-            }));
-        const zHtml = zGroups.length
-          ? zGroups.map(g => {
-              const sid = g.primaryId;
-              const s = scenesCache[sid];
-              const vis = typeof buildSceneCardVisuals === 'function'
-                ? buildSceneCardVisuals(s, g.variants, chosenActive)
-                : { styleAttr: '', glyphHtml: '', pipsHtml: '', activeEffs: Object.entries(s?.virtuals || {}).filter(([,eff]) => eff && eff.type) };
-              const activeEffs = vis.activeEffs;
-              const segStyles = [...new Set(activeEffs.map(([,eff]) => sceneSegmentStyle(eff)))];
-              const strip = segStyles.length ? segStyles.map(st => `<span style="${st}"></span>`).join('') : '<span style="background:var(--panel2);opacity:.4"></span>';
-              const isCur = g.variants.some(v => v.id === chosenActive);
-              const orientOk = !orient || g.variants.some(v => typeof sceneMatchesOrientation !== 'function' || sceneMatchesOrientation(scenesCache[v.id], orient));
-              const hide = !!(activeTag && !g.allTags.includes(activeTag)) || !!(orientOn && !orientOk);
-              const inPool = !scyc.pool || g.variants.some(v => scyc.pool.has(v.id));
-              const groupIdsStr = g.variants.map(v => v.id).join(',');
-              const tagTip = g.allTags.length ? `\nTags: ${g.allTags.join(', ')}` : '';
-              const tip = (g.variants.length > 1
-                ? g.variants.map(v => `${v.label}: ${v.name}`).join('\n')
-                : g.displayName) + tagTip;
-              return `<button class="scene ${isCur?'cur':''}" ${vis.styleAttr} data-id="${escHtml(sid)}" data-group-key="${escHtml(g.baseKey)}" data-group-ids="${escHtml(groupIdsStr)}" data-tags="${escHtml(g.allTags.join(','))}" data-orient-ok="${orientOk?'1':'0'}" data-fullname="${escHtml(g.displayName)}" title="${escHtml(tip)}" ${hide?'hidden':''}><div class="scene-head">${vis.glyphHtml}<span class="scene-name">${escHtml(g.displayName)}</span><span class="cyc-pick ${inPool?'on':''}" data-scyc="${escHtml(sid)}" data-group-ids="${escHtml(groupIdsStr)}" title="Include in scene cycle">${inPool?'&#10003;':''}</span></div>${renderTagBadges(g.allTags)}${vis.pipsHtml}<div class="scene-strip">${strip}</div></button>`;
-            }).join('')
-          : '<span class="status">No scenes for this layout</span>';
-        const dc = getDeckCycle(id);
-        const palColorHtml = typeof renderPaletteGridHtml === 'function'
-          ? renderPaletteGridHtml(dc.pool, dc.pal?.name || '', 'pi', id, 'color')
-          : '';
-        const palParamHtml = typeof renderPaletteGridHtml === 'function'
-          ? renderPaletteGridHtml(dc.pool, dc.pal?.name || '', 'pi', id, 'parametric')
-          : '';
-        const deckIsParam = dc.pal?.kind === 'parametric';
-        const deckDefHue = Math.round(dc.pal?.default_hue ?? 210);
-        const deckLiveHue = typeof getParamBaseHue === 'function' ? getParamBaseHue(id, deckDefHue) : deckDefHue;
-        const deckHueTrack = typeof buildParametricHueTrackGradient === 'function' ? buildParametricHueTrackGradient() : '';
-        const hitsHtml = typeof renderHitStripHtml === 'function'
-          ? renderHitStripHtml(id, { compact: true, showKbd: false, dataAttr: 'data-hi' })
-          : '';
-        const hitSynced = typeof isLayoutHitSynced === 'function' ? isLayoutHitSynced(id) : true;
-        const macrosHtml = (typeof MACROS !== 'undefined' ? MACROS : []).map((m, mi) => {
-          const pal = macroPalette(m);
-          const tip = `${pal.name} · Speed ${Math.round(m.sp*100)}% · Sens ${Math.round(m.se*100)}%`;
-          return `<div class="macro-wrap"><button type="button" class="macro" data-mi="${mi}" title="${escHtml(tip)}" style="background:linear-gradient(135deg,${pal.colors.join(',')})">${escHtml(m.n)}</button></div>`;
-        }).join('');
-        let deckCollapsed = {};
-        try{ deckCollapsed = JSON.parse(localStorage.getItem('ledfx_deck_collapsed') || '{}'); }catch(e){}
-        const scCol = !!deckCollapsed[id + ':scenes'];
-        const palCol = !!deckCollapsed[id + ':pal'];
-        const outMode = deckOutMode[id] || '';
-        const ctl = typeof getDeckCardCtl === 'function' ? getDeckCardCtl(id) : { bri: 80, spd: 50, sns: 50 };
-        const inheritParts = [];
-        if(p.parent_layout_id) inheritParts.push(`&crarr; ${escHtml(layoutsCache[p.parent_layout_id]?.name || p.parent_layout_id)}`);
-        if(orient) inheritParts.push(escHtml(orient === 'horizontal' ? 'horiz' : orient));
-        const inheritHtml = inheritParts.length ? `<span class="status" style="font-size:10px">${inheritParts.join(' &middot; ')}</span>` : '';
-        return `
-        <div class="lprev-card" data-deck="${escHtml(id)}">
-          <div class="lprev-top">
-            <div class="lprev-top-left">
-              <div class="lprev-head" data-open-tab title="Click to open ${escHtml(p.name || id)} tab">
-                <span class="lprev-title">${escHtml(p.name || id)}</span>${inheritHtml}
-                <span class="status" data-meta></span>
-              </div>
-              <div class="lprev-bri"><input type="range" data-ctl="bri" min="0" max="100" value="${ctl.bri}" title="Layout Brightness"><span class="lprev-bri-val" data-val="bri">${ctl.bri}%</span></div>
-            </div>
-          </div>
-          ${enabledLayouts.length > 1 ? `<div class="lprev-hits-top">
-            <div class="lprev-hits">${hitsHtml}</div>
-            <button type="button" class="tgl lprev-hit-sync ${hitSynced?'on':''}" data-hit-sync title="Sync this layout to Master Hits in the top bar">${hitSynced?'Sync':'Indep'}</button>
-          </div>` : ''}
-          <canvas data-open-tab title="Click to open ${escHtml(p.name || id)} tab"></canvas>
-          <div class="lprev-sub compact-hide">Vibe Macros</div>
-          <div class="macros lprev-macros compact-hide">${macrosHtml}</div>
-          <div class="lprev-sub"><span class="lprev-fold ${scCol?'collapsed':''}" data-fold-toggle="scenes"><span class="tri">&#9662;</span> Scenes</span></div>
-          <div class="variant-bar" data-variant-bar hidden></div>
-          <div data-fold-body="scenes" class="${scCol?'lprev-box-collapsed':''}">
-          ${tagBarHtml}
-          <div class="lprev-scenes">${zHtml}</div>
-          <div class="pal-cyc" style="margin-top:6px">
-            <button class="tgl ${scyc.on?'on':''}" data-scyc-btn>${scyc.on?'Scene Cycle ON':'Scene Cycle OFF'}</button>
-            <select data-scyc-div title="Scene switch interval">
-              <option value="4b" ${scyc.div==='4b'?'selected':''}>1 Bar</option>
-              <option value="8b" ${scyc.div==='8b'?'selected':''}>2 Bars</option>
-              <option value="16b" ${scyc.div==='16b'?'selected':''}>4 Bars</option>
-              <option value="32b" ${scyc.div==='32b'?'selected':''}>8 Bars</option>
-              <option value="15s" ${scyc.div==='15s'?'selected':''}>15 s</option>
-              <option value="30s" ${scyc.div==='30s'?'selected':''}>30 s</option>
-              <option value="60s" ${scyc.div==='60s'?'selected':''}>60 s</option>
-            </select>
-            <button class="btn" data-scyc-all style="padding:5px 9px;font-size:11px" title="Include all scenes in cycle">All</button>
-            <button class="btn" data-scyc-none style="padding:5px 9px;font-size:11px" title="Clear scene cycle selection">None</button>
-            <label class="status" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" data-scyc-rand ${scyc.rand?'checked':''}> Shuffle</label>
-          </div>
-          </div>
-          <div class="lprev-sub" style="display:flex;align-items:center;justify-content:space-between;gap:8px"><span class="lprev-fold ${palCol?'collapsed':''}" data-fold-toggle="pal"><span class="tri">&#9662;</span> Palette</span><span style="display:inline-flex;align-items:center;gap:6px"><button type="button" class="btn" data-shift-pal title="Rotate the active palette's colors by 1 step" style="padding:4px 9px;font-size:11px">&#8635; Shift</button><button type="button" class="tgl ${typeof isApplyBgEnabled==='function'&&isApplyBgEnabled()?'on':''}" data-apply-bg aria-pressed="${typeof isApplyBgEnabled==='function'&&isApplyBgEnabled()?'true':'false'}" title="Apply palette background color to effects" style="padding:4px 9px;font-size:11px">Apply BG</button><button type="button" class="tgl ${typeof isKeepPalette==='function'&&isKeepPalette(id)?'on':''}" data-keep-pal="${escHtml(id)}" aria-pressed="${typeof isKeepPalette==='function'&&isKeepPalette(id)?'true':'false'}" title="Keep the active palette when switching scenes on this layout" style="padding:4px 9px;font-size:11px">Keep Palette</button><button type="button" class="btn full-color-btn" data-full-color style="${deckFullColor[id]?`border-color:${deckFullColor[id]}`:''}" title="Apply a solid pure color to this layout"><span class="fc-dot" style="${deckFullColor[id]?`background:${deckFullColor[id]}`:''}"></span><span>Full Color</span></button></span></div>
-          <div data-fold-body="pal" class="${palCol?'lprev-box-collapsed':''}">
-          <div class="lprev-pal-split">
-            <div class="pal-box pal-box-color">
-              <div class="pal-box-hdr">Color Palettes</div>
-              <div class="lprev-pal">${palColorHtml}</div>
-            </div>
-            <div class="pal-box pal-box-param">
-              <div class="pal-box-hdr">Parametric</div>
-              <div class="lprev-pal lprev-pal-param">${palParamHtml}</div>
-            </div>
-          </div>
-          <div class="pal-hue-bar ${deckIsParam?'':'is-disabled'}" data-pal-hue-bar="${escHtml(id)}" title="Base Hue (0°–360°) for the active Parametric palette. Double-click or press ↺ to reset to recipe default.">
-            <span class="pal-hue-lbl">Base Hue</span>
-            <input type="range" class="pal-hue-slider" data-pal-hue-slider aria-label="Base Hue" min="0" max="359" step="1" value="${deckLiveHue}" style="${deckHueTrack?`background:${deckHueTrack}`:''}" ${deckIsParam?'':'disabled'}>
-            <span class="pal-hue-val ${deckIsParam?'is-shifted':''}" data-pal-hue-val>${deckIsParam?`${deckLiveHue}°`:'—'}</span>
-            <button type="button" class="btn pal-hue-rst" data-pal-hue-reset title="Reset Base Hue to recipe default" ${deckIsParam && deckLiveHue !== deckDefHue ? '' : 'disabled'}>&#8634;</button>
-          </div>
-          <div class="pal-cyc">
-            <button class="tgl ${dc.on?'on':''}" data-cyc-btn>${dc.on?'Cycle ON':'Cycle OFF'}</button>
-            <select data-cyc-mode title="Cycler mode">
-              ${typeof renderPalCycleModeOptionsHtml === 'function' ? renderPalCycleModeOptionsHtml(deckIsParam, dc.mode) : `
-              <option value="bpm_pal" ${dc.mode==='bpm_pal'?'selected':''}>BPM → Next Palette</option>
-              <option value="bpm_var" ${dc.mode==='bpm_var'?'selected':''}>BPM → Next Variant</option>
-              <option value="bpm_rot" ${dc.mode==='bpm_rot'?'selected':''}>BPM → Rotate Colors</option>
-              <option value="audio_pal" ${dc.mode==='audio_pal'?'selected':''}>Audio Peak → Next Palette</option>
-              <option value="audio_var" ${dc.mode==='audio_var'?'selected':''}>Audio Peak → Next Variant</option>
-              <option value="audio_rot" ${dc.mode==='audio_rot'?'selected':''}>Audio Peak → Rotate Colors</option>`}
-            </select>
-            <select data-cyc-div title="BPM divider">
-              <option value="0.5" ${dc.div===0.5?'selected':''}>1/2 Beat</option>
-              <option value="1" ${dc.div===1?'selected':''}>1 Beat</option>
-              <option value="2" ${dc.div===2?'selected':''}>2 Beats</option>
-              <option value="4" ${dc.div===4?'selected':''}>1 Bar (4 Beats)</option>
-              <option value="8" ${dc.div===8?'selected':''}>2 Bars (8 Beats)</option>
-              <option value="16" ${dc.div===16?'selected':''}>4 Bars (16 Beats)</option>
-            </select>
-            <button class="btn" data-cyc-all style="padding:5px 9px;font-size:11px" title="Include all palettes in cycle">All</button>
-            <button class="btn" data-cyc-none style="padding:5px 9px;font-size:11px" title="Clear cycle selection">None</button>
-            <label class="status" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" data-cyc-rand ${dc.rand?'checked':''}> Shuffle</label>
-          </div>
-          <div class="status" style="margin-top:6px;line-height:1.45;font-size:10px">
-            <b>BPM</b>: steady beat timer &middot; <b>Audio Peak</b>: bass spike trigger &middot; <b>Next Palette</b>: next pooled palette &middot; <b>Rotate Colors</b>: shifts current palette stops.
-          </div>
-          </div>
-        </div>`;
-      }).join('');
-      multiCardRefs = {};
-      multiGrid.querySelectorAll('.lprev-card').forEach(card => {
-        const deckId = card.dataset.deck;
-        multiCardRefs[deckId] = {
-          canvas: card.querySelector('canvas'),
-          meta: card.querySelector('[data-meta]'),
-        };
-        card.querySelectorAll('.lprev-macros .macro').forEach(mb => mb.addEventListener('click', async e => {
-          e.stopPropagation();
-          if(guardLock()) return;
-          const m = MACROS[Number(mb.dataset.mi)];
-          if(!m) return;
-          const pal = macroPalette(m);
-          await quantWait(S.qnt);
-          const spEl = card.querySelector('[data-ctl="spd"]'), spVal = card.querySelector('[data-val="spd"]');
-          if(spEl) spEl.value = m.sp * 100;
-          if(spVal) spVal.textContent = Math.round(m.sp * 100) + '%';
-          const snEl = card.querySelector('[data-ctl="sns"]'), snVal = card.querySelector('[data-val="sns"]');
-          if(snEl) snEl.value = m.se * 100;
-          if(snVal) snVal.textContent = Math.round(m.se * 100) + '%';
-          getDeckCycle(deckId).pal = pal;
-          applyPalette(pal, false, deckId);
-          setSpeed(m.sp, deckId);
-          setSensitivity(m.se, deckId);
-        }));
-        card.querySelectorAll('[data-deck-out]').forEach(ob => ob.addEventListener('click', e => {
-          e.stopPropagation();
-          toggleDeckOutMode(deckId, ob.dataset.deckOut, card);
-        }));
-        card.querySelectorAll('[data-open-tab]').forEach(el => el.addEventListener('click', e => {
-          e.stopPropagation();
-          const tabBtn = [...document.querySelectorAll('#tabs button[data-t="main"]')].find(b => (b.dataset.deck || '') === deckId);
-          if(tabBtn){
-            tabBtn.click();
-          }else if(typeof renderDeckTabs === 'function'){
-            activeDeckId = deckId;
-            renderDeckTabs();
-            if(typeof renderScenes === 'function') renderScenes();
-            if(typeof renderPalettes === 'function') renderPalettes();
-            if(typeof syncPaletteHueUI === 'function') syncPaletteHueUI();
-            if(typeof syncKeepPaletteUI === 'function') syncKeepPaletteUI();
-            if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
-          }
-        }));
-        card.querySelectorAll('[data-fold-toggle]').forEach(ft => ft.addEventListener('click', e => {
-          e.stopPropagation();
-          const which = ft.dataset.foldToggle;
-          const body = card.querySelector(`[data-fold-body="${which}"]`);
-          const nowCol = !ft.classList.contains('collapsed');
-          ft.classList.toggle('collapsed', nowCol);
-          if(body) body.classList.toggle('lprev-box-collapsed', nowCol);
-          try{
-            const map = JSON.parse(localStorage.getItem('ledfx_deck_collapsed') || '{}');
-            map[deckId + ':' + which] = nowCol;
-            localStorage.setItem('ledfx_deck_collapsed', JSON.stringify(map));
-          }catch(err){}
-        }));
-        card.querySelectorAll('.tag-bar .tag-pill[data-tag]').forEach(tb => tb.addEventListener('click', e => {
-          e.stopPropagation();
-          const tag = tb.dataset.tag || '';
-          deckTagFilter[deckId] = tag;
-          applyDeckTagFilter(card, tag);
-        }));
-        card.querySelectorAll('.tag-bar [data-orient-filter]').forEach(ob => ob.addEventListener('click', e => {
-          e.stopPropagation();
-          deckOrientFilter[deckId] = !deckOrientFilter[deckId];
-          ob.classList.toggle('on', !!deckOrientFilter[deckId]);
-          applyDeckTagFilter(card, deckTagFilter[deckId] || '');
-        }));
-        card.querySelectorAll('.lprev-scenes .scene').forEach(btn => {
-          const resolveTargetId = () => {
-            const groupIds = (btn.dataset.groupIds || btn.dataset.id || '').split(',').filter(Boolean);
-            const activeSid = typeof getActiveSceneForScope === 'function' ? getActiveSceneForScope(deckId) : '';
-            if(groupIds.length >= 2 && activeSid && groupIds.includes(activeSid)){
-              const idx = groupIds.indexOf(activeSid);
-              return groupIds[(idx + 1) % groupIds.length];
-            }
-            const gKey = btn.dataset.groupKey || '';
-            const remembered = (typeof lastGroupVariant !== 'undefined' && gKey) ? lastGroupVariant[`${deckId}::${gKey}`] : '';
-            return (remembered && groupIds.includes(remembered)) ? remembered : btn.dataset.id;
-          };
-          btn.addEventListener('click', e => {
-            e.stopPropagation();
-            if(e.target.closest('.cyc-pick')) return;
-            const pip = e.target.closest('.scene-pip[data-var-id]');
-            const targetId = pip ? pip.dataset.varId : resolveTargetId();
-            if(e.shiftKey && typeof queueDropScene === 'function'){
-              queueDropScene(targetId, deckId);
-              return;
-            }
-            activateScene(targetId, deckId);
-          });
-          btn.addEventListener('contextmenu', e => {
-            e.preventDefault();
-            e.stopPropagation();
-            if(typeof queueDropScene === 'function') queueDropScene(resolveTargetId(), deckId);
-          });
-        });
-        card.querySelectorAll('.lprev-scenes .cyc-pick').forEach(pk => pk.addEventListener('click', e => {
-          e.stopPropagation();
-          const scyc = getDeckSceneCycle(deckId);
-          if(!scyc.pool) scyc.pool = new Set(typeof getSceneCycleTargetIds === 'function' ? getSceneCycleTargetIds(deckId) : [...card.querySelectorAll('.lprev-scenes .scene')].map(b => b.dataset.id));
-          const groupIds = (pk.dataset.groupIds || pk.dataset.scyc || '').split(',').filter(Boolean);
-          const allIn = groupIds.every(gid => scyc.pool.has(gid));
-          for(const gid of groupIds){
-            if(allIn) scyc.pool.delete(gid);
-            else scyc.pool.add(gid);
-          }
-          pk.classList.toggle('on', !allIn);
-          pk.textContent = !allIn ? '✓' : '';
-          if(typeof pushSceneCyclerToServer === 'function') pushSceneCyclerToServer(deckId);
-        }));
-        card.querySelector('[data-shift-pal]')?.addEventListener('click', e => {
-          e.stopPropagation();
-          if(typeof shiftPaletteColors === 'function') shiftPaletteColors(deckId);
-        });
-        const hueBar = card.querySelector('[data-pal-hue-bar]');
-        if(hueBar){
-          hueBar.addEventListener('click', e => e.stopPropagation());
-          const hSl = hueBar.querySelector('[data-pal-hue-slider]');
-          const hRst = hueBar.querySelector('[data-pal-hue-reset]');
-          hSl?.addEventListener('input', e => {
-            e.stopPropagation();
-            if(typeof applyLivePaletteHueShift === 'function') applyLivePaletteHueShift(deckId, Number(e.target.value), false);
-          });
-          hSl?.addEventListener('change', e => {
-            e.stopPropagation();
-            if(typeof applyLivePaletteHueShift === 'function') applyLivePaletteHueShift(deckId, Number(e.target.value), true);
-          });
-          hSl?.addEventListener('dblclick', e => {
-            e.stopPropagation();
-            if(typeof applyLivePaletteHueShift === 'function') applyLivePaletteHueShift(deckId, null, true);
-          });
-          hRst?.addEventListener('click', e => {
-            e.stopPropagation();
-            if(typeof applyLivePaletteHueShift === 'function') applyLivePaletteHueShift(deckId, null, true);
-          });
-        }
-        card.querySelector('[data-full-color]')?.addEventListener('click', e => {
-          e.stopPropagation();
-          const btn = e.currentTarget;
-          const curHex = deckFullColor[deckId] || getDeckCycle(deckId).pal?.colors?.[0] || '#ff0000';
-          openPureColorPopover(btn, curHex, (hex, isLiveInput) => {
-            const pal = { name: `Full ${hex}`, colors: [hex, hex, hex, hex] };
-            deckFullColor[deckId] = hex;
-            getDeckCycle(deckId).pal = pal;
-            const dot = btn.querySelector('.fc-dot');
-            if(dot) dot.style.background = hex;
-            btn.style.borderColor = hex;
-            applyPalette(pal, !!isLiveInput, deckId);
-          });
-        });
-        card.querySelectorAll('.lprev-pal .swatch').forEach(sw => sw.addEventListener('click', e => {
-          e.stopPropagation();
-          if(e.target.closest('.cyc-pick')) return;
-          const groupKey = sw.dataset.pgroup || '';
-          if(typeof clickPaletteGroupTile === 'function' && groupKey){
-            clickPaletteGroupTile(groupKey, deckId);
-          }else{
-            const pal = PALETTES[Number(sw.dataset.pi)];
-            if(pal){ getDeckCycle(deckId).pal = pal; applyPalette(pal, false, deckId, { userClick: true }); }
-          }
-        }));
-        card.querySelectorAll('.lprev-pal .cyc-pick').forEach(pk => pk.addEventListener('click', e => {
-          e.stopPropagation();
-          const dc = getDeckCycle(deckId);
-          const groupKey = pk.dataset.cycGroup || '';
-          if(!groupKey) return;
-          if(dc.pool.has(groupKey)) dc.pool.delete(groupKey);
-          else dc.pool.add(groupKey);
-          const on = dc.pool.has(groupKey);
-          pk.classList.toggle('on', on);
-          pk.textContent = on ? '✓' : '';
-          if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(deckId);
-        }));
-        card.querySelector('[data-apply-bg]')?.addEventListener('click', e => {
-          e.stopPropagation();
-          if(typeof toggleApplyBg === 'function') toggleApplyBg();
-        });
-        const cycBtn = card.querySelector('[data-cyc-btn]');
-        const cycMode = card.querySelector('[data-cyc-mode]');
-        const cycDiv = card.querySelector('[data-cyc-div]');
-        cycBtn?.addEventListener('click', e => {
-          e.stopPropagation();
-          const dc = getDeckCycle(deckId);
-          dc.on = !dc.on;
-          dc.nextAt = Date.now();
-          cycBtn.classList.toggle('on', dc.on);
-          cycBtn.textContent = dc.on ? 'Cycle ON' : 'Cycle OFF';
-          if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(deckId);
-        });
-        cycMode?.addEventListener('change', e => {
-          getDeckCycle(deckId).mode = e.target.value;
-          if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(deckId);
-        });
-        cycDiv?.addEventListener('change', e => {
-          const dc = getDeckCycle(deckId);
-          dc.div = Number(e.target.value) || 1;
-          dc.nextAt = Date.now();
-          if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(deckId);
-        });
-        card.querySelector('[data-keep-pal]')?.addEventListener('click', e => {
-          e.stopPropagation();
-          if(typeof toggleKeepPalette === 'function') toggleKeepPalette(deckId);
-        });
-        card.querySelector('[data-cyc-all]')?.addEventListener('click', e => {
-          e.stopPropagation();
-          const dc = getDeckCycle(deckId);
-          dc.pool = new Set(typeof getPaletteGroups === 'function' ? getPaletteGroups().map(g => g.key) : PALETTES.map(p => p.name));
-          card.querySelectorAll('.lprev-pal .cyc-pick').forEach(pk => { pk.classList.add('on'); pk.textContent = '✓'; });
-          if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(deckId);
-        });
-        card.querySelector('[data-cyc-none]')?.addEventListener('click', e => {
-          e.stopPropagation();
-          getDeckCycle(deckId).pool.clear();
-          card.querySelectorAll('.lprev-pal .cyc-pick').forEach(pk => { pk.classList.remove('on'); pk.textContent = ''; });
-          if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(deckId);
-        });
-        card.querySelector('[data-cyc-rand]')?.addEventListener('change', e => {
-          e.stopPropagation();
-          getDeckCycle(deckId).rand = e.target.checked;
-          if(typeof pushPaletteCyclerToServer === 'function') pushPaletteCyclerToServer(deckId);
-        });
-        let zBriT, zSpdT, zSnsT;
-        card.querySelector('[data-ctl="bri"]')?.addEventListener('input', e => {
-          const v = Number(e.target.value);
-          const lbl = card.querySelector('[data-val="bri"]'); if(lbl) lbl.textContent = v + '%';
-          clearTimeout(zBriT); zBriT = setTimeout(() => setZoneBrightness(v / 100, deckId), 150);
-        });
-        card.querySelector('[data-ctl="spd"]')?.addEventListener('input', e => {
-          const v = Number(e.target.value);
-          const lbl = card.querySelector('[data-val="spd"]'); if(lbl) lbl.textContent = v + '%';
-          clearTimeout(zSpdT); zSpdT = setTimeout(() => setSpeed(v / 100, deckId), 150);
-        });
-        card.querySelector('[data-ctl="spd"]')?.addEventListener('dblclick', e => {
-          clearTimeout(zSpdT);
-          const sid = lastDeckScene[deckId];
-          if(sid && sceneCtlMemory[sid]){ delete sceneCtlMemory[sid].spd; saveSceneCtlMemory(); }
-          const { spd } = inferSceneCtlPct(sid);
-          e.target.value = spd;
-          const lbl = card.querySelector('[data-val="spd"]'); if(lbl) lbl.textContent = spd + '%';
-          setSpeed(spd / 100, deckId, true);
-        });
-        card.querySelector('[data-ctl="sns"]')?.addEventListener('input', e => {
-          const v = Number(e.target.value);
-          const lbl = card.querySelector('[data-val="sns"]'); if(lbl) lbl.textContent = v + '%';
-          clearTimeout(zSnsT); zSnsT = setTimeout(() => setSensitivity(v / 100, deckId), 150);
-        });
-        card.querySelector('[data-ctl="sns"]')?.addEventListener('dblclick', e => {
-          clearTimeout(zSnsT);
-          const sid = lastDeckScene[deckId];
-          if(sid && sceneCtlMemory[sid]){ delete sceneCtlMemory[sid].sns; saveSceneCtlMemory(); }
-          const { sns } = inferSceneCtlPct(sid);
-          e.target.value = sns;
-          const lbl = card.querySelector('[data-val="sns"]'); if(lbl) lbl.textContent = sns + '%';
-          setSensitivity(sns / 100, deckId, true);
-        });
-        card.querySelector('[data-scyc-btn]')?.addEventListener('click', e => {
-          e.stopPropagation();
-          const scyc = getDeckSceneCycle(deckId);
-          scyc.on = !scyc.on;
-          scyc.nextAt = Date.now() + sceneIntervalMs(scyc.div);
-          e.currentTarget.classList.toggle('on', scyc.on);
-          e.currentTarget.textContent = scyc.on ? 'Scene Cycle ON' : 'Scene Cycle OFF';
-          if(typeof pushSceneCyclerToServer === 'function') pushSceneCyclerToServer(deckId);
-        });
-        card.querySelector('[data-scyc-all]')?.addEventListener('click', e => {
-          e.stopPropagation();
-          const scyc = getDeckSceneCycle(deckId);
-          const allIds = [];
-          card.querySelectorAll('.lprev-scenes .scene').forEach(b => {
-            const gids = (b.dataset.groupIds || b.dataset.id || '').split(',').filter(Boolean);
-            for(const gid of gids) allIds.push(gid);
-          });
-          scyc.pool = new Set(allIds);
-          card.querySelectorAll('.lprev-scenes .cyc-pick').forEach(pk => { pk.classList.add('on'); pk.textContent = '✓'; });
-          if(typeof pushSceneCyclerToServer === 'function') pushSceneCyclerToServer(deckId);
-        });
-        card.querySelector('[data-scyc-none]')?.addEventListener('click', e => {
-          e.stopPropagation();
-          getDeckSceneCycle(deckId).pool = new Set();
-          card.querySelectorAll('.lprev-scenes .cyc-pick').forEach(pk => { pk.classList.remove('on'); pk.textContent = ''; });
-          if(typeof pushSceneCyclerToServer === 'function') pushSceneCyclerToServer(deckId);
-        });
-        card.querySelector('[data-scyc-div]')?.addEventListener('change', e => {
-          e.stopPropagation();
-          const scyc = getDeckSceneCycle(deckId);
-          scyc.div = e.target.value;
-          scyc.nextAt = Date.now() + sceneIntervalMs(scyc.div);
-          if(typeof pushSceneCyclerToServer === 'function') pushSceneCyclerToServer(deckId);
-        });
-        card.querySelector('[data-scyc-rand]')?.addEventListener('change', e => {
-          e.stopPropagation();
-          getDeckSceneCycle(deckId).rand = e.target.checked;
-          if(typeof pushSceneCyclerToServer === 'function') pushSceneCyclerToServer(deckId);
-        });
-        card.querySelector('[data-hit-sync]')?.addEventListener('click', e => {
-          e.stopPropagation();
-          if(typeof isLayoutHitSynced !== 'function' || typeof setLayoutHitSynced !== 'function') return;
-          const next = !isLayoutHitSynced(deckId);
-          setLayoutHitSynced(deckId, next);
-          e.currentTarget.classList.toggle('on', next);
-          e.currentTarget.textContent = next ? 'Sync' : 'Indep';
-          if(typeof renderLiveHitSettingsUI === 'function') renderLiveHitSettingsUI();
-        });
-        card.querySelectorAll('.lprev-hits .hit-btn').forEach(hb => {
-          const h = HITS[Number(hb.dataset.hi)];
-          if(!h) return;
-          if(typeof bindHitPadEvents === 'function') bindHitPadEvents(hb, h, deckId);
-        });
-        if(typeof bindHitStripBurstPicker === 'function') bindHitStripBurstPicker(card.querySelector('.lprev-hits'), deckId);
-      });
-      if(typeof syncVariantBars === 'function') syncVariantBars();
-      if(typeof syncDropQueueUI === 'function') syncDropQueueUI();
+      rebuildMultiDeckGrid(multiGrid, enabledLayouts);
     }
     const meta = $('#previewMeta');
     const metaTxt = `${enabledLayouts.length} layout(s) · click a preview to open tab`;
@@ -805,19 +847,11 @@ function getPreviewDpr(){
   return (window.innerWidth <= 680) ? 1 : Math.min(window.devicePixelRatio || 1, 2);
 }
 
-let _tubeDevsCache = null;
-let _tubeDevsCacheAt = 0;
-let _tubeDevsCacheDevCount = -1;
 function getTubeDevicesCached(){
-  const now = performance.now();
-  const devCount = Object.keys(devicesCache || {}).length;
-  if(_tubeDevsCache && _tubeDevsCache.length && devCount === _tubeDevsCacheDevCount && (now - _tubeDevsCacheAt) < 500){
-    return _tubeDevsCache;
-  }
-  _tubeDevsCache = getTubeDevices();
-  _tubeDevsCacheAt = now;
-  _tubeDevsCacheDevCount = devCount;
-  return _tubeDevsCache;
+  if(typeof getTubeDevices === 'function') return getTubeDevices();
+  return Object.entries(devicesCache || {})
+    .filter(([, d]) => d && d.type !== 'dummy' && d.type !== 'dmx_usb')
+    .sort((a, b) => (a[1]?.config?.name || a[0]).localeCompare(b[1]?.config?.name || b[0], undefined, {numeric:true, sensitivity:'base'}));
 }
 
 // ---- Tube Optics (frosted polycarbonate diffuser simulation) ----
@@ -951,125 +985,97 @@ function applyTubeOptics(pixels, pCount, sides, segsPerSide, outBuf, cfg){
   return out;
 }
 
-function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtualOverrides, syntheticFrames){
-  if(!canvas) return;
-  const dpr = getPreviewDpr();
-  const { w, h } = getCanvasCssSize(canvas, 640, 180);
-  const tw = Math.round(w * dpr), th = Math.round(h * dpr);
-  if(canvas.width !== tw || canvas.height !== th){
-    canvas.width = tw;
-    canvas.height = th;
-  }
-  const ctx = canvas.getContext('2d');
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, w, h);
+function renderDmxSpotlightCanvas(ctx, w, h, deckLayout, virtualOverrides, syntheticFrames, meta){
+  const layoutVids = deckLayout?.virtuals ? Object.keys(deckLayout.virtuals) : [];
+  const activeVids = layoutVids.filter(vid => {
+    const v = virtualsCache[vid];
+    if(!v) return false;
+    // Don't draw hundreds of DMX spotlight circles for tube virtuals
+    const segs = Array.isArray(v.segments) ? v.segments : [];
+    let totalPx = 0;
+    for(const s of segs) totalPx += Math.max(1, (Number(s[2]) || 0) - (Number(s[1]) || 0) + 1);
+    return totalPx <= 32;
+  });
+  if(!activeVids.length) return false;
 
-  let devs = getTubeDevicesCached();
-  if(deckLayout){
-    const allowedList = getLayoutDevices(deckLayout);
-    const allowed = new Set(allowedList);
-    devs = devs.filter(([id]) => allowed.has(id));
-  }
-  if(!devs.length){
-    if(!Object.keys(devicesCache || {}).length){
-      const isConn = $('#dot')?.classList.contains('on');
-      if(meta) meta.textContent = isConn ? 'No devices' : 'Loading devices…';
-      return;
+  const nowMs = performance.now();
+  const rowH = h / activeVids.length;
+  let liveCount = 0;
+  activeVids.forEach((vid, rIdx) => {
+    const virt = (virtualOverrides && virtualOverrides[vid]) || virtualsCache[vid] || {};
+    const vFrame = syntheticFrames ? syntheticFrames[vid] : virtualFrames[vid];
+    const fresh = syntheticFrames
+      ? !!(vFrame && vFrame.length >= 3)
+      : (!!virt.active && vFrame && (nowMs - (virtualFrameAt[vid] || 0) <= 3000));
+    if(fresh) liveCount++;
+    const segs = Array.isArray(virt.segments) ? virt.segments : [];
+    let segCount = 0;
+    for(const s of segs) segCount += Math.max(1, (Number(s[2]) || 0) - (Number(s[1]) || 0) + 1);
+    const pxCount = Math.max(1, segCount || (vFrame ? Math.floor(vFrame.length / 3) : 1));
+    const cy = rIdx * rowH + rowH * 0.52;
+    const padX = 28;
+    const stepX = pxCount > 1 ? (w - padX * 2) / (pxCount - 1) : 0;
+    const rad = Math.max(10, Math.min(24, rowH * 0.28, pxCount > 1 ? stepX * 0.34 : 24));
+
+    ctx.fillStyle = 'rgba(226,232,240,0.7)';
+    ctx.font = 'bold 10px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillText(virt.config?.name || vid, 10, rIdx * rowH + 6);
+
+    for(let i = 0; i < pxCount; i++){
+      const cx = pxCount > 1 ? (padX + i * stepX) : (w / 2);
+      let r = 0, g = 0, b = 0;
+      if(fresh && vFrame && vFrame.length >= 3){
+        const fLen = Math.floor(vFrame.length / 3);
+        const fi = Math.min(fLen - 1, Math.floor((i / pxCount) * fLen));
+        r = Math.max(0, Math.min(255, Math.round(vFrame[fi * 3] || 0)));
+        g = Math.max(0, Math.min(255, Math.round(vFrame[fi * 3 + 1] || 0)));
+        b = Math.max(0, Math.min(255, Math.round(vFrame[fi * 3 + 2] || 0)));
+      }
+      const bri = Math.max(r, g, b) / 255;
+      // Ambient glow halo (fast concentric alpha fills — avoids per-fixture CanvasGradient allocations)
+      if(bri > 0.02){
+        ctx.fillStyle = `rgba(${r},${g},${b},${(0.16 * bri).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(cx, cy, rad * 2.05, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(${r},${g},${b},${(0.32 * bri).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(cx, cy, rad * 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Fixture bezel
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = bri > 0.08 ? `rgba(${r},${g},${b},0.9)` : 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Glowing lens core
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.beginPath();
+      ctx.arc(cx, cy, rad * 0.78, 0, Math.PI * 2);
+      ctx.fill();
+      // Fixture index
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.font = '9px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(String(i + 1), cx, cy + rad + 4);
     }
-    // Fallback: Live DMX / generic virtual spotlight preview (e.g. DMX PARs & Washers)
-    const layoutVids = deckLayout?.virtuals ? Object.keys(deckLayout.virtuals) : [];
-    const activeVids = layoutVids.filter(vid => {
-      const v = virtualsCache[vid];
-      if(!v) return false;
-      // Don't draw hundreds of DMX spotlight circles for tube virtuals
-      const segs = Array.isArray(v.segments) ? v.segments : [];
-      let totalPx = 0;
-      for(const s of segs) totalPx += Math.max(1, (Number(s[2]) || 0) - (Number(s[1]) || 0) + 1);
-      return totalPx <= 32;
-    });
-    if(activeVids.length){
-      const nowMs = performance.now();
-      const rowH = h / activeVids.length;
-      let liveCount = 0;
-      activeVids.forEach((vid, rIdx) => {
-        const virt = (virtualOverrides && virtualOverrides[vid]) || virtualsCache[vid] || {};
-        const vFrame = syntheticFrames ? syntheticFrames[vid] : virtualFrames[vid];
-        const fresh = syntheticFrames
-          ? !!(vFrame && vFrame.length >= 3)
-          : (!!virt.active && vFrame && (nowMs - (virtualFrameAt[vid] || 0) <= 3000));
-        if(fresh) liveCount++;
-        const segs = Array.isArray(virt.segments) ? virt.segments : [];
-        let segCount = 0;
-        for(const s of segs) segCount += Math.max(1, (Number(s[2]) || 0) - (Number(s[1]) || 0) + 1);
-        const pxCount = Math.max(1, segCount || (vFrame ? Math.floor(vFrame.length / 3) : 1));
-        const cy = rIdx * rowH + rowH * 0.52;
-        const padX = 28;
-        const stepX = pxCount > 1 ? (w - padX * 2) / (pxCount - 1) : 0;
-        const rad = Math.max(10, Math.min(24, rowH * 0.28, pxCount > 1 ? stepX * 0.34 : 24));
-
-        // Row label
-        ctx.fillStyle = 'rgba(226,232,240,0.7)';
-        ctx.font = 'bold 10px Inter, system-ui, sans-serif';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'top';
-        ctx.fillText(virt.config?.name || vid, 10, rIdx * rowH + 6);
-
-        for(let i = 0; i < pxCount; i++){
-          const cx = pxCount > 1 ? (padX + i * stepX) : (w / 2);
-          let r = 0, g = 0, b = 0;
-          if(fresh && vFrame && vFrame.length >= 3){
-            const fLen = Math.floor(vFrame.length / 3);
-            const fi = Math.min(fLen - 1, Math.floor((i / pxCount) * fLen));
-            r = Math.max(0, Math.min(255, Math.round(vFrame[fi * 3] || 0)));
-            g = Math.max(0, Math.min(255, Math.round(vFrame[fi * 3 + 1] || 0)));
-            b = Math.max(0, Math.min(255, Math.round(vFrame[fi * 3 + 2] || 0)));
-          }
-          const bri = Math.max(r, g, b) / 255;
-          // Ambient glow halo (fast concentric alpha fills — avoids per-fixture CanvasGradient allocations)
-          if(bri > 0.02){
-            ctx.fillStyle = `rgba(${r},${g},${b},${(0.16 * bri).toFixed(2)})`;
-            ctx.beginPath();
-            ctx.arc(cx, cy, rad * 2.05, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = `rgba(${r},${g},${b},${(0.32 * bri).toFixed(2)})`;
-            ctx.beginPath();
-            ctx.arc(cx, cy, rad * 1.4, 0, Math.PI * 2);
-            ctx.fill();
-          }
-          // Fixture bezel
-          ctx.fillStyle = '#0f172a';
-          ctx.strokeStyle = bri > 0.08 ? `rgba(${r},${g},${b},0.9)` : 'rgba(255,255,255,0.22)';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(cx, cy, rad, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          // Glowing lens core
-          ctx.fillStyle = `rgb(${r},${g},${b})`;
-          ctx.beginPath();
-          ctx.arc(cx, cy, rad * 0.78, 0, Math.PI * 2);
-          ctx.fill();
-          // Fixture index
-          ctx.fillStyle = 'rgba(255,255,255,0.55)';
-          ctx.font = '9px ui-monospace, monospace';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'top';
-          ctx.fillText(String(i + 1), cx, cy + rad + 4);
-        }
-      });
-      if(meta) meta.textContent = `${activeVids.length} DMX group${activeVids.length===1?'':'s'} · ${liveCount ? 'live' : 'idle'}`;
-      return;
-    }
-    if(meta) meta.textContent = deckLayout ? 'no tubes assigned' : 'no tubes';
-    ctx.fillStyle = '#74748c';
-    ctx.font = '12px Inter, system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('Connect to LedFx to preview live tube pixels', w / 2, h / 2);
-    return;
+  });
+  if(meta){
+    const mTxt = `${activeVids.length} DMX group${activeVids.length===1?'':'s'} · ${liveCount ? 'live' : 'idle'}`;
+    if(meta.textContent !== mTxt) meta.textContent = mTxt;
   }
+  return true;
+}
 
+function resolveTubePreviewPixels(devs, deckLayout, deckId, preferredVids, virtualOverrides, syntheticFrames){
   const now = performance.now();
+  const curViewMode = typeof viewMode !== 'undefined' ? viewMode : 'sim';
   const deckVirtSet = deckLayout?.virtuals ? new Set(Object.keys(deckLayout.virtuals)) : null;
   const curSid = (deckId && typeof lastDeckScene !== 'undefined' && lastDeckScene[deckId])
     || (typeof lastScene !== 'undefined' && lastScene && lastScene !== '—' ? lastScene : '');
@@ -1099,7 +1105,7 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
     }
   }
   const forceSimOverride = !!virtualOverrides || !!syntheticFrames;
-  const orderedVirtuals = (viewMode === 'real' && !forceSimOverride) ? null : virtSource.sort((a, b) => {
+  const orderedVirtuals = (curViewMode === 'real' && !forceSimOverride) ? null : virtSource.sort((a, b) => {
     if(prefRank){
       const aPref = prefRank.has(a[0]) ? prefRank.get(a[0]) : 9999;
       const bPref = prefRank.has(b[0]) ? prefRank.get(b[0]) : 9999;
@@ -1133,7 +1139,7 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
   for(const [id, dev] of devs){
     const n = dev?.config?.pixel_count || 36;
     const directFresh = !syntheticFrames && visFrames[id]?.length && (dev?.online !== false || (now - (visFrameAt[id] || 0) < 1500));
-    if(viewMode === 'real' && !forceSimOverride){
+    if(curViewMode === 'real' && !forceSimOverride){
       if(directFresh){
         resolvedPixels[id] = visFrames[id];
         streaming++;
@@ -1160,6 +1166,263 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
       }
     }
   }
+  return { resolvedPixels, streaming, viaVirt, simVid };
+}
+
+function computeTubeLayoutCells(devs, deckLayout, w, h){
+  const activeGridCells = (deckLayout && deckLayout.grid_cells && Object.keys(deckLayout.grid_cells).length)
+    ? deckLayout.grid_cells
+    : (typeof gridCells !== 'undefined' && gridCells ? gridCells : {});
+  const defaultVertDir = (typeof GRID_DIRS !== 'undefined' && GRID_DIRS[2])
+    ? GRID_DIRS[2]
+    : { id: 'V+', horiz: false, inv: false };
+  const defaultHorizDir = (typeof GRID_DIRS !== 'undefined' && GRID_DIRS[0])
+    ? GRID_DIRS[0]
+    : { id: 'H+', horiz: true, inv: false };
+  const checkFlip = typeof isFlipped === 'function'
+    ? isFlipped
+    : (v => v === true || v === '1' || v === 'true');
+  const tubeMap = Object.fromEntries(devs);
+  const placedItems = [];
+  const placedIds = new Set();
+  for(const [key, cell] of Object.entries(activeGridCells)){
+    if(!cell || !tubeMap[cell.deviceId]) continue;
+    const [rr, cc] = key.split(',').map(Number);
+    const dir = (typeof GRID_DIRS !== 'undefined' ? GRID_DIRS.find(x => x.id === cell.dir) : null) || defaultHorizDir;
+    placedItems.push({ id: cell.deviceId, dev: tubeMap[cell.deviceId], r: rr, c: cc, dir, flipX: checkFlip(cell.flipX), flipY: checkFlip(cell.flipY) });
+    placedIds.add(cell.deviceId);
+  }
+
+  let items;
+  if(placedItems.length){
+    let minR = placedItems[0].r, minC = placedItems[0].c;
+    for(let i = 1; i < placedItems.length; i++){
+      if(placedItems[i].r < minR) minR = placedItems[i].r;
+      if(placedItems[i].c < minC) minC = placedItems[i].c;
+    }
+    let maxR = 0;
+    for(let i = 0; i < placedItems.length; i++){
+      placedItems[i].r -= minR;
+      placedItems[i].c -= minC;
+      if(placedItems[i].r > maxR) maxR = placedItems[i].r;
+    }
+    const unplaced = devs.filter(([id]) => !placedIds.has(id));
+    unplaced.forEach(([id, dev], i) => {
+      placedItems.push({ id, dev, r: maxR + 1, c: i, dir: defaultVertDir, flipX: false, flipY: false });
+    });
+    items = placedItems;
+  }else{
+    items = devs.map(([id, dev], i) => ({ id, dev, r: 0, c: i, dir: defaultVertDir, flipX: false, flipY: false }));
+  }
+
+  let maxRowIdx = 0, maxColIdx = 0;
+  for(let i = 0; i < items.length; i++){
+    if(items[i].r > maxRowIdx) maxRowIdx = items[i].r;
+    if(items[i].c > maxColIdx) maxColIdx = items[i].c;
+  }
+  const nRows = Math.max(1, maxRowIdx + 1);
+  const nCols = Math.max(1, maxColIdx + 1);
+  const padX = 12, padY = 10, gapX = 12, gapY = 12;
+  const slotW = Math.max(44, (w - padX * 2 - gapX * (nCols - 1)) / nCols);
+  const slotH = Math.max(44, (h - padY * 2 - gapY * (nRows - 1)) / nRows);
+
+  for(let i = 0; i < items.length; i++){
+    const it = items[i];
+    it.sx = padX + it.c * (slotW + gapX);
+    it.sy = padY + it.r * (slotH + gapY);
+    it.slotW = slotW;
+    it.slotH = slotH;
+  }
+  return items;
+}
+
+function paintTubeDeviceCell(ctx, cell, rawPixels, opts){
+  const { id, dev, sx, sy, slotW, slotH, dir, flipX, flipY } = cell;
+  const { useOptics, opticsCfg, glowScale } = opts;
+  const online = dev?.online !== false;
+  const pCount = rawPixels ? Math.floor(rawPixels.length / 3) : 0;
+  const n = pCount || dev?.config?.pixel_count || 36;
+  const sides = (n >= 4 && n % 4 === 0) ? 4 : 1;
+  const segsPerSide = Math.max(1, Math.floor(n / sides));
+  const pixels = (useOptics && pCount > 0)
+    ? (applyTubeOptics(rawPixels, pCount, sides, segsPerSide, null, opticsCfg) || rawPixels)
+    : rawPixels;
+  const horiz = !!dir.horiz;
+  const matCols = horiz ? segsPerSide : sides;
+  const matRows = horiz ? sides : segsPerSide;
+
+  const labelH = 14;
+  const availW = Math.max(24, slotW - 4);
+  const availH = Math.max(24, slotH - labelH - 4);
+  const cellW = horiz
+    ? Math.max(4, Math.min(56, availW / matCols))
+    : Math.max(3, Math.min(22, availW / matCols, (availH / matRows) * 0.9));
+  const cellH = horiz
+    ? Math.max(3, Math.min(18, availH / matRows, cellW * 0.65))
+    : Math.max(4, Math.min(36, availH / matRows));
+  const bodyW = cellW * matCols;
+  const bodyH = cellH * matRows;
+  const bx = Math.round(sx + (slotW - bodyW) / 2);
+  const by = Math.round(sy + (availH - bodyH) / 2);
+
+  // Outer frosted diffuser ambient halo in Optics mode (2 fast fills, zero shadowBlur)
+  if(useOptics && pCount > 0 && glowScale > 0.01){
+    let sumR = 0, sumG = 0, sumB = 0;
+    const sampleCount = Math.min(pCount, sides * segsPerSide);
+    for(let i = 0; i < sampleCount; i++){
+      const o = i * 3;
+      sumR += pixels[o]; sumG += pixels[o + 1]; sumB += pixels[o + 2];
+    }
+    const avgR = Math.round(sumR / sampleCount);
+    const avgG = Math.round(sumG / sampleCount);
+    const avgB = Math.round(sumB / sampleCount);
+    const avgBri = Math.max(avgR, avgG, avgB) / 255;
+    if(avgBri > 0.04){
+      const outerA = Math.min(0.45, 0.11 * avgBri * glowScale);
+      const innerA = Math.min(0.65, 0.20 * avgBri * glowScale);
+      ctx.fillStyle = `rgba(${avgR},${avgG},${avgB},${outerA.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.roundRect(bx - 8, by - 8, bodyW + 16, bodyH + 16, 10);
+      ctx.fill();
+      ctx.fillStyle = `rgba(${avgR},${avgG},${avgB},${innerA.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.roundRect(bx - 5, by - 5, bodyW + 10, bodyH + 10, 7);
+      ctx.fill();
+    }
+  }
+
+  // Tube housing
+  ctx.fillStyle = useOptics ? '#12131c' : '#0c0d14';
+  ctx.strokeStyle = online ? (useOptics ? '#43455e' : '#34344a') : '#6b2334';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(bx - 3, by - 3, bodyW + 6, bodyH + 6, useOptics ? 6 : 5);
+  ctx.fill();
+  ctx.stroke();
+
+  // 4x9 (or 9x4 horizontal) segment matrix
+  const segGapX = useOptics ? 0 : (cellW >= 5 ? 1 : 0.4);
+  const segGapY = useOptics ? 0 : (cellH >= 5 ? 1 : 0.4);
+  const drawW = useOptics ? (cellW + 0.5) : Math.max(1, cellW - segGapX);
+  const drawH = useOptics ? (cellH + 0.5) : Math.max(1, cellH - segGapY);
+  if(useOptics){
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bodyW, bodyH, 4);
+    ctx.clip();
+  }
+  const smoothTile = (useOptics && opticsCfg?.smooth) ? getOpticsTileSurface(matCols, matRows) : null;
+  if(smoothTile){
+    const d = smoothTile.img.data;
+    for(let s = 0; s < sides; s++){
+      for(let k = 0; k < segsPerSide; k++){
+        const idx = s * segsPerSide + k;
+        let cr = 24, cg = 24, cb = 38;
+        if(idx < pCount){
+          const off = idx * 3;
+          cr = pixels[off]; cg = pixels[off + 1]; cb = pixels[off + 2];
+        }
+        const posAlong = dir.inv ? (segsPerSide - 1 - k) : k;
+        let mc = horiz ? posAlong : s;
+        let mr = horiz ? s : posAlong;
+        if(flipX) mc = matCols - 1 - mc;
+        if(flipY) mr = matRows - 1 - mr;
+        const pOff = (mr * matCols + mc) * 4;
+        d[pOff] = cr;
+        d[pOff + 1] = cg;
+        d[pOff + 2] = cb;
+        d[pOff + 3] = 255;
+      }
+    }
+    smoothTile.ctx.putImageData(smoothTile.img, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(smoothTile.canvas, 0, 0, matCols, matRows, bx, by, bodyW, bodyH);
+  }else{
+    let lastRgb = -1;
+    for(let s = 0; s < sides; s++){
+      for(let k = 0; k < segsPerSide; k++){
+        const idx = s * segsPerSide + k;
+        let cr = 24, cg = 24, cb = 38;
+        if(idx < pCount){
+          const off = idx * 3;
+          cr = pixels[off]; cg = pixels[off + 1]; cb = pixels[off + 2];
+        }
+        const rgb = (cr << 16) | (cg << 8) | cb;
+        if(rgb !== lastRgb){
+          lastRgb = rgb;
+          ctx.fillStyle = `rgb(${cr},${cg},${cb})`;
+        }
+        const posAlong = dir.inv ? (segsPerSide - 1 - k) : k;
+        let mc = horiz ? posAlong : s;
+        let mr = horiz ? s : posAlong;
+        if(flipX) mc = matCols - 1 - mc;
+        if(flipY) mr = matRows - 1 - mr;
+        ctx.fillRect(bx + mc * cellW + segGapX * 0.5, by + mr * cellH + segGapY * 0.5, drawW, drawH);
+      }
+    }
+  }
+  if(useOptics){
+    ctx.restore();
+  }
+
+  // Start-of-tube marker (LED 0 edge, independent of Flip X/Y)
+  ctx.fillStyle = '#38bdf8';
+  if(horiz){
+    const mx = dir.inv ? (bx + bodyW + 1) : (bx - 3.5);
+    ctx.fillRect(mx, by - 1, 2.5, bodyH + 2);
+  }else{
+    const my = dir.inv ? (by + bodyH + 1) : (by - 3.5);
+    ctx.fillRect(bx - 1, my, bodyW + 2, 2.5);
+  }
+
+  // Label
+  const label = (dev?.config?.name || id).slice(0, 12);
+  ctx.fillStyle = online ? '#b6b6ca' : '#ff6b86';
+  ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  ctx.fillText(online ? label : `${label} (off)`, sx + slotW / 2, by + bodyH + 5);
+}
+
+function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtualOverrides, syntheticFrames){
+  if(!canvas) return;
+  const dpr = getPreviewDpr();
+  const { w, h } = getCanvasCssSize(canvas, 640, 180);
+  const tw = Math.round(w * dpr), th = Math.round(h * dpr);
+  if(canvas.width !== tw || canvas.height !== th){
+    canvas.width = tw;
+    canvas.height = th;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  let devs = getTubeDevicesCached();
+  if(deckLayout){
+    const allowedList = getLayoutDevices(deckLayout);
+    const allowed = new Set(allowedList);
+    devs = devs.filter(([id]) => allowed.has(id));
+  }
+  if(!devs.length){
+    if(!Object.keys(devicesCache || {}).length){
+      const isConn = $('#dot')?.classList.contains('on');
+      if(meta) meta.textContent = isConn ? 'No devices' : 'Loading devices…';
+      return;
+    }
+    if(renderDmxSpotlightCanvas(ctx, w, h, deckLayout, virtualOverrides, syntheticFrames, meta)) return;
+    if(meta) meta.textContent = deckLayout ? 'no tubes assigned' : 'no tubes';
+    ctx.fillStyle = '#74748c';
+    ctx.font = '12px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Connect to LedFx to preview live tube pixels', w / 2, h / 2);
+    return;
+  }
+
+  const { resolvedPixels, streaming, viaVirt, simVid } = resolveTubePreviewPixels(
+    devs, deckLayout, deckId, preferredVids, virtualOverrides, syntheticFrames
+  );
   if(meta){
     const mTxt = !previewLive
       ? 'paused'
@@ -1169,192 +1432,14 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
     if(meta.textContent !== mTxt) meta.textContent = mTxt;
   }
 
-  // Build physical layout items from active deck's Stage Grid (or global gridCells) if placed
-  const activeGridCells = (deckLayout && deckLayout.grid_cells && Object.keys(deckLayout.grid_cells).length) ? deckLayout.grid_cells : gridCells;
-  const tubeMap = Object.fromEntries(devs);
-  const placedItems = [];
-  const placedIds = new Set();
-  for(const [key, cell] of Object.entries(activeGridCells)){
-    if(!cell || !tubeMap[cell.deviceId]) continue;
-    const [rr, cc] = key.split(',').map(Number);
-    const dir = GRID_DIRS.find(x => x.id === cell.dir) || GRID_DIRS[0];
-    placedItems.push({ id: cell.deviceId, dev: tubeMap[cell.deviceId], r: rr, c: cc, dir, flipX: isFlipped(cell.flipX), flipY: isFlipped(cell.flipY) });
-    placedIds.add(cell.deviceId);
-  }
-
-  let items;
-  if(placedItems.length){
-    const minR = Math.min(...placedItems.map(x => x.r));
-    const minC = Math.min(...placedItems.map(x => x.c));
-    placedItems.forEach(x => { x.r -= minR; x.c -= minC; });
-    const maxR = Math.max(...placedItems.map(x => x.r));
-    const unplaced = devs.filter(([id]) => !placedIds.has(id));
-    unplaced.forEach(([id, dev], i) => {
-      placedItems.push({ id, dev, r: maxR + 1, c: i, dir: GRID_DIRS[2] });
-    });
-    items = placedItems;
-  }else{
-    items = devs.map(([id, dev], i) => ({ id, dev, r: 0, c: i, dir: GRID_DIRS[2] }));
-  }
-
-  const nRows = Math.max(1, Math.max(...items.map(x => x.r)) + 1);
-  const nCols = Math.max(1, Math.max(...items.map(x => x.c)) + 1);
-  const padX = 12, padY = 10, gapX = 12, gapY = 12;
-  const slotW = Math.max(44, (w - padX * 2 - gapX * (nCols - 1)) / nCols);
-  const slotH = Math.max(44, (h - padY * 2 - gapY * (nRows - 1)) / nRows);
-
+  const cells = computeTubeLayoutCells(devs, deckLayout, w, h);
   const useOptics = typeof tubeOpticsMode !== 'undefined' && tubeOpticsMode === 'optics';
   const opticsCfg = useOptics ? getActiveTubeOpticsCfg() : null;
   const glowScale = opticsCfg ? Math.max(0, Math.min(2, (Number(opticsCfg.glow ?? 50)) / 50)) : 0;
-  items.forEach(({ id, dev, r: gr, c: gc, dir, flipX, flipY }) => {
-    const sx = padX + gc * (slotW + gapX);
-    const sy = padY + gr * (slotH + gapY);
-    const online = dev?.online !== false;
-    const rawPixels = resolvedPixels[id];
-    const pCount = rawPixels ? Math.floor(rawPixels.length / 3) : 0;
-    const n = pCount || dev?.config?.pixel_count || 36;
-    const sides = (n >= 4 && n % 4 === 0) ? 4 : 1;
-    const segsPerSide = Math.max(1, Math.floor(n / sides));
-    const pixels = (useOptics && pCount > 0)
-      ? (applyTubeOptics(rawPixels, pCount, sides, segsPerSide, null, opticsCfg) || rawPixels)
-      : rawPixels;
-    const horiz = !!dir.horiz;
-    const matCols = horiz ? segsPerSide : sides;
-    const matRows = horiz ? sides : segsPerSide;
-
-    const labelH = 14;
-    const availW = Math.max(24, slotW - 4);
-    const availH = Math.max(24, slotH - labelH - 4);
-    const cellW = horiz
-      ? Math.max(4, Math.min(56, availW / matCols))
-      : Math.max(3, Math.min(22, availW / matCols, (availH / matRows) * 0.9));
-    const cellH = horiz
-      ? Math.max(3, Math.min(18, availH / matRows, cellW * 0.65))
-      : Math.max(4, Math.min(36, availH / matRows));
-    const bodyW = cellW * matCols;
-    const bodyH = cellH * matRows;
-    const bx = Math.round(sx + (slotW - bodyW) / 2);
-    const by = Math.round(sy + (availH - bodyH) / 2);
-
-    // Outer frosted diffuser ambient halo in Optics mode (2 fast fills, zero shadowBlur)
-    if(useOptics && pCount > 0 && glowScale > 0.01){
-      let sumR = 0, sumG = 0, sumB = 0;
-      const sampleCount = Math.min(pCount, sides * segsPerSide);
-      for(let i = 0; i < sampleCount; i++){
-        const o = i * 3;
-        sumR += pixels[o]; sumG += pixels[o + 1]; sumB += pixels[o + 2];
-      }
-      const avgR = Math.round(sumR / sampleCount);
-      const avgG = Math.round(sumG / sampleCount);
-      const avgB = Math.round(sumB / sampleCount);
-      const avgBri = Math.max(avgR, avgG, avgB) / 255;
-      if(avgBri > 0.04){
-        const outerA = Math.min(0.45, 0.11 * avgBri * glowScale);
-        const innerA = Math.min(0.65, 0.20 * avgBri * glowScale);
-        ctx.fillStyle = `rgba(${avgR},${avgG},${avgB},${outerA.toFixed(3)})`;
-        ctx.beginPath();
-        ctx.roundRect(bx - 8, by - 8, bodyW + 16, bodyH + 16, 10);
-        ctx.fill();
-        ctx.fillStyle = `rgba(${avgR},${avgG},${avgB},${innerA.toFixed(3)})`;
-        ctx.beginPath();
-        ctx.roundRect(bx - 5, by - 5, bodyW + 10, bodyH + 10, 7);
-        ctx.fill();
-      }
-    }
-
-    // Tube housing
-    ctx.fillStyle = useOptics ? '#12131c' : '#0c0d14';
-    ctx.strokeStyle = online ? (useOptics ? '#43455e' : '#34344a') : '#6b2334';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.roundRect(bx - 3, by - 3, bodyW + 6, bodyH + 6, useOptics ? 6 : 5);
-    ctx.fill();
-    ctx.stroke();
-
-    // 4x9 (or 9x4 horizontal) segment matrix
-    const segGapX = useOptics ? 0 : (cellW >= 5 ? 1 : 0.4);
-    const segGapY = useOptics ? 0 : (cellH >= 5 ? 1 : 0.4);
-    const drawW = useOptics ? (cellW + 0.5) : Math.max(1, cellW - segGapX);
-    const drawH = useOptics ? (cellH + 0.5) : Math.max(1, cellH - segGapY);
-    if(useOptics){
-      ctx.save();
-      ctx.beginPath();
-      ctx.roundRect(bx, by, bodyW, bodyH, 4);
-      ctx.clip();
-    }
-    const smoothTile = (useOptics && opticsCfg?.smooth) ? getOpticsTileSurface(matCols, matRows) : null;
-    if(smoothTile){
-      const d = smoothTile.img.data;
-      for(let s = 0; s < sides; s++){
-        for(let k = 0; k < segsPerSide; k++){
-          const idx = s * segsPerSide + k;
-          let cr = 24, cg = 24, cb = 38;
-          if(idx < pCount){
-            const off = idx * 3;
-            cr = pixels[off]; cg = pixels[off + 1]; cb = pixels[off + 2];
-          }
-          const posAlong = dir.inv ? (segsPerSide - 1 - k) : k;
-          let mc = horiz ? posAlong : s;
-          let mr = horiz ? s : posAlong;
-          if(flipX) mc = matCols - 1 - mc;
-          if(flipY) mr = matRows - 1 - mr;
-          const pOff = (mr * matCols + mc) * 4;
-          d[pOff] = cr;
-          d[pOff + 1] = cg;
-          d[pOff + 2] = cb;
-          d[pOff + 3] = 255;
-        }
-      }
-      smoothTile.ctx.putImageData(smoothTile.img, 0, 0);
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(smoothTile.canvas, 0, 0, matCols, matRows, bx, by, bodyW, bodyH);
-    }else{
-      let lastRgb = -1;
-      for(let s = 0; s < sides; s++){
-        for(let k = 0; k < segsPerSide; k++){
-          const idx = s * segsPerSide + k;
-          let cr = 24, cg = 24, cb = 38;
-          if(idx < pCount){
-            const off = idx * 3;
-            cr = pixels[off]; cg = pixels[off + 1]; cb = pixels[off + 2];
-          }
-          const rgb = (cr << 16) | (cg << 8) | cb;
-          if(rgb !== lastRgb){
-            lastRgb = rgb;
-            ctx.fillStyle = `rgb(${cr},${cg},${cb})`;
-          }
-          const posAlong = dir.inv ? (segsPerSide - 1 - k) : k;
-          let mc = horiz ? posAlong : s;
-          let mr = horiz ? s : posAlong;
-          if(flipX) mc = matCols - 1 - mc;
-          if(flipY) mr = matRows - 1 - mr;
-          ctx.fillRect(bx + mc * cellW + segGapX * 0.5, by + mr * cellH + segGapY * 0.5, drawW, drawH);
-        }
-      }
-    }
-    if(useOptics){
-      ctx.restore();
-    }
-
-    // Start-of-tube marker (LED 0 edge, independent of Flip X/Y)
-    ctx.fillStyle = '#38bdf8';
-    if(horiz){
-      const mx = dir.inv ? (bx + bodyW + 1) : (bx - 3.5);
-      ctx.fillRect(mx, by - 1, 2.5, bodyH + 2);
-    }else{
-      const my = dir.inv ? (by + bodyH + 1) : (by - 3.5);
-      ctx.fillRect(bx - 1, my, bodyW + 2, 2.5);
-    }
-
-    // Label
-    const label = (dev?.config?.name || id).slice(0, 12);
-    ctx.fillStyle = online ? '#b6b6ca' : '#ff6b86';
-    ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.fillText(online ? label : `${label} (off)`, sx + slotW / 2, by + bodyH + 5);
-  });
+  const paintOpts = { useOptics, opticsCfg, glowScale };
+  for(let i = 0; i < cells.length; i++){
+    paintTubeDeviceCell(ctx, cells[i], resolvedPixels[cells[i].id], paintOpts);
+  }
 }
 
 let layoutPreviewRaf = 0;

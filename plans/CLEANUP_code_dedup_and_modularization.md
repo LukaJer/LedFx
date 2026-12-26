@@ -83,7 +83,7 @@ Two fork REST endpoints pack every action/branch into a single giant `post()` me
 
 ---
 
-## Wave 3 — `previews.js` Separation of Concerns *(High Maintainability Win · Medium Risk)*
+## Wave 3 — `previews.js` Separation of Concerns *(Done)*
 
 ### Problem
 `ledfx_control/previews.js` (1,898 lines) houses the two longest functions in the entire frontend:

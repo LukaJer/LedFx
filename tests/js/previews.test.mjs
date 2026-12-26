@@ -169,3 +169,210 @@ describe('previews.js — Tube Optics Diffuser & Gamma LUT', () => {
       `Expected longitudinal blur neighbor(${adjRingR}) between 0 and self(${selfR})`);
   });
 });
+
+describe('previews.js — Wave 3 modular layout, DMX spotlight, pixel resolution & deck HTML helpers', () => {
+  it('computes normalized grid cells and appends unplaced tubes below placed rows', () => {
+    const devs = [
+      ['tube-1', { config: { name: 'Tube 1', pixel_count: 36 }, online: true }],
+      ['tube-2', { config: { name: 'Tube 2', pixel_count: 36 }, online: true }],
+      ['tube-3', { config: { name: 'Tube 3', pixel_count: 36 }, online: true }],
+    ];
+    const deckLayout = {
+      grid_cells: {
+        '2,3': { deviceId: 'tube-1', dir: 'H+', flipX: '1' },
+        '2,4': { deviceId: 'tube-2', dir: 'V+' },
+      },
+    };
+    const cells = prev.computeTubeLayoutCells(devs, deckLayout, 640, 200);
+    assert.equal(cells.length, 3);
+    const byId = Object.fromEntries(cells.map((c) => [c.id, c]));
+    assert.equal(byId['tube-1'].r, 0);
+    assert.equal(byId['tube-1'].c, 0);
+    assert.equal(byId['tube-1'].flipX, true);
+    assert.equal(byId['tube-1'].dir.horiz, true);
+    assert.equal(byId['tube-2'].r, 0);
+    assert.equal(byId['tube-2'].c, 1);
+    assert.equal(byId['tube-3'].r, 1);
+    assert.equal(byId['tube-3'].c, 0);
+    assert.ok(byId['tube-2'].sx > byId['tube-1'].sx);
+    assert.ok(byId['tube-3'].sy > byId['tube-1'].sy);
+  });
+
+  it('renders DMX spotlight fallback and returns false for non-DMX or >32px virtuals', () => {
+    const calls = [];
+    const mockCtx = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 0,
+      font: '',
+      textAlign: '',
+      textBaseline: '',
+      beginPath: () => calls.push('beginPath'),
+      arc: (...args) => calls.push(['arc', ...args]),
+      fill: () => calls.push('fill'),
+      stroke: () => calls.push('stroke'),
+      fillText: (...args) => calls.push(['fillText', ...args]),
+    };
+    const meta = { textContent: '' };
+    prev.virtualsCache['dmx-pars'] = {
+      active: true,
+      config: { name: 'Front PARs' },
+      segments: [['dmx-1', 0, 3, false]],
+    };
+    prev.virtualsCache['tube-big'] = {
+      active: true,
+      config: { name: 'Big Tubes' },
+      segments: [['tube-1', 0, 71, false]],
+    };
+    prev.virtualFrames = {};
+    prev.virtualFrameAt = {};
+
+    const renderedBig = prev.renderDmxSpotlightCanvas(
+      mockCtx, 400, 140, { virtuals: { 'tube-big': {} } }, null, null, meta
+    );
+    assert.equal(renderedBig, false);
+
+    const synth = { 'dmx-pars': new Uint8Array([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0]) };
+    const renderedDmx = prev.renderDmxSpotlightCanvas(
+      mockCtx, 400, 140, { virtuals: { 'dmx-pars': {} } }, null, synth, meta
+    );
+    assert.equal(renderedDmx, true);
+    assert.equal(meta.textContent, '1 DMX group · live');
+    assert.ok(calls.some((c) => Array.isArray(c) && c[0] === 'fillText' && c[1] === 'Front PARs'));
+  });
+
+  it('paints a tube cell in Grid mode without errors and draws label + start marker', () => {
+    const texts = [];
+    let rects = 0;
+    const mockCtx = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 0,
+      font: '',
+      textAlign: '',
+      textBaseline: '',
+      beginPath: () => {},
+      roundRect: () => {},
+      fill: () => {},
+      stroke: () => {},
+      fillRect: () => { rects++; },
+      fillText: (txt) => { texts.push(txt); },
+      save: () => {},
+      restore: () => {},
+      clip: () => {},
+    };
+    const cell = {
+      id: 'tube-1',
+      dev: { config: { name: 'Tube 01', pixel_count: 36 }, online: true },
+      sx: 12, sy: 10, slotW: 120, slotH: 150,
+      dir: { id: 'V+', horiz: false, inv: false },
+      flipX: false, flipY: false,
+    };
+    const px = new Uint8Array(36 * 3).fill(180);
+    prev.paintTubeDeviceCell(mockCtx, cell, px, { useOptics: false, opticsCfg: null, glowScale: 0 });
+    assert.equal(rects, 37, '36 LEDs + 1 start-of-tube marker');
+    assert.deepEqual(texts, ['Tube 01']);
+  });
+
+  it('unifies getTubeDevices() filtering and caching in core.js', () => {
+    const noop = () => {};
+    const coreCtx = {
+      console,
+      Object,
+      Array,
+      Set,
+      Map,
+      JSON,
+      Date,
+      Number,
+      String,
+      performance: { now: () => 100 },
+      location: { protocol: 'file:', host: '', pathname: '' },
+      localStorage: { getItem: () => null, setItem: noop },
+      document: {
+        hidden: false,
+        getElementById: () => ({ value: '', addEventListener: noop }),
+        querySelector: () => ({ addEventListener: noop, classList: { toggle: noop }, textContent: '' }),
+        querySelectorAll: () => [],
+        addEventListener: noop,
+      },
+      window: {},
+      addEventListener: noop,
+      setTimeout,
+      clearTimeout,
+    };
+    coreCtx.window = coreCtx;
+    vm.createContext(coreCtx);
+    const coreSrc = fs.readFileSync(path.join(rootDir, 'ledfx_control/core.js'), 'utf8');
+    // Evaluate only the top utility section that declares devicesCache & getTubeDevices
+    const sliceEnd = coreSrc.indexOf("document.getElementById('host').value = HOST;");
+    assert.ok(sliceEnd > 0);
+    vm.runInContext(coreSrc.slice(0, sliceEnd), coreCtx, { filename: 'ledfx_control/core.js' });
+
+    vm.runInContext(`devicesCache = {
+      'dmx-par-1': { type: 'dmx_usb', config: { name: 'PAR 1' } },
+      'dummy-1': { type: 'dummy', config: { name: 'Dummy' } },
+      'tube-10': { type: 'wled', config: { name: 'Tube 10' } },
+      'tube-2': { type: 'wled', config: { name: 'Tube 2' } },
+    };`, coreCtx);
+    const first = coreCtx.getTubeDevices();
+    assert.deepEqual(first.map(([id]) => id), ['tube-2', 'tube-10']);
+    // Cache hit returns identical array reference
+    assert.equal(coreCtx.getTubeDevices(), first);
+    // Invalidation forces fresh sort on updated devicesCache
+    vm.runInContext(`devicesCache = {
+      'tube-1': { type: 'wled', config: { name: 'Tube 1' } },
+      'tube-2': { type: 'wled', config: { name: 'Tube 2' } },
+    };`, coreCtx);
+    coreCtx.invalidateTubeDevicesCache();
+    const second = coreCtx.getTubeDevices();
+    assert.notEqual(second, first);
+    assert.deepEqual(second.map(([id]) => id), ['tube-1', 'tube-2']);
+  });
+
+  it('resolves simulated pixels via active virtuals with preferredVids priority', () => {
+    const devs = [['tube-1', { config: { pixel_count: 4 }, online: false }]];
+    prev.virtualsCache['v-a'] = { active: true, config: { mapping: 'span', rows: 1 }, segments: [['tube-1', 0, 3, false]] };
+    prev.virtualsCache['v-b'] = { active: true, config: { mapping: 'span', rows: 1 }, segments: [['tube-1', 0, 3, false]] };
+    prev.virtualFrames = {
+      'v-a': new Uint8Array([10, 20, 30, 10, 20, 30, 10, 20, 30, 10, 20, 30]),
+      'v-b': new Uint8Array([200, 100, 50, 200, 100, 50, 200, 100, 50, 200, 100, 50]),
+    };
+    prev.virtualFrameAt = { 'v-a': 0, 'v-b': 0 };
+    prev.virtualShapes = { 'v-a': [1, 4], 'v-b': [1, 4] };
+    prev.visFrameAt = {};
+    const res = prev.resolveTubePreviewPixels(devs, null, '', ['v-b', 'v-a'], null, null);
+    assert.equal(res.viaVirt, 1);
+    assert.equal(res.simVid, 'v-b');
+    assert.deepEqual(Array.from(res.resolvedPixels['tube-1'].slice(0, 3)), [200, 100, 50]);
+  });
+
+  it('builds deck scene cards HTML and multi-deck card HTML cleanly', () => {
+    prev.scenesCache = {
+      'pulse-i': { name: 'Pulse I', scene_tags: 'peak', virtuals: { 'v-1': { type: 'tube_beat_pulse', config: {} } } },
+    };
+    prev.lastDeckScene = { duo: 'pulse-i' };
+    prev.deckTagFilter = {};
+    prev.deckOrientFilter = {};
+    prev.deckFullColor = {};
+    prev.isSceneHidden = () => false;
+    prev.sceneMatchesLayoutFor = () => true;
+    prev.isSceneLiveActive = () => true;
+    prev.getSceneTags = (s) => (s?.scene_tags ? [s.scene_tags] : []);
+    prev.sceneSegmentStyle = () => 'background:#ff00aa';
+    prev.renderTagBadges = (tags) => tags.map((t) => `<span class="tag">${t}</span>`).join('');
+    prev.getDeckSceneCycle = () => ({ on: false, div: '16b', rand: false, pool: null });
+    prev.getDeckCycle = () => ({ on: false, mode: 'bpm_pal', div: 4, rand: false, pool: new Set(), pal: null });
+
+    const { tagBarHtml, zHtml } = prev.buildDeckSceneCardsHtml('duo', { name: 'Duo', orientation: 'vertical' }, prev.getDeckSceneCycle('duo'));
+    assert.ok(tagBarHtml.includes('Vert Fit'));
+    assert.ok(tagBarHtml.includes('data-tag="peak"'));
+    assert.ok(zHtml.includes('data-id="pulse-i"'));
+    assert.ok(zHtml.includes('class="scene cur"'));
+
+    const cardHtml = prev.buildMultiDeckCardHtml('duo', { name: 'Duo', orientation: 'vertical' }, 2, { 'duo:pal': true });
+    assert.ok(cardHtml.includes('class="lprev-card" data-deck="duo"'));
+    assert.ok(cardHtml.includes('class="lprev-hits-top"'));
+    assert.ok(cardHtml.includes('data-fold-body="pal" class="lprev-box-collapsed"'));
+  });
+});
