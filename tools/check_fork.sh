@@ -86,6 +86,6 @@ done
 echo "Checked $(ls -1 ledfx_control/*.js | wc -l) JS files: OK."
 
 echo "==> [5/5] JS unit tests"
-node --test tests/js
+node --test tests/js/*.test.mjs
 
 echo "==> All fork checks passed."

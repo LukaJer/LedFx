@@ -1107,11 +1107,7 @@ window.handleEnergyTelemetry = handleEnergyTelemetry;
 // ---- Backend LivePerformanceManager Bridge (Plan A3 Phase 3) ----
 window.serverLiveState = null;
 
-function applyServerLiveState(st){
-  if(!st || typeof st !== 'object') return;
-  window.serverLiveState = st;
-
-  const now = performance.now();
+function syncLiveGlobalFromServer(st, now){
   let hypeDirty = false;
   if(typeof st.hype === 'number' && !_hypeSliderDragging && now >= _hypeSliderGuardUntil){
     const nextHype = Math.max(0, Math.min(100, Math.round(st.hype)));
@@ -1148,7 +1144,6 @@ function applyServerLiveState(st){
     syncHypeUI(true);
     if(typeof syncAutoEnergyUI === 'function') syncAutoEnergyUI();
   }
-
   if(typeof st.masterBlackout === 'boolean' && typeof blackoutOn !== 'undefined'){
     blackoutOn = st.masterBlackout;
     if(typeof syncBlackoutUI === 'function') syncBlackoutUI();
@@ -1157,6 +1152,23 @@ function applyServerLiveState(st){
     whiteoutOn = st.masterWhiteout;
     if(typeof syncWhiteoutUI === 'function') syncWhiteoutUI();
   }
+  if(typeof st.breakActive === 'boolean'){
+    breakActive = st.breakActive;
+    $('#energyBreakBtn')?.classList.toggle('on', breakActive);
+  }
+  if(typeof st.dropActive === 'boolean'){
+    dropBoostActive = st.dropActive;
+    $('#energyDropBtn')?.classList.toggle('on', dropBoostActive);
+  }
+  if('queuedScene' in st){
+    queuedDropScene = st.queuedScene && st.queuedScene.scene_id
+      ? { id: st.queuedScene.scene_id, deckId: st.queuedScene.zone_id || '' }
+      : null;
+    syncDropQueueUI();
+  }
+}
+
+function syncLiveZonesFromServer(st){
   if(st.zoneOutMode && typeof st.zoneOutMode === 'object' && typeof deckOutMode === 'object'){
     for(const k of Object.keys(deckOutMode)) delete deckOutMode[k];
     for(const [did, mode] of Object.entries(st.zoneOutMode)){
@@ -1270,26 +1282,27 @@ function applyServerLiveState(st){
       if(typeof syncVariantBars === 'function') syncVariantBars();
     }
   }
-  if(typeof st.breakActive === 'boolean'){
-    breakActive = st.breakActive;
-    $('#energyBreakBtn')?.classList.toggle('on', breakActive);
-  }
-  if(typeof st.dropActive === 'boolean'){
-    dropBoostActive = st.dropActive;
-    $('#energyDropBtn')?.classList.toggle('on', dropBoostActive);
-  }
-  if('queuedScene' in st){
-    queuedDropScene = st.queuedScene && st.queuedScene.scene_id
-      ? { id: st.queuedScene.scene_id, deckId: st.queuedScene.zone_id || '' }
-      : null;
-    syncDropQueueUI();
-  }
+}
+
+function syncLiveHoldsFromServer(st){
   if(st.activeHolds && typeof st.activeHolds === 'object' && typeof window.syncActiveHoldsFromServer === 'function'){
     window.syncActiveHoldsFromServer(st.activeHolds);
   }
+}
+
+function syncLiveCyclersFromServer(st){
   if((st.paletteCyclers || st.sceneCyclers) && typeof window.syncCyclersFromServer === 'function'){
     window.syncCyclersFromServer(st.paletteCyclers, st.sceneCyclers);
   }
+}
+
+function applyServerLiveState(st){
+  if(!st || typeof st !== 'object') return;
+  window.serverLiveState = st;
+  syncLiveGlobalFromServer(st, performance.now());
+  syncLiveZonesFromServer(st);
+  syncLiveHoldsFromServer(st);
+  syncLiveCyclersFromServer(st);
   if(typeof window.syncDesignerLiveModifiersBadge === 'function'){
     window.syncDesignerLiveModifiersBadge();
   }

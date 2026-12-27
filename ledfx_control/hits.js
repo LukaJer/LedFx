@@ -564,6 +564,69 @@ function syncHitSliders(spd01, bri01, btn, zoneOverride){
   }
 }
 
+async function dispatchHoldStartAction(key, padId, meta, params){
+  if(typeof window.runLiveAction !== 'function') return;
+  const p = runHoldLiveAction('hold_start', {
+    pad_id: padId,
+    zone_id: meta.effZone || undefined,
+    latched: !!latchedHits[key],
+    params,
+  });
+  hitHoldPending[key] = p;
+  await p;
+  if(hitHoldPending[key] === p) delete hitHoldPending[key];
+}
+
+function buildOverlayFxHoldParams(h, fxs, meta){
+  if(h.id === 'hold-sparkles'){
+    const col = fxs.sparkleCarve
+      ? '#000000'
+      : (fxs.sparkleUsePalette ? resolveZonePaletteSlotColor(meta.effZone, 'high') : (fxs.sparkleColor || '#ffffff'));
+    meta.releaseFadeMs = 240;
+    return {
+      color: col,
+      brightness: 1.0,
+      density: Math.max(0.05, Math.min(1.0, (Number(fxs.sparkleDensity) || 35) / 100)),
+      decay_ms: 220,
+      source: fxs.sparkleSource || 'highs',
+      granularity: fxs.sparkleGranularity || 'pixel',
+      blend_mode: fxs.sparkleCarve ? 'carve' : 'alpha',
+      fade_ms: 240,
+    };
+  }
+  if(h.id === 'hold-carve-strobe'){
+    const r = fxs.carveRate || '1/4b';
+    const isBpm = r.endsWith('b');
+    const bpmDiv = r === '1/2b' ? 2 : (r === '1/8b' ? 8 : 4);
+    const rateHz = r === '3hz' ? 3 : (r === '6hz' ? 6 : (r === '10hz' ? 10 : (r === '14hz' ? 14 : 10)));
+    meta.releaseFadeMs = 40;
+    return {
+      color: '#000000',
+      rate_hz: rateHz,
+      duty_cycle: Math.max(0.1, Math.min(0.85, (Number(fxs.carveDuty) || 35) / 100)),
+      bpm_sync: isBpm,
+      bpm_div: bpmDiv,
+      blend_mode: 'carve',
+      fade_ms: 40,
+    };
+  }
+  if(h.id === 'hold-tint'){
+    const col = fxs.tintUsePalette
+      ? resolveZonePaletteSlotColor(meta.effZone, 'high_mid')
+      : (fxs.tintColor || '#ff6600');
+    meta.releaseFadeMs = 240;
+    return {
+      color: col,
+      brightness: 1.0,
+      opacity: Math.max(0.1, Math.min(0.95, (Number(fxs.tintOpacity) || 45) / 100)),
+      blend_mode: 'alpha',
+      ramp_ms: 120,
+      fade_ms: 240,
+    };
+  }
+  return {};
+}
+
 async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, burstColorOverride){
   const effTarget = S.target || 'All';
   const holdKey = zoneHoldKey(effZone, effTarget);
@@ -603,33 +666,13 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
       meta.linkedDmxStrobe = true;
       api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 255 }) }).catch(()=>{});
     }
-    if(typeof window.runLiveAction === 'function'){
-      const p = runHoldLiveAction('hold_start', {
-        pad_id: h.id,
-        zone_id: meta.effZone || undefined,
-        latched: !!latchedHits[key],
-        params: { color: col, brightness: bri, ramp_ms: 10, fade_ms: meta.blinderFadeMs },
-      });
-      hitHoldPending[key] = p;
-      await p;
-      if(hitHoldPending[key] === p) delete hitHoldPending[key];
-    }
+    await dispatchHoldStartAction(key, h.id, meta, { color: col, brightness: bri, ramp_ms: 10, fade_ms: meta.blinderFadeMs });
   }
   else if(h.kind === 'hold-dim'){
     const dimBri = Math.max(0.05, Math.min(0.6, (Number(fxs.dimLevel) || 15) / 100));
     meta.overlayPadId = 'hold-dim';
     activeHoldMeta[key] = meta;
-    if(typeof window.runLiveAction === 'function'){
-      const p = runHoldLiveAction('hold_start', {
-        pad_id: 'hold-dim',
-        zone_id: meta.effZone || undefined,
-        latched: !!latchedHits[key],
-        params: { scale: dimBri, ramp_ms: 40, fade_ms: 180 },
-      });
-      hitHoldPending[key] = p;
-      await p;
-      if(hitHoldPending[key] === p) delete hitHoldPending[key];
-    }
+    await dispatchHoldStartAction(key, 'hold-dim', meta, { scale: dimBri, ramp_ms: 40, fade_ms: 180 });
   }
   else if(h.kind === 'buildup'){
     meta.overlayPadId = 'buildup';
@@ -644,25 +687,15 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
       zoneOverride: meta.effZone,
       btn,
     };
-    if(typeof window.runLiveAction === 'function'){
-      const p = runHoldLiveAction('hold_start', {
-        pad_id: 'buildup',
-        zone_id: meta.effZone || undefined,
-        latched: !!latchedHits[key],
-        params: {
-          color: '#ffffff',
-          bars,
-          bpm: effBpm,
-          pulses: fxs.buildPulses !== false,
-          drop_flash: fxs.buildDropFlash !== false,
-          fire_queue: !!fxs.buildFireQueue,
-          fade_ms: 180,
-        },
-      });
-      hitHoldPending[key] = p;
-      await p;
-      if(hitHoldPending[key] === p) delete hitHoldPending[key];
-    }
+    await dispatchHoldStartAction(key, 'buildup', meta, {
+      color: '#ffffff',
+      bars,
+      bpm: effBpm,
+      pulses: fxs.buildPulses !== false,
+      drop_flash: fxs.buildDropFlash !== false,
+      fire_queue: !!fxs.buildFireQueue,
+      fade_ms: 180,
+    });
     // Lightweight local UI-only progress bar (zero HTTP requests)
     if(isPrimaryProgress){
       hitIntervals[key] = setInterval(() => {
@@ -684,62 +717,8 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
   else if(h.kind === 'overlay-fx'){
     meta.overlayPadId = h.id;
     activeHoldMeta[key] = meta;
-    let params = {};
-    if(h.id === 'hold-sparkles'){
-      const col = fxs.sparkleCarve
-        ? '#000000'
-        : (fxs.sparkleUsePalette ? resolveZonePaletteSlotColor(meta.effZone, 'high') : (fxs.sparkleColor || '#ffffff'));
-      params = {
-        color: col,
-        brightness: 1.0,
-        density: Math.max(0.05, Math.min(1.0, (Number(fxs.sparkleDensity) || 35) / 100)),
-        decay_ms: 220,
-        source: fxs.sparkleSource || 'highs',
-        granularity: fxs.sparkleGranularity || 'pixel',
-        blend_mode: fxs.sparkleCarve ? 'carve' : 'alpha',
-        fade_ms: 240,
-      };
-      meta.releaseFadeMs = 240;
-    }else if(h.id === 'hold-carve-strobe'){
-      const r = fxs.carveRate || '1/4b';
-      const isBpm = r.endsWith('b');
-      const bpmDiv = r === '1/2b' ? 2 : (r === '1/8b' ? 8 : 4);
-      const rateHz = r === '3hz' ? 3 : (r === '6hz' ? 6 : (r === '10hz' ? 10 : (r === '14hz' ? 14 : 10)));
-      params = {
-        color: '#000000',
-        rate_hz: rateHz,
-        duty_cycle: Math.max(0.1, Math.min(0.85, (Number(fxs.carveDuty) || 35) / 100)),
-        bpm_sync: isBpm,
-        bpm_div: bpmDiv,
-        blend_mode: 'carve',
-        fade_ms: 40,
-      };
-      meta.releaseFadeMs = 40;
-    }else if(h.id === 'hold-tint'){
-      const col = fxs.tintUsePalette
-        ? resolveZonePaletteSlotColor(meta.effZone, 'high_mid')
-        : (fxs.tintColor || '#ff6600');
-      params = {
-        color: col,
-        brightness: 1.0,
-        opacity: Math.max(0.1, Math.min(0.95, (Number(fxs.tintOpacity) || 45) / 100)),
-        blend_mode: 'alpha',
-        ramp_ms: 120,
-        fade_ms: 240,
-      };
-      meta.releaseFadeMs = 240;
-    }
-    if(typeof window.runLiveAction === 'function'){
-      const p = runHoldLiveAction('hold_start', {
-        pad_id: h.id,
-        zone_id: meta.effZone || undefined,
-        latched: !!latchedHits[key],
-        params,
-      });
-      hitHoldPending[key] = p;
-      await p;
-      if(hitHoldPending[key] === p) delete hitHoldPending[key];
-    }
+    const params = buildOverlayFxHoldParams(h, fxs, meta);
+    await dispatchHoldStartAction(key, h.id, meta, params);
   }
   else if(h.kind === 'strobe'){
     meta.overlayPadId = 'hold-strobe';
@@ -758,26 +737,16 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
     const bpmDiv = r === '1/2b' ? 2 : (r === '1/8b' ? 8 : 4);
     const rateHz = Math.max(1, Math.min(24, 1000 / Math.max(45, sp.ms)));
     const duty = fxs.strobeFeel === 'sharp' ? 0.22 : (fxs.strobeFeel === 'wash' ? 0.45 : 0.30);
-    if(typeof window.runLiveAction === 'function'){
-      const p = runHoldLiveAction('hold_start', {
-        pad_id: 'hold-strobe',
-        zone_id: meta.effZone || undefined,
-        latched: !!latchedHits[key],
-        params: {
-          color: col,
-          brightness: sp.bri,
-          rate_hz: rateHz,
-          duty_cycle: duty,
-          bpm_sync: isBpm,
-          bpm_div: bpmDiv,
-          blend_mode: col.toLowerCase() === '#000000' ? 'carve' : 'alpha',
-          fade_ms: 50,
-        },
-      });
-      hitHoldPending[key] = p;
-      await p;
-      if(hitHoldPending[key] === p) delete hitHoldPending[key];
-    }
+    await dispatchHoldStartAction(key, 'hold-strobe', meta, {
+      color: col,
+      brightness: sp.bri,
+      rate_hz: rateHz,
+      duty_cycle: duty,
+      bpm_sync: isBpm,
+      bpm_div: bpmDiv,
+      blend_mode: col.toLowerCase() === '#000000' ? 'carve' : 'alpha',
+      fade_ms: 50,
+    });
   }
 }
 
@@ -970,17 +939,7 @@ async function hitUp(h, btn, zoneOverride, forceRelease){
 }
 
 // ---- Live Settings: Per-Layout Hits & Hold-to-FX Configuration ----
-function renderLiveHitSettingsUI(){
-  const root = $('#liveHitSettingsRoot');
-  if(!root) return;
-  const layouts = Object.entries(layoutsCache || {}).filter(([, p]) => p && p.enabled !== false);
-  if(liveHitSettingsScope !== '__default__' && !layouts.some(([id]) => id === liveHitSettingsScope)){
-    liveHitSettingsScope = '__default__';
-  }
-  const scope = liveHitSettingsScope;
-  const s = getFxPadSettings(scope);
-  const isCustomLayout = scope !== '__default__' && fxPadSettingsMap[scope] && Object.keys(fxPadSettingsMap[scope]).length > 0;
-
+function renderHitScopeBarHtml(scope, layouts, s, isCustomLayout){
   const scopePills = [
     `<button type="button" class="live-hit-scope-pill ${scope==='__default__'?'on':''}" data-hit-scope="__default__">Default (Master)</button>`,
     ...layouts.map(([id, p]) => {
@@ -1003,7 +962,7 @@ function renderLiveHitSettingsUI(){
     ? `<button type="button" class="tgl ${isLayoutHitSynced(scope)?'on':''}" id="liveHitSyncScopeBtn" style="padding:5px 11px;font-size:11px" title="Include this layout when firing Master Hits">${isLayoutHitSynced(scope)?'Master Sync ON':'Master Sync OFF'}</button>`
     : '';
 
-  root.innerHTML = `
+  return `
     <div class="live-trig-scope-bar" style="justify-content:space-between">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <span class="live-trig-scope-lbl">Configure</span>
@@ -1014,8 +973,11 @@ function renderLiveHitSettingsUI(){
     <div class="live-hit-vis-bar">
       <span class="live-trig-scope-lbl">Visible Pads</span>
       <div style="display:flex;flex-wrap:wrap;gap:6px">${visChips}</div>
-    </div>
-    <div class="live-hit-grid">
+    </div>`;
+}
+
+function renderHitPadSettingsCardHtml(s){
+  return `
       <div class="live-hit-box">
         <div class="live-hit-box-hdr">Hold Strobe</div>
         <div class="live-set-rows">
@@ -1080,8 +1042,11 @@ function renderLiveHitSettingsUI(){
             <span class="live-set-val" data-hs-val="dimLevel">${Number(s.dimLevel)||15}%</span>
           </label>
         </div>
-      </div>
+      </div>`;
+}
 
+function renderCreativeOverlayCardsHtml(s){
+  return `
       <div class="live-hit-box">
         <div class="live-hit-box-hdr">Build Up</div>
         <div class="live-set-rows">
@@ -1198,11 +1163,10 @@ function renderLiveHitSettingsUI(){
             <span class="live-set-val" data-hs-val="bloomFadeMs">${Number(s.bloomFadeMs)||1200}ms</span>
           </label>
         </div>
-      </div>
-    </div>
-  `;
+      </div>`;
+}
 
-  // Bind scope selector pills
+function wireLiveHitSettingsEvents(root, scope){
   root.querySelectorAll('[data-hit-scope]').forEach(btn => {
     btn.addEventListener('click', () => {
       liveHitSettingsScope = btn.dataset.hitScope || '__default__';
@@ -1227,7 +1191,6 @@ function renderLiveHitSettingsUI(){
     multiPreviewKey = '';
     if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
   });
-  // Visible pad toggles
   root.querySelectorAll('[data-hit-vis]').forEach(btn => {
     btn.addEventListener('click', () => {
       const hid = btn.dataset.hitVis;
@@ -1241,29 +1204,22 @@ function renderLiveHitSettingsUI(){
       if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
     });
   });
-  // Color & select inputs
+  const paletteToggleByColorField = {
+    strobeColor: 'strobeUsePalette',
+    sparkleColor: 'sparkleUsePalette',
+    tintColor: 'tintUsePalette',
+  };
   root.querySelectorAll('[data-hs]').forEach(el => {
     const field = el.dataset.hs;
     const isColor = el.tagName === 'INPUT' && el.type === 'color';
     const ev = el.tagName === 'SELECT' ? 'change' : 'input';
     el.addEventListener(ev, () => {
       setFxPadSetting(scope, field, el.value);
-      if(field === 'strobeColor'){
-        setFxPadSetting(scope, 'strobeUsePalette', false);
+      const palToggleField = paletteToggleByColorField[field];
+      if(palToggleField){
+        setFxPadSetting(scope, palToggleField, false);
         el.style.opacity = '';
-        const tgl = root.querySelector('[data-hs-tgl="strobeUsePalette"]');
-        if(tgl){ tgl.classList.remove('on'); tgl.textContent = 'Use Palette'; }
-      }
-      if(field === 'sparkleColor'){
-        setFxPadSetting(scope, 'sparkleUsePalette', false);
-        el.style.opacity = '';
-        const tgl = root.querySelector('[data-hs-tgl="sparkleUsePalette"]');
-        if(tgl){ tgl.classList.remove('on'); tgl.textContent = 'Use Palette'; }
-      }
-      if(field === 'tintColor'){
-        setFxPadSetting(scope, 'tintUsePalette', false);
-        el.style.opacity = '';
-        const tgl = root.querySelector('[data-hs-tgl="tintUsePalette"]');
+        const tgl = root.querySelector(`[data-hs-tgl="${palToggleField}"]`);
         if(tgl){ tgl.classList.remove('on'); tgl.textContent = 'Use Palette'; }
       }
       if(field === 'punchColor'){
@@ -1317,6 +1273,27 @@ function renderLiveHitSettingsUI(){
       if(valEl) valEl.textContent = v + 'ms';
     });
   });
+}
+
+function renderLiveHitSettingsUI(){
+  const root = $('#liveHitSettingsRoot');
+  if(!root) return;
+  const layouts = Object.entries(layoutsCache || {}).filter(([, p]) => p && p.enabled !== false);
+  if(liveHitSettingsScope !== '__default__' && !layouts.some(([id]) => id === liveHitSettingsScope)){
+    liveHitSettingsScope = '__default__';
+  }
+  const scope = liveHitSettingsScope;
+  const s = getFxPadSettings(scope);
+  const isCustomLayout = scope !== '__default__' && fxPadSettingsMap[scope] && Object.keys(fxPadSettingsMap[scope]).length > 0;
+
+  root.innerHTML = `
+    ${renderHitScopeBarHtml(scope, layouts, s, isCustomLayout)}
+    <div class="live-hit-grid">
+      ${renderHitPadSettingsCardHtml(s)}
+      ${renderCreativeOverlayCardsHtml(s)}
+    </div>
+  `;
+  wireLiveHitSettingsEvents(root, scope);
 }
 window.renderLiveHitSettingsUI = renderLiveHitSettingsUI;
 

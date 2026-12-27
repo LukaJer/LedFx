@@ -808,12 +808,7 @@ function getSavedGradientsList(){
   return list;
 }
 
-function _safeCssColorVal(val){
-  if(typeof val !== 'string') return '';
-  const s = val.trim();
-  if(!s || /[;"'<>\\{}]/.test(s)) return '';
-  return s;
-}
+// _safeCssColorVal() is provided by color-utils.js
 function sceneSegmentStyle(eff){
   const c = eff?.config || {};
   if(typeof c.gradient === 'string'){

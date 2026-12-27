@@ -308,6 +308,301 @@
     }catch(_){}
   }
 
+  function renderDmxStatusPill(cfg, uni){
+    const badge = $('#dmxStatusBadge');
+    const dot = $('#dmxStatusDot');
+    if(!badge) return;
+    if(uni.error){
+      badge.textContent = `Error: ${uni.error}`;
+      if(dot) dot.style.background = '#ef4444';
+    }else if(cfg.transport === 'sim'){
+      badge.textContent = `Sim · ${cfg.refresh_rate || 40} Hz`;
+      if(dot) dot.style.background = '#60a5fa';
+    }else if(uni.connected){
+      badge.textContent = `${cfg.transport} · ${cfg.com_port}`;
+      if(dot) dot.style.background = '#22c55e';
+    }else{
+      badge.textContent = `Disconnected (${cfg.transport})`;
+      if(dot) dot.style.background = '#f59e0b';
+    }
+  }
+
+  function renderDmxUniverseBar(cfg, ports, templates){
+    const uniDrawerOpen = $('#dmxUniDrawer') && !$('#dmxUniDrawer').hidden;
+    if(!uniDrawerOpen){
+      if($('#dmxTransportSel')) $('#dmxTransportSel').value = cfg.transport || 'sim';
+      if($('#dmxRateSlider')) $('#dmxRateSlider').value = cfg.refresh_rate || 40;
+      if($('#dmxRateVal')) $('#dmxRateVal').textContent = `${cfg.refresh_rate || 40} Hz`;
+      const portSel = $('#dmxPortSel');
+      if(portSel){
+        const cur = cfg.com_port || '';
+        const opts = ['<option value="">— None —</option>'];
+        let found = !cur;
+        for(const p of ports){
+          if(p.device === cur) found = true;
+          opts.push(`<option value="${escHtml(p.device)}" ${p.device===cur?'selected':''}>${escHtml(p.device)} (${escHtml(p.description)})</option>`);
+        }
+        if(cur && !found){
+          opts.push(`<option value="${escHtml(cur)}" selected>${escHtml(cur)} (saved)</option>`);
+        }
+        portSel.innerHTML = opts.join('');
+      }
+    }
+
+    const tplBoxes = $('#dmxFixTplBoxes');
+    const tplSel = $('#dmxFixTplSel');
+    const tplIds = Object.keys(templates);
+    let curTpl = tplSel?.value || '';
+    if(!curTpl || !templates[curTpl]) curTpl = tplIds[0] || '';
+    if(tplSel) tplSel.value = curTpl;
+    if(tplBoxes){
+      tplBoxes.innerHTML = Object.entries(templates).map(([tid, t]) => {
+        const col = KIND_COLORS[t.kind] || KIND_COLORS.generic;
+        const on = tid === curTpl;
+        const chSummary = (t.channels || []).join(' · ');
+        return `<button type="button" class="dmx-tpl-pick ${on?'is-selected':''}" data-pick-tpl="${escHtml(tid)}" style="border-left:3px solid ${col}">
+          <div style="font-size:12px;font-weight:700;margin-bottom:2px">${escHtml(t.name)}</div>
+          <div style="font-size:10px;opacity:.75;font-family:ui-monospace,monospace">${(t.channels||[]).length}ch · ${escHtml(chSummary)}</div>
+        </button>`;
+      }).join('');
+    }
+  }
+
+  function renderDmxAddressMap(sortedFixtures, fixtures, templates, chValues, overlaps){
+    const chOwner = {};
+    let maxPatchedEnd = 0;
+    for(const [fid, f] of sortedFixtures){
+      const tpl = templates[f.template_id] || { name: f.template_id, kind: 'generic', channels: ['r','g','b'], pixel_count: 1 };
+      const chs = tpl.channels || ['r','g','b'];
+      const px = Math.max(1, tpl.pixel_count || 1);
+      for(let z = 0; z < px; z++){
+        for(let c = 0; c < chs.length; c++){
+          const addr = (f.start_address || 1) + z * chs.length + c;
+          if(addr >= 1 && addr <= 512){
+            if(addr > maxPatchedEnd) maxPatchedEnd = addr;
+            if(!chOwner[addr]) chOwner[addr] = [];
+            chOwner[addr].push({ fid, name: f.name, role: chs[c], kind: tpl.kind || 'generic' });
+          }
+        }
+      }
+    }
+
+    const warn = $('#dmxOverlapWarn');
+    if(warn){
+      if(overlaps.length){
+        warn.style.display = 'block';
+        warn.textContent = '⚠ Address Overlap: ' + overlaps.map(o => `${o.a_name} & ${o.b_name} (Ch ${o.start}–${o.end})`).join('; ');
+      }else{
+        warn.style.display = 'none';
+      }
+    }
+
+    const grid = $('#dmxMonitorGrid');
+    if(!grid) return;
+    const blocks = [];
+    const renderedFids = new Set();
+    let ch = 1;
+    while(ch <= maxPatchedEnd){
+      const owners = chOwner[ch] || [];
+      if(owners.length > 0){
+        const primaryFid = owners[0].fid;
+        renderedFids.add(primaryFid);
+        const f = fixtures[primaryFid];
+        const tpl = templates[f.template_id] || { name: f.template_id, kind: 'generic', channels: [], pixel_count: 1 };
+        const startCh = ch;
+        const subCells = [];
+        let hasOverlap = false;
+        while(ch <= maxPatchedEnd && (chOwner[ch] || []).some(o => o.fid === primaryFid)){
+          const curOwners = chOwner[ch] || [];
+          if(curOwners.length > 1) hasOverlap = true;
+          const v = chValues[String(ch)] || 0;
+          const pct = Math.round((v / 255) * 100);
+          const first = curOwners[0];
+          const col = hasOverlap && curOwners.length > 1 ? '#ef4444' : chColor(first.role);
+          const roleTxt = curOwners.length > 1 ? 'OVLP' : first.role.slice(0,5);
+          subCells.push(`<div class="dmx-ch-cell" data-dmx-ch="${ch}" style="border-color:${col}66">
+            <div class="dmx-ch-cell-fill" style="height:${pct}%;background:${col}40"></div>
+            <span class="dmx-ch-num">${ch}</span>
+            <span class="dmx-ch-val">${v}</span>
+            <span class="dmx-ch-role" style="color:${col}">${escHtml(roleTxt)}</span>
+          </div>`);
+          ch++;
+        }
+        const endCh = ch - 1;
+        const isSel = primaryFid === selectedFixtureId;
+        const isEd = primaryFid === editingFixtureId;
+        const swatchHtml = fixtureTopBarHtml(primaryFid, f, tpl, chValues);
+        blocks.push(`<div class="dmx-dev-box ${isSel?'is-selected':''} ${isEd?'is-editing':''} ${hasOverlap?'is-overlap':''}" data-dmx-select-fix="${escHtml(primaryFid)}">
+          ${swatchHtml}
+          <div class="dmx-dev-box-hdr">
+            <span class="dmx-dev-box-name">${escHtml(f.name)}</span>
+            ${isEd ? '<span class="dmx-edit-badge">Editing</span>' : `<span class="dmx-dev-box-addr">Ch ${startCh}${endCh>startCh?'–'+endCh:''}</span>`}
+          </div>
+          <div class="dmx-subboxes">${subCells.join('')}</div>
+        </div>`);
+      }else{
+        const gapStart = ch;
+        while(ch <= maxPatchedEnd && !(chOwner[ch] && chOwner[ch].length)) ch++;
+        const gapEnd = ch - 1;
+        const count = gapEnd - gapStart + 1;
+        blocks.push(`<button type="button" class="dmx-gap-pill" data-dmx-gap-addr="${gapStart}" title="Click to add a device at Ch ${gapStart}">
+          <strong>+${count} free</strong>
+          <span>Ch ${gapStart}${gapEnd>gapStart?'–'+gapEnd:''}</span>
+        </button>`);
+      }
+    }
+    for(const [fid, f] of sortedFixtures){
+      if(renderedFids.has(fid)) continue;
+      const tpl = templates[f.template_id] || { name: f.template_id, kind: 'generic', channels: ['r','g','b'], pixel_count: 1 };
+      const chs = tpl.channels || ['r','g','b'];
+      const px = Math.max(1, tpl.pixel_count || 1);
+      const startCh = f.start_address || 1;
+      const endCh = Math.min(512, startCh + chs.length * px - 1);
+      const isSel = fid === selectedFixtureId;
+      const isEd = fid === editingFixtureId;
+      const swatchHtml = fixtureTopBarHtml(fid, f, tpl, chValues);
+      const subCells = [];
+      for(let c = startCh; c <= endCh; c++){
+        const v = chValues[String(c)] || 0;
+        const pct = Math.round((v / 255) * 100);
+        subCells.push(`<div class="dmx-ch-cell" data-dmx-ch="${c}" style="border-color:#ef444466">
+          <div class="dmx-ch-cell-fill" style="height:${pct}%;background:#ef444440"></div>
+          <span class="dmx-ch-num">${c}</span>
+          <span class="dmx-ch-val">${v}</span>
+          <span class="dmx-ch-role" style="color:#ef4444">OVLP</span>
+        </div>`);
+      }
+      blocks.push(`<div class="dmx-dev-box is-overlap ${isSel?'is-selected':''} ${isEd?'is-editing':''}" data-dmx-select-fix="${escHtml(fid)}">
+        ${swatchHtml}
+        <div class="dmx-dev-box-hdr">
+          <span class="dmx-dev-box-name">${escHtml(f.name)}</span>
+          ${isEd ? '<span class="dmx-edit-badge">Editing</span>' : `<span class="dmx-dev-box-addr">Ch ${startCh}${endCh>startCh?'–'+endCh:''}</span>`}
+        </div>
+        <div class="dmx-subboxes">${subCells.join('')}</div>
+      </div>`);
+    }
+    const nextFree = computeNextFreeAddress();
+    blocks.push(`<button type="button" class="dmx-add-tile" data-dmx-add-at="${nextFree}" title="Patch a new DMX device starting at Ch ${nextFree}">
+      <span style="font-size:15px;line-height:1">+ Add Device</span>
+      <span style="font-size:10px;opacity:.75;font-family:ui-monospace,monospace">Next: Ch ${nextFree}</span>
+    </button>`);
+    grid.innerHTML = blocks.join('');
+    dmxCellCache = [];
+    grid.querySelectorAll('[data-dmx-ch]').forEach(el => {
+      const chStr = el.dataset.dmxCh;
+      const valEl = el.querySelector('.dmx-ch-val');
+      const fillEl = el.querySelector('.dmx-ch-cell-fill');
+      if(chStr && valEl && fillEl){
+        dmxCellCache.push({ chStr, valEl, fillEl, lastV: chValues[chStr] || 0 });
+      }
+    });
+    dmxBarCache = [];
+    grid.querySelectorAll('[data-dmx-bar-fix]').forEach(barEl => {
+      const fid = barEl.dataset.dmxBarFix;
+      const innerEl = barEl.firstElementChild;
+      if(fid && innerEl){
+        dmxBarCache.push({ fid, barEl, innerEl, lastVal: null });
+      }
+    });
+  }
+
+  function renderDmxFixtureInspector(fixtures, templates, chValues){
+    const fixList = $('#dmxFixturesList');
+    if(!fixList) return;
+    if(!selectedFixtureId || !fixtures[selectedFixtureId]){
+      fixList.innerHTML = '';
+      return;
+    }
+    const fid = selectedFixtureId;
+    const f = fixtures[fid];
+    const tpl = templates[f.template_id] || { name: f.template_id, kind: 'generic', channels: [], pixel_count: 1 };
+    const chs = tpl.channels || [];
+    const span = Math.max(1, chs.length) * Math.max(1, tpl.pixel_count || 1);
+    const endAddr = Math.min(512, (f.start_address || 1) + span - 1);
+    const col = KIND_COLORS[tpl.kind] || KIND_COLORS.generic;
+    const isOpen = expandedFixtures.has(fid);
+    const swatchDot = tpl.kind === 'color'
+      ? `<span class="dmx-swatch-dot" data-dmx-insp-dot style="background:${fixtureLiveRgb(f, tpl, chValues)}"></span>`
+      : '';
+    const testBtn = (tpl.kind === 'smoke' || tpl.kind === 'strobe')
+      ? `<button class="btn sm" data-dmx-hold="${escHtml(fid)}" data-dmx-ch="${escHtml(tpl.kind)}" style="padding:5px 12px;font-size:12px">Hold ${escHtml(tpl.kind)}</button>`
+      : '';
+    const devBadge = f.device_id
+      ? `<span class="tag" style="font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(99,102,241,0.14);border:1px solid rgba(99,102,241,0.4);color:#c7d2fe">Virtual: ${escHtml(f.device_id)}</span>`
+      : '';
+    let fadersHtml = '';
+    if(isOpen && chs.length){
+      const rows = [];
+      const px = Math.max(1, tpl.pixel_count || 1);
+      for(let z = 0; z < px; z++){
+        for(let c = 0; c < chs.length; c++){
+          const addr = (f.start_address || 1) + z * chs.length + c;
+          const curV = chValues[String(addr)] || 0;
+          const lbl = px > 1 ? `Z${z+1} ${chs[c]}` : chs[c];
+          const cc = chColor(chs[c]);
+          rows.push(`<div class="dmx-fader-row">
+            <span style="width:46px;opacity:.65">Ch ${addr}</span>
+            <span style="width:72px;color:${cc};font-weight:700;text-transform:uppercase">${escHtml(lbl)}</span>
+            <input type="range" min="0" max="255" value="${curV}" data-dmx-ch-fader="${addr}" style="flex:1;accent-color:${cc}">
+            <span style="width:32px;text-align:right;font-weight:700">${curV}</span>
+          </div>`);
+        }
+      }
+      fadersHtml = `<div class="dmx-faders">${rows.join('')}</div>`;
+    }
+    const isEdFix = fid === editingFixtureId;
+    fixList.innerHTML = `<div class="dmx-inspector ${isEdFix?'is-editing':''}" style="border-left-color:${isEdFix?'#f59e0b':col}">
+      <div class="dmx-inspector-hdr">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          ${swatchDot}
+          <strong style="font-size:16px;color:#ffffff">${escHtml(f.name)}</strong>
+          ${isEdFix ? '<span class="dmx-edit-badge">Editing</span>' : ''}
+          <span class="status" style="font-size:12px">${escHtml(tpl.name)}</span>
+          ${devBadge}
+        </div>
+        <div class="dmx-addr-stepper">
+          <button class="btn sm" data-dmx-swap="${escHtml(fid)}" data-dir="-1" title="Move before previous device">⇤</button>
+          <button class="btn sm" data-dmx-nudge="${escHtml(fid)}" data-delta="-1" title="Address -1">−</button>
+          <span class="dmx-addr-readout">Ch ${f.start_address}${endAddr>f.start_address?'–'+endAddr:''}</span>
+          <button class="btn sm" data-dmx-nudge="${escHtml(fid)}" data-delta="1" title="Address +1">+</button>
+          <button class="btn sm" data-dmx-swap="${escHtml(fid)}" data-dir="1" title="Move after next device">⇥</button>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center">
+        ${testBtn}
+        <button class="btn sm ${isOpen?'on':''}" data-dmx-toggle-faders="${escHtml(fid)}" style="padding:5px 12px;font-size:12px">Faders</button>
+        <button class="btn sm" data-dmx-edit-fix="${escHtml(fid)}" style="padding:5px 12px;font-size:12px">Edit</button>
+        <button class="btn sm danger" data-dmx-del-fix="${escHtml(fid)}" style="padding:5px 12px;font-size:12px">Delete</button>
+      </div>
+      ${fadersHtml}
+    </div>`;
+  }
+
+  function renderDmxTemplatesList(templates){
+    const tplList = $('#dmxTemplatesList');
+    if(!tplList) return;
+    tplList.innerHTML = Object.entries(templates).map(([tid, t]) => {
+      const chs = (t.channels || []).map((c, i) =>
+        `<span class="dmx-ch-pill" style="border-color:${chColor(c)}88;color:${chColor(c)}">${i+1}:${escHtml(c)}</span>`
+      ).join(' ');
+      const col = KIND_COLORS[t.kind] || KIND_COLORS.generic;
+      const isEdTpl = tid === editingTemplateId;
+      return `<div class="dmx-tpl-card ${isEdTpl?'is-editing':''}" data-dmx-edit-tpl="${escHtml(tid)}" style="cursor:pointer;border-left-color:${isEdTpl?'#f59e0b':col}" title="Click to edit ${escHtml(t.name)}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <div style="display:flex;align-items:center;gap:6px;min-width:0">
+            <strong style="font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(t.name)}</strong>
+            ${isEdTpl ? '<span class="dmx-edit-badge">Editing</span>' : ''}
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0;align-items:center">
+            <button class="btn sm" data-dmx-clone-tpl="${escHtml(tid)}" style="padding:4px 10px;font-size:12px;white-space:nowrap">Use →</button>
+            <button class="btn sm danger" data-dmx-del-tpl="${escHtml(tid)}" style="padding:4px 10px;font-size:12px;white-space:nowrap">×</button>
+          </div>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center">${chs}${t.pixel_count > 1 ? `<span class="status" style="font-size:11px;margin-left:4px">×${t.pixel_count} zones</span>` : ''}</div>
+      </div>`;
+    }).join('') || '<div class="status">No device types yet.</div>';
+  }
+
   function renderDmxUI(){
     const cfg = dmxState.dmx || {};
     const uni = dmxState.universe || {};
@@ -317,24 +612,7 @@
     const overlaps = dmxState.overlaps || [];
     const chValues = uni.channels || {};
 
-    // Topbar status pill & dot
-    const badge = $('#dmxStatusBadge');
-    const dot = $('#dmxStatusDot');
-    if(badge){
-      if(uni.error){
-        badge.textContent = `Error: ${uni.error}`;
-        if(dot) dot.style.background = '#ef4444';
-      }else if(cfg.transport === 'sim'){
-        badge.textContent = `Sim · ${cfg.refresh_rate || 40} Hz`;
-        if(dot) dot.style.background = '#60a5fa';
-      }else if(uni.connected){
-        badge.textContent = `${cfg.transport} · ${cfg.com_port}`;
-        if(dot) dot.style.background = '#22c55e';
-      }else{
-        badge.textContent = `Disconnected (${cfg.transport})`;
-        if(dot) dot.style.background = '#f59e0b';
-      }
-    }
+    renderDmxStatusPill(cfg, uni);
 
     // Keep selectedFixtureId valid before building structural signature
     const sortedFixtures = Object.entries(fixtures).sort((a,b) => (a[1].start_address||1) - (b[1].start_address||1));
@@ -367,289 +645,13 @@
     }
     lastDmxStructKey = structKey;
 
-    // Universe drawer inputs (do not clobber while user has Universe Settings open)
-    const uniDrawerOpen = $('#dmxUniDrawer') && !$('#dmxUniDrawer').hidden;
-    if(!uniDrawerOpen){
-      if($('#dmxTransportSel')) $('#dmxTransportSel').value = cfg.transport || 'sim';
-      if($('#dmxRateSlider')) $('#dmxRateSlider').value = cfg.refresh_rate || 40;
-      if($('#dmxRateVal')) $('#dmxRateVal').textContent = `${cfg.refresh_rate || 40} Hz`;
-      const portSel = $('#dmxPortSel');
-      if(portSel){
-        const cur = cfg.com_port || '';
-        const opts = ['<option value="">— None —</option>'];
-        let found = !cur;
-        for(const p of ports){
-          if(p.device === cur) found = true;
-          opts.push(`<option value="${escHtml(p.device)}" ${p.device===cur?'selected':''}>${escHtml(p.device)} (${escHtml(p.description)})</option>`);
-        }
-        if(cur && !found){
-          opts.push(`<option value="${escHtml(cur)}" selected>${escHtml(cur)} (saved)</option>`);
-        }
-        portSel.innerHTML = opts.join('');
-      }
-    }
-
-    // Parent Device Type picker boxes inside Add Device drawer
-    const tplBoxes = $('#dmxFixTplBoxes');
-    const tplSel = $('#dmxFixTplSel');
-    const tplIds = Object.keys(templates);
-    let curTpl = tplSel?.value || '';
-    if(!curTpl || !templates[curTpl]) curTpl = tplIds[0] || '';
-    if(tplSel) tplSel.value = curTpl;
-    if(tplBoxes){
-      tplBoxes.innerHTML = Object.entries(templates).map(([tid, t]) => {
-        const col = KIND_COLORS[t.kind] || KIND_COLORS.generic;
-        const on = tid === curTpl;
-        const chSummary = (t.channels || []).join(' · ');
-        return `<button type="button" class="dmx-tpl-pick ${on?'is-selected':''}" data-pick-tpl="${escHtml(tid)}" style="border-left:3px solid ${col}">
-          <div style="font-size:12px;font-weight:700;margin-bottom:2px">${escHtml(t.name)}</div>
-          <div style="font-size:10px;opacity:.75;font-family:ui-monospace,monospace">${(t.channels||[]).length}ch · ${escHtml(chSummary)}</div>
-        </button>`;
-      }).join('');
-    }
-
-    // Auto-open Add Device drawer if 0 devices exist and user didn't dismiss it
+    renderDmxUniverseBar(cfg, ports, templates);
     if(!sortedFixtures.length && !userClosedAddDrawer && $('#dmxAddFixDrawer')?.hidden){
       openAddFixDrawer();
     }
-
-    // Channel ownership map
-    const chOwner = {};
-    let maxPatchedEnd = 0;
-    for(const [fid, f] of sortedFixtures){
-      const tpl = templates[f.template_id] || { name: f.template_id, kind: 'generic', channels: ['r','g','b'], pixel_count: 1 };
-      const chs = tpl.channels || ['r','g','b'];
-      const px = Math.max(1, tpl.pixel_count || 1);
-      for(let z = 0; z < px; z++){
-        for(let c = 0; c < chs.length; c++){
-          const addr = (f.start_address || 1) + z * chs.length + c;
-          if(addr >= 1 && addr <= 512){
-            if(addr > maxPatchedEnd) maxPatchedEnd = addr;
-            if(!chOwner[addr]) chOwner[addr] = [];
-            chOwner[addr].push({ fid, name: f.name, role: chs[c], kind: tpl.kind || 'generic' });
-          }
-        }
-      }
-    }
-
-    // Overlap warning
-    const warn = $('#dmxOverlapWarn');
-    if(warn){
-      if(overlaps.length){
-        warn.style.display = 'block';
-        warn.textContent = '⚠ Address Overlap: ' + overlaps.map(o => `${o.a_name} & ${o.b_name} (Ch ${o.start}–${o.end})`).join('; ');
-      }else{
-        warn.style.display = 'none';
-      }
-    }
-
-    // DMX Address Map (Device boxes + compacted free gap pills + dashed "+ Add Device" tile)
-    const grid = $('#dmxMonitorGrid');
-    if(grid){
-      const blocks = [];
-      const renderedFids = new Set();
-      let ch = 1;
-      while(ch <= maxPatchedEnd){
-        const owners = chOwner[ch] || [];
-        if(owners.length > 0){
-          const primaryFid = owners[0].fid;
-          renderedFids.add(primaryFid);
-          const f = fixtures[primaryFid];
-          const tpl = templates[f.template_id] || { name: f.template_id, kind: 'generic', channels: [], pixel_count: 1 };
-          const startCh = ch;
-          const subCells = [];
-          let hasOverlap = false;
-          while(ch <= maxPatchedEnd && (chOwner[ch] || []).some(o => o.fid === primaryFid)){
-            const curOwners = chOwner[ch] || [];
-            if(curOwners.length > 1) hasOverlap = true;
-            const v = chValues[String(ch)] || 0;
-            const pct = Math.round((v / 255) * 100);
-            const first = curOwners[0];
-            const col = hasOverlap && curOwners.length > 1 ? '#ef4444' : chColor(first.role);
-            const roleTxt = curOwners.length > 1 ? 'OVLP' : first.role.slice(0,5);
-            subCells.push(`<div class="dmx-ch-cell" data-dmx-ch="${ch}" style="border-color:${col}66">
-              <div class="dmx-ch-cell-fill" style="height:${pct}%;background:${col}40"></div>
-              <span class="dmx-ch-num">${ch}</span>
-              <span class="dmx-ch-val">${v}</span>
-              <span class="dmx-ch-role" style="color:${col}">${escHtml(roleTxt)}</span>
-            </div>`);
-            ch++;
-          }
-          const endCh = ch - 1;
-          const isSel = primaryFid === selectedFixtureId;
-          const isEd = primaryFid === editingFixtureId;
-          const swatchHtml = fixtureTopBarHtml(primaryFid, f, tpl, chValues);
-          blocks.push(`<div class="dmx-dev-box ${isSel?'is-selected':''} ${isEd?'is-editing':''} ${hasOverlap?'is-overlap':''}" data-dmx-select-fix="${escHtml(primaryFid)}">
-            ${swatchHtml}
-            <div class="dmx-dev-box-hdr">
-              <span class="dmx-dev-box-name">${escHtml(f.name)}</span>
-              ${isEd ? '<span class="dmx-edit-badge">Editing</span>' : `<span class="dmx-dev-box-addr">Ch ${startCh}${endCh>startCh?'–'+endCh:''}</span>`}
-            </div>
-            <div class="dmx-subboxes">${subCells.join('')}</div>
-          </div>`);
-        }else{
-          const gapStart = ch;
-          while(ch <= maxPatchedEnd && !(chOwner[ch] && chOwner[ch].length)) ch++;
-          const gapEnd = ch - 1;
-          const count = gapEnd - gapStart + 1;
-          blocks.push(`<button type="button" class="dmx-gap-pill" data-dmx-gap-addr="${gapStart}" title="Click to add a device at Ch ${gapStart}">
-            <strong>+${count} free</strong>
-            <span>Ch ${gapStart}${gapEnd>gapStart?'–'+gapEnd:''}</span>
-          </button>`);
-        }
-      }
-      // Render any fixture completely shadowed by an overlapping earlier fixture
-      for(const [fid, f] of sortedFixtures){
-        if(renderedFids.has(fid)) continue;
-        const tpl = templates[f.template_id] || { name: f.template_id, kind: 'generic', channels: ['r','g','b'], pixel_count: 1 };
-        const chs = tpl.channels || ['r','g','b'];
-        const px = Math.max(1, tpl.pixel_count || 1);
-        const startCh = f.start_address || 1;
-        const endCh = Math.min(512, startCh + chs.length * px - 1);
-        const isSel = fid === selectedFixtureId;
-        const isEd = fid === editingFixtureId;
-        const swatchHtml = fixtureTopBarHtml(fid, f, tpl, chValues);
-        const subCells = [];
-        for(let c = startCh; c <= endCh; c++){
-          const v = chValues[String(c)] || 0;
-          const pct = Math.round((v / 255) * 100);
-          subCells.push(`<div class="dmx-ch-cell" data-dmx-ch="${c}" style="border-color:#ef444466">
-            <div class="dmx-ch-cell-fill" style="height:${pct}%;background:#ef444440"></div>
-            <span class="dmx-ch-num">${c}</span>
-            <span class="dmx-ch-val">${v}</span>
-            <span class="dmx-ch-role" style="color:#ef4444">OVLP</span>
-          </div>`);
-        }
-        blocks.push(`<div class="dmx-dev-box is-overlap ${isSel?'is-selected':''} ${isEd?'is-editing':''}" data-dmx-select-fix="${escHtml(fid)}">
-          ${swatchHtml}
-          <div class="dmx-dev-box-hdr">
-            <span class="dmx-dev-box-name">${escHtml(f.name)}</span>
-            ${isEd ? '<span class="dmx-edit-badge">Editing</span>' : `<span class="dmx-dev-box-addr">Ch ${startCh}${endCh>startCh?'–'+endCh:''}</span>`}
-          </div>
-          <div class="dmx-subboxes">${subCells.join('')}</div>
-        </div>`);
-      }
-      const nextFree = computeNextFreeAddress();
-      blocks.push(`<button type="button" class="dmx-add-tile" data-dmx-add-at="${nextFree}" title="Patch a new DMX device starting at Ch ${nextFree}">
-        <span style="font-size:15px;line-height:1">+ Add Device</span>
-        <span style="font-size:10px;opacity:.75;font-family:ui-monospace,monospace">Next: Ch ${nextFree}</span>
-      </button>`);
-      grid.innerHTML = blocks.join('');
-      dmxCellCache = [];
-      grid.querySelectorAll('[data-dmx-ch]').forEach(el => {
-        const chStr = el.dataset.dmxCh;
-        const valEl = el.querySelector('.dmx-ch-val');
-        const fillEl = el.querySelector('.dmx-ch-cell-fill');
-        if(chStr && valEl && fillEl){
-          dmxCellCache.push({ chStr, valEl, fillEl, lastV: chValues[chStr] || 0 });
-        }
-      });
-      dmxBarCache = [];
-      grid.querySelectorAll('[data-dmx-bar-fix]').forEach(barEl => {
-        const fid = barEl.dataset.dmxBarFix;
-        const innerEl = barEl.firstElementChild;
-        if(fid && innerEl){
-          dmxBarCache.push({ fid, barEl, innerEl, lastVal: null });
-        }
-      });
-    }
-
-    // Single Selected Device Inspector (right below the Address Map)
-    const fixList = $('#dmxFixturesList');
-    if(fixList){
-      if(!selectedFixtureId || !fixtures[selectedFixtureId]){
-        fixList.innerHTML = '';
-      }else{
-        const fid = selectedFixtureId;
-        const f = fixtures[fid];
-        const tpl = templates[f.template_id] || { name: f.template_id, kind: 'generic', channels: [], pixel_count: 1 };
-        const chs = tpl.channels || [];
-        const span = Math.max(1, chs.length) * Math.max(1, tpl.pixel_count || 1);
-        const endAddr = Math.min(512, (f.start_address || 1) + span - 1);
-        const col = KIND_COLORS[tpl.kind] || KIND_COLORS.generic;
-        const isOpen = expandedFixtures.has(fid);
-        const swatchDot = tpl.kind === 'color'
-          ? `<span class="dmx-swatch-dot" data-dmx-insp-dot style="background:${fixtureLiveRgb(f, tpl, chValues)}"></span>`
-          : '';
-        const testBtn = (tpl.kind === 'smoke' || tpl.kind === 'strobe')
-          ? `<button class="btn sm" data-dmx-hold="${escHtml(fid)}" data-dmx-ch="${escHtml(tpl.kind)}" style="padding:5px 12px;font-size:12px">Hold ${escHtml(tpl.kind)}</button>`
-          : '';
-        const devBadge = f.device_id
-          ? `<span class="tag" style="font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(99,102,241,0.14);border:1px solid rgba(99,102,241,0.4);color:#c7d2fe">Virtual: ${escHtml(f.device_id)}</span>`
-          : '';
-        let fadersHtml = '';
-        if(isOpen && chs.length){
-          const rows = [];
-          const px = Math.max(1, tpl.pixel_count || 1);
-          for(let z = 0; z < px; z++){
-            for(let c = 0; c < chs.length; c++){
-              const addr = (f.start_address || 1) + z * chs.length + c;
-              const curV = chValues[String(addr)] || 0;
-              const lbl = px > 1 ? `Z${z+1} ${chs[c]}` : chs[c];
-              const cc = chColor(chs[c]);
-              rows.push(`<div class="dmx-fader-row">
-                <span style="width:46px;opacity:.65">Ch ${addr}</span>
-                <span style="width:72px;color:${cc};font-weight:700;text-transform:uppercase">${escHtml(lbl)}</span>
-                <input type="range" min="0" max="255" value="${curV}" data-dmx-ch-fader="${addr}" style="flex:1;accent-color:${cc}">
-                <span style="width:32px;text-align:right;font-weight:700">${curV}</span>
-              </div>`);
-            }
-          }
-          fadersHtml = `<div class="dmx-faders">${rows.join('')}</div>`;
-        }
-        const isEdFix = fid === editingFixtureId;
-        fixList.innerHTML = `<div class="dmx-inspector ${isEdFix?'is-editing':''}" style="border-left-color:${isEdFix?'#f59e0b':col}">
-          <div class="dmx-inspector-hdr">
-            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-              ${swatchDot}
-              <strong style="font-size:16px;color:#ffffff">${escHtml(f.name)}</strong>
-              ${isEdFix ? '<span class="dmx-edit-badge">Editing</span>' : ''}
-              <span class="status" style="font-size:12px">${escHtml(tpl.name)}</span>
-              ${devBadge}
-            </div>
-            <div class="dmx-addr-stepper">
-              <button class="btn sm" data-dmx-swap="${escHtml(fid)}" data-dir="-1" title="Move before previous device">⇤</button>
-              <button class="btn sm" data-dmx-nudge="${escHtml(fid)}" data-delta="-1" title="Address -1">−</button>
-              <span class="dmx-addr-readout">Ch ${f.start_address}${endAddr>f.start_address?'–'+endAddr:''}</span>
-              <button class="btn sm" data-dmx-nudge="${escHtml(fid)}" data-delta="1" title="Address +1">+</button>
-              <button class="btn sm" data-dmx-swap="${escHtml(fid)}" data-dir="1" title="Move after next device">⇥</button>
-            </div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center">
-            ${testBtn}
-            <button class="btn sm ${isOpen?'on':''}" data-dmx-toggle-faders="${escHtml(fid)}" style="padding:5px 12px;font-size:12px">Faders</button>
-            <button class="btn sm" data-dmx-edit-fix="${escHtml(fid)}" style="padding:5px 12px;font-size:12px">Edit</button>
-            <button class="btn sm danger" data-dmx-del-fix="${escHtml(fid)}" style="padding:5px 12px;font-size:12px">Delete</button>
-          </div>
-          ${fadersHtml}
-        </div>`;
-      }
-    }
-
-    // Device Types subtab cards
-    const tplList = $('#dmxTemplatesList');
-    if(tplList){
-      tplList.innerHTML = Object.entries(templates).map(([tid, t]) => {
-        const chs = (t.channels || []).map((c, i) =>
-          `<span class="dmx-ch-pill" style="border-color:${chColor(c)}88;color:${chColor(c)}">${i+1}:${escHtml(c)}</span>`
-        ).join(' ');
-        const col = KIND_COLORS[t.kind] || KIND_COLORS.generic;
-        const isEdTpl = tid === editingTemplateId;
-        return `<div class="dmx-tpl-card ${isEdTpl?'is-editing':''}" data-dmx-edit-tpl="${escHtml(tid)}" style="cursor:pointer;border-left-color:${isEdTpl?'#f59e0b':col}" title="Click to edit ${escHtml(t.name)}">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-            <div style="display:flex;align-items:center;gap:6px;min-width:0">
-              <strong style="font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(t.name)}</strong>
-              ${isEdTpl ? '<span class="dmx-edit-badge">Editing</span>' : ''}
-            </div>
-            <div style="display:flex;gap:6px;flex-shrink:0;align-items:center">
-              <button class="btn sm" data-dmx-clone-tpl="${escHtml(tid)}" style="padding:4px 10px;font-size:12px;white-space:nowrap">Use →</button>
-              <button class="btn sm danger" data-dmx-del-tpl="${escHtml(tid)}" style="padding:4px 10px;font-size:12px;white-space:nowrap">×</button>
-            </div>
-          </div>
-          <div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center">${chs}${t.pixel_count > 1 ? `<span class="status" style="font-size:11px;margin-left:4px">×${t.pixel_count} zones</span>` : ''}</div>
-        </div>`;
-      }).join('') || '<div class="status">No device types yet.</div>';
-    }
+    renderDmxAddressMap(sortedFixtures, fixtures, templates, chValues, overlaps);
+    renderDmxFixtureInspector(fixtures, templates, chValues);
+    renderDmxTemplatesList(templates);
   }
 
   // Drawer toggles

@@ -1,6 +1,6 @@
 # Plan — Codebase Deduplication & Modularization Cleanup
 
-**Status:** In Progress (Waves 1–4 done; Wave 5 remaining)  
+**Status:** Completed (Waves 1–5 done)  
 **Scope:** `ledfx/effects/tube_*.py`, `ledfx/api/layouts.py`, `ledfx/api/dmx.py`, `ledfx/live_state.py` → `ledfx/live/`, `ledfx_control/previews.js`, `ledfx_control/scenes-virtuals.js`, `ledfx_control/hits.js`, `ledfx_control/dmx.js`, `ledfx_control/tubes-virtuals.js`, `ledfx_control/palettes.js`, `ledfx_control/palette-lab.js`, `ledfx_control/core.js`  
 **Goal:** Pure structural cleanup — eliminate duplicated logic, break up 200–500+ line monolithic functions/modules, and make upcoming work (Plan A4/A5/A6) safer and faster to implement, with **zero behavioral or wire-protocol changes**.
 
@@ -144,7 +144,7 @@ Mirror the proven pattern already used by `ledfx/effects/audio.py` + `ledfx/effe
 
 ---
 
-## Wave 5 — Oversized Frontend Builders & Color Utility Consolidation *(Incremental · Low–Medium Risk)*
+## Wave 5 — Oversized Frontend Builders & Color Utility Consolidation *(Done)*
 
 Can be done together or opportunistically as each tab is touched:
 

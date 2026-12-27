@@ -7,11 +7,8 @@ if(typeof $ === 'function' && $('#speedSlider')){
   });
   $('#speedSlider').addEventListener('dblclick', ()=>{
     clearTimeout(speedT);
-    const sid = activeDeckId && lastDeckScene[activeDeckId] ? lastDeckScene[activeDeckId] : lastScene;
-    if(sid && sceneCtlMemory[sid]){ delete sceneCtlMemory[sid].spd; saveSceneCtlMemory(); }
-    const { spd } = inferSceneCtlPct(sid);
-    $('#speedSlider').value = spd; if($('#speedVal')) $('#speedVal').textContent = spd + '%';
-    setSpeed(spd / 100, undefined, true);
+    $('#speedSlider').value = 50; if($('#speedVal')) $('#speedVal').textContent = '50%';
+    setSpeed(0.5, undefined, true);
   });
 }
 if(typeof $ === 'function' && $('#sensSlider')){
@@ -21,11 +18,8 @@ if(typeof $ === 'function' && $('#sensSlider')){
   });
   $('#sensSlider').addEventListener('dblclick', ()=>{
     clearTimeout(sensT);
-    const sid = activeDeckId && lastDeckScene[activeDeckId] ? lastDeckScene[activeDeckId] : lastScene;
-    if(sid && sceneCtlMemory[sid]){ delete sceneCtlMemory[sid].sns; saveSceneCtlMemory(); }
-    const { sns } = inferSceneCtlPct(sid);
-    $('#sensSlider').value = sns; if($('#sensVal')) $('#sensVal').textContent = sns + '%';
-    setSensitivity(sns / 100, undefined, true);
+    $('#sensSlider').value = 50; if($('#sensVal')) $('#sensVal').textContent = '50%';
+    setSensitivity(0.5, undefined, true);
   });
 }
 function scaleAroundDefault(prop, val, inv){
@@ -375,7 +369,6 @@ function buildSensPatch(effType, val, baseCfg, schemaOverride){
   return buildRolePatch(effType, ['sens'], val, baseCfg, schemaOverride);
 }
 
-const sceneCtlMemory = {};
 const sceneBaseEffectCfg = {};
 function captureSceneBaseCfg(vid, eff){
   if(!vid || !eff || !eff.type) return;
@@ -421,33 +414,10 @@ function ensureBaseCfgForVirtual(id, v){
   }
   return sceneBaseEffectCfg[id]?.config || eff.config || {};
 }
-function saveSceneCtlMemory(){}
-function unscaleAroundDefault(prop, curVal, inv){
-  if(!prop || typeof prop !== 'object' || typeof curVal !== 'number') return null;
-  const min = typeof prop.minimum === 'number' ? prop.minimum : 0;
-  const max = typeof prop.maximum === 'number' ? prop.maximum : 1;
-  if(max <= min) return null;
-  let def = typeof prop.default === 'number' ? prop.default : (min + (max - min) * 0.5);
-  def = Math.max(min, Math.min(max, def));
-  const clamped = Math.max(min, Math.min(max, curVal));
-  let u;
-  if(clamped <= def){
-    const denom = Math.max(1e-6, def - min);
-    u = 0.5 * Math.pow((clamped - min) / denom, 1 / 1.35);
-  }else{
-    const denom = Math.max(1e-6, max - def);
-    u = 0.5 + 0.5 * Math.pow((clamped - def) / denom, 1 / 1.5);
-  }
-  const val = inv ? (1 - u) : u;
-  return Math.max(0, Math.min(100, Math.round(val * 100)));
-}
 const deckCardCtl = {};
 function getDeckCardCtl(deckId){
   if(!deckCardCtl[deckId]) deckCardCtl[deckId] = { bri: 80, spd: 50, sns: 50 };
   return deckCardCtl[deckId];
-}
-function inferSceneCtlPct(){
-  return { spd: 50, sns: 50 };
 }
 function syncMainCtlSliders(){
   const dc = activeDeckId ? getDeckCardCtl(activeDeckId) : null;
@@ -458,7 +428,6 @@ function syncMainCtlSliders(){
   if($('#sensSlider')) $('#sensSlider').value = snsPct;
   if($('#sensVal')) $('#sensVal').textContent = snsPct + '%';
 }
-function recordSceneCtl(){}
 async function restoreSceneCtl(sceneId, deckId){
   const sc = scenesCache[sceneId];
   const targetDeck = deckId || activeDeckId;

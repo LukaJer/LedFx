@@ -644,12 +644,9 @@ function wireDeckControlsAndHits(card, deckId){
   });
   card.querySelector('[data-ctl="spd"]')?.addEventListener('dblclick', e => {
     clearTimeout(zSpdT);
-    const sid = lastDeckScene[deckId];
-    if(sid && sceneCtlMemory[sid]){ delete sceneCtlMemory[sid].spd; saveSceneCtlMemory(); }
-    const { spd } = inferSceneCtlPct(sid);
-    e.target.value = spd;
-    const lbl = card.querySelector('[data-val="spd"]'); if(lbl) lbl.textContent = spd + '%';
-    setSpeed(spd / 100, deckId, true);
+    e.target.value = 50;
+    const lbl = card.querySelector('[data-val="spd"]'); if(lbl) lbl.textContent = '50%';
+    setSpeed(0.5, deckId, true);
   });
   card.querySelector('[data-ctl="sns"]')?.addEventListener('input', e => {
     const v = Number(e.target.value);
@@ -658,12 +655,9 @@ function wireDeckControlsAndHits(card, deckId){
   });
   card.querySelector('[data-ctl="sns"]')?.addEventListener('dblclick', e => {
     clearTimeout(zSnsT);
-    const sid = lastDeckScene[deckId];
-    if(sid && sceneCtlMemory[sid]){ delete sceneCtlMemory[sid].sns; saveSceneCtlMemory(); }
-    const { sns } = inferSceneCtlPct(sid);
-    e.target.value = sns;
-    const lbl = card.querySelector('[data-val="sns"]'); if(lbl) lbl.textContent = sns + '%';
-    setSensitivity(sns / 100, deckId, true);
+    e.target.value = 50;
+    const lbl = card.querySelector('[data-val="sns"]'); if(lbl) lbl.textContent = '50%';
+    setSensitivity(0.5, deckId, true);
   });
 
   card.querySelector('[data-hit-sync]')?.addEventListener('click', e => {

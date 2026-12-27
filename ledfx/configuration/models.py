@@ -388,7 +388,7 @@ class AudioAnalysisConfig(LedFxModel):
     )
 
     @model_validator(mode="after")
-    def _validate_beat_freq_range(self) -> AudioAnalysisConfig:
+    def _validate_beat_freq_range(self) -> "AudioAnalysisConfig":
         if self.beat_min_freq >= self.beat_max_freq:
             raise ValueError(
                 f"beat_min_freq ({self.beat_min_freq}) must be less than beat_max_freq ({self.beat_max_freq})"

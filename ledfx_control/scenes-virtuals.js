@@ -743,37 +743,7 @@ function resolveGradientCss(val){
   return /^(#|rgb|hsl|linear-gradient|radial-gradient)/i.test(g) ? g : 'linear-gradient(90deg, #ff0000, #0000ff)';
 }
 
-let _cssColorCtx = null;
-function _resolveCssColorToHex(token){
-  const t = String(token || '').trim();
-  if(!t) return '';
-  if(/^#[0-9a-f]{6}$/i.test(t)) return t.toLowerCase();
-  const m3 = t.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i);
-  if(m3) return `#${m3[1]}${m3[1]}${m3[2]}${m3[2]}${m3[3]}${m3[3]}`.toLowerCase();
-  const rgbToHex = (r, g, b) => '#' + [r, g, b].map(x => Math.max(0, Math.min(255, Math.round(Number(x)))).toString(16).padStart(2, '0')).join('');
-  if(/^rgba?\(/i.test(t)){
-    const nums = t.match(/\d+(?:\.\d+)?/g);
-    if(nums && nums.length >= 3) return rgbToHex(nums[0], nums[1], nums[2]);
-  }
-  if(typeof document !== 'undefined'){
-    if(!_cssColorCtx){
-      const c = document.createElement('canvas');
-      c.width = 1; c.height = 1;
-      _cssColorCtx = c.getContext('2d');
-    }
-    if(_cssColorCtx){
-      _cssColorCtx.fillStyle = '#010203';
-      _cssColorCtx.fillStyle = t;
-      const out = _cssColorCtx.fillStyle;
-      if(out !== '#010203' || t.toLowerCase() === '#010203'){
-        if(/^#[0-9a-f]{6}$/i.test(out)) return out.toLowerCase();
-        const nums = String(out).match(/\d+(?:\.\d+)?/g);
-        if(nums && nums.length >= 3) return rgbToHex(nums[0], nums[1], nums[2]);
-      }
-    }
-  }
-  return '';
-}
+// _resolveCssColorToHex() is provided by color-utils.js
 
 function _lookupGradientPreset(raw){
   if(typeof raw !== 'string') return '';
@@ -1510,6 +1480,400 @@ function buildEffectFieldsHtml(vid, type, mergedCfg){
   return parts.join('');
 }
 
+function createEffectFieldPusher(vid, key, draftMap, livePush){
+  let sendT = null;
+  const pushConfigPatch = (patchObj, immediate) => {
+    if(!draftMap[vid] || !patchObj || !Object.keys(patchObj).length) return;
+    Object.assign(draftMap[vid].config, patchObj);
+    const firstKey = Object.keys(patchObj)[0];
+    const shouldPush = typeof livePush === 'function' ? livePush(vid, firstKey, patchObj[firstKey]) : !!livePush;
+    if(!shouldPush) return;
+    if(virtualsCache[vid]?.effect?.config) Object.assign(virtualsCache[vid].effect.config, patchObj);
+    const send = () => {
+      const draft = draftMap[vid];
+      if(!draft) return;
+      const isLiveActive = !!(virtualsCache[vid]?.active && virtualsCache[vid]?.effect?.type === draft.type);
+      const req = isLiveActive
+        ? api(`/virtuals/${vid}/effects`, {method:'PUT', body: JSON.stringify({type: draft.type, config: patchObj})})
+            .catch(() => api(`/virtuals/${vid}/effects`, {method:'POST', body: JSON.stringify({type: draft.type, config: draft.config})}))
+        : api(`/virtuals/${vid}/effects`, {method:'POST', body: JSON.stringify({type: draft.type, config: draft.config})});
+      return req
+        .then(() => {
+          if(virtualsCache[vid]){
+            virtualsCache[vid].active = true;
+            if(!virtualsCache[vid].effect || virtualsCache[vid].effect.type !== draft.type){
+              virtualsCache[vid].effect = { type: draft.type, config: { ...draft.config } };
+            }
+          }
+          if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview();
+        })
+        .catch(e => toast('Update failed: ' + e.message, true));
+    };
+    if(immediate){ clearTimeout(sendT); send(); }
+    else{ clearTimeout(sendT); sendT = setTimeout(send, 100); }
+  };
+  const pushUpdate = (newVal, immediate) => pushConfigPatch({ [key]: newVal }, immediate);
+  return { pushConfigPatch, pushUpdate };
+}
+
+function wireGradientFieldRow(field, inp, gradCanvas, pushUpdate){
+  let dragStopIdx = -1, hoverStopIdx = -1;
+  let stopHsMem = [];
+  const seedHsMem = (list) => {
+    stopHsMem = list.map(st => {
+      const [h, s, v] = gradStopHsv(st.color);
+      return (s > 0.01 && v > 0.01) ? [h, s] : null;
+    });
+  };
+  const nearestColoredHs = (list, targetPos, skipIdx) => {
+    let bestDist = Infinity, bestHs = null;
+    list.forEach((other, idx) => {
+      if(idx === skipIdx) return;
+      const [oh, os, ov] = gradStopHsv(other.color);
+      if(os > 0.05 && ov > 0.05){
+        const d = Math.abs(other.pos - targetPos);
+        if(d < bestDist){ bestDist = d; bestHs = [oh, os]; }
+      }
+    });
+    return bestHs;
+  };
+  const syncMemOnSort = (list) => {
+    const tagged = list.map((s, idx) => ({ ...s, _hs: stopHsMem[idx] || null }));
+    tagged.sort((a, b) => a.pos - b.pos);
+    stopHsMem = tagged.map(s => s._hs);
+  };
+  const setActivePresetChip = (presetName) => {
+    field.querySelectorAll('.se-gpre').forEach(btn => {
+      btn.classList.toggle('cur', !!presetName && btn.dataset.seGpre === presetName);
+    });
+  };
+  seedHsMem(parseGradientStops(inp.value));
+  const redrawCanvas = (stopsList) => {
+    drawGradCanvas(gradCanvas, stopsList || parseGradientStops(inp.value), dragStopIdx, hoverStopIdx);
+  };
+  if(typeof ResizeObserver !== 'undefined'){
+    const ro = new ResizeObserver(() => redrawCanvas());
+    ro.observe(gradCanvas);
+  }
+  const syncGradUI = (gVal, labelTxt, immediate, stopsList) => {
+    inp.value = gVal;
+    redrawCanvas(stopsList || parseGradientStops(gVal));
+    const lbl = field.querySelector('.se-grad-name');
+    if(lbl) lbl.textContent = labelTxt || 'custom';
+    setActivePresetChip(labelTxt && labelTxt !== 'custom' ? labelTxt : '');
+    pushUpdate(gVal, immediate);
+  };
+  const pickStopColor = (anchorEl, stopIdx) => {
+    const list = parseGradientStops(inp.value);
+    const st = list[stopIdx];
+    if(!st || typeof openPureColorPopover !== 'function') return;
+    openPureColorPopover(anchorEl, st.color, (hx, isLive) => {
+      const curList = parseGradientStops(inp.value);
+      if(!curList[stopIdx]) return;
+      curList[stopIdx].color = hx;
+      const [h, sat, v] = gradStopHsv(hx);
+      if(sat > 0.01 && v > 0.01) stopHsMem[stopIdx] = [h, sat];
+      syncGradUI(buildGradientString(curList), 'custom', !isLive, curList);
+    });
+  };
+  requestAnimationFrame(() => redrawCanvas());
+  let liveStops = parseGradientStops(inp.value);
+  let downX = 0, downY = 0, didDrag = false, dragHue = 0, dragSat = 1;
+  const hitStop = (lx, ly, rect, list) => {
+    let best = -1, bestD = 14;
+    list.forEach((s, idx) => {
+      const { x: sx, y: sy } = gradStopCoords(s, rect.width, rect.height);
+      const d = Math.hypot(lx - sx, ly - sy);
+      if(d < bestD){ bestD = d; best = idx; }
+    });
+    return best;
+  };
+  gradCanvas.addEventListener('pointerdown', e => {
+    if(e.button === 2) return;
+    const rect = gradCanvas.getBoundingClientRect();
+    const lx = e.clientX - rect.left, ly = e.clientY - rect.top;
+    liveStops = parseGradientStops(inp.value);
+    const hit = hitStop(lx, ly, rect, liveStops);
+    if(hit >= 0){
+      dragStopIdx = hit;
+      hoverStopIdx = hit;
+      downX = lx;
+      downY = ly;
+      didDrag = false;
+      const [h, sat, v] = gradStopHsv(liveStops[hit].color);
+      if(sat < 0.01 && v < 0.02){
+        const mem = stopHsMem[hit] || nearestColoredHs(liveStops, liveStops[hit].pos, hit) || [0, 0];
+        dragHue = mem[0];
+        dragSat = mem[1];
+      }else{
+        dragHue = h;
+        dragSat = sat;
+      }
+      if(dragSat > 0.01) stopHsMem[hit] = [dragHue, dragSat];
+      gradCanvas.setPointerCapture?.(e.pointerId);
+      redrawCanvas(liveStops);
+    }else{
+      const padX = 10, plotW = Math.max(10, rect.width - padX * 2);
+      const barTop = 6, barH = Math.max(40, rect.height - 12);
+      const pct = Math.round(Math.max(0, Math.min(100, ((lx - padX) / plotW) * 100)));
+      const v = Math.max(0.02, Math.min(1, 1 - (ly - barTop) / barH));
+      const col = sampleGradientAt(liveStops, pct);
+      let [h, sat] = gradStopHsv(col);
+      if(sat < 0.01){
+        const nb = nearestColoredHs(liveStops, pct, -1);
+        if(nb){ h = nb[0]; sat = nb[1]; }
+      }
+      const newCol = typeof hsvToHex === 'function' ? hsvToHex(h, sat, v) : col;
+      liveStops.push({ color: newCol, pos: pct });
+      stopHsMem.push(sat > 0.01 ? [h, sat] : null);
+      syncMemOnSort(liveStops);
+      syncGradUI(buildGradientString(liveStops), 'custom', true);
+    }
+  });
+  gradCanvas.addEventListener('pointermove', e => {
+    const rect = gradCanvas.getBoundingClientRect();
+    const lx = e.clientX - rect.left, ly = e.clientY - rect.top;
+    if(dragStopIdx < 0){
+      const hit = hitStop(lx, ly, rect, parseGradientStops(inp.value));
+      gradCanvas.style.cursor = hit >= 0 ? 'grab' : 'crosshair';
+      if(hit !== hoverStopIdx){ hoverStopIdx = hit; redrawCanvas(); }
+      return;
+    }
+    if(Math.hypot(lx - downX, ly - downY) > 3) didDrag = true;
+    if(!didDrag) return;
+    gradCanvas.style.cursor = 'grabbing';
+    const padX = 10, plotW = Math.max(10, rect.width - padX * 2);
+    const barTop = 6, barH = Math.max(40, rect.height - 12);
+    const pct = Math.round(Math.max(0, Math.min(100, ((lx - padX) / plotW) * 100)));
+    const v = Math.max(0, Math.min(1, 1 - (ly - barTop) / barH));
+    const st = liveStops[dragStopIdx];
+    if(!st) return;
+    st.pos = pct;
+    if(typeof hsvToHex === 'function') st.color = hsvToHex(dragHue, dragSat, v);
+    syncGradUI(buildGradientString(liveStops), 'custom', false, liveStops);
+  });
+  const endGradDrag = () => {
+    if(dragStopIdx < 0) return;
+    const idx = dragStopIdx;
+    dragStopIdx = -1;
+    gradCanvas.style.cursor = 'grab';
+    if(!didDrag){
+      redrawCanvas(liveStops);
+      pickStopColor(gradCanvas, idx);
+      return;
+    }
+    syncMemOnSort(liveStops);
+    syncGradUI(buildGradientString(liveStops), 'custom', true);
+  };
+  gradCanvas.addEventListener('pointerup', endGradDrag);
+  gradCanvas.addEventListener('pointercancel', endGradDrag);
+  gradCanvas.addEventListener('pointerleave', () => { if(dragStopIdx < 0 && hoverStopIdx >= 0){ hoverStopIdx = -1; redrawCanvas(); } });
+  gradCanvas.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    const rect = gradCanvas.getBoundingClientRect();
+    const list = parseGradientStops(inp.value);
+    if(list.length <= 2) return;
+    const hit = hitStop(e.clientX - rect.left, e.clientY - rect.top, rect, list);
+    if(hit >= 0){
+      list.splice(hit, 1);
+      stopHsMem.splice(hit, 1);
+      syncGradUI(buildGradientString(list), 'custom', true);
+    }
+  });
+  field.querySelector('[data-se-grad-raw-btn]')?.addEventListener('click', e => {
+    inp.hidden = !inp.hidden;
+    e.currentTarget.classList.toggle('on', !inp.hidden);
+  });
+  field.querySelector('[data-se-grad-rev]')?.addEventListener('click', () => {
+    const list = parseGradientStops(inp.value).map(s => ({ color: s.color, pos: 100 - s.pos })).reverse();
+    stopHsMem.reverse();
+    syncGradUI(buildGradientString(list), 'custom', true);
+  });
+  field.querySelector('[data-se-grad-reset]')?.addEventListener('click', () => {
+    const origGrad = field.dataset.origGrad ?? '';
+    const matched = findMatchingGradientName(origGrad);
+    seedHsMem(parseGradientStops(origGrad));
+    syncGradUI(origGrad, matched || 'custom', true);
+  });
+  field.querySelectorAll('[data-se-gpre]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const pname = btn.dataset.seGpre;
+      const gVal = (typeof userGradients === 'object' && userGradients[pname]) || LEDFX_GRADIENTS[pname] || pname;
+      seedHsMem(parseGradientStops(gVal));
+      syncGradUI(gVal, pname, true);
+    });
+  });
+}
+
+function wireSliderFieldRow(container, field, vid, key, inp, pushUpdate){
+  const readRawVal = () => seSliderValToRaw(inp.value, getSliderMetaFromInput(inp));
+  inp.addEventListener('input', () => {
+    const meta = getSliderMetaFromInput(inp);
+    const v = seSliderValToRaw(inp.value, meta);
+    const valEl = field.querySelector('[data-se-val]');
+    if(valEl){
+      valEl.textContent = formatEffectSliderValue(v, meta);
+      const rawTip = formatEffectSliderRawTip(v, meta);
+      if(rawTip) valEl.title = rawTip;
+    }
+    container.querySelectorAll(`.se-field[data-vid="${CSS.escape(vid)}"][data-se-cond="${CSS.escape(key)}"]`).forEach(dep => {
+      dep.classList.toggle('se-field-dim', !(v > 0));
+    });
+    pushUpdate(v, false);
+  });
+  inp.addEventListener('change', () => {
+    pushUpdate(readRawVal(), true);
+  });
+}
+
+function attachPaletteSlotBadge(field, vid, key, inp, colBtn, hexEl, draftMap, getPreviewPaletteForDraft, pushConfigPatch){
+  const slotSel = field.querySelector('[data-se-slot-sel]');
+  const lockBtn = field.querySelector('[data-se-lock-btn]');
+  if(slotSel){
+    slotSel.addEventListener('change', () => {
+      const draft = draftMap[vid];
+      if(!draft) return;
+      const nextSlot = slotSel.value || '';
+      const nextSlots = { ...(draft.config?.palette_slots && typeof draft.config.palette_slots === 'object' ? draft.config.palette_slots : {}) };
+      if(nextSlot) nextSlots[key] = nextSlot;
+      else delete nextSlots[key];
+      slotSel.classList.toggle('is-custom', !!nextSlot);
+      if(lockBtn) lockBtn.dataset.prevSlot = nextSlot;
+      const patchToSend = { palette_slots: nextSlots };
+      const previewPal = getPreviewPaletteForDraft(draft);
+      if(previewPal && typeof buildColorPatch === 'function'){
+        const tempCfg = { ...(draft.config || {}), palette_slots: nextSlots };
+        const colorPatch = buildColorPatch(draft.type, tempCfg, previewPal.colors || [], previewPal);
+        if(typeof colorPatch[key] === 'string'){
+          patchToSend[key] = colorPatch[key];
+          inp.value = colorPatch[key];
+          if(colBtn){
+            colBtn.style.background = colorPatch[key];
+            colBtn.title = `${colorPatch[key]} — Open Color Picker`;
+          }
+          if(hexEl) hexEl.textContent = colorPatch[key];
+        }
+      }
+      pushConfigPatch(patchToSend, true);
+    });
+  }
+  if(lockBtn){
+    lockBtn.addEventListener('click', () => {
+      const draft = draftMap[vid];
+      if(!draft) return;
+      const wasLocked = lockBtn.classList.contains('is-locked');
+      const nextSlots = { ...(draft.config?.palette_slots && typeof draft.config.palette_slots === 'object' ? draft.config.palette_slots : {}) };
+      if(!wasLocked){
+        const curNonFixed = slotSel ? slotSel.value : '';
+        lockBtn.dataset.prevSlot = curNonFixed;
+        nextSlots[key] = 'fixed';
+        lockBtn.classList.add('is-locked');
+        lockBtn.setAttribute('aria-pressed', 'true');
+        lockBtn.textContent = '🔒';
+        lockBtn.title = 'Locked — protected from palette changes (click to unlock)';
+        if(slotSel) slotSel.disabled = true;
+      }else{
+        const prevSlot = lockBtn.dataset.prevSlot || '';
+        if(prevSlot) nextSlots[key] = prevSlot;
+        else delete nextSlots[key];
+        lockBtn.classList.remove('is-locked');
+        lockBtn.setAttribute('aria-pressed', 'false');
+        lockBtn.textContent = '🔓';
+        lockBtn.title = 'Unlocked — follows palette slot (click to lock this color)';
+        if(slotSel){
+          slotSel.disabled = false;
+          slotSel.value = prevSlot;
+          slotSel.classList.toggle('is-custom', !!prevSlot);
+        }
+      }
+      pushConfigPatch({ palette_slots: nextSlots }, true);
+    });
+  }
+}
+
+function wireColorFieldRow(field, vid, key, inp, draftMap, getPreviewPaletteForDraft, pushConfigPatch, pushUpdate){
+  const colBtn = field.querySelector('[data-se-color-btn]');
+  const hexEl = field.querySelector('.se-color-hex');
+  if(colBtn){
+    colBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      if(typeof openPureColorPopover !== 'function') return;
+      openPureColorPopover(colBtn, inp.value || '#ffffff', (hx, isLive) => {
+        inp.value = hx;
+        colBtn.style.background = hx;
+        colBtn.title = `${hx} — Open Color Picker`;
+        if(hexEl) hexEl.textContent = hx;
+        pushUpdate(hx, !isLive);
+      });
+    });
+  }else{
+    inp.addEventListener('input', () => {
+      if(hexEl) hexEl.textContent = inp.value;
+      pushUpdate(inp.value, false);
+    });
+    inp.addEventListener('change', () => pushUpdate(inp.value, true));
+  }
+  attachPaletteSlotBadge(field, vid, key, inp, colBtn, hexEl, draftMap, getPreviewPaletteForDraft, pushConfigPatch);
+}
+
+function wireSelectFieldRow(field, vid, inp, pushUpdate, refreshAutoSlotLabels){
+  const dd = field.querySelector('[data-se-dd]');
+  const ddBtn = dd.querySelector('[data-se-dd-btn]');
+  const ddMenu = dd.querySelector('.se-dd-menu');
+  const curWrap = dd.querySelector('.se-dd-cur');
+  const openMenu = () => {
+    closeAllSeDropdowns(dd);
+    const rect = ddBtn.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    dd.classList.toggle('flip-up', spaceBelow < 220 && rect.top > 220);
+    dd.classList.add('open');
+  };
+  ddBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    if(dd.classList.contains('open')) dd.classList.remove('open', 'flip-up');
+    else openMenu();
+  });
+  ddBtn.addEventListener('keydown', e => {
+    if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){
+      e.preventDefault();
+      const opts = [...ddMenu.querySelectorAll('.se-dd-opt')];
+      if(!opts.length) return;
+      const idx = Math.max(0, opts.findIndex(o => o.classList.contains('is-sel')));
+      const next = opts[(idx + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length];
+      next.click();
+    }
+  });
+  ddMenu.querySelectorAll('.se-dd-opt').forEach(opt => {
+    opt.addEventListener('click', e => {
+      e.stopPropagation();
+      const nextVal = opt.dataset.seDdVal ?? '';
+      const nextLbl = opt.querySelector('.se-dd-lbl')?.textContent || nextVal;
+      inp.value = nextVal;
+      curWrap.innerHTML = `<span class="se-dd-lbl">${escHtml(nextLbl)}</span>`;
+      ddMenu.querySelectorAll('.se-dd-opt').forEach(o => {
+        const sel = o === opt;
+        o.classList.toggle('is-sel', sel);
+        o.setAttribute('aria-selected', sel ? 'true' : 'false');
+        const chk = o.querySelector('.se-dd-chk');
+        if(chk) chk.textContent = sel ? '✓' : '';
+      });
+      dd.classList.remove('open', 'flip-up');
+      pushUpdate(nextVal, true);
+      refreshAutoSlotLabels(vid);
+    });
+  });
+}
+
+function wireToggleFieldRow(container, field, vid, key, inp, pushUpdate, refreshAutoSlotLabels){
+  inp.addEventListener('change', () => {
+    container.querySelectorAll(`.se-field[data-vid="${CSS.escape(vid)}"][data-se-cond="${CSS.escape(key)}"]`).forEach(dep => {
+      dep.classList.toggle('se-field-dim', !inp.checked);
+    });
+    pushUpdate(inp.checked, true);
+    refreshAutoSlotLabels(vid);
+  });
+}
+
 function wireEffectFields(container, draftMap, livePush){
   const refreshAutoSlotLabels = (targetVid) => {
     if(typeof resolveAutoPaletteSlotMap !== 'function' || typeof formatAutoPaletteSlotLabel !== 'function') return;
@@ -1539,384 +1903,19 @@ function wireEffectFields(container, draftMap, livePush){
     const vid = field.dataset.vid, key = field.dataset.key;
     const inp = field.querySelector('[data-se-input]');
     const gradCanvas = field.querySelector('[data-se-grad-canvas]');
-    let sendT = null;
-    const pushConfigPatch = (patchObj, immediate) => {
-      if(!draftMap[vid] || !patchObj || !Object.keys(patchObj).length) return;
-      Object.assign(draftMap[vid].config, patchObj);
-      const firstKey = Object.keys(patchObj)[0];
-      const shouldPush = typeof livePush === 'function' ? livePush(vid, firstKey, patchObj[firstKey]) : !!livePush;
-      if(!shouldPush) return;
-      if(virtualsCache[vid]?.effect?.config) Object.assign(virtualsCache[vid].effect.config, patchObj);
-      const send = () => {
-        const draft = draftMap[vid];
-        if(!draft) return;
-        const isLiveActive = !!(virtualsCache[vid]?.active && virtualsCache[vid]?.effect?.type === draft.type);
-        const req = isLiveActive
-          ? api(`/virtuals/${vid}/effects`, {method:'PUT', body: JSON.stringify({type: draft.type, config: patchObj})})
-              .catch(() => api(`/virtuals/${vid}/effects`, {method:'POST', body: JSON.stringify({type: draft.type, config: draft.config})}))
-          : api(`/virtuals/${vid}/effects`, {method:'POST', body: JSON.stringify({type: draft.type, config: draft.config})});
-        return req
-          .then(() => {
-            if(virtualsCache[vid]){
-              virtualsCache[vid].active = true;
-              if(!virtualsCache[vid].effect || virtualsCache[vid].effect.type !== draft.type){
-                virtualsCache[vid].effect = { type: draft.type, config: { ...draft.config } };
-              }
-            }
-            if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview();
-          })
-          .catch(e => toast('Update failed: ' + e.message, true));
-      };
-      if(immediate){ clearTimeout(sendT); send(); }
-      else{ clearTimeout(sendT); sendT = setTimeout(send, 100); }
-    };
-    const pushUpdate = (newVal, immediate) => pushConfigPatch({ [key]: newVal }, immediate);
+    const { pushConfigPatch, pushUpdate } = createEffectFieldPusher(vid, key, draftMap, livePush);
     if(gradCanvas && inp){
-      let dragStopIdx = -1, hoverStopIdx = -1;
-      let stopHsMem = [];
-      const seedHsMem = (list) => {
-        stopHsMem = list.map(st => {
-          const [h, s, v] = gradStopHsv(st.color);
-          return (s > 0.01 && v > 0.01) ? [h, s] : null;
-        });
-      };
-      const nearestColoredHs = (list, targetPos, skipIdx) => {
-        let bestDist = Infinity, bestHs = null;
-        list.forEach((other, idx) => {
-          if(idx === skipIdx) return;
-          const [oh, os, ov] = gradStopHsv(other.color);
-          if(os > 0.05 && ov > 0.05){
-            const d = Math.abs(other.pos - targetPos);
-            if(d < bestDist){ bestDist = d; bestHs = [oh, os]; }
-          }
-        });
-        return bestHs;
-      };
-      const syncMemOnSort = (list) => {
-        const tagged = list.map((s, idx) => ({ ...s, _hs: stopHsMem[idx] || null }));
-        tagged.sort((a, b) => a.pos - b.pos);
-        stopHsMem = tagged.map(s => s._hs);
-      };
-      const setActivePresetChip = (presetName) => {
-        field.querySelectorAll('.se-gpre').forEach(btn => {
-          btn.classList.toggle('cur', !!presetName && btn.dataset.seGpre === presetName);
-        });
-      };
-      seedHsMem(parseGradientStops(inp.value));
-      const redrawCanvas = (stopsList) => {
-        drawGradCanvas(gradCanvas, stopsList || parseGradientStops(inp.value), dragStopIdx, hoverStopIdx);
-      };
-      if(typeof ResizeObserver !== 'undefined'){
-        const ro = new ResizeObserver(() => redrawCanvas());
-        ro.observe(gradCanvas);
-      }
-      const syncGradUI = (gVal, labelTxt, immediate, stopsList) => {
-        inp.value = gVal;
-        redrawCanvas(stopsList || parseGradientStops(gVal));
-        const lbl = field.querySelector('.se-grad-name');
-        if(lbl) lbl.textContent = labelTxt || 'custom';
-        setActivePresetChip(labelTxt && labelTxt !== 'custom' ? labelTxt : '');
-        pushUpdate(gVal, immediate);
-      };
-      const pickStopColor = (anchorEl, stopIdx) => {
-        const list = parseGradientStops(inp.value);
-        const st = list[stopIdx];
-        if(!st || typeof openPureColorPopover !== 'function') return;
-        openPureColorPopover(anchorEl, st.color, (hx, isLive) => {
-          const curList = parseGradientStops(inp.value);
-          if(!curList[stopIdx]) return;
-          curList[stopIdx].color = hx;
-          const [h, sat, v] = gradStopHsv(hx);
-          if(sat > 0.01 && v > 0.01) stopHsMem[stopIdx] = [h, sat];
-          syncGradUI(buildGradientString(curList), 'custom', !isLive, curList);
-        });
-      };
-      requestAnimationFrame(() => redrawCanvas());
-      let liveStops = parseGradientStops(inp.value);
-      let downX = 0, downY = 0, didDrag = false, dragHue = 0, dragSat = 1;
-      const hitStop = (lx, ly, rect, list) => {
-        let best = -1, bestD = 14;
-        list.forEach((s, idx) => {
-          const { x: sx, y: sy } = gradStopCoords(s, rect.width, rect.height);
-          const d = Math.hypot(lx - sx, ly - sy);
-          if(d < bestD){ bestD = d; best = idx; }
-        });
-        return best;
-      };
-      gradCanvas.addEventListener('pointerdown', e => {
-        if(e.button === 2) return;
-        const rect = gradCanvas.getBoundingClientRect();
-        const lx = e.clientX - rect.left, ly = e.clientY - rect.top;
-        liveStops = parseGradientStops(inp.value);
-        const hit = hitStop(lx, ly, rect, liveStops);
-        if(hit >= 0){
-          dragStopIdx = hit;
-          hoverStopIdx = hit;
-          downX = lx;
-          downY = ly;
-          didDrag = false;
-          const [h, sat, v] = gradStopHsv(liveStops[hit].color);
-          if(sat < 0.01 && v < 0.02){
-            const mem = stopHsMem[hit] || nearestColoredHs(liveStops, liveStops[hit].pos, hit) || [0, 0];
-            dragHue = mem[0];
-            dragSat = mem[1];
-          }else{
-            dragHue = h;
-            dragSat = sat;
-          }
-          if(dragSat > 0.01) stopHsMem[hit] = [dragHue, dragSat];
-          gradCanvas.setPointerCapture?.(e.pointerId);
-          redrawCanvas(liveStops);
-        }else{
-          const padX = 10, plotW = Math.max(10, rect.width - padX * 2);
-          const barTop = 6, barH = Math.max(40, rect.height - 12);
-          const pct = Math.round(Math.max(0, Math.min(100, ((lx - padX) / plotW) * 100)));
-          const v = Math.max(0.02, Math.min(1, 1 - (ly - barTop) / barH));
-          const col = sampleGradientAt(liveStops, pct);
-          let [h, sat] = gradStopHsv(col);
-          if(sat < 0.01){
-            const nb = nearestColoredHs(liveStops, pct, -1);
-            if(nb){ h = nb[0]; sat = nb[1]; }
-          }
-          const newCol = typeof hsvToHex === 'function' ? hsvToHex(h, sat, v) : col;
-          liveStops.push({ color: newCol, pos: pct });
-          stopHsMem.push(sat > 0.01 ? [h, sat] : null);
-          syncMemOnSort(liveStops);
-          syncGradUI(buildGradientString(liveStops), 'custom', true);
-        }
-      });
-      gradCanvas.addEventListener('pointermove', e => {
-        const rect = gradCanvas.getBoundingClientRect();
-        const lx = e.clientX - rect.left, ly = e.clientY - rect.top;
-        if(dragStopIdx < 0){
-          const hit = hitStop(lx, ly, rect, parseGradientStops(inp.value));
-          gradCanvas.style.cursor = hit >= 0 ? 'grab' : 'crosshair';
-          if(hit !== hoverStopIdx){ hoverStopIdx = hit; redrawCanvas(); }
-          return;
-        }
-        if(Math.hypot(lx - downX, ly - downY) > 3) didDrag = true;
-        if(!didDrag) return;
-        gradCanvas.style.cursor = 'grabbing';
-        const padX = 10, plotW = Math.max(10, rect.width - padX * 2);
-        const barTop = 6, barH = Math.max(40, rect.height - 12);
-        const pct = Math.round(Math.max(0, Math.min(100, ((lx - padX) / plotW) * 100)));
-        const v = Math.max(0, Math.min(1, 1 - (ly - barTop) / barH));
-        const st = liveStops[dragStopIdx];
-        if(!st) return;
-        st.pos = pct;
-        if(typeof hsvToHex === 'function') st.color = hsvToHex(dragHue, dragSat, v);
-        syncGradUI(buildGradientString(liveStops), 'custom', false, liveStops);
-      });
-      const endGradDrag = () => {
-        if(dragStopIdx < 0) return;
-        const idx = dragStopIdx;
-        dragStopIdx = -1;
-        gradCanvas.style.cursor = 'grab';
-        if(!didDrag){
-          redrawCanvas(liveStops);
-          pickStopColor(gradCanvas, idx);
-          return;
-        }
-        syncMemOnSort(liveStops);
-        syncGradUI(buildGradientString(liveStops), 'custom', true);
-      };
-      gradCanvas.addEventListener('pointerup', endGradDrag);
-      gradCanvas.addEventListener('pointercancel', endGradDrag);
-      gradCanvas.addEventListener('pointerleave', () => { if(dragStopIdx < 0 && hoverStopIdx >= 0){ hoverStopIdx = -1; redrawCanvas(); } });
-      gradCanvas.addEventListener('contextmenu', e => {
-        e.preventDefault();
-        const rect = gradCanvas.getBoundingClientRect();
-        const list = parseGradientStops(inp.value);
-        if(list.length <= 2) return;
-        const hit = hitStop(e.clientX - rect.left, e.clientY - rect.top, rect, list);
-        if(hit >= 0){
-          list.splice(hit, 1);
-          stopHsMem.splice(hit, 1);
-          syncGradUI(buildGradientString(list), 'custom', true);
-        }
-      });
-      field.querySelector('[data-se-grad-raw-btn]')?.addEventListener('click', e => {
-        inp.hidden = !inp.hidden;
-        e.currentTarget.classList.toggle('on', !inp.hidden);
-      });
-      field.querySelector('[data-se-grad-rev]')?.addEventListener('click', () => {
-        const list = parseGradientStops(inp.value).map(s => ({ color: s.color, pos: 100 - s.pos })).reverse();
-        stopHsMem.reverse();
-        syncGradUI(buildGradientString(list), 'custom', true);
-      });
-      field.querySelector('[data-se-grad-reset]')?.addEventListener('click', () => {
-        const origGrad = field.dataset.origGrad ?? '';
-        const matched = findMatchingGradientName(origGrad);
-        seedHsMem(parseGradientStops(origGrad));
-        syncGradUI(origGrad, matched || 'custom', true);
-      });
-      field.querySelectorAll('[data-se-gpre]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const pname = btn.dataset.seGpre;
-          const gVal = (typeof userGradients === 'object' && userGradients[pname]) || LEDFX_GRADIENTS[pname] || pname;
-          seedHsMem(parseGradientStops(gVal));
-          syncGradUI(gVal, pname, true);
-        });
-      });
+      wireGradientFieldRow(field, inp, gradCanvas, pushUpdate);
     }
     if(!inp) return;
     if(inp.type === 'range'){
-      const readRawVal = () => seSliderValToRaw(inp.value, getSliderMetaFromInput(inp));
-      inp.addEventListener('input', () => {
-        const meta = getSliderMetaFromInput(inp);
-        const v = seSliderValToRaw(inp.value, meta);
-        const valEl = field.querySelector('[data-se-val]');
-        if(valEl){
-          valEl.textContent = formatEffectSliderValue(v, meta);
-          const rawTip = formatEffectSliderRawTip(v, meta);
-          if(rawTip) valEl.title = rawTip;
-        }
-        container.querySelectorAll(`.se-field[data-vid="${CSS.escape(vid)}"][data-se-cond="${CSS.escape(key)}"]`).forEach(dep => {
-          dep.classList.toggle('se-field-dim', !(v > 0));
-        });
-        pushUpdate(v, false);
-      });
-      inp.addEventListener('change', () => {
-        pushUpdate(readRawVal(), true);
-      });
+      wireSliderFieldRow(container, field, vid, key, inp, pushUpdate);
     }else if(inp.type === 'color' || field.querySelector('[data-se-color-btn]')){
-      const colBtn = field.querySelector('[data-se-color-btn]');
-      const hexEl = field.querySelector('.se-color-hex');
-      const slotSel = field.querySelector('[data-se-slot-sel]');
-      const lockBtn = field.querySelector('[data-se-lock-btn]');
-      if(colBtn){
-        colBtn.addEventListener('click', e => {
-          e.stopPropagation();
-          if(typeof openPureColorPopover !== 'function') return;
-          openPureColorPopover(colBtn, inp.value || '#ffffff', (hx, isLive) => {
-            inp.value = hx;
-            colBtn.style.background = hx;
-            colBtn.title = `${hx} — Open Color Picker`;
-            if(hexEl) hexEl.textContent = hx;
-            pushUpdate(hx, !isLive);
-          });
-        });
-      }else{
-        inp.addEventListener('input', () => {
-          if(hexEl) hexEl.textContent = inp.value;
-          pushUpdate(inp.value, false);
-        });
-        inp.addEventListener('change', () => pushUpdate(inp.value, true));
-      }
-      if(slotSel){
-        slotSel.addEventListener('change', () => {
-          const draft = draftMap[vid];
-          if(!draft) return;
-          const nextSlot = slotSel.value || '';
-          const nextSlots = { ...(draft.config?.palette_slots && typeof draft.config.palette_slots === 'object' ? draft.config.palette_slots : {}) };
-          if(nextSlot) nextSlots[key] = nextSlot;
-          else delete nextSlots[key];
-          slotSel.classList.toggle('is-custom', !!nextSlot);
-          if(lockBtn) lockBtn.dataset.prevSlot = nextSlot;
-          const patchToSend = { palette_slots: nextSlots };
-          const previewPal = getPreviewPaletteForDraft(draft);
-          if(previewPal && typeof buildColorPatch === 'function'){
-            const tempCfg = { ...(draft.config || {}), palette_slots: nextSlots };
-            const colorPatch = buildColorPatch(draft.type, tempCfg, previewPal.colors || [], previewPal);
-            if(typeof colorPatch[key] === 'string'){
-              patchToSend[key] = colorPatch[key];
-              inp.value = colorPatch[key];
-              if(colBtn){
-                colBtn.style.background = colorPatch[key];
-                colBtn.title = `${colorPatch[key]} — Open Color Picker`;
-              }
-              if(hexEl) hexEl.textContent = colorPatch[key];
-            }
-          }
-          pushConfigPatch(patchToSend, true);
-        });
-      }
-      if(lockBtn){
-        lockBtn.addEventListener('click', () => {
-          const draft = draftMap[vid];
-          if(!draft) return;
-          const wasLocked = lockBtn.classList.contains('is-locked');
-          const nextSlots = { ...(draft.config?.palette_slots && typeof draft.config.palette_slots === 'object' ? draft.config.palette_slots : {}) };
-          if(!wasLocked){
-            const curNonFixed = slotSel ? slotSel.value : '';
-            lockBtn.dataset.prevSlot = curNonFixed;
-            nextSlots[key] = 'fixed';
-            lockBtn.classList.add('is-locked');
-            lockBtn.setAttribute('aria-pressed', 'true');
-            lockBtn.textContent = '🔒';
-            lockBtn.title = 'Locked — protected from palette changes (click to unlock)';
-            if(slotSel) slotSel.disabled = true;
-          }else{
-            const prevSlot = lockBtn.dataset.prevSlot || '';
-            if(prevSlot) nextSlots[key] = prevSlot;
-            else delete nextSlots[key];
-            lockBtn.classList.remove('is-locked');
-            lockBtn.setAttribute('aria-pressed', 'false');
-            lockBtn.textContent = '🔓';
-            lockBtn.title = 'Unlocked — follows palette slot (click to lock this color)';
-            if(slotSel){
-              slotSel.disabled = false;
-              slotSel.value = prevSlot;
-              slotSel.classList.toggle('is-custom', !!prevSlot);
-            }
-          }
-          pushConfigPatch({ palette_slots: nextSlots }, true);
-        });
-      }
+      wireColorFieldRow(field, vid, key, inp, draftMap, getPreviewPaletteForDraft, pushConfigPatch, pushUpdate);
     }else if(field.querySelector('[data-se-dd]')){
-      const dd = field.querySelector('[data-se-dd]');
-      const ddBtn = dd.querySelector('[data-se-dd-btn]');
-      const ddMenu = dd.querySelector('.se-dd-menu');
-      const curWrap = dd.querySelector('.se-dd-cur');
-      const openMenu = () => {
-        closeAllSeDropdowns(dd);
-        const rect = ddBtn.getBoundingClientRect();
-        const spaceBelow = window.innerHeight - rect.bottom;
-        dd.classList.toggle('flip-up', spaceBelow < 220 && rect.top > 220);
-        dd.classList.add('open');
-      };
-      ddBtn.addEventListener('click', e => {
-        e.stopPropagation();
-        if(dd.classList.contains('open')) dd.classList.remove('open', 'flip-up');
-        else openMenu();
-      });
-      ddBtn.addEventListener('keydown', e => {
-        if(e.key === 'ArrowDown' || e.key === 'ArrowUp'){
-          e.preventDefault();
-          const opts = [...ddMenu.querySelectorAll('.se-dd-opt')];
-          if(!opts.length) return;
-          const idx = Math.max(0, opts.findIndex(o => o.classList.contains('is-sel')));
-          const next = opts[(idx + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length];
-          next.click();
-        }
-      });
-      ddMenu.querySelectorAll('.se-dd-opt').forEach(opt => {
-        opt.addEventListener('click', e => {
-          e.stopPropagation();
-          const nextVal = opt.dataset.seDdVal ?? '';
-          const nextLbl = opt.querySelector('.se-dd-lbl')?.textContent || nextVal;
-          inp.value = nextVal;
-          curWrap.innerHTML = `<span class="se-dd-lbl">${escHtml(nextLbl)}</span>`;
-          ddMenu.querySelectorAll('.se-dd-opt').forEach(o => {
-            const sel = o === opt;
-            o.classList.toggle('is-sel', sel);
-            o.setAttribute('aria-selected', sel ? 'true' : 'false');
-            const chk = o.querySelector('.se-dd-chk');
-            if(chk) chk.textContent = sel ? '✓' : '';
-          });
-          dd.classList.remove('open', 'flip-up');
-          pushUpdate(nextVal, true);
-          refreshAutoSlotLabels(vid);
-        });
-      });
+      wireSelectFieldRow(field, vid, inp, pushUpdate, refreshAutoSlotLabels);
     }else if(inp.type === 'checkbox'){
-      inp.addEventListener('change', () => {
-        container.querySelectorAll(`.se-field[data-vid="${CSS.escape(vid)}"][data-se-cond="${CSS.escape(key)}"]`).forEach(dep => {
-          dep.classList.toggle('se-field-dim', !inp.checked);
-        });
-        pushUpdate(inp.checked, true);
-        refreshAutoSlotLabels(vid);
-      });
+      wireToggleFieldRow(container, field, vid, key, inp, pushUpdate, refreshAutoSlotLabels);
     }else{
       inp.addEventListener('change', () => {
         const gc = field.querySelector('[data-se-grad-canvas]');

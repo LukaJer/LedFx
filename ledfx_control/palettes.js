@@ -2,15 +2,7 @@
 const BAND_KEYS = ['low', 'low_mid', 'high_mid', 'high'];
 const ALL_SLOT_KEYS = ['bg', 'low', 'low_mid', 'high_mid', 'high'];
 const AUTO_ALT_MAP = { low: 'high_mid', low_mid: 'high', high_mid: 'low', high: 'low_mid' };
-const HEX6_RE = /^#[0-9a-f]{6}$/i;
-
-function normHex(v, fallback){
-  if(typeof v === 'string'){
-    const s = v.trim().toLowerCase();
-    if(HEX6_RE.test(s)) return s;
-  }
-  return fallback;
-}
+// HEX6_RE and normHex() are provided by color-utils.js
 
 // ---- OKLCH Parametric Color Engine ----
 function normHue360(deg){
@@ -1111,12 +1103,7 @@ function getPaletteHueShift(zoneKey){
   return Number(paletteHueShiftByZone[zoneKey || ''] || 0);
 }
 
-function shiftHexHue(hex, deg){
-  if(!deg || typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex.trim())) return hex;
-  const [h, s, l] = hexToHsl(hex.trim());
-  if(s < 2) return hex.trim().toLowerCase();
-  return hslToHex(h + deg, s, l);
-}
+// shiftHexHue() is provided by color-utils.js
 
 function shiftPaletteByHue(pal, deg){
   if(!pal || !deg) return pal;

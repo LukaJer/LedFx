@@ -60,43 +60,6 @@ function loadPalettesSandbox() {
     },
     rgbToHex: (r, g, b) =>
       '#' + [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join(''),
-    hexToHsl: (hex) => {
-      const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
-      if (!m) return [0, 0, 0];
-      const n = parseInt(m[1], 16);
-      const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
-      const max = Math.max(r, g, b), min = Math.min(r, g, b);
-      let h = 0, s = 0;
-      const l = (max + min) / 2;
-      if (max !== min) {
-        const d = max - min;
-        s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-        if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
-        else if (max === g) h = ((b - r) / d + 2) / 6;
-        else h = ((r - g) / d + 4) / 6;
-      }
-      return [h * 360, s * 100, l * 100];
-    },
-    hslToHex: (h, s, l) => {
-      h = ((h % 360) + 360) % 360 / 360;
-      s /= 100; l /= 100;
-      const f = (p, q, t) => {
-        if (t < 0) t += 1;
-        if (t > 1) t -= 1;
-        if (t < 1 / 6) return p + (q - p) * 6 * t;
-        if (t < 1 / 2) return q;
-        if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
-        return p;
-      };
-      let r, g, b;
-      if (s === 0) { r = g = b = l; }
-      else {
-        const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
-        const p = 2 * l - q;
-        r = f(p, q, h + 1 / 3); g = f(p, q, h); b = f(p, q, h - 1 / 3);
-      }
-      return '#' + [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v * 255))).toString(16).padStart(2, '0')).join('');
-    },
     virtualsCache: {},
     devicesCache: {},
     effectsSchema: {},
@@ -108,6 +71,8 @@ function loadPalettesSandbox() {
   };
   ctx.window = ctx;
   vm.createContext(ctx);
+  const colorUtilsSrc = fs.readFileSync(path.join(rootDir, 'ledfx_control/color-utils.js'), 'utf8');
+  vm.runInContext(colorUtilsSrc, ctx, { filename: 'ledfx_control/color-utils.js' });
   const src = fs.readFileSync(path.join(rootDir, 'ledfx_control/palettes.js'), 'utf8');
   vm.runInContext(src, ctx, { filename: 'ledfx_control/palettes.js' });
   return ctx;

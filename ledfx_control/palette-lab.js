@@ -3,31 +3,8 @@ let labBgColor = '#240901';
 let labBaseColors = ['#8a2b06','#c2410c','#f0a336','#ffe08a'];
 let labAltColors = {}; // { low?: '#...', low_mid?: '#...', high_mid?: '#...', high?: '#...' }
 let labEditingOrigName = '';
+// hexToHsl(), hslToHex(), hsvToHex(), hexToHsv() are provided by color-utils.js
 
-function hexToHsl(hex){
-  let r=parseInt(hex.slice(1,3),16)/255, g=parseInt(hex.slice(3,5),16)/255, b=parseInt(hex.slice(5,7),16)/255;
-  const max=Math.max(r,g,b), min=Math.min(r,g,b), l=(max+min)/2;
-  let h=0, s=0;
-  if(max!==min){
-    const d=max-min;
-    s = l>0.5 ? d/(2-max-min) : d/(max+min);
-    h = max===r ? (g-b)/d + (g<b?6:0) : max===g ? (b-r)/d + 2 : (r-g)/d + 4;
-    h *= 60;
-  }
-  return [h, s*100, l*100];
-}
-function hslToHex(h, s, l){
-  h = ((h % 360) + 360) % 360;
-  s = Math.max(0, Math.min(100, s)) / 100;
-  l = Math.max(0, Math.min(100, l)) / 100;
-  const a = s * Math.min(l, 1 - l);
-  const f = n => {
-    const k = (n + h / 30) % 12;
-    const c = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
-    return Math.round(255 * c).toString(16).padStart(2, '0');
-  };
-  return `#${f(0)}${f(8)}${f(4)}`;
-}
 function shiftHexByLabHsl(hex){
   const dh = Number($('#labHue')?.value) || 0;
   const sm = (Number($('#labSat')?.value) || 100) / 100;
@@ -154,37 +131,6 @@ let savedColors = (() => {
 })();
 function persistSavedColors(){
   try{ localStorage.setItem(SAVED_COLORS_KEY, JSON.stringify(savedColors)); }catch(e){}
-}
-function hsvToHex(h, s, v){
-  h = ((h % 360) + 360) % 360;
-  const c = v * s;
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
-  const m = v - c;
-  let r = 0, g = 0, b = 0;
-  if(h < 60){ r = c; g = x; }
-  else if(h < 120){ r = x; g = c; }
-  else if(h < 180){ g = c; b = x; }
-  else if(h < 240){ g = x; b = c; }
-  else if(h < 300){ r = x; b = c; }
-  else{ r = c; b = x; }
-  return '#' + [r + m, g + m, b + m].map(n => Math.max(0, Math.min(255, Math.round(n * 255))).toString(16).padStart(2, '0')).join('');
-}
-function hexToHsv(hex){
-  const m = String(hex || '').trim().match(/^#([0-9a-f]{6})$/i);
-  if(!m) return [0, 1, 1];
-  const r = parseInt(m[1].slice(0,2), 16) / 255;
-  const g = parseInt(m[1].slice(2,4), 16) / 255;
-  const b = parseInt(m[1].slice(4,6), 16) / 255;
-  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
-  let h = 0;
-  if(d > 1e-6){
-    if(max === r) h = 60 * (((g - b) / d) % 6);
-    else if(max === g) h = 60 * ((b - r) / d + 2);
-    else h = 60 * ((r - g) / d + 4);
-    if(h < 0) h += 360;
-  }
-  const s = max <= 1e-6 ? 0 : d / max;
-  return [h, s, max];
 }
 let purePopoverEl = null;
 function closePureColorPopover(){
