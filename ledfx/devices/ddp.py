@@ -130,6 +130,7 @@ class DDPDevice(NativePacketDevice):
             try:
                 self._sender.send(payload)
                 self.frame_count += 1
+                self.record_frame_sent()
                 if self.connection_warning:
                     _LOGGER.info("DDP connection to %s re-established.", self.name)
                     self.connection_warning = False
@@ -138,6 +139,7 @@ class DDPDevice(NativePacketDevice):
             except OSError as error:
                 # A valid attempted frame advances the native wire sequence too.
                 self.frame_count += 1
+                self.record_frame_dropped(f"DDP send error: {error}")
                 if not self.connection_warning:
                     _LOGGER.warning(
                         "Error in DDP connection to %s: %s", self.name, error

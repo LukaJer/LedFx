@@ -22,23 +22,25 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 
 ### Quick Wins & Maintainability
 - [ ] **Port settled upstream `LedFx/LedFx` `v3.0.0` safety & perf fixes (Phase 4)** *(Medium · [plans/UPSTREAM_feature_reconciliation.md](plans/UPSTREAM_feature_reconciliation.md) · [docs/fork/UPSTREAM_SYNC.md](docs/fork/UPSTREAM_SYNC.md))* — Phases 1–3 complete; once `v3.0.0` / `v3.0.1` is tagged, selectively port the conflict-free safety/perf fixes listed in Phase 4.
+- [ ] **Lightweight Playwright Browser Smoke Test for `/control`** *(Low–Medium)* — headless browser check verifying `/control` loads with zero console errors, switches tabs, opens drawers, and decodes binary WS frames cleanly.
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — unify ordering or add a circular virtual for `Libelle` 6-tube effects.
 
 ### DJ Controller & Live Performance
 - [ ] **Support for APC40 / WebMIDI controllers** *(Medium–High)* — map pads, faders, and knobs via browser WebMIDI (`navigator.requestMIDIAccess()`).
 - [ ] **Ableton Link / MIDI Clock / Pioneer Pro DJ Link BPM & Phrase Sync** *(High · TBD)* — sample-accurate BPM + 4-beat phase (and 1/4/8/16-bar phrase alignment via Ethernet Pro DJ Link from Pioneer AIO/CDJs, independent of mixer).
 - [ ] **BPM Phase Nudge (`-` / `+` / `Re-Sync`) & Beat-Quantized Scene/Drop Switching** *(High · Low–Medium)* — pitch-bend style phase nudge next to BPM, plus optional downbeat/bar-quantized activation for queued scenes and Drops.
-- [ ] **Live Hardware Health Strip in Header** *(Low–Medium)* — compact online / FPS / dropped-frame / Wi-Fi RSSI indicator for `wledbb00`–`09`.
 - [ ] **WLED Fresh-Tube Provisioning (Push Default Config + Name)** *(Low–Medium)* — one-click template push to newly flashed WLED tubes (tube name / mDNS hostname, 36px SK6812 RGBW defaults, DDP sync, `no-gc`, `maxbri`, `wifi.sleep`, ABL current limit) directly from Physical Tubes.
 - [ ] **Setlist / Cue Stack (Ordered Performance Flow)** *(Medium)* — drag-to-order cue list pairing optional Scene + Palette + Master Energy % per cue, stepped via **Next Cue** / hotkey / MIDI.
-- [ ] **Touch / iPad Kiosk Layout ("Performance Deck")** *(Medium–High)* — compact full-screen touch view for running `/control` on a tablet next to the decks.
+- [ ] **Touch / iPad Kiosk Layout ("Performance Deck")** *(Medium–High)* — compact full-screen touch view for running `/control` on a tablet next to the decks (multi-client safe via `LivePerformanceManager`).
+- [ ] **Silence / Intermission Scene Controls in `/control`** *(Low)* — surface the existing backend `SilenceSceneController` (`ledfx/silence_scene.py`) as a quick toggle + scene/timeout picker in Live Settings / Settings for automatic warm ambient lighting between sets.
 - [ ] **Per-scene palette & audio-hue controls** *(Low–Medium · [plans/A6_music_aware_hue_and_scene_color.md](plans/A6_music_aware_hue_and_scene_color.md))* — compact "Color Behavior" block in Scene Designer: per-scene "Use Scene Colors" override, per-scene "Lock Scene BG" toggle, optional preferred palettes, and per-scene **Audio Hue Tracking** (`Off` / `Melodic` / `Energy` / `Both`, `±deg` range, `Melodic Bands` / `Non-BG` / `All` target) with a global mute override in Live Settings.
 - [ ] **Gradient Editor in Palette Lab + Palette Contrast Audit** *(Medium)* — bring the multi-stop gradient editor into `#pane-lab`, plus a live OKLCH `ΔL` contrast indicator between `BG` and each band.
 - [ ] **Energy / Break / Drop / Queue settings & Genre Pack extras** *(Low–Medium)* — Break strip-back targets, Drop boost extras, optional 2s auto-Drop after Break release, **Ambient** Genre Pack, per-pack `onset_method`, and Vibe Macros layering on Variants.
 - [ ] **Simple Virtual Layer Compositor (`Base` + `Motion/Pulse` + `Beat Flash/Carve` + `1–2 Spark` layers) (TBD)** *(High · evaluate real-tube styles first)* — compose standard layers with explicit blend/duck/carve modes at the `Virtual` level, plus separate Palette / Speed / Brightness controls per layer.
 
 ### Scenes & Layouts
-- [ ] **Finish Tubes tab redesign (WIP)** *(Medium)* — Graphical Stage Grid physical layout polish and tube/segment order indicators.
+- [ ] **Finish Tubes tab redesign (WIP)** *(Medium)* — Graphical Stage Grid physical layout polish, drag-and-drop spatial tube reordering, and tube/segment order indicators.
+- [ ] **Tagged / Searchable Visual Effect Picker in Scene Designer** *(Low–Medium)* — replace the flat effect `<select>` dropdown with a searchable picker with capability tags (`Tube-Native`, `Kick/Beat`, `Snare/Hat`, `Ambient`, `Symmetric`) and mini preview badges.
 - [ ] **Scene Designer "Hold to A/B" & Live Parameter Undo (`Ctrl+Z`)** *(Low–Medium)* — hold A/B to preview saved vs. draft, plus parameter-level undo.
 - [ ] **Rank Variants by Energy (`I → II → III` = Chill → Groove → Peak) & Trim Deferred Scene Overlap** *(Medium)* — order scene variants by energy with optional Master Energy auto-selection, and revisit deferred scene audit candidates in `config/scenes.json`:
   - **Tier 3 — `Libelle` `Beat Flash I–VII` (7 `tube_beat_flash` variants on `rotator3000`):** 1 single-layer (`II`), 3 `ring` 2nd-layer (`I` `high_mids`+`mirror`, `III` `high_mids`, `VI` `highs`), 3 `bar` 2nd-layer (`IV` `beat`, `V` `high_mids`, `VII` `highs` — `V` & `VII` differ only in `flash_2_trigger` + base brightness/colors). Candidate to trim to 3–4 distinct presets (1 single-layer + 1 ring + 1–2 bar).

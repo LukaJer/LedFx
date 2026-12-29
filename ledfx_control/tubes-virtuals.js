@@ -261,11 +261,13 @@ async function fetchWledDiag(id){
     const info = res?.data || res;
     if(info && typeof info === 'object'){
       wledDiagCache[id] = info;
+      if(typeof renderHeaderHealthStrip === 'function') renderHeaderHealthStrip();
       return info;
     }
   }catch(err){
     wledDiagCache[id] = { online: false, error: err.message };
   }
+  if(typeof renderHeaderHealthStrip === 'function') renderHeaderHealthStrip();
   return wledDiagCache[id];
 }
 
@@ -484,11 +486,17 @@ function renderTubeAdvancedPanel(tubes){
   panel.id = 'tubeAdvancedPanel';
   panel.className = `tube-adv-panel mode-${tab}`;
   panel.dataset.tubeId = id;
+  const fwSubParts = [escHtml(cfg.ip_address || id)];
+  if(tab === 'fw' && fwLoaded){
+    if(diag.version) fwSubParts.push(`WLED v${escHtml(diag.version)}`);
+    if(diag.wifi_rssi !== null && diag.wifi_rssi !== undefined) fwSubParts.push(`${Number(diag.wifi_rssi)} dBm`);
+    if(diag.wled_fps !== null && diag.wled_fps !== undefined) fwSubParts.push(`${Number(diag.wled_fps)} fps`);
+  }
   panel.innerHTML = `
     <div class="tube-adv-head">
       <div class="tube-adv-title-wrap">
         <span class="tube-adv-title">${escHtml(cfg.name || id)}</span>
-        <span class="tube-adv-sub">${escHtml(cfg.ip_address || id)}${tab === 'fw' && fwLoaded ? ` · WLED v${escHtml(diag.version || '')}` : ''}</span>
+        <span class="tube-adv-sub">${fwSubParts.join(' · ')}</span>
         <div class="tube-adv-tabs">
           <button type="button" class="tube-adv-tab cal ${tab==='cal'?'on':''}" data-adv-tab="cal">Output &amp; RGBW Calibration</button>
           ${isWled ? `<button type="button" class="tube-adv-tab fw ${tab==='fw'?'on':''}" data-adv-tab="fw">WLED Firmware (Device Flash)</button>` : ''}
@@ -960,4 +968,203 @@ async function loadVirtuals(){
   }catch(e){
     if($('#physicalTubesGrid')) $('#physicalTubesGrid').innerHTML = `<div class="empty">Failed to load virtuals: ${escHtml(e?.message || e)}</div>`;
   }
+}
+
+// ---- Live Hardware Health Strip in Header ----
+function formatHealthAge(sec){
+  if(sec === null || sec === undefined || !Number.isFinite(Number(sec))) return '';
+  const s = Math.max(0, Number(sec));
+  if(s < 1) return `${Math.round(s * 1000)}ms`;
+  if(s < 60) return `${Math.round(s)}s`;
+  const m = Math.floor(s / 60);
+  if(m < 60) return `${m}m ${Math.round(s % 60)}s`;
+  const h = Math.floor(m / 60);
+  return `${h}h ${m % 60}m`;
+}
+
+function shortTubeLabel(id, d){
+  const name = String(d?.config?.name || id || '');
+  const m = name.match(/(\d{1,3})$/) || String(id || '').match(/(\d{1,3})$/);
+  if(m) return m[1];
+  return name.slice(0, 3).toUpperCase() || '?';
+}
+
+function classifyTubeHealth(d, diag){
+  if(!d || d.online === false) return 'off';
+  const h = d.health || {};
+  const fps = Number(h.fps || 0);
+  const targetFps = Number(h.target_fps || d.config?.refresh_rate || 0);
+  const drops = Number(h.dropped_frames || 0);
+  const weakRssi = !!(diag && diag.online && diag.wifi_rssi !== null && diag.wifi_rssi !== undefined && Number(diag.wifi_rssi) < -75);
+  const dblGamma = !!(diag && diag.online && diag.double_gamma_warning);
+  const lowFps = fps > 0.5 && targetFps > 0 && fps < targetFps * 0.65;
+  if(drops > 0 || weakRssi || dblGamma || lowFps) return 'warn';
+  if(fps > 0.5) return 'live';
+  return 'idle';
+}
+
+function buildTubeHealthTooltip(id, d, diag){
+  const name = d?.config?.name || id;
+  const ip = d?.config?.ip_address || '';
+  const h = d?.health || {};
+  const online = d?.online !== false;
+  const lines = [`${name}${ip ? ` (${ip})` : ''} · ${online ? 'Online' : 'Offline'}`];
+  if(!online){
+    const reason = h.offline_reason || 'Unreachable';
+    const offAge = formatHealthAge(h.offline_age_s);
+    lines.push(`Reason: ${reason}${offAge ? ` (${offAge} ago)` : ''}`);
+    const pktAge = formatHealthAge(h.last_packet_age_s);
+    if(pktAge) lines.push(`Last packet: ${pktAge} ago`);
+  }else{
+    const fps = Number(h.fps || 0);
+    const targetFps = Number(h.target_fps || d?.config?.refresh_rate || 0);
+    const drops = Number(h.dropped_frames || 0);
+    const pktAge = formatHealthAge(h.last_packet_age_s);
+    const fpsTxt = fps > 0.5 ? `${fps.toFixed(0)}/${targetFps || '?'} fps` : 'idle (0 fps)';
+    lines.push(`Stream: ${fpsTxt} · Drops: ${drops}${pktAge ? ` · Last pkt ${pktAge} ago` : ''}`);
+  }
+  if(diag && diag.online){
+    const bits = [];
+    if(diag.version) bits.push(`WLED v${diag.version}`);
+    if(diag.wifi_rssi !== null && diag.wifi_rssi !== undefined){
+      const sig = diag.wifi_signal !== null && diag.wifi_signal !== undefined ? ` (${diag.wifi_signal}%)` : '';
+      bits.push(`Wi-Fi ${diag.wifi_rssi} dBm${sig}`);
+    }
+    if(diag.wled_fps !== null && diag.wled_fps !== undefined) bits.push(`WLED ${diag.wled_fps} fps`);
+    if(bits.length) lines.push(bits.join(' · '));
+    if(diag.double_gamma_warning) lines.push('Warning: Double gamma active (LedFx + WLED)');
+  }
+  lines.push(d?.type === 'wled' ? 'Click to open WLED FW drawer' : 'Click to open tube calibration');
+  return lines.join('\n');
+}
+
+function jumpToTubeFirmwareDrawer(id){
+  const tabBtn = document.querySelector('#tabs button[data-t="virtuals"]');
+  if(tabBtn) tabBtn.click();
+  virtViewMode = 'tubes';
+  syncVirtSubtabs();
+  const d = (devicesCache || {})[id];
+  const isWled = d?.type === 'wled';
+  activeTubeAdv = { id, tab: isWled ? 'fw' : 'cal' };
+  renderPhysicalTubes();
+  const card = document.querySelector(`#physicalTubesGrid .tube-card[data-tube-id="${CSS.escape(id)}"]`);
+  if(card) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  if(isWled && (!wledDiagCache[id] || !wledDiagCache[id].online)){
+    fetchWledDiag(id).then(() => {
+      if(activeTubeAdv.id === id) renderPhysicalTubes();
+    });
+  }
+}
+
+function renderHeaderHealthStrip(){
+  const host = $('#hdrHealthStrip');
+  if(!host) return;
+  const tubes = typeof getTubeDevices === 'function' ? getTubeDevices() : [];
+  if(!tubes.length){
+    host.hidden = true;
+    host.innerHTML = '';
+    return;
+  }
+  let onlineCnt = 0;
+  let warnCnt = 0;
+  let totalDrops = 0;
+  let worstRssi = null;
+  let firstOff = null;
+  const chipsHtml = tubes.map(([id, d]) => {
+    const diag = wledDiagCache[id];
+    const cls = classifyTubeHealth(d, diag);
+    if(cls !== 'off') onlineCnt++;
+    else if(!firstOff) firstOff = [id, d];
+    if(cls === 'warn') warnCnt++;
+    totalDrops += Number(d?.health?.dropped_frames || 0);
+    if(diag && diag.online && diag.wifi_rssi !== null && diag.wifi_rssi !== undefined){
+      const r = Number(diag.wifi_rssi);
+      if(worstRssi === null || r < worstRssi) worstRssi = r;
+    }
+    const lbl = shortTubeLabel(id, d);
+    const tip = buildTubeHealthTooltip(id, d, diag);
+    return `<button type="button" class="hh-chip is-${cls}" data-hh-id="${escHtml(id)}" title="${escHtml(tip)}"><span class="hh-dot"></span>${escHtml(lbl)}</button>`;
+  }).join('');
+
+  const total = tubes.length;
+  const sumCls = onlineCnt === 0 ? 'is-bad' : ((onlineCnt < total || warnCnt > 0) ? 'is-warn' : 'is-ok');
+  const sumTip = `${onlineCnt}/${total} tubes online${warnCnt ? ` · ${warnCnt} warning(s)` : ''}${totalDrops ? ` · ${totalDrops} dropped frame(s)` : ''}${worstRssi !== null ? ` · min Wi-Fi ${worstRssi} dBm` : ''}\nClick to open Physical Tubes`;
+
+  let metaHtml = '';
+  if(onlineCnt < total && firstOff){
+    const [offId, offDev] = firstOff;
+    const offCount = total - onlineCnt;
+    const offReason = offDev?.health?.offline_reason || 'offline';
+    const offAge = formatHealthAge(offDev?.health?.offline_age_s);
+    const shortReason = offReason.length > 26 ? `${offReason.slice(0, 25)}…` : offReason;
+    const txt = offCount === 1
+      ? `${shortTubeLabel(offId, offDev)}: ${shortReason}${offAge ? ` (${offAge})` : ''}`
+      : `${offCount} offline${offAge ? ` · ${offAge}` : ''}`;
+    metaHtml = `<span class="hh-meta is-bad" title="${escHtml(offReason)}">${escHtml(txt)}</span>`;
+  }else if(totalDrops > 0){
+    metaHtml = `<span class="hh-meta is-warn">${totalDrops} drop${totalDrops === 1 ? '' : 's'}</span>`;
+  }else if(worstRssi !== null){
+    const rCls = worstRssi < -75 ? 'is-warn' : '';
+    metaHtml = `<span class="hh-meta ${rCls}">${worstRssi} dBm</span>`;
+  }
+
+  host.hidden = false;
+  host.innerHTML = `<button type="button" class="hh-sum ${sumCls}" data-hh-all="1" title="${escHtml(sumTip)}">${onlineCnt}/${total}</button><div class="hh-chips">${chipsHtml}</div>${metaHtml}`;
+  host.querySelector('[data-hh-all]')?.addEventListener('click', () => {
+    const tabBtn = document.querySelector('#tabs button[data-t="virtuals"]');
+    if(tabBtn) tabBtn.click();
+    virtViewMode = 'tubes';
+    syncVirtSubtabs();
+  });
+  host.querySelectorAll('[data-hh-id]').forEach(btn => {
+    btn.addEventListener('click', () => jumpToTubeFirmwareDrawer(btn.dataset.hhId));
+  });
+}
+
+let _healthPollBusy = false;
+async function pollDeviceHealth(){
+  if(_healthPollBusy || typeof HOST === 'undefined' || !HOST) return;
+  if(typeof document !== 'undefined' && document.hidden) return;
+  if(typeof ws !== 'undefined' && (!ws || ws.readyState !== WebSocket.OPEN)) return;
+  _healthPollBusy = true;
+  try{
+    const proto = typeof _apiProto === 'function' ? _apiProto() : (location.protocol === 'https:' ? 'https' : 'http');
+    const res = await fetch(`${proto}://${HOST}/api/devices`);
+    if(!res.ok) return;
+    const data = await res.json();
+    const devs = data?.devices || {};
+    let onlineChanged = false;
+    for(const [id, d] of Object.entries(devs)){
+      const prev = devicesCache[id];
+      if(!prev || prev.online !== d.online){
+        onlineChanged = true;
+      }
+      if(prev){
+        prev.online = d.online;
+        prev.health = d.health;
+      }else{
+        devicesCache[id] = d;
+      }
+    }
+    if(onlineChanged){
+      if(typeof invalidateTubeDevicesCache === 'function') invalidateTubeDevicesCache();
+      renderPhysicalTubes();
+    }
+    renderHeaderHealthStrip();
+  }catch(_e){
+    // Ignore transient poll errors; WS reconnect handles connectivity state.
+  }finally{
+    _healthPollBusy = false;
+  }
+}
+
+window.renderHeaderHealthStrip = renderHeaderHealthStrip;
+window.jumpToTubeFirmwareDrawer = jumpToTubeFirmwareDrawer;
+window.formatHealthAge = formatHealthAge;
+window.shortTubeLabel = shortTubeLabel;
+window.classifyTubeHealth = classifyTubeHealth;
+window.buildTubeHealthTooltip = buildTubeHealthTooltip;
+
+if(typeof window !== 'undefined' && typeof setInterval === 'function'){
+  setInterval(pollDeviceHealth, 4000);
 }

@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import threading
+import time
 from abc import abstractmethod
 from collections.abc import Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext
@@ -111,6 +112,12 @@ class Device(BaseRegistry):
         self._blackouts = 0
         self._blackouts_sent = 0
         self._online = True
+        self._last_packet_at: float | None = None
+        self._last_packet_mono: float = 0.0
+        self._fps_ema: float = 0.0
+        self._dropped_frames: int = 0
+        self._offline_reason: str | None = None
+        self._offline_since: float | None = None
         self.lock = threading.Lock()
         self._built_settings = self._output_settings()
 
@@ -344,9 +351,79 @@ class Device(BaseRegistry):
     async def async_shutdown(self) -> None:
         """Drain device-owned work before the core stops its executor."""
 
-    def set_offline(self):
+    def record_frame_sent(self) -> None:
+        """Record a successfully sent frame for lightweight FPS & recency telemetry."""
+        now_mono = time.monotonic()
+        prev_mono = self._last_packet_mono
+        if prev_mono > 0.0:
+            dt = now_mono - prev_mono
+            if 0.001 <= dt <= 2.0:
+                inst_fps = 1.0 / dt
+                self._fps_ema = (
+                    inst_fps
+                    if self._fps_ema <= 0.0
+                    else (0.85 * self._fps_ema + 0.15 * inst_fps)
+                )
+            elif dt > 2.0:
+                self._fps_ema = 0.0
+        self._last_packet_mono = now_mono
+        self._last_packet_at = time.time()
+        if self._offline_reason is not None or self._offline_since is not None:
+            self._offline_reason = None
+            self._offline_since = None
+
+    def record_frame_dropped(self, reason: str | None = None) -> None:
+        """Record a failed/dropped frame send and optionally update offline reason."""
+        self._dropped_frames += 1
+        if reason:
+            self._offline_reason = reason
+            if self._offline_since is None:
+                self._offline_since = time.time()
+
+    def mark_offline(self, reason: str | None = None) -> None:
+        """Record offline metadata without deactivating."""
+        if reason:
+            self._offline_reason = reason
+        if self._offline_since is None:
+            self._offline_since = time.time()
+
+    def mark_online(self) -> None:
+        """Clear offline metadata when a device becomes reachable again."""
+        self._offline_reason = None
+        self._offline_since = None
+
+    def get_health(self) -> dict[str, object]:
+        """Return lightweight runtime telemetry for UI health indicators."""
+        now_mono = time.monotonic()
+        now_wall = time.time()
+        online = bool(self.is_online())
+        last_mono = self._last_packet_mono
+        fps = 0.0
+        last_packet_age_s: float | None = None
+        if last_mono > 0.0:
+            age = max(0.0, now_mono - last_mono)
+            last_packet_age_s = round(age, 2)
+            if age <= 1.5:
+                fps = round(self._fps_ema, 1)
+        offline_since = self._offline_since
+        offline_age_s: float | None = None
+        if not online and offline_since is not None:
+            offline_age_s = round(max(0.0, now_wall - offline_since), 1)
+        return {
+            "fps": fps,
+            "target_fps": int(self.config.refresh_rate),
+            "dropped_frames": self._dropped_frames,
+            "last_packet_at": self._last_packet_at,
+            "last_packet_age_s": last_packet_age_s,
+            "offline_reason": None if online else self._offline_reason,
+            "offline_since": None if online else offline_since,
+            "offline_age_s": offline_age_s,
+        }
+
+    def set_offline(self, reason: str | None = None):
         self.deactivate()
         self._online = False
+        self.mark_offline(reason)
         self._ledfx.events.fire_event(DevicesUpdatedEvent(self.id))
 
     @abstractmethod

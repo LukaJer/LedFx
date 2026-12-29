@@ -192,6 +192,7 @@ async function loadDevices(){
     refreshArranger();
     if(typeof syncLayoutUI === 'function') syncLayoutUI();
     if(typeof renderVirtualsList === 'function') renderVirtualsList();
+    if(typeof window.renderHeaderHealthStrip === 'function') window.renderHeaderHealthStrip();
     if(typeof syncVisSubscription === 'function') syncVisSubscription();
     if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview();
     if(typeof scheduleTubePreview === 'function') scheduleTubePreview();

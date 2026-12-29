@@ -505,6 +505,7 @@ function connectWS(){
     syncGraphSubscription(true);
     logCall('subscribe graph_update','WS','sent',0);
     ws.send(JSON.stringify({id:3,type:'subscribe_event',event_type:'live_state_update',event_filter:{}}));
+    ws.send(JSON.stringify({id:4,type:'subscribe_event',event_type:'devices_updated',event_filter:{}}));
     syncVisSubscription(true);
     if(wsWasDropped){
       wsWasDropped=false;
@@ -528,6 +529,13 @@ function connectWS(){
       if(st && typeof window.applyServerLiveState === 'function'){
         window.applyServerLiveState(st);
       }
+      return;
+    }
+    if(evtType === 'devices_updated'){
+      clearTimeout(window._devicesUpdatedDebounce);
+      window._devicesUpdatedDebounce = setTimeout(() => {
+        if(typeof loadDevices === 'function') loadDevices();
+      }, 250);
       return;
     }
     if(evtType === 'visualisation_update'){

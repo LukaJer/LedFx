@@ -30,6 +30,7 @@ class DevicesEndpoint(RestEndpoint):
                 "online": device.online,
                 "virtuals": device.virtuals,
                 "active_virtuals": device.active_virtuals,
+                "health": device.get_health(),
             }
         return await self.bare_request_success(response)
 

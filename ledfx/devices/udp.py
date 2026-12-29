@@ -113,12 +113,14 @@ class UDPRealtimeDevice(NativePacketDevice):
             try:
                 self._sender.send(payload, now=time.monotonic())
                 self._frame_count += 1
+                self.record_frame_sent()
                 if self.connection_warning:
                     _LOGGER.info("UDP connection to %s re-established.", self.name)
                     self.connection_warning = False
                     self._online = True
                     event = True
             except OSError as error:
+                self.record_frame_dropped(f"UDP send error: {error}")
                 if not self.connection_warning:
                     _LOGGER.warning(
                         "Error in UDP connection to %s: %s", self.name, error

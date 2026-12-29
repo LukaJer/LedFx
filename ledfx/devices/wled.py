@@ -258,6 +258,36 @@ class WLEDDevice(NetworkedDevice):
             return self._online and self.subdevice.is_online()
         return self._online
 
+    @override
+    def get_health(self) -> dict[str, object]:
+        base = super().get_health()
+        sub = self.subdevice
+        if sub is None:
+            return base
+        sub_h = sub.get_health()
+        online = bool(self.is_online())
+        reason = None if online else (sub_h.get("offline_reason") or base.get("offline_reason"))
+        offline_since = (
+            None
+            if online
+            else (base.get("offline_since") or sub_h.get("offline_since"))
+        )
+        offline_age = (
+            None
+            if online
+            else (base.get("offline_age_s") if base.get("offline_age_s") is not None else sub_h.get("offline_age_s"))
+        )
+        return {
+            "fps": sub_h.get("fps", 0.0),
+            "target_fps": int(self.config.refresh_rate),
+            "dropped_frames": sub_h.get("dropped_frames", 0),
+            "last_packet_at": sub_h.get("last_packet_at"),
+            "last_packet_age_s": sub_h.get("last_packet_age_s"),
+            "offline_reason": reason,
+            "offline_since": offline_since,
+            "offline_age_s": offline_age,
+        }
+
     def activate(self):
         with self.device_lock:
             self._requested = True
@@ -290,6 +320,7 @@ class WLEDDevice(NetworkedDevice):
             with self.device_lock:
                 if generation == self._generation and address == self.config.ip_address:
                     self._online = False
+                    self.mark_offline(str(error))
                     _LOGGER.warning("Device %s: %s", self.name, error)
                     if self._requested:
                         self._schedule_retry(address, generation, success_callback)
@@ -315,6 +346,7 @@ class WLEDDevice(NetworkedDevice):
                     child._online = True
             self._destination = destination
             self._online = True
+            self.mark_online()
             if self._requested and not self.is_active():
                 super().activate()
         if success_callback is not None:
@@ -341,6 +373,7 @@ class WLEDDevice(NetworkedDevice):
                     self._cancel_retry()
                     self._destination = None
                     self._online = False
+                    self.mark_offline(str(error))
                     self._requested = False
                     if self.subdevice is not None:
                         with self.subdevice.device_lock:
@@ -375,6 +408,7 @@ class WLEDDevice(NetworkedDevice):
                     child._online = True
             self._destination = destination
             self._online = True
+            self.mark_online()
             if self._requested and not self.is_active():
                 super().activate()
         return True
@@ -414,6 +448,9 @@ class WLEDDevice(NetworkedDevice):
         info_dict = info if isinstance(info, dict) else {}
         cfg_dict = cfg if isinstance(cfg, dict) else {}
         leds = info_dict.get("leds") if isinstance(info_dict.get("leds"), dict) else {}
+        info_wifi = (
+            info_dict.get("wifi") if isinstance(info_dict.get("wifi"), dict) else {}
+        )
         light = cfg_dict.get("light") if isinstance(cfg_dict.get("light"), dict) else {}
         gc = light.get("gc") if isinstance(light.get("gc"), dict) else {}
         iface = cfg_dict.get("if") if isinstance(cfg_dict.get("if"), dict) else {}
@@ -467,6 +504,34 @@ class WLEDDevice(NetworkedDevice):
         )
         auto_white_bypassed = bool(sync_mode == "DDP" and ledfx_white_mode != "None")
 
+        raw_rssi = info_wifi.get("rssi")
+        wifi_rssi: int | None
+        try:
+            wifi_rssi = int(raw_rssi) if raw_rssi is not None else None
+        except (TypeError, ValueError):
+            wifi_rssi = None
+
+        raw_signal = info_wifi.get("signal")
+        wifi_signal: int | None
+        try:
+            wifi_signal = int(raw_signal) if raw_signal is not None else None
+        except (TypeError, ValueError):
+            wifi_signal = None
+
+        raw_wled_fps = leds.get("fps")
+        wled_fps: int | None
+        try:
+            wled_fps = int(raw_wled_fps) if raw_wled_fps is not None else None
+        except (TypeError, ValueError):
+            wled_fps = None
+
+        raw_uptime = info_dict.get("uptime")
+        uptime_s: int | None
+        try:
+            uptime_s = int(raw_uptime) if raw_uptime is not None else None
+        except (TypeError, ValueError):
+            uptime_s = None
+
         return {
             "online": True,
             "ip": destination,
@@ -474,6 +539,10 @@ class WLEDDevice(NetworkedDevice):
             "build": info_dict.get("vid"),
             "led_count": leds.get("count"),
             "rgbw_led": rgbw_led,
+            "wifi_rssi": wifi_rssi,
+            "wifi_signal": wifi_signal,
+            "wled_fps": wled_fps,
+            "uptime_s": uptime_s,
             "gamma_color": gamma_color,
             "gamma_brightness": gamma_brightness,
             "gamma_val": gamma_val,
@@ -519,7 +588,7 @@ class WLEDDevice(NetworkedDevice):
             ):
                 raise ValueError("realtime_timeout_s must be a finite number")
             sec = max(0.1, min(65.0, float(raw_t)))
-            live_patch["timeout"] = int(round(sec * 10.0))
+            live_patch["timeout"] = round(sec * 10.0)
 
         if "gamma_color" in settings:
             gc_patch["col"] = bool(settings["gamma_color"])
@@ -665,12 +734,14 @@ class WLEDDevice(NetworkedDevice):
                 if address == self.config.ip_address:
                     self._destination = None
                     self._online = False
+                    self.mark_offline(str(error))
                     self.setup_subdevice()
             self._ledfx.events.fire_event(DevicesUpdatedEvent(self.id))
             return
 
         self.wled = WLED(destination)
         online = False
+        init_error: str | None = None
         wled_count: int | None = None
         wled_rgbmode: bool | None = None
         try:
@@ -688,6 +759,7 @@ class WLEDDevice(NetworkedDevice):
                 await self.wled.get_sync_settings()
             online = True
         except Exception as err:  # noqa: BLE001
+            init_error = str(err)
             _LOGGER.warning(
                 "Device %s: Failed to fetch WLED config from %s: %s",
                 self.name,
@@ -710,6 +782,10 @@ class WLEDDevice(NetworkedDevice):
                                 self._pixels = np.zeros((self.pixel_count, 3))
                     self._destination = destination if online else None
                     self._online = online
+                    if online:
+                        self.mark_online()
+                    else:
+                        self.mark_offline(init_error or "Unreachable")
                     self.setup_subdevice()
                     if online and self._requested and not self.is_active():
                         super().activate()
