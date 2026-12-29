@@ -463,14 +463,14 @@
         </summary>
         <div class="tube-cal-body">
           <div class="tube-cal-grid">
-            <label>Realtime Gamma (no-gc)
-              <button type="button" class="tgl on" id="bulkFwNoGcBtn" title="Disable WLED gamma on realtime DDP streams (recommended ON when LedFx γ > 1.0)">Disable RT γ: ON</button>
+            <label>Realtime γ (no-gc)
+              <button type="button" class="tgl" id="bulkFwNoGcBtn" title="WLED realtime gamma correction (recommended OFF when LedFx γ > 1.0)">OFF</button>
             </label>
-            <label>Realtime Brightness (maxbri)
-              <button type="button" class="tgl on" id="bulkFwMaxBriBtn" title="Force WLED to full brightness during realtime streaming so WLED slider doesn't dim DDP">Force Max Bri: ON</button>
+            <label>Force Max Bri (maxbri)
+              <button type="button" class="tgl on" id="bulkFwMaxBriBtn" title="Ignore WLED brightness slider during realtime DDP streaming">ON</button>
             </label>
-            <label>Wi-Fi Power Save (wifi.sleep)
-              <button type="button" class="tgl on" id="bulkFwNoSleepBtn" title="Disable ESP Wi-Fi modem sleep for low-jitter 45 FPS DDP (reboot recommended)">Disable Wi-Fi Sleep: ON</button>
+            <label>Wi-Fi Sleep
+              <button type="button" class="tgl" id="bulkFwNoSleepBtn" title="ESP Wi-Fi power-save sleep (recommended OFF for low-jitter DDP; reboot required)">OFF</button>
             </label>
             <label>WLED Auto-White (rgbwm)
               <select id="bulkFwRgbwm">
