@@ -32,6 +32,7 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 - [ ] **WLED Fresh-Tube Provisioning (Push Default Config + Name)** *(Low–Medium)* — one-click template push to newly flashed WLED tubes (tube name / mDNS hostname, 36px SK6812 RGBW defaults, DDP sync, `no-gc`, `maxbri`, `wifi.sleep`, ABL current limit) directly from Physical Tubes.
 - [ ] **Setlist / Cue Stack (Ordered Performance Flow)** *(Medium)* — drag-to-order cue list pairing optional Scene + Palette + Master Energy % per cue, stepped via **Next Cue** / hotkey / MIDI.
 - [ ] **Touch / iPad Kiosk Layout ("Performance Deck")** *(Medium–High)* — compact full-screen touch view for running `/control` on a tablet next to the decks (multi-client safe via `LivePerformanceManager`).
+- [ ] **Improve Live Settings Hits box** *(Low–Medium)* — cleaner layout and add the same slider range hints used in Effects (e.g. less bright / more bright).
 - [ ] **Silence / Intermission Scene Controls in `/control`** *(Low)* — surface the existing backend `SilenceSceneController` (`ledfx/silence_scene.py`) as a quick toggle + scene/timeout picker in Live Settings / Settings for automatic warm ambient lighting between sets.
 - [ ] **Per-scene palette & audio-hue controls** *(Low–Medium · [plans/A6_music_aware_hue_and_scene_color.md](plans/A6_music_aware_hue_and_scene_color.md))* — compact "Color Behavior" block in Scene Designer: per-scene "Use Scene Colors" override, per-scene "Lock Scene BG" toggle, optional preferred palettes, and per-scene **Audio Hue Tracking** (`Off` / `Melodic` / `Energy` / `Both`, `±deg` range, `Melodic Bands` / `Non-BG` / `All` target) with a global mute override in Live Settings.
 - [ ] **Gradient Editor in Palette Lab + Palette Contrast Audit** *(Medium)* — bring the multi-stop gradient editor into `#pane-lab`, plus a live OKLCH `ΔL` contrast indicator between `BG` and each band.
@@ -39,6 +40,9 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 - [ ] **Simple Virtual Layer Compositor (`Base` + `Motion/Pulse` + `Beat Flash/Carve` + `1–2 Spark` layers) (TBD)** *(High · evaluate real-tube styles first)* — compose standard layers with explicit blend/duck/carve modes at the `Virtual` level, plus separate Palette / Speed / Brightness controls per layer.
 
 ### Scenes & Layouts
+- [ ] **Prune unused virtuals** *(Low)* — audit and clean up stale/redundant virtuals in `config/virtuals.json`.
+- [ ] **Improve virtual selection in editor** *(Low–Medium)* — make selecting/switching virtuals in the editor clearer and faster (grouping, filtering, or search).
+- [ ] **Better workflow for Parent/TPL virtuals** *(Medium)* — streamline creating, editing, and managing Parent/template virtuals and their derived virtuals.
 - [ ] **Finish Tubes tab redesign (WIP)** *(Medium)* — Graphical Stage Grid physical layout polish, drag-and-drop spatial tube reordering, and tube/segment order indicators.
 - [ ] **Tagged / Searchable Visual Effect Picker in Scene Designer** *(Low–Medium)* — replace the flat effect `<select>` dropdown with a searchable picker with capability tags (`Tube-Native`, `Kick/Beat`, `Snare/Hat`, `Ambient`, `Symmetric`) and mini preview badges.
 - [ ] **Scene Designer "Hold to A/B" & Live Parameter Undo (`Ctrl+Z`)** *(Low–Medium)* — hold A/B to preview saved vs. draft, plus parameter-level undo.

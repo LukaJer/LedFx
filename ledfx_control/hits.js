@@ -345,22 +345,34 @@ function bindHitStripBurstPicker(container, zoneOverride){
 }
 window.bindHitStripBurstPicker = bindHitStripBurstPicker;
 
+function isHitPending(key){
+  if(hitHoldPending[key]) return true;
+  const prefix = `${key}::`;
+  for(const k of Object.keys(hitHoldPending)){
+    if(k.startsWith(prefix)) return true;
+  }
+  return false;
+}
+function isHitPendingOrHeld(key){
+  if(activeHoldMeta[key] || hitHoldPending[key]) return true;
+  const prefix = `${key}::`;
+  for(const k of Object.keys(activeHoldMeta)){
+    if(k.startsWith(prefix)) return true;
+  }
+  for(const k of Object.keys(hitHoldPending)){
+    if(k.startsWith(prefix)) return true;
+  }
+  return false;
+}
 function bindHitPadEvents(btn, h, zoneOverride){
   if(!btn || !h) return;
   const key = hitKey(h, zoneOverride);
   const latchEl = btn.querySelector('.hit-latch-btn');
   if(latchEl){
-    latchEl.addEventListener('pointerdown', e => {
+    const toggleLatch = e => {
       e.stopPropagation();
       e.preventDefault();
-    });
-    latchEl.addEventListener('pointerup', e => {
-      e.stopPropagation();
-      e.preventDefault();
-    });
-    latchEl.addEventListener('click', e => {
-      e.stopPropagation();
-      e.preventDefault();
+      if(e.button !== undefined && e.button !== 0) return;
       if(latchedHits[key]){
         delete latchedHits[key];
         btn.classList.remove('latched');
@@ -372,6 +384,15 @@ function bindHitPadEvents(btn, h, zoneOverride){
         latchEl.classList.add('on');
         if(!btn.classList.contains('active')) hitDown(h, btn, zoneOverride);
       }
+    };
+    latchEl.addEventListener('pointerdown', toggleLatch);
+    latchEl.addEventListener('pointerup', e => {
+      e.stopPropagation();
+      e.preventDefault();
+    });
+    latchEl.addEventListener('click', e => {
+      e.stopPropagation();
+      e.preventDefault();
     });
   }
   btn.addEventListener('pointerdown', e => {
@@ -869,7 +890,10 @@ async function hitDown(h, btn, zoneOverride){
       }
       if(h.kind === 'hit-scene'){
         if(typeof startHitSceneHold === 'function'){
-          const ok = await startHitSceneHold(zones);
+          const p = startHitSceneHold(zones, !!latchedHits[key]);
+          hitHoldPending[key] = p;
+          const ok = await p;
+          if(hitHoldPending[key] === p) delete hitHoldPending[key];
           if(!ok){
             btn.classList.remove('active');
             delete latchedHits[key];
@@ -891,7 +915,10 @@ async function hitDown(h, btn, zoneOverride){
     const effZone = resolveHitZone(zoneOverride);
     if(h.kind === 'hit-scene'){
       if(typeof startHitSceneHold === 'function'){
-        const ok = await startHitSceneHold(effZone);
+        const p = startHitSceneHold(effZone, !!latchedHits[key]);
+        hitHoldPending[key] = p;
+        const ok = await p;
+        if(hitHoldPending[key] === p) delete hitHoldPending[key];
         if(!ok){
           btn.classList.remove('active');
           delete latchedHits[key];
@@ -1338,12 +1365,12 @@ function syncActiveHoldsFromServer(activeHolds){
           latchedHits[key] = true;
           btn.classList.add('latched');
           btn.querySelector('.hit-latch-btn')?.classList.add('on');
-        }else{
+        }else if(!isHitPending(key)){
           delete latchedHits[key];
           btn.classList.remove('latched');
           btn.querySelector('.hit-latch-btn')?.classList.remove('on');
         }
-      }else if(!activeHoldMeta[key] && !hitHoldPending[key]){
+      }else if(!isHitPendingOrHeld(key)){
         delete latchedHits[key];
         btn.classList.remove('active');
         btn.classList.remove('latched');

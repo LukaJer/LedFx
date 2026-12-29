@@ -12,8 +12,13 @@
     "filterCycler": false,
     "hitSettings": {
         "__default__": {
+            "carveDuty": 55,
+            "carveRate": "1/4b",
             "punchColor": "#f0a336",
-            "punchSlot": "custom"
+            "punchSlot": "custom",
+            "sparkleDensity": 85,
+            "sparkleGranularity": "ring",
+            "sparkleSource": "high_mids"
         },
         "libelle": {
             "buildBars": 8,

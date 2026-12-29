@@ -904,7 +904,7 @@ function hitSceneScopeKey(zoneId){
   return String(zoneId || '__default__');
 }
 
-async function startHitSceneHold(zoneId){
+async function startHitSceneHold(zoneId, latched){
   if(typeof guardLock === 'function' && guardLock()) return false;
   const hitJobs = collectMomentarySceneJobs(zoneId, 'hitScene');
   if(!hitJobs.length){
@@ -913,7 +913,7 @@ async function startHitSceneHold(zoneId){
   }
   const z = Array.isArray(zoneId) ? '' : (zoneId || '');
   try{
-    await runLiveAction('hit_scene_set', { active: true, zone_id: z || undefined });
+    await runLiveAction('hit_scene_set', { active: true, zone_id: z || undefined, latched: !!latched });
     return true;
   }catch(e){
     if(typeof toast === 'function') toast('Hit Scene failed: ' + e.message, true);

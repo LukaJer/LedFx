@@ -2776,7 +2776,7 @@
             },
             "0,1": {
                 "deviceId": "wledbb06",
-                "dir": "H+",
+                "dir": "H-",
                 "flipX": "1"
             }
         },
@@ -3279,8 +3279,26 @@
                     [
                         "wledbb06",
                         0,
+                        8,
+                        true
+                    ],
+                    [
+                        "wledbb06",
+                        9,
+                        17,
+                        true
+                    ],
+                    [
+                        "wledbb06",
+                        18,
+                        26,
+                        true
+                    ],
+                    [
+                        "wledbb06",
+                        27,
                         35,
-                        false
+                        true
                     ]
                 ]
             }
