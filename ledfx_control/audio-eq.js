@@ -13,7 +13,7 @@ const EQ_PRESETS = {
   scoop:    {eq_low:6,   eq_low_mid:2,   eq_mid:-6, eq_high_mid:3,  eq_high:6},
   crisp:    {eq_low:0,   eq_low_mid:-2,  eq_mid:0,  eq_high_mid:5,  eq_high:8}
 };
-let eqState = {eq_enabled:false, eq_low:0, eq_low_mid:0, eq_mid:0, eq_high_mid:0, eq_high:0, input_gain:1.0, autogain:false, autogain_target:0.5, autogain_speed:0.5, min_volume:0.2, pitch_method:'yinfft', onset_method:'hfc', pitch_tolerance:0.8, delay_ms:0, fft_size:2048, band_power_mode:'mean', beat_min_freq:20, beat_max_freq:100, beat_threshold:0.5, beat_bass_gate:true, beat_gate_threshold:0.35, beat_gate_delay:5.0, beat_gate_dampen:0.2, beat_gate_target:'beat_and_bass', beat_gate_mode:'hybrid', beat_gate_inhibit_sputter:true, beat_gate_inhibit_sparks:false, beat_lockout_pct:65};
+let eqState = {eq_enabled:false, eq_low:0, eq_low_mid:0, eq_mid:0, eq_high_mid:0, eq_high:0, input_gain:1.0, autogain:false, autogain_target:0.5, autogain_speed:0.5, min_volume:0.2, pitch_method:'yinfft', onset_method:'hfc', pitch_tolerance:0.8, delay_ms:0, fft_size:4096, band_power_mode:'mean', beat_min_freq:20, beat_max_freq:100, beat_threshold:0.5, beat_bass_gate:true, beat_gate_threshold:0.35, beat_gate_delay:5.0, beat_gate_dampen:0.2, beat_gate_target:'beat_and_bass', beat_gate_mode:'hybrid', beat_gate_inhibit_sputter:true, beat_gate_inhibit_sparks:false, beat_lockout_pct:65};
 const DEFAULT_BAND_MAX_FREQS = [250, 1000, 3500, 15000];
 function normalizeBandMaxFreqs(raw){
   if(!Array.isArray(raw) || !raw.length) return [...DEFAULT_BAND_MAX_FREQS];
@@ -132,7 +132,7 @@ function syncEqUI(){
   if($('#melSamplesSel')) $('#melSamplesSel').value = String(melbanksState.samples || 24);
   const fftSel = $('#audioFftSizeSel');
   if(fftSel){
-    const fftVal = Number(eqState.fft_size || 2048);
+    const fftVal = Number(eqState.fft_size || 4096);
     const opt4096 = fftSel.querySelector('option[value="4096"]');
     if(opt4096) opt4096.hidden = (fftVal !== 4096);
     const strVal = String(fftVal);

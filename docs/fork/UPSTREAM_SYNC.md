@@ -1,7 +1,11 @@
 # Upstream Sync Notes (`LedFx/LedFx`)
 
-Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstream commit **`717e8916`** (`chore(deps): update dependency setuptools to v84.1.0 [security] (#2122)`, **2026-11-14**), reviewed up to **`12c35cf7`** (**2026-12-25**, **850 commits** total: 132 from Nov 14–Dec 20, 600 from Dec 20–Dec 23, and 118 from Dec 23–Dec 25).
+Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstream commit **`717e8916`** (`chore(deps): update dependency setuptools to v84.1.0 [security] (#2122)`, **2026-11-14**), reviewed up to **`34192f0f`** (**2026-12-29**, **1,159 commits** total: 850 through Dec 25 + 309 Dec 25–29 `v3.0.0rc1` / `3.1.0-dev0` stabilization commits).
 
+> **Feature Collision & Merge Plan:** See [`plans/UPSTREAM_feature_reconciliation.md`](../../plans/UPSTREAM_feature_reconciliation.md) for the full domain-by-domain reconciliation matrix (kick/beat vs. `aubio.drums`/`tempo_range`, Breakdown Gate vs. `SongSection`, PCEN × Breakdown Gate bugfix, Autogain vs. PCEN profiles, WLED polling, and post-`v3.0.0` Keep/Skip rules).
+>
+> **3.0 RC Policy (2026-12-29):** Hold off on the bulk of Dec 25–29 `v3.0.0rc1` commits until `v3.0.0` / `v3.0.1` is tagged (high RC churn). Five isolated, zero-risk fixes from Dec 26–28 were already cherry-ported in commit `5db3e1f0`: `15a0ab6b` (`#3594` Linux/macOS priority), `089a1519` (`#3442` `DropPulse.USES_MELBANK_RANGE`), `80281d0e` (`#3383` small-light gradient speed), `22f2ccdd` (`#3478` silence hit/drum suppression), and `28c42e79` (`#3745` beat oscillators rest in silence).
+>
 > **Strategy:** A full merge would be extremely conflict-heavy because upstream did sweeping refactors (`DeviceContext`, `*Manager` renames, `audio_service.py`, `output_supervisor.py`, single-thread `drawing.py` render loop, schema v5/v6, breaking effect/API v2 renames). Selectively **cherry-pick or manually port** individual fixes instead.
 >
 > **Audit note:** Only **9 of 92** listed commits apply cleanly as patches (`[clean apply]` below). The rest require manual porting, and several late-Dec P1/P2 commits depend on skipped upstream modules (`drawing.py`, `output_supervisor.py`, `audio_service.py`) and must be **redesigned** for our fork's architecture.

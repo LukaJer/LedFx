@@ -503,6 +503,8 @@ class Melbank:
         self._energy_unit = 1.0
 
         self._pcen: _Pcen | None = None
+        self._gain_path_buffer: np.ndarray | None = None
+        self.gain_only_bands: np.ndarray | None = None
         self.normalization: str = self._config.normalization
         if self.normalization == "pcen":
             self._setup_pcen(audio)
@@ -530,6 +532,7 @@ class Melbank:
             PCEN_MAX_VALUE ** (1.0 / self.power_factor), dtype=np.float64
         )
         self._gain_path_buffer = np.zeros(self._config.samples, dtype=np.float64)
+        self.gain_only_bands = self._gain_path_buffer
 
     def _normalize_pcen(
         self, pcen: _Pcen, energies: np.ndarray, filter_banks: np.ndarray
@@ -598,7 +601,7 @@ class Melbank:
         # Compute the filterbank from the frequency information.
         energies = self.filterbank(frequency_domain)
         pcen = self._pcen
-        if pcen is not None:
+        if pcen is not None and self._gain_path_buffer is not None:
             # PCEN: each band is normalised by its own recent level.
             self._normalize_pcen(pcen, energies, filter_banks)
             # PCEN alone reads a loud band about as high as a quiet one, so
@@ -645,6 +648,14 @@ class Melbanks:
 
     def update_config(self, config):
         melbanks_config = MelbanksConfig.model_validate(config)
+        if melbanks_config.normalization == "pcen" and bool(
+            getattr(self._audio._config, "autogain", False)
+        ):
+            _LOGGER.warning(
+                "Both audio.autogain and melbanks.normalization=%r are enabled; "
+                "stacking broadband AGC with per-band PCEN can double-compress dynamics.",
+                melbanks_config.normalization,
+            )
         # Global settings every melbank is built with; not editable per melbank,
         # so they are stripped from the melbank_collection config below.
         global_settings = melbanks_config.model_dump(

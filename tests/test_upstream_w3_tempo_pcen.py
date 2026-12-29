@@ -182,13 +182,22 @@ def test_phase_bar_oscillator_hold_wrap_and_fallback():
 
 
 def test_restart_tempo_reapplies_prior_and_advance():
+    from collections import deque
+
     source = object.__new__(AudioAnalysisSource)
     source._config = AudioConfig(tempo_range="fast", beat_advance_ms=30)
     source._tempo_method = "default"
+    source._bpm_history = deque(maxlen=16)
+    source.beat_counter = 0
+    source.beat_timestamp = 0.0
+    source.beat_period = 0.5
+    source._beat_rests = False
+    source._drums = None
     source._restart_tempo()
     assert source._tempo.get_prior() == pytest.approx(170.0)
     assert source._tempo.get_phase_advance_ms() == pytest.approx(30.0)
     assert source._tempo_waiting is True
+    assert source._beat_rests is True
 
 
 def test_retired_pitch_methods_coerce_to_yinfft():

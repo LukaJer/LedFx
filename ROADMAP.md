@@ -4,7 +4,7 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 
 - **Open Bugs:** [BUGS.md](BUGS.md)
 - **Human Brainstorming / Notes:** [THOUGHTS.md](THOUGHTS.md)
-- **Active Design Plans:** [`plans/`](plans/) (`A1`, `A2`, `A3`, `A6`, `UI_main_tab_simplification`)
+- **Active Design Plans:** [`plans/`](plans/) (`A1`, `A2`, `A3`, `A6`, `UI_main_tab_simplification`, `UPSTREAM_feature_reconciliation`)
 - **Reference Docs:** [`docs/fork/`](docs/fork/) (`EFFECT_DESIGN`, `PERFORMANCE`, `LATENCY`, `PALETTE_SLOTS`, `AUDIO_STARTUP`, `SLIDER_READOUTS`, `TUBE_SMOOTHNESS`, `UPSTREAM_SYNC`)
 
 ---
@@ -21,7 +21,7 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 ## Backlog & Ideas
 
 ### Quick Wins & Maintainability
-- [ ] **Merge / port remaining upstream `LedFx/LedFx` commits** *(Medium–High · [docs/fork/UPSTREAM_SYNC.md](docs/fork/UPSTREAM_SYNC.md))* — selectively port remaining high-value fixes without conflicting manager/device/render-loop refactors.
+- [ ] **Merge / reconcile upstream `LedFx/LedFx` features & post-`v3.0.0` fixes** *(Medium–High · [plans/UPSTREAM_feature_reconciliation.md](plans/UPSTREAM_feature_reconciliation.md) · [docs/fork/UPSTREAM_SYNC.md](docs/fork/UPSTREAM_SYNC.md))* — fix PCEN × Breakdown Gate collision, surface `tempo_range`/`beatnn`/`beat_advance_ms` + Booth/Room-Mic profile in `/control` & `GenrePack`, expose optional `snare`/`hat` triggers, and port settled `v3.0.0` safety/perf fixes once tagged.
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — unify ordering or add a circular virtual for `Libelle` 6-tube effects.
 
 ### DJ Controller & Live Performance

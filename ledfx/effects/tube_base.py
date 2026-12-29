@@ -69,12 +69,18 @@ def eval_tube_trigger(
     onset: bool,
     vol_beat: bool,
     is_drop: bool,
+    snare: bool = False,
+    hi_hat: bool = False,
     require_low_on_beat: bool = False,
 ) -> bool:
-    """Shared beat/band/onset/drop trigger evaluator for tube effects."""
+    """Shared beat/band/onset/drum/drop trigger evaluator for tube effects."""
     hit = False
     if src == "any_onset":
         hit = onset or vol_beat
+    elif src == "snare":
+        hit = snare
+    elif src == "hi_hat":
+        hit = hi_hat
     elif src == "bass":
         thresh = max(0.16 / sens, prev_low_avg * (1.45 / (sens**0.35)))
         hit = (low > thresh) and (onset or low - prev_low_avg > 0.12 / sens)
@@ -154,6 +160,8 @@ class TubeAudioFrame:
     vol_beat: bool
     energy_state: str
     is_drop: bool
+    snare: bool = False
+    hi_hat: bool = False
 
     def eval_trigger(
         self,
@@ -178,6 +186,8 @@ class TubeAudioFrame:
             onset=self.onset,
             vol_beat=self.vol_beat,
             is_drop=self.is_drop,
+            snare=self.snare,
+            hi_hat=self.hi_hat,
             require_low_on_beat=require_low_on_beat,
         )
 
@@ -241,7 +251,13 @@ class TubeBandTracker:
             return self.high
         return self.low if default is None else default
 
-    def update(self, data: object, *, read_events: bool = True) -> TubeAudioFrame:
+    def update(
+        self,
+        data: object,
+        *,
+        read_events: bool = True,
+        read_drums: bool = False,
+    ) -> TubeAudioFrame:
         low = TubeEffectBase._read_band_power(data, "bass", filtered=False)
         low_mid = TubeEffectBase._read_band_power(data, "low_mids", filtered=False)
         high_mid = TubeEffectBase._read_band_power(data, "high_mids", filtered=False)
@@ -287,9 +303,19 @@ class TubeBandTracker:
             cur_state = str(es_fn()) if callable(es_fn) else "normal"
             self.energy_state = cur_state
             is_drop = cur_state == "drop" and prev_state != "drop"
+            if read_drums:
+                snare_fn = getattr(data, "snare_now", None)
+                snare = bool(snare_fn()) if callable(snare_fn) else False
+                hat_fn = getattr(data, "hat_now", None)
+                hi_hat = bool(hat_fn()) if callable(hat_fn) else False
+            else:
+                snare = False
+                hi_hat = False
         else:
             onset = False
             vol_beat = False
+            snare = False
+            hi_hat = False
             cur_state = self.energy_state
             is_drop = False
 
@@ -308,6 +334,8 @@ class TubeBandTracker:
             vol_beat=vol_beat,
             energy_state=cur_state,
             is_drop=is_drop,
+            snare=snare,
+            hi_hat=hi_hat,
         )
 
 

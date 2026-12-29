@@ -880,6 +880,18 @@ class AudioInputSource:
                 self._autogain_env = 0.1
                 self._auto_scale = 1.0
                 self._breakdown_hold = False
+            if getattr(new_config, "autogain", False):
+                mb_norm = getattr(
+                    getattr(self._ledfx.config, "melbanks", None),
+                    "normalization",
+                    "gain",
+                )
+                if mb_norm == "pcen":
+                    _LOGGER.warning(
+                        "Both audio.autogain and melbanks.normalization=%r are enabled; "
+                        "stacking broadband AGC with per-band PCEN can double-compress dynamics.",
+                        mb_norm,
+                    )
             self._eq_curve = _build_eq_curve(self._config)
             if pipeline_changing:
                 self._on_pipeline_config_updated(old_config)

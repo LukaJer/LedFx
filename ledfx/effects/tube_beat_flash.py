@@ -95,7 +95,15 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             description="Spatial flash shape along each triggered tube/bar",
         )
         trigger_source: Literal[
-            "beat", "bass", "low_mids", "high_mids", "mids", "highs", "any_onset"
+            "beat",
+            "bass",
+            "low_mids",
+            "high_mids",
+            "mids",
+            "highs",
+            "snare",
+            "hi_hat",
+            "any_onset",
         ] = Field(
             "beat", description="Frequency / audio trigger source for Flash 1"
         )
@@ -153,7 +161,15 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
             description="Element flashed on Flash 2 hits (tube, 9-seg bar, or 4-side ring)",
         )
         flash_2_trigger: Literal[
-            "beat", "bass", "low_mids", "high_mids", "mids", "highs", "any_onset"
+            "beat",
+            "bass",
+            "low_mids",
+            "high_mids",
+            "mids",
+            "highs",
+            "snare",
+            "hi_hat",
+            "any_onset",
         ] = Field(
             "highs",
             description="Frequency / audio trigger source for Flash 2",
@@ -249,7 +265,12 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
 
     @override
     def audio_data_updated(self, data: object) -> None:
-        frame = self._bands.update(data)
+        src1 = str(self.config.trigger_source)
+        src2 = str(self.config.flash_2_trigger)
+        need_drums = src1 in ("snare", "hi_hat") or (
+            bool(self.config.flash_2_enabled) and src2 in ("snare", "hi_hat")
+        )
+        frame = self._bands.update(data, read_drums=need_drums)
         (
             self._gate_flash_scale,
             _sputter_scale,
@@ -264,7 +285,6 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         gate_inhibit = is_breakdown_inhibited(
             self._gate_active, self._breakdown_glow, self._gate_flash_scale
         )
-        src1 = str(self.config.trigger_source)
         inhibit1 = (
             gate_inhibit
             and not frame.is_drop
@@ -273,7 +293,6 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
         if not inhibit1 and frame.eval_trigger(src1, float(self.config.sensitivity)):
             self._trigger_hit = True
 
-        src2 = str(self.config.flash_2_trigger)
         inhibit2 = (
             gate_inhibit
             and not frame.is_drop
@@ -595,10 +614,22 @@ class TubeBeatFlashEffect(AudioReactiveEffect):
 
         gate_scale = float(getattr(self, "_gate_flash_scale", 1.0))
         flash1_bri = float(self.config.flash_brightness)
-        if str(self.config.trigger_source) in ("beat", "bass", "any_onset"):
+        if str(self.config.trigger_source) in (
+            "beat",
+            "bass",
+            "snare",
+            "hi_hat",
+            "any_onset",
+        ):
             flash1_bri *= gate_scale
         flash2_bri = float(self.config.flash_2_brightness)
-        if str(self.config.flash_2_trigger) in ("beat", "bass", "any_onset"):
+        if str(self.config.flash_2_trigger) in (
+            "beat",
+            "bass",
+            "snare",
+            "hi_hat",
+            "any_onset",
+        ):
             flash2_bri *= gate_scale
         curve = float(self.config.decay_curve)
         f1_curve = (

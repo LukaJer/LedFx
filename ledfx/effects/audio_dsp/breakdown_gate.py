@@ -24,21 +24,29 @@ class BreakdownGateMixin:
                 if mels
                 else 0
             )
-            melbank = (
-                mels[beat_mb_idx][self.beat_min_mel_index : self.beat_max_mel_index]
-                if mels
-                else np.empty(0)
-            )
             # Undo MelbankProcessor's per-frame mel_gain normalization so quiet
             # breakdowns aren't scaled back up to 1.0 when mel_gain decays.
+            # Under PCEN, read the un-PCEN gain_only_bands buffer so per-bin
+            # PCEN lifting cannot distort bass_share or bass_ratio.
             procs = getattr(self.melbanks, "melbank_processors", None)
+            beat_proc = (
+                procs[min(beat_mb_idx, len(procs) - 1)] if procs else None
+            )
+            beat_gain_bands = getattr(beat_proc, "gain_only_bands", None)
+            beat_src = (
+                beat_gain_bands
+                if isinstance(beat_gain_bands, np.ndarray)
+                and len(beat_gain_bands) >= self.beat_max_mel_index
+                else (mels[beat_mb_idx] if mels else np.empty(0))
+            )
+            melbank = (
+                beat_src[self.beat_min_mel_index : self.beat_max_mel_index]
+                if len(beat_src) > 0
+                else np.empty(0)
+            )
             mel_gain = 1.0
-            if procs:
-                mg = getattr(
-                    getattr(procs[min(beat_mb_idx, len(procs) - 1)], "mel_gain", None),
-                    "value",
-                    None,
-                )
+            if beat_proc is not None:
+                mg = getattr(getattr(beat_proc, "mel_gain", None), "value", None)
                 if mg is not None and math.isfinite(float(mg)):
                     mel_gain = max(1e-6, float(mg))
             mel_mean = float(np.mean(melbank)) if len(melbank) > 0 else 0.0
@@ -58,7 +66,14 @@ class BreakdownGateMixin:
             full_bass_raw = 0.0
             has_full_mb = bool(mels) and len(self.freq_mel_indexes) >= 4
             if has_full_mb:
-                full_mb = mels[-1]
+                full_proc = procs[-1] if procs else None
+                full_gain_bands = getattr(full_proc, "gain_only_bands", None)
+                full_mb = (
+                    full_gain_bands
+                    if isinstance(full_gain_bands, np.ndarray)
+                    and len(full_gain_bands) >= self.freq_mel_indexes[3]
+                    else mels[-1]
+                )
                 bass_end = self.freq_mel_indexes[0]
                 high_end = self.freq_mel_indexes[3]
                 bass_slice = full_mb[0:bass_end]
