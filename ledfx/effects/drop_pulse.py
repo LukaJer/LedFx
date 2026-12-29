@@ -88,6 +88,7 @@ def _reads(data: AudioAnalysisSource, name: str) -> bool:
 class DropPulse(AudioReactiveEffect):
     NAME = "Drop Pulse"
     CATEGORY = "Classic"
+    USES_MELBANK_RANGE = True
 
     class Config(AudioReactiveEffect.Config):
         riser_floor: CoercedFloat = Field(

@@ -263,27 +263,16 @@ def main():
     if _LOGGER.isEnabledFor(logging.DEBUG):
         log_packages()
     check_optional_dependencies()
-    # Set some process priority optimisations
-    if have_psutil:
+    # Elsewhere a higher priority needs root, which LedFx should not run as.
+    if have_psutil and psutil.WINDOWS:
         p = psutil.Process(os.getpid())
-        if psutil.WINDOWS:
-            try:
-                p.nice(psutil.HIGH_PRIORITY_CLASS)
-            except psutil.Error:
-                _LOGGER.info(
-                    "Unable to set priority, please run as Administrator if you are experiencing frame rate issues"
-                )
-            # p.ionice(psutil.IOPRIO_HIGH)
-        elif psutil.LINUX:
-            try:
-                p.nice(15)
-                p.ionice(psutil.IOPRIO_CLASS_RT, value=7)
-            except psutil.Error:
-                _LOGGER.info(
-                    "Unable to set priority, please run as root or use sudo if you are experiencing frame rate issues",
-                )
-        else:
-            p.nice(15)
+        try:
+            p.nice(psutil.HIGH_PRIORITY_CLASS)
+        except psutil.Error:
+            _LOGGER.info(
+                "Unable to set priority, please run as Administrator if you are experiencing frame rate issues"
+            )
+        # p.ionice(psutil.IOPRIO_HIGH)
 
     if args.offline_mode is False and os.environ.get("LEDFX_ENABLE_SENTRY") == "1":
         setup_sentry()

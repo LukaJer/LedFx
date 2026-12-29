@@ -16,6 +16,10 @@ _LOGGER = logging.getLogger(__name__)
 # tracker starts afresh with the next sound.
 TEMPO_RESTART_SILENCE_S = 1.0
 
+# Where in a beat the oscillators rest when no more beats come: just before the
+# next one.
+_END_OF_BEAT = 0.999
+
 
 class BpmBeatMixin:
     """Mixin providing BPM estimation, volume/tempo beat detection, and oscillators."""
@@ -30,8 +34,7 @@ class BpmBeatMixin:
         tracker is replaced by a new one. A shorter gap keeps the beat found.
         """
         with self._get_analysis_lock():
-            volume = self._volume_filter.value
-            if volume is not None and volume > self._config.min_volume:
+            if self.is_loud():
                 self._silent_frames = 0
                 self._tempo_waiting = False
             else:
@@ -321,6 +324,21 @@ class BpmBeatMixin:
         else:
             return False
 
+    def has_beat(self) -> bool:
+        """Whether the oscillators move with a beat. After TEMPO_RESTART_SILENCE_S of
+        silence, and before the first sound, they finish the beat that they are in and
+        rest at its end, until the tracker finds the next one."""
+        return not getattr(self, "_beat_rests", False)
+
+    def _beats_since_counted(self) -> float:
+        """How many beats ago, at the last tempo, beat_counter moved on. At rest it
+        stays below 1."""
+        beat_period = self.beat_period
+        if beat_period <= 0:
+            return 0.0
+        beats = (time.time() - self.beat_timestamp) / beat_period
+        return min(beats, _END_OF_BEAT) if getattr(self, "_beat_rests", False) else beats
+
     @cache  # noqa: B019
     def bar_oscillator(self):
         """
@@ -333,7 +351,7 @@ class BpmBeatMixin:
         NOTE: currently this makes no attempt to guess which beat is the first
         in the bar. It simple counts to four with each beat that is detected.
         The actual value of the current beat in the bar is completely arbitrary,
-        but in time with each beat.
+        but in time with each beat. Without a beat it rests: see has_beat().
 
         0           1           2           3
         {----------time for one bar---------}
@@ -349,19 +367,16 @@ class BpmBeatMixin:
             if oscillator is not None:
                 return oscillator
         if beat_now:
+            self._beat_rests = False
             self.beat_counter = (self.beat_counter + 1) % 4
             self.beat_period = self._tempo.get_period_s()
             # print("beat at:", self._tempo.get_delay_s())
             self.beat_timestamp = time.time()
             oscillator = self.beat_counter
         else:
-            beat_period = self.beat_period
-            if beat_period <= 0:
+            if self.beat_period <= 0:
                 return self.beat_counter
-            time_since_beat = time.time() - self.beat_timestamp
-            oscillator = (
-                1 - (beat_period - time_since_beat) / beat_period
-            ) + self.beat_counter
+            oscillator = self._beats_since_counted() + self.beat_counter
             # ensure it's between [0 and 4). useful when audio cuts
             oscillator = oscillator % 4
         return oscillator
@@ -398,6 +413,12 @@ class BpmBeatMixin:
             last = self._last_phase
             if last is None:
                 self._phase_count = self.beat_counter
+                if (
+                    getattr(self, "_beat_rests", False)
+                    and self._beats_since_counted() - phase > 0.5
+                ):
+                    # From the end of a beat it goes on with the next, not back.
+                    self._phase_count = (self._phase_count + 1) % 4
             elif last - phase > 0.5:
                 self._phase_count = (self._phase_count + 1) % 4
             elif phase - last > 0.5:
@@ -412,6 +433,7 @@ class BpmBeatMixin:
                     self.beat_timestamp = time.time() - (shown % 1.0) * self.beat_period
                     return shown
             self._phase_shown = position
+            self._beat_rests = False
             self.beat_counter = self._phase_count
             # Where the counting fallback starts from if the phase drops out.
             self.beat_period = self._tempo.get_period_s()

@@ -1775,11 +1775,10 @@ class AudioInputSource:
 
         # Calculate the frequency domain from the filtered data and
         # force all zeros when below the volume threshold
-        volume = self._volume_filter.value
         silence_controller = getattr(self._ledfx, "silence_scene", None)
         if silence_controller is not None:
-            silence_controller.report_volume(volume)
-        if volume is not None and volume > self._config.min_volume:
+            silence_controller.report_volume(self._volume_filter.value)
+        if self.is_loud():
             processed_f32 = raw_f32
 
             # Perform a pre-emphasis to balance the highs and lows
@@ -1823,6 +1822,11 @@ class AudioInputSource:
         if filtered:
             return self._volume_filter.value
         return self._volume
+
+    def is_loud(self) -> bool:
+        """Whether this block counts as sound: it is louder than min_volume."""
+        volume = self.volume()
+        return volume is not None and volume > self._config.min_volume
 
     def stream_active(self) -> bool:
         """Whether an audio stream is currently open."""
@@ -2211,6 +2215,7 @@ class AudioAnalysisSource(
         # beat oscillator
         self.beat_timestamp = time.time()
         self.beat_period = 2
+        self._beat_rests = True
         self._phase_oscillator = phase_oscillator_enabled(self._config)
         self._last_phase: float | None = None
         self._phase_shown: float | None = None
@@ -2451,7 +2456,9 @@ class AudioAnalysisSource(
     @cache  # noqa: B019
     def onset(self):
         try:
-            return bool(self._onset(self.audio_sample(raw=True))[0])
+            # It hears the quiet blocks too, to know the music when it is back.
+            hit = bool(self._onset(self.audio_sample(raw=True))[0])
+            return hit and self.is_loud()
         except ValueError as e:
             _LOGGER.warning("%s", e)
             return 0
@@ -2472,6 +2479,11 @@ class AudioAnalysisSource(
         self._bpm_outlier_count = 0
         self._bpm_last_sample_ts = 0.0
         self._tempo_waiting = True
+        # The oscillators finish the beat that they are in, and rest.
+        beats = int(self._beats_since_counted())
+        self.beat_counter = (self.beat_counter + beats) % 4
+        self.beat_timestamp += beats * self.beat_period
+        self._beat_rests = True
         # The drums' running means would carry the silence over too.
         self._reset_drums()
 
@@ -2532,16 +2544,18 @@ class AudioAnalysisSource(
 
     def _read_drums(self) -> aubio.drums | None:
         """The drums detector after this frame's step, or None if the step
-        failed. The first read starts the detector."""
+        failed or the frame counts as silence, which the detector hears too.
+        The first read starts the detector."""
         with self._get_analysis_lock():
             if self._drums is None:
                 self._build_drums()
             self._drums_idle_frames = 0
-            return self._drums if self._drums_step() else None
+            return self._drums if self._drums_step() and self.is_loud() else None
 
     def drums(self) -> NDArray[np.float32]:
         """This frame's kick, snare and hi-hat hit strengths (0 for no hit),
-        then the three bands' continuous levels (about 1 when steady)."""
+        then the three bands' continuous levels (about 1 when steady). All 0
+        in silence."""
         drums = self._read_drums()
         if drums is None:
             return np.zeros(DRUMS_OUTPUTS, dtype=np.float32)

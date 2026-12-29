@@ -13,6 +13,9 @@ from ledfx.effects.temporal import TemporalEffect
 
 _LOGGER = logging.getLogger(__name__)
 
+# A light with fewer LEDs takes as long for the gradient as one with this many.
+FEWEST_LEDS_FOR_SPEED = 50
+
 
 @Effect.no_registration
 class GradientEffect(Effect):
@@ -129,6 +132,15 @@ class GradientEffect(Effect):
                 self.gradient_pixel_count,
             )
 
+    def _steps_per_gradient(self) -> int:
+        """How many steps at a speed of 1 take the gradient through: one for each
+        pixel. The light's own LEDs decide whether it is a small one, as grouping
+        can leave a long light with few pixels to draw."""
+        virtual = self._virtual
+        if virtual is not None and virtual.pixel_count < FEWEST_LEDS_FOR_SPEED:
+            return FEWEST_LEDS_FOR_SPEED
+        return self.pixel_count
+
     def roll_gradient(self):
         if self.config.gradient_roll == 0 or self.pixel_count <= 0:
             return
@@ -136,7 +148,9 @@ class GradientEffect(Effect):
         self._assert_gradient()
 
         increment = (
-            self.config.gradient_roll / self.pixel_count * self.gradient_pixel_count
+            self.config.gradient_roll
+            / self._steps_per_gradient()
+            * self.gradient_pixel_count
         )
         increment *= self.steps_passed
         self._gradient_roll_counter += increment
