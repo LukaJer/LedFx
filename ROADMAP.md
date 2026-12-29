@@ -4,15 +4,15 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 
 - **Open Bugs:** [BUGS.md](BUGS.md)
 - **Human Brainstorming / Notes:** [THOUGHTS.md](THOUGHTS.md)
-- **Active Design Plans:** [`plans/`](plans/) (`A1`, `A2`, `A3`, `A6`, `UI_main_tab_simplification`, `UPSTREAM_feature_reconciliation`)
+- **Active Design Plans:** [`plans/`](plans/) (`A1`, `A2`, `A3`, `A4`, `A6`, `UI_main_tab_simplification`, `UPSTREAM_feature_reconciliation`)
 - **Reference Docs:** [`docs/fork/`](docs/fork/) (`EFFECT_DESIGN`, `PERFORMANCE`, `LATENCY`, `PALETTE_SLOTS`, `AUDIO_STARTUP`, `SLIDER_READOUTS`, `TUBE_SMOOTHNESS`, `UPSTREAM_SYNC`)
 
 ---
 
 ## Next — Tier 2 Plans
 
-- [ ] **Plan A4 — Setups / Cross-Layout Sync & Role-Based Portable Scenes** *(High)*
-  - Multi-zone choreography (`front` + `back` + `DMX` + whole-rig sweeps), mirror frames/effects across pairs, and semantic layout roles (`all`, `odd`/`even`, `left`/`right`, `outer`/`inner`, `rings`, `dmx-wash`) so scenes don't need duplicating per layout.
+- [ ] **Plan A4 — Setups, Cross-Layout Sync & Role-Based Portable Scenes** *(High · [plans/A4_setups_sync_and_portable_roles.md](plans/A4_setups_sync_and_portable_roles.md))*
+  - Semantic layout roles (`all`, `copy`, `matrix`, `rings`, `left`/`right`, `odd`/`even`, `outer`/`inner`, `top`/`mid`/`bottom`) with dynamic role-inferred fallback for existing scenes, cross-layout `Scene Link` + opt-in zero-drift `Frame Mirror`, named Rig Setups with auto-stitched Whole-Rig virtuals, and atomic Multi-Zone Cues.
 - [ ] **Plan A5 — 2D Stage Layout + DMX Angles** *(Medium–High)*
   - Visual 2D stage placement (with angles/rotation) for tubes and DMX fixtures in the Layout Editor, feeding into a spatial 2D preview on Main.
 

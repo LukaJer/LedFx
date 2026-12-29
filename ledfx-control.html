@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LedFx Control</title>
-<link rel="stylesheet" href="ledfx_control/control.css?v=sd105">
+<link rel="stylesheet" href="ledfx_control/control.css?v=sd106">
 </head>
 <body>
 <div class="top-energy" title="Input Signal Amplitude (VU Meter — green: good, amber: hot, red: clipping)"><i id="eFill"></i></div>
@@ -208,6 +208,7 @@
           <h2 class="fold" id="toggleMainScenesBtn" role="button" tabindex="0" aria-expanded="true" style="margin:0" title="Collapse or expand scenes"><span class="tri">&#9662;</span> Scenes</h2>
           <div class="row2" style="margin:0">
             <button type="button" class="tgl cyc-pill-btn" id="sceneCycleTogglePill" title="Show or hide Scene Cycler controls">Cycle: OFF &#9662;</button>
+            <button type="button" class="tgl" id="crossLayoutBtn" title="Show adaptable scenes from other tube layouts (dynamically mapped via semantic roles)">Cross-Layout</button>
             <button class="tgl" id="allScenesBtn" title="Show scenes from all layout tags">All Scenes</button>
             <button class="btn compact-hide" id="updateSceneBtn" title="Snapshot current live virtual effects back into the selected scene">Update Scene</button>
           </div>
@@ -588,9 +589,15 @@
     </div>
     <div class="sd-work">
       <div class="section live-set-card accent-indigo">
-        <div class="sd-subhead" style="margin-bottom:10px">
-          <h2 style="margin:0">Layout Virtuals</h2>
-          <label class="sd-chk"><input type="checkbox" id="sdShowAllVirtChk"> Show All Virtuals</label>
+        <div class="sd-subhead" style="margin-bottom:10px;flex-wrap:wrap;gap:8px">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <div class="seg" id="sdTargetModeSeg" role="tablist" aria-label="Scene target mode">
+              <button type="button" class="on" data-sd-mode="virtuals" role="tab" aria-selected="true">Layout Virtuals</button>
+              <button type="button" data-sd-mode="roles" role="tab" aria-selected="false" title="Author portable scenes using semantic roles (all, copy, matrix, left, right, top, mid, bottom…)">Portable Roles</button>
+            </div>
+            <button type="button" class="btn sm" id="sdConvertPortableBtn" hidden title="Convert this scene's concrete virtuals into portable semantic roles">Convert to Portable</button>
+          </div>
+          <label class="sd-chk" id="sdShowAllVirtWrap"><input type="checkbox" id="sdShowAllVirtChk"> Show All Virtuals</label>
         </div>
         <div class="sd-virt-chips" id="sdVirtChips"><div class="empty">Select a layout to view virtuals.</div></div>
       </div>
@@ -1213,6 +1220,19 @@
           <div class="ggrid-palette" id="layoutVirtualsBox" style="margin:0"></div>
         </div>
       </div>
+      <div id="layoutSemanticRolesSec" style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:12px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span class="status" style="color:var(--text);font-weight:600">Semantic Roles</span>
+            <span class="status" id="layoutRolesSummary">Map roles for portable &amp; cross-layout scenes</span>
+          </div>
+          <div class="row2" style="margin:0;gap:6px">
+            <button type="button" class="btn" id="layoutAutoRolesBtn" style="padding:4px 9px;font-size:11px" title="Infer semantic roles from virtual names and geometry">Auto-Detect Roles</button>
+            <button type="button" class="btn" id="layoutClearRolesBtn" style="padding:4px 9px;font-size:11px" title="Clear explicit role overrides for this layout">Clear</button>
+          </div>
+        </div>
+        <div class="sem-roles-grid" id="layoutSemanticRolesBox"></div>
+      </div>
       <div id="layoutCopySec" style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:12px">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
           <span class="status">Copy Scenes from Another Layout</span>
@@ -1720,21 +1740,21 @@
   </div>
 </div>
 
-<script defer src="ledfx_control/color-utils.js?v=sd105"></script>
-<script defer src="ledfx_control/core.js?v=sd105"></script>
-<script defer src="ledfx_control/effect-layouts.js?v=sd105"></script>
-<script defer src="ledfx_control/scenes-virtuals.js?v=sd105"></script>
-<script defer src="ledfx_control/tubes-virtuals.js?v=sd105"></script>
-<script defer src="ledfx_control/palettes.js?v=sd105"></script>
-<script defer src="ledfx_control/energy-scaling.js?v=sd105"></script>
-<script defer src="ledfx_control/performance.js?v=sd105"></script>
-<script defer src="ledfx_control/hits.js?v=sd105"></script>
-<script defer src="ledfx_control/palette-lab.js?v=sd105"></script>
-<script defer src="ledfx_control/audio-eq.js?v=sd105"></script>
-<script defer src="ledfx_control/previews.js?v=sd105"></script>
-<script defer src="ledfx_control/hype-drop.js?v=sd105"></script>
-<script defer src="ledfx_control/scene-designer.js?v=sd105"></script>
-<script defer src="ledfx_control/dmx.js?v=sd105"></script>
-<script defer src="ledfx_control/command-palette.js?v=sd105"></script>
+<script defer src="ledfx_control/color-utils.js?v=sd106"></script>
+<script defer src="ledfx_control/core.js?v=sd106"></script>
+<script defer src="ledfx_control/effect-layouts.js?v=sd106"></script>
+<script defer src="ledfx_control/scenes-virtuals.js?v=sd106"></script>
+<script defer src="ledfx_control/tubes-virtuals.js?v=sd106"></script>
+<script defer src="ledfx_control/palettes.js?v=sd106"></script>
+<script defer src="ledfx_control/energy-scaling.js?v=sd106"></script>
+<script defer src="ledfx_control/performance.js?v=sd106"></script>
+<script defer src="ledfx_control/hits.js?v=sd106"></script>
+<script defer src="ledfx_control/palette-lab.js?v=sd106"></script>
+<script defer src="ledfx_control/audio-eq.js?v=sd106"></script>
+<script defer src="ledfx_control/previews.js?v=sd106"></script>
+<script defer src="ledfx_control/hype-drop.js?v=sd106"></script>
+<script defer src="ledfx_control/scene-designer.js?v=sd106"></script>
+<script defer src="ledfx_control/dmx.js?v=sd106"></script>
+<script defer src="ledfx_control/command-palette.js?v=sd106"></script>
 </body>
 </html>

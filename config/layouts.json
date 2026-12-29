@@ -10,6 +10,7 @@
         "parent_layout_id": "",
         "role_map": {},
         "scene_tag": "dmx",
+        "semantic_roles": {},
         "virtuals": {
             "dmx-pars": {
                 "grouping": 1,
@@ -128,6 +129,11 @@
         "parent_layout_id": "",
         "role_map": {},
         "scene_tag": "duo",
+        "semantic_roles": {
+            "all": "duo-pillars",
+            "copy": "duo-copy",
+            "matrix": "duo-matrix"
+        },
         "virtuals": {
             "duo-copy": {
                 "grouping": 1,
@@ -659,6 +665,16 @@
         "parent_layout_id": "",
         "role_map": {},
         "scene_tag": "",
+        "semantic_roles": {
+            "all": "rotator3000",
+            "bottom": "libelle-bottom",
+            "copy": "dragonfly",
+            "left": "leri",
+            "matrix": "remap",
+            "mid": "libelle-mid",
+            "right": "re",
+            "top": "libelle-top"
+        },
         "virtuals": {
             "dragonfly": {
                 "grouping": 1,
@@ -2791,6 +2807,7 @@
             "duo-pillars": "duo-pillars"
         },
         "scene_tag": "",
+        "semantic_roles": {},
         "virtuals": {
             "duo-copy": {
                 "grouping": 1,
@@ -3315,6 +3332,7 @@
             "duo-pillars": "pair-ii-pillars"
         },
         "scene_tag": "",
+        "semantic_roles": {},
         "virtuals": {
             "pair-ii-copy": {
                 "grouping": 1,
@@ -3810,6 +3828,10 @@
         "parent_layout_id": "",
         "role_map": {},
         "scene_tag": "",
+        "semantic_roles": {
+            "all": "single-tube",
+            "matrix": "single-matrix"
+        },
         "virtuals": {
             "single-matrix": {
                 "grouping": 1,

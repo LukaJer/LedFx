@@ -564,9 +564,11 @@ class CyclersMixin(_MixinBase):
                         ]
                         if sc_tags and tag not in sc_tags:
                             continue
-                    # Ensure the scene actually targets at least one virtual in this zone
+                    # Ensure the scene natively or portably targets at least one virtual in this zone
                     if zone_vids:
-                        t_vids = self._resolve_scene_target_vids(sid, z_key)
+                        t_vids = self._resolve_scene_target_vids(
+                            sid, z_key, allow_inferred=False
+                        )
                         if not (t_vids & zone_vids):
                             continue
                     matched.append(sid)

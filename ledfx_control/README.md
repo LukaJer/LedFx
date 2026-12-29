@@ -9,7 +9,7 @@ Keep this table updated whenever scripts are added, reordered, or split.
 |---:|---|---|---|
 | 0 | `control.css` | Stylesheet (responsive desktop + `<=680px` mobile) | — |
 | 1 | `color-utils.js` | Shared hex/CSS color parsing, sanitization, HSL/HSV conversion, hue shifting | `HEX6_RE`, `normHex()`, `_safeCssColorVal()`, `_resolveCssColorToHex()`, `hexToHsl()`, `hslToHex()`, `hexToHsv()`, `hsvToHex()`, `shiftHexHue()` |
-| 2 | `core.js` | API/WS client, state caches, toast/modal helpers, tube device discovery | `api()`, `devicesCache`, `virtualsCache`, `scenesCache`, `layoutProfilesCache`, `getTubeDevices()`, `invalidateTubeDevicesCache()` |
+| 2 | `core.js` | API/WS client, state caches, toast/modal helpers, tube device discovery, semantic roles & portable scene resolution (`ledfx/roles.py` mirror) | `api()`, `devicesCache`, `virtualsCache`, `scenesCache`, `layoutsCache`, `getTubeDevices()`, `invalidateTubeDevicesCache()`, `CANONICAL_ROLES`, `effectiveSemanticRoles()`, `resolveSceneForLayout()`, `isPortableScene()` |
 | 3 | `effect-layouts.js` | Declarative field grouping, labels, and tooltips for Scene Designer | `EFFECT_FIELD_LAYOUTS` |
 | 4 | `scenes-virtuals.js` | Main/deck scene grids, virtuals management, modular effect field form builder | `wireEffectFields()`, `wireGradientFieldRow()`, `wireColorFieldRow()`, `attachPaletteSlotBadge()` |
 | 5 | `tubes-virtuals.js` | **Tubes** tab (`Tube Virtuals` & `Physical Tubes`, RGBW/gamma, WLED firmware UI) | `renderPhysicalTubes()`, `renderTubeCardHtml()`, `renderWledFirmwareDrawerHtml()` |

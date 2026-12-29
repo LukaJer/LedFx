@@ -183,12 +183,12 @@ async function toggleDeckOutMode(deckId, mode, card){
 
 let multiPreviewKey = '', multiCardRefs = {};
 
-function buildDeckSceneButtonHtml(g, { chosenActive, orient, activeTag, orientOn, scyc }){
+function buildDeckSceneButtonHtml(g, { chosenActive, orient, activeTag, orientOn, scyc, deckId }){
   const sid = g.primaryId;
   const s = scenesCache[sid];
   const vis = typeof buildSceneCardVisuals === 'function'
-    ? buildSceneCardVisuals(s, g.variants, chosenActive)
-    : { styleAttr: '', glyphHtml: '', pipsHtml: '', activeEffs: Object.entries(s?.virtuals || {}).filter(([,eff]) => eff && eff.type) };
+    ? buildSceneCardVisuals(s, g.variants, chosenActive, deckId || '')
+    : { styleAttr: '', glyphHtml: '', pipsHtml: '', originBadgeHtml: '', activeEffs: Object.entries(s?.virtuals || {}).filter(([,eff]) => eff && eff.type) };
   const activeEffs = vis.activeEffs;
   const segStyles = [...new Set(activeEffs.map(([,eff]) => sceneSegmentStyle(eff)))];
   const strip = segStyles.length ? segStyles.map(st => `<span style="${st}"></span>`).join('') : '<span style="background:var(--panel2);opacity:.4"></span>';
@@ -201,11 +201,18 @@ function buildDeckSceneButtonHtml(g, { chosenActive, orient, activeTag, orientOn
   const tip = (g.variants.length > 1
     ? g.variants.map(v => `${v.label}: ${v.name}`).join('\n')
     : g.displayName) + tagTip;
-  return `<button class="scene ${isCur?'cur':''}" ${vis.styleAttr} data-id="${escHtml(sid)}" data-group-key="${escHtml(g.baseKey)}" data-group-ids="${escHtml(groupIdsStr)}" data-tags="${escHtml(g.allTags.join(','))}" data-orient-ok="${orientOk?'1':'0'}" data-fullname="${escHtml(g.displayName)}" title="${escHtml(tip)}" ${hide?'hidden':''}><div class="scene-head">${vis.glyphHtml}<span class="scene-name">${escHtml(g.displayName)}</span><span class="cyc-pick ${inPool?'on':''}" data-scyc="${escHtml(sid)}" data-group-ids="${escHtml(groupIdsStr)}" title="Include in scene cycle">${inPool?'&#10003;':''}</span></div>${renderTagBadges(g.allTags)}${vis.pipsHtml}<div class="scene-strip">${strip}</div></button>`;
+  const badgesRow = (vis.originBadgeHtml || g.allTags.length)
+    ? `<div class="scene-tags">${vis.originBadgeHtml}${g.allTags.map(t => `<span class="stag stag-${escHtml(t)}">${escHtml(t)}</span>`).join('')}</div>`
+    : '';
+  return `<button class="scene ${isCur?'cur':''}" ${vis.styleAttr} data-id="${escHtml(sid)}" data-group-key="${escHtml(g.baseKey)}" data-group-ids="${escHtml(groupIdsStr)}" data-tags="${escHtml(g.allTags.join(','))}" data-orient-ok="${orientOk?'1':'0'}" data-fullname="${escHtml(g.displayName)}" title="${escHtml(tip)}" ${hide?'hidden':''}><div class="scene-head">${vis.glyphHtml}<span class="scene-name">${escHtml(g.displayName)}</span><span class="cyc-pick ${inPool?'on':''}" data-scyc="${escHtml(sid)}" data-group-ids="${escHtml(groupIdsStr)}" title="Include in scene cycle">${inPool?'&#10003;':''}</span></div>${badgesRow}${vis.pipsHtml}<div class="scene-strip">${strip}</div></button>`;
 }
 
+const deckCrossLayoutFilter = {};
+
 function buildDeckSceneCardsHtml(deckId, layoutProfile, scyc){
-  const zIds = Object.keys(scenesCache).filter(sid => !isSceneHidden(sid) && sceneMatchesLayoutFor(scenesCache[sid], deckId));
+  const crossOn = !!deckCrossLayoutFilter[deckId];
+  const isDmx = typeof isDmxLayoutProfile === 'function' && isDmxLayoutProfile(deckId, layoutProfile);
+  const zIds = Object.keys(scenesCache).filter(sid => !isSceneHidden(sid) && sceneMatchesLayoutFor(scenesCache[sid], deckId, 0, { includeCrossLayout: crossOn }));
   const activeIds = zIds.filter(sid => isSceneLiveActive(scenesCache[sid], deckId));
   const preferred = lastDeckScene[deckId];
   let chosenActive = null;
@@ -225,8 +232,11 @@ function buildDeckSceneCardsHtml(deckId, layoutProfile, scyc){
   const orientPillHtml = (orient === 'vertical' || orient === 'horizontal')
     ? `<button type="button" class="tag-pill ${orientOn ? 'on' : ''}" data-orient-filter="${escHtml(orient)}" title="Filter scenes compatible with ${escHtml(orient)} tubes">${orient === 'vertical' ? 'Vert Fit' : 'Horiz Fit'}</button>`
     : '';
-  const tagBarHtml = (allTags.length || orientPillHtml)
-    ? `<div class="tag-bar">${allTags.length ? `<button class="tag-pill ${!activeTag?'on':''}" data-tag="">All</button>${allTags.map(t => `<button class="tag-pill ${activeTag===t?'on':''}" data-tag="${escHtml(t)}">${escHtml(t)}</button>`).join('')}` : ''}${orientPillHtml}</div>`
+  const crossPillHtml = !isDmx
+    ? `<button type="button" class="tag-pill ${crossOn ? 'on' : ''}" data-cross-layout-filter="${escHtml(deckId)}" title="Include adaptable scenes from other tube layouts">Cross-Layout</button>`
+    : '';
+  const tagBarHtml = (allTags.length || orientPillHtml || crossPillHtml)
+    ? `<div class="tag-bar">${allTags.length ? `<button class="tag-pill ${!activeTag?'on':''}" data-tag="">All</button>${allTags.map(t => `<button class="tag-pill ${activeTag===t?'on':''}" data-tag="${escHtml(t)}">${escHtml(t)}</button>`).join('')}` : ''}${orientPillHtml}${crossPillHtml}</div>`
     : '';
   const zGroups = typeof groupScenesByRoman === 'function'
     ? groupScenesByRoman(zIds)
@@ -238,7 +248,7 @@ function buildDeckSceneCardsHtml(deckId, layoutProfile, scyc){
         allTags: getSceneTags(scenesCache[sid]),
       }));
   const zHtml = zGroups.length
-    ? zGroups.map(g => buildDeckSceneButtonHtml(g, { chosenActive, orient, activeTag, orientOn, scyc })).join('')
+    ? zGroups.map(g => buildDeckSceneButtonHtml(g, { chosenActive, orient, activeTag, orientOn, scyc, deckId })).join('')
     : '<span class="status">No scenes for this layout</span>';
   return { tagBarHtml, zHtml };
 }
@@ -379,6 +389,16 @@ function wireDeckScenes(card, deckId){
     ob.classList.toggle('on', !!deckOrientFilter[deckId]);
     applyDeckTagFilter(card, deckTagFilter[deckId] || '');
   }));
+  card.querySelectorAll('[data-cross-layout-filter]').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const did = btn.dataset.crossLayoutFilter || deckId;
+      deckCrossLayoutFilter[did] = !deckCrossLayoutFilter[did];
+      multiPreviewKey = '';
+      if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
+    });
+  });
+
   card.querySelectorAll('.lprev-scenes .scene').forEach(btn => {
     const resolveTargetId = () => {
       const groupIds = (btn.dataset.groupIds || btn.dataset.id || '').split(',').filter(Boolean);
@@ -1802,10 +1822,13 @@ if(HOST) connect();
     const applyBg = typeof isApplyBgEnabled === 'function' ? isApplyBgEnabled() : true;
     const roleMap = pal.role_map || 'normal';
     const overrides = {};
-    for(const [vid, eff] of Object.entries(scene?.virtuals || {})){
+    const resolved = typeof resolveSceneForLayout === 'function'
+      ? resolveSceneForLayout(scene, deckId || '', { allowInferred: true })
+      : Object.entries(scene?.virtuals || {}).map(([vid, entry]) => ({ targetVid: vid, entry }));
+    for(const { targetVid, entry: eff } of resolved){
       if(!eff || !eff.type || eff.action === 'stop' || eff.action === 'ignore' || eff.action === 'forceblack') continue;
       const patch = buildColorPatch(eff.type, eff.config || {}, pal.colors, { ...pal, applyBg, roleMap });
-      if(patch && Object.keys(patch).length) overrides[vid] = patch;
+      if(patch && Object.keys(patch).length) overrides[targetVid] = patch;
     }
     return { overrides, keptPalName: pal.name || '' };
   }
@@ -1851,20 +1874,23 @@ if(HOST) connect();
     const preferredVids = Object.keys(mappedVirtuals);
     if(!preferredVids.length) return;
 
-    // Build per-virtual config overrides from scene.virtuals (e.g. mapping/grouping/rows/rotate)
-    const rm = (deckLayout && deckLayout.parent_layout_id && deckLayout.role_map && typeof deckLayout.role_map === 'object')
-      ? deckLayout.role_map
-      : null;
+    // Build per-virtual config overrides from resolved scene targets (including rings fallback grouping=4)
     const virtualOverrides = {};
-    for(const [svid, entry] of Object.entries(scene?.virtuals || {})){
-      const targetVid = (rm && rm[svid]) || svid;
+    const resolvedTargets = typeof resolveSceneForLayout === 'function'
+      ? resolveSceneForLayout(scene, deckId || '', { allowInferred: true })
+      : Object.entries(scene?.virtuals || {}).map(([svid, entry]) => ({ targetVid: svid, entry, extraVirtualConfig: null }));
+    for(const { targetVid, entry, extraVirtualConfig } of resolvedTargets){
       const baseV = virtualsCache[targetVid];
       if(!baseV) continue;
-      if(entry?.virtual_config && typeof entry.virtual_config === 'object'){
+      const mergedVc = {
+        ...(extraVirtualConfig || {}),
+        ...(entry?.virtual_config && typeof entry.virtual_config === 'object' ? entry.virtual_config : {}),
+      };
+      if(Object.keys(mergedVc).length){
         virtualOverrides[targetVid] = {
           ...baseV,
           active: true,
-          config: { ...(baseV.config || {}), ...entry.virtual_config },
+          config: { ...(baseV.config || {}), ...mergedVc },
         };
       }
     }
@@ -1907,7 +1933,12 @@ if(HOST) connect();
     const deckId = resolveDeckForTile(tile);
     const deckLayout = deckId ? (layoutsCache[deckId] || null) : null;
     const pop = ensurePop();
-    const activeEffs = Object.entries(scene.virtuals || {}).filter(([, e]) => e && e.type && e.action !== 'stop' && e.action !== 'ignore' && e.action !== 'forceblack');
+    const resolvedForMeta = typeof resolveSceneForLayout === 'function'
+      ? resolveSceneForLayout(scene, deckId || '', { allowInferred: true })
+      : Object.entries(scene.virtuals || {}).map(([vid, entry]) => ({ targetVid: vid, entry }));
+    const activeEffs = resolvedForMeta
+      .map(r => [r.targetVid, r.entry])
+      .filter(([, e]) => e && e.type && e.action !== 'stop' && e.action !== 'ignore' && e.action !== 'forceblack');
     const types = [...new Set(activeEffs.map(([, e]) => e.type))];
     const { overrides, keptPalName } = buildKeepPaletteOverrides(scene, deckId);
 
@@ -1967,9 +1998,11 @@ if(HOST) connect();
     activeAbort = ctrl;
 
     try{
+      const reqBody = { frames: 24, fps: 15, bpm: curBpm, config_overrides: overrides };
+      if(deckId) reqBody.layout_id = deckId;
       const data = await api(`/scenes/${encodeURIComponent(sid)}/preview`, {
         method: 'POST',
-        body: JSON.stringify({ frames: 24, fps: 15, bpm: curBpm, config_overrides: overrides }),
+        body: JSON.stringify(reqBody),
         signal: ctrl.signal,
       });
       if(ctrl.signal.aborted || activeTile !== tile) return;

@@ -12,6 +12,7 @@ from ledfx.effects import DummyEffect
 from ledfx.errors import Conflict, Invalid, NotFound, SafeMode, ensure_writable
 from ledfx.events import SceneActivatedEvent, SceneDeletedEvent
 from ledfx.presets import ledfx_presets
+from ledfx.roles import ResolvedSceneTarget, resolve_scene_for_layout
 from ledfx.utils import generate_default_config, generate_id
 
 _LOGGER = logging.getLogger(__name__)
@@ -164,6 +165,27 @@ class Scenes:
                 return profile.role_map
         return None
 
+    def resolve_targets(
+        self,
+        scene: Scene,
+        *,
+        layout_id: str | None = None,
+        role_map: Mapping[str, str] | None = None,
+        allow_inferred: bool = True,
+    ) -> list[ResolvedSceneTarget]:
+        """Resolve a scene's concrete virtual targets for an optional layout."""
+        return resolve_scene_for_layout(
+            scene,
+            layout_id=layout_id,
+            layout_profiles=getattr(self._ledfx.config, "layout_profiles", None),
+            role_map=role_map,
+            virtuals=getattr(self._ledfx, "virtuals", None),
+            config_virtuals=getattr(self._ledfx.config, "virtuals", None),
+            devices=getattr(self._ledfx, "devices", None),
+            active_layout_id=getattr(self._ledfx.config, "active_layout_id", ""),
+            allow_inferred=allow_inferred,
+        )
+
     def activate(
         self,
         scene_id: str,
@@ -184,7 +206,7 @@ class Scenes:
             persist: If False, apply actions at runtime without changing stored
                      virtual effects or requesting configuration saves.
             strict: Return False if any scene entry cannot be applied.
-            layout_id: Optional child layout ID whose role_map remaps scene virtuals.
+            layout_id: Optional layout ID for role_map / semantic_roles / inferred resolution.
             role_map: Optional explicit mapping from parent virtual IDs to target IDs.
         """
         ensure_writable(self._ledfx)
@@ -194,15 +216,12 @@ class Scenes:
             _LOGGER.error("No scene found with id: %s", scene_id)
             return False
 
-        effective_map = self._resolve_role_map(layout_id=layout_id, role_map=role_map)
+        targets = self.resolve_targets(
+            scene, layout_id=layout_id, role_map=role_map
+        )
         activation_succeeded = True
-        for virtual_id, virtual_config in scene.virtuals.items():
-            if effective_map is not None:
-                if virtual_id not in effective_map:
-                    continue
-                target_vid = effective_map[virtual_id]
-            else:
-                target_vid = virtual_id
+        for target in targets:
+            target_vid = target.target_vid
             if self._ledfx.virtuals.get(target_vid) is None:
                 # virtual has been deleted since scene was created
                 activation_succeeded = False
@@ -210,9 +229,10 @@ class Scenes:
             try:
                 self._apply(
                     VirtualIdStr(target_vid),
-                    virtual_config,
+                    target.entry,
                     persist=persist,
                     strict=strict,
+                    extra_virtual_config=target.extra_virtual_config,
                 )
             except (Invalid, NotFound, Conflict) as exc:
                 activation_succeeded = False
@@ -245,6 +265,7 @@ class Scenes:
         *,
         persist: bool = True,
         strict: bool = False,
+        extra_virtual_config: dict[str, object] | None = None,
     ) -> None:
         """Apply one scene entry to a virtual, through the manager."""
         virtuals = self._ledfx.virtuals
@@ -292,9 +313,14 @@ class Scenes:
                         virtual_id,
                     )
                     return
-            self._apply_scene_virtual_config(
-                virtual_id, virtual_config.virtual_config
-            )
+            merged_vc: dict[str, object] | None = None
+            if extra_virtual_config or virtual_config.virtual_config:
+                merged_vc = {}
+                if isinstance(extra_virtual_config, dict):
+                    merged_vc.update(extra_virtual_config)
+                if isinstance(virtual_config.virtual_config, dict):
+                    merged_vc.update(virtual_config.virtual_config)
+            self._apply_scene_virtual_config(virtual_id, merged_vc)
             self._start(virtual_id, effect_type, effect_config, persist=persist)
 
         # "ignore" and unknown actions leave the virtual unchanged
@@ -367,20 +393,17 @@ class Scenes:
             _LOGGER.error("No scene found with id: %s", scene_id)
             return False
 
-        effective_map = self._resolve_role_map(layout_id=layout_id, role_map=role_map)
-        for virtual_id, virtual_config in scene.virtuals.items():
-            if effective_map is not None:
-                if virtual_id not in effective_map:
-                    continue
-                target_vid = effective_map[virtual_id]
-            else:
-                target_vid = virtual_id
+        targets = self.resolve_targets(
+            scene, layout_id=layout_id, role_map=role_map
+        )
+        for target in targets:
+            target_vid = target.target_vid
             if self._ledfx.virtuals.get(target_vid) is None:
                 # virtual has been deleted since scene was created
                 continue
 
             # If the scene has an effect entry for this virtual, clear it
-            if not is_empty(virtual_config) and scene_action(virtual_config) != "ignore":
+            if not is_empty(target.entry) and scene_action(target.entry) != "ignore":
                 try:
                     self._apply_scene_virtual_config(VirtualIdStr(target_vid), None)
                     self._ledfx.virtuals.clear_effect(VirtualIdStr(target_vid))
@@ -427,16 +450,15 @@ class Scenes:
         if not scene:
             return False
 
-        effective_map = self._resolve_role_map(layout_id=layout_id, role_map=role_map)
-        matched_any = False
-        for virtual_id, virtual_config in scene.virtuals.items():
-            if effective_map is not None:
-                if virtual_id not in effective_map:
-                    continue
-                matched_any = True
-                target_vid = effective_map[virtual_id]
-            else:
-                target_vid = virtual_id
+        targets = self.resolve_targets(
+            scene, layout_id=layout_id, role_map=role_map
+        )
+        if (layout_id or role_map is not None) and not targets:
+            return False
+
+        for target in targets:
+            target_vid = target.target_vid
+            virtual_config = target.entry
             virtual = self._ledfx.virtuals.get(target_vid)
             if virtual is None:
                 return False
@@ -510,7 +532,7 @@ class Scenes:
             # Unknown actions are skipped during activation, so they don't affect active state
             # (treat as "ignore")
 
-        return not (effective_map is not None and not matched_any)
+        return True
 
     def __iter__(self):
         return iter(self._scenes)

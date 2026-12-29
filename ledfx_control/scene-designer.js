@@ -3,6 +3,7 @@ const SD_COLORS = ['#f0a336', '#3ecf8e', '#38bdf8', '#f472b6', '#a78bfa', '#fb71
 
 let sdLayoutId = '';
 let sdSceneId = '';
+let sdTargetMode = 'virtuals'; // 'virtuals' | 'roles'
 let sdSuppressAutoOpen = false;
 let sdLastEditedVid = '';
 let sdDraftVirtuals = {};
@@ -657,10 +658,124 @@ function getVirtualTubeIds(vid){
   return out;
 }
 
+function sdResolveDraftTargetMap(lid = sdLayoutId){
+  const out = {};
+  if(sdTargetMode !== 'roles'){
+    for(const [vid, draft] of Object.entries(sdDraftVirtuals || {})){
+      if(!draft) continue;
+      out[vid] = {
+        draftKey: vid,
+        targetVid: vid,
+        draft,
+        fallbackFrom: null,
+        extraVirtualConfig: null,
+        shadowed: false,
+      };
+    }
+    return out;
+  }
+  const activeRoleEntries = {};
+  for(const [role, draft] of Object.entries(sdDraftVirtuals || {})){
+    if(!draft || draft.muted || !draft.type) continue;
+    activeRoleEntries[role] = {
+      action: 'activate',
+      type: draft.type,
+      config: draft.config || {},
+      ...(draft.virtual_config ? { virtual_config: draft.virtual_config } : {}),
+    };
+  }
+  const resolvedList = typeof resolveSceneForLayout === 'function' && lid
+    ? resolveSceneForLayout({ virtuals: {}, roles: activeRoleEntries }, lid, { allowInferred: false })
+    : [];
+  const byRole = new Map();
+  for(const rt of resolvedList){
+    byRole.set(rt.sourceKey, rt);
+  }
+  const semRoles = typeof effectiveSemanticRoles === 'function' && lid
+    ? effectiveSemanticRoles(lid)
+    : {};
+  for(const [role, draft] of Object.entries(sdDraftVirtuals || {})){
+    if(!draft) continue;
+    const hit = byRole.get(role);
+    if(hit){
+      out[role] = {
+        draftKey: role,
+        targetVid: hit.targetVid,
+        draft,
+        fallbackFrom: hit.fallbackFrom || null,
+        extraVirtualConfig: hit.extraVirtualConfig || null,
+        shadowed: false,
+      };
+    }else{
+      // Check whether it would resolve alone (shadowed by collision) or is simply unmapped/muted.
+      let soloVid = '';
+      let soloFallback = null;
+      if(typeof resolveSceneForLayout === 'function' && lid){
+        const solo = resolveSceneForLayout(
+          { virtuals: {}, roles: { [role]: { action: 'activate', type: draft.type || 'solid', config: {} } } },
+          lid,
+          { allowInferred: false }
+        );
+        if(solo[0]){
+          soloVid = solo[0].targetVid;
+          soloFallback = solo[0].fallbackFrom || null;
+        }
+      }else if(semRoles[role]){
+        soloVid = semRoles[role];
+      }
+      out[role] = {
+        draftKey: role,
+        targetVid: draft.muted ? soloVid : '',
+        draft,
+        fallbackFrom: soloFallback,
+        extraVirtualConfig: null,
+        shadowed: !draft.muted && !!soloVid,
+        shadowedTargetVid: soloVid,
+      };
+    }
+  }
+  return out;
+}
+
+function sdResolveSingleRolePreview(role, lid = sdLayoutId){
+  if(!role || !lid || typeof resolveSceneForLayout !== 'function') return null;
+  const res = resolveSceneForLayout(
+    { virtuals: {}, roles: { [role]: { action: 'activate', type: 'solid', config: {} } } },
+    lid,
+    { allowInferred: false }
+  );
+  return res[0] || null;
+}
+
+function syncDesignerTargetModeUI(){
+  const seg = $('#sdTargetModeSeg');
+  if(seg){
+    seg.querySelectorAll('[data-sd-mode]').forEach(btn => {
+      const on = btn.dataset.sdMode === sdTargetMode;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+  const showAllWrap = $('#sdShowAllVirtWrap');
+  if(showAllWrap) showAllWrap.hidden = sdTargetMode === 'roles';
+  const convBtn = $('#sdConvertPortableBtn');
+  if(convBtn){
+    const canConvert = sdTargetMode === 'virtuals'
+      && Object.keys(sdDraftVirtuals || {}).some(vid => typeof inferRoleForVirtual === 'function' && inferRoleForVirtual(vid));
+    convBtn.hidden = !canConvert;
+  }
+}
+
 function sceneMatchesDesignerLayout(sc, lid, _depth = 0){
   if(!lid) return true;
   const layout = layoutsCache[lid];
   if(!layout) return true;
+  if(typeof isPortableScene === 'function' && isPortableScene(sc)){
+    const res = typeof resolveSceneForLayout === 'function'
+      ? resolveSceneForLayout(sc, lid, { allowInferred: false })
+      : [];
+    if(res.length > 0) return true;
+  }
   const lVirts = new Set(Object.keys(layout.virtuals || {}));
   const sVirts = Object.entries(sc?.virtuals || {})
     .filter(([, eff]) => eff && eff.type)
@@ -713,12 +828,14 @@ function drawDesignerPreview(){
   const canvas = $('#sdPreviewCanvas');
   if(!canvas || !isDesignerPreviewVisible()) return;
   if(typeof renderTubeCanvas === 'function'){
-    const activeDraftVids = Object.entries(sdDraftVirtuals)
-      .filter(([, d]) => d && !d.muted && d.type)
-      .map(([vid]) => vid);
-    if(sdLastEditedVid && activeDraftVids.includes(sdLastEditedVid)){
-      activeDraftVids.splice(activeDraftVids.indexOf(sdLastEditedVid), 1);
-      activeDraftVids.unshift(sdLastEditedVid);
+    const resolvedMap = sdResolveDraftTargetMap(sdLayoutId);
+    const activeDraftVids = Object.values(resolvedMap)
+      .filter(r => r && r.targetVid && r.draft && !r.draft.muted && r.draft.type)
+      .map(r => r.targetVid);
+    const lastTarget = resolvedMap[sdLastEditedVid]?.targetVid || sdLastEditedVid;
+    if(lastTarget && activeDraftVids.includes(lastTarget)){
+      activeDraftVids.splice(activeDraftVids.indexOf(lastTarget), 1);
+      activeDraftVids.unshift(lastTarget);
     }
     renderTubeCanvas(canvas, $('#sdPreviewMeta'), layoutsCache[sdLayoutId], sdLayoutId, activeDraftVids);
   }
@@ -787,17 +904,23 @@ async function pushDesignerLive(quiet, extraStopVids){
   const ops = [];
   let firstErr = null;
   const activeVids = new Set();
+  const resolvedMap = sdResolveDraftTargetMap(sdLayoutId);
 
-  for(const [vid, draft] of Object.entries(sdDraftVirtuals)){
-    if(!draft || draft.muted || !draft.type) continue;
+  for(const item of Object.values(resolvedMap)){
+    const { targetVid: vid, draft, extraVirtualConfig } = item || {};
+    if(!vid || !draft || draft.muted || !draft.type) continue;
     activeVids.add(vid);
     sdPushedVids.add(vid);
+    const mergedVc = {
+      ...(extraVirtualConfig || {}),
+      ...(draft.virtual_config || {}),
+    };
     ops.push((async () => {
       try{
-        if(draft.virtual_config && Object.keys(draft.virtual_config).length){
+        if(Object.keys(mergedVc).length){
           await api('/virtuals', {
             method: 'POST',
-            body: JSON.stringify({ id: vid, config: draft.virtual_config, runtime_only: true }),
+            body: JSON.stringify({ id: vid, config: mergedVc, runtime_only: true }),
           });
         }else if(sdLiveSnapshot?.[vid]?.config){
           const baseCfg = sdLiveSnapshot[vid].config;
@@ -951,7 +1074,8 @@ function renderDesignerSceneList(){
     const tags = String(sc?.scene_tags || '').toLowerCase();
     const notes = getSceneNotes(id).toLowerCase();
     const virts = Object.keys(sc?.virtuals || {}).join(' ').toLowerCase();
-    return name.includes(q) || tags.includes(q) || notes.includes(q) || virts.includes(q) || id.toLowerCase().includes(q);
+    const roles = Object.keys(sc?.roles || {}).join(' ').toLowerCase();
+    return name.includes(q) || tags.includes(q) || notes.includes(q) || virts.includes(q) || roles.includes(q) || id.toLowerCase().includes(q);
   });
 
   if(!shown.length){
@@ -969,10 +1093,14 @@ function renderDesignerSceneList(){
   box.innerHTML = shown.map(id => {
     const sc = scenesCache[id];
     const hid = typeof isSceneHidden === 'function' ? isSceneHidden(id) : false;
+    const isPort = typeof isPortableScene === 'function' && isPortableScene(sc);
     const noteText = getSceneNotes(id).replace(/\s+/g, ' ').trim();
-    const activeEffs = Object.entries(sc?.virtuals || {}).filter(([, eff]) => eff && eff.type);
-    const vList = activeEffs.map(([vid]) => virtualsCache[vid]?.config?.name || vid).slice(0, 2).join(', ')
-      + (activeEffs.length > 2 ? ` +${activeEffs.length - 2}` : '');
+    const activeEffs = isPort
+      ? Object.entries(sc?.roles || {}).filter(([, eff]) => eff && eff.type)
+      : Object.entries(sc?.virtuals || {}).filter(([, eff]) => eff && eff.type);
+    const vList = isPort
+      ? activeEffs.map(([role]) => `@${role}`).slice(0, 3).join(', ') + (activeEffs.length > 3 ? ` +${activeEffs.length - 3}` : '')
+      : activeEffs.map(([vid]) => virtualsCache[vid]?.config?.name || vid).slice(0, 2).join(', ') + (activeEffs.length > 2 ? ` +${activeEffs.length - 2}` : '');
     const segStyles = [...new Set(activeEffs.map(([, eff]) => sceneSegmentStyle(eff)))];
     const strip = segStyles.length
       ? segStyles.map(st => `<span style="${escHtml(st)}"></span>`).join('')
@@ -981,7 +1109,8 @@ function renderDesignerSceneList(){
       <div class="st-scard-top">
         <span class="st-scard-name" title="${escHtml(sc?.name || id)}">${escHtml(sc?.name || id)}</span>
         <div style="display:inline-flex;align-items:center;gap:6px;flex:none">
-          <span class="status">${activeEffs.length}v</span>
+          ${isPort ? '<span class="portable-badge" title="Portable role-based scene">PORTABLE</span>' : ''}
+          <span class="status">${activeEffs.length}${isPort ? 'r' : 'v'}</span>
           <button type="button" class="st-hide-btn ${hid ? 'on' : ''}" data-sd-hide="${escHtml(id)}" title="${hid ? 'Show in Live Controls' : 'Hide from Live Controls'}">${hid ? 'Hidden' : 'Hide'}</button>
         </div>
       </div>
@@ -1008,6 +1137,68 @@ function renderDesignerSceneList(){
 function renderDesignerVirtChips(){
   const box = $('#sdVirtChips');
   if(!box) return;
+  syncDesignerTargetModeUI();
+
+  if(sdTargetMode === 'roles'){
+    const roles = typeof CANONICAL_ROLES !== 'undefined' ? CANONICAL_ROLES : ['all', 'copy', 'matrix', 'rings', 'left', 'right', 'top', 'mid', 'bottom'];
+    const sem = typeof effectiveSemanticRoles === 'function' && sdLayoutId ? effectiveSemanticRoles(sdLayoutId) : {};
+    const draftKeys = Object.keys(sdDraftVirtuals);
+    const layoutName = layoutsCache[sdLayoutId]?.name || sdLayoutId || 'layout';
+
+    box.innerHTML = roles.map(role => {
+      const inDraft = role in sdDraftVirtuals;
+      const draftIdx = draftKeys.indexOf(role);
+      const dotHtml = inDraft
+        ? `<span class="sd-vdot" style="background:${sdColorAt(draftIdx)}"></span>`
+        : '';
+      const directVid = sem[role] || '';
+      const prev = sdResolveSingleRolePreview(role, sdLayoutId);
+      let targetHint = 'unmapped';
+      let isFallback = false;
+      if(directVid){
+        targetHint = `→ ${virtualsCache[directVid]?.config?.name || directVid}`;
+      }else if(prev?.targetVid){
+        targetHint = `→ ${virtualsCache[prev.targetVid]?.config?.name || prev.targetVid} (fb)`;
+        isFallback = true;
+      }
+      const roleLabel = (typeof ROLE_LABELS !== 'undefined' && ROLE_LABELS[role]) ? ROLE_LABELS[role] : role;
+      return `<button type="button" class="sd-vchip ${inDraft ? 'on' : ''} ${!directVid ? 'is-extra' : ''}" data-sd-rchip="${escHtml(role)}" title="${escHtml(`${roleLabel} on ${layoutName}: ${targetHint}`)}">
+        ${dotHtml}<span>@${escHtml(role)}</span><span class="status ${isFallback ? 'sd-role-fb' : ''}">${escHtml(targetHint)}</span>
+      </button>`;
+    }).join('');
+
+    box.querySelectorAll('[data-sd-rchip]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const role = btn.dataset.sdRchip;
+        if(!role) return;
+        if(role in sdDraftVirtuals){
+          const prevTarget = sdResolveDraftTargetMap(sdLayoutId)[role]?.targetVid || '';
+          delete sdDraftVirtuals[role];
+          renderDesignerVirtChips();
+          renderDesignerVirtualCards();
+          renderDesignerCoverage();
+          if(sdLiveAuto) await pushDesignerLive(true, prevTarget ? [prevTarget] : []);
+        }else{
+          sdLastEditedVid = role;
+          const prev = sdResolveSingleRolePreview(role, sdLayoutId);
+          const liveEff = prev?.targetVid ? virtualsCache[prev.targetVid]?.effect : null;
+          const type = (liveEff && liveEff.type) || effectTypes[0] || 'fade';
+          sdDraftVirtuals[role] = {
+            action: 'activate',
+            type,
+            config: JSON.parse(JSON.stringify({ ...defaultEffectConfig(type), ...((liveEff && liveEff.config) || {}) })),
+            muted: false,
+          };
+          renderDesignerVirtChips();
+          renderDesignerVirtualCards();
+          renderDesignerCoverage();
+          if(sdLiveAuto) await pushDesignerLive(true);
+        }
+      });
+    });
+    return;
+  }
+
   const layout = layoutsCache[sdLayoutId];
   const layoutVids = Object.keys(layout?.virtuals || {});
   const layoutSet = new Set(layoutVids);
@@ -1135,31 +1326,57 @@ function renderDesignerVirtualCards(){
   closeDesignerPalettePicker();
 
   const clipMeta = sdEffectClipboard ? getEffectMeta(sdEffectClipboard.type) : null;
+  const resolvedMap = sdResolveDraftTargetMap(sdLayoutId);
+  const layoutName = layoutsCache[sdLayoutId]?.name || sdLayoutId || '';
 
   cardsEl.innerHTML = entries.map(([vid, draft], idx) => {
     const color = sdColorAt(idx);
-    const vName = virtualsCache[vid]?.config?.name || vid;
-    const tubeNames = getVirtualTubeIds(vid).map(did => devicesCache[did]?.config?.name || did);
-    const tubeText = tubeNames.length ? tubeNames.join(', ') : 'no tubes mapped';
+    const isRoleMode = sdTargetMode === 'roles';
+    const res = resolvedMap[vid];
+    const effTargetVid = isRoleMode ? (res?.targetVid || '') : vid;
+    const vName = isRoleMode
+      ? `@${vid}`
+      : (virtualsCache[vid]?.config?.name || vid);
+    const tubeNames = effTargetVid ? getVirtualTubeIds(effTargetVid).map(did => devicesCache[did]?.config?.name || did) : [];
+    const tubeText = tubeNames.length ? tubeNames.join(', ') : (isRoleMode ? 'not mapped on this layout' : 'no tubes mapped');
     const effMeta = getEffectMeta(draft.type);
     const palBarHtml = buildDesignerPaletteBarHtml(vid, draft);
     const fieldsHtml = buildEffectFieldsHtml(vid, draft.type, draft.config || {});
     const pasteBtnHtml = sdEffectClipboard
       ? `<button type="button" class="btn" data-sd-paste-fx="${escHtml(vid)}" style="padding:5px 9px;font-size:11px;border-color:rgba(240,163,54,.45);color:var(--amber)" title="Paste ${escHtml(clipMeta?.name || sdEffectClipboard.type)} from ${escHtml(sdEffectClipboard.sourceName)} (Shift+click: paste matching keys only)">Paste FX</button>`
       : '';
+    let roleTargetPillHtml = '';
+    if(isRoleMode){
+      if(res?.targetVid){
+        const tName = virtualsCache[res.targetVid]?.config?.name || res.targetVid;
+        if(res.fallbackFrom){
+          roleTargetPillHtml = `<span class="sd-role-target-pill is-fb" title="On ${escHtml(layoutName)}, @${escHtml(vid)} falls back to ${escHtml(tName)}">→ ${escHtml(tName)} (fallback)</span>`;
+        }else{
+          roleTargetPillHtml = `<span class="sd-role-target-pill is-direct" title="On ${escHtml(layoutName)}, @${escHtml(vid)} maps directly to ${escHtml(tName)}">→ ${escHtml(tName)}</span>`;
+        }
+      }else if(res?.shadowed){
+        const tName = virtualsCache[res.shadowedTargetVid]?.config?.name || res.shadowedTargetVid;
+        roleTargetPillHtml = `<span class="sd-role-target-pill is-shadowed" title="Another higher-priority role already claimed ${escHtml(tName)} on ${escHtml(layoutName)}">shadowed on ${escHtml(tName)}</span>`;
+      }else{
+        roleTargetPillHtml = `<span class="sd-role-target-pill is-unmapped" title="No matching semantic role on ${escHtml(layoutName)}">unmapped on ${escHtml(layoutName || 'layout')}</span>`;
+      }
+    }
+    const cloneBtnHtml = isRoleMode
+      ? ''
+      : `<button type="button" class="btn" data-sd-add-copy="${escHtml(vid)}" style="padding:5px 9px;font-size:11px" title="Auto-clone this virtual and add another card to this scene">+ Clone</button>`;
     return `<div class="se-vcard ${draft.muted ? 'sd-vcard-muted' : ''}" data-sd-vcard="${escHtml(vid)}">
       <div class="se-head" style="flex-wrap:wrap;gap:8px">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0">
           <span class="sd-vdot" style="background:${color}"></span>
           <span class="se-vname">${escHtml(vName)}</span>
-          <span class="status">(${escHtml(vid)})</span>
+          ${isRoleMode ? roleTargetPillHtml : `<span class="status">(${escHtml(vid)})</span>`}
           <span class="status">· ${escHtml(tubeText)}</span>
         </div>
         <div class="row2" style="margin:0;gap:8px">
           <button type="button" class="sd-eff-btn" data-sd-eff-btn="${escHtml(vid)}" aria-expanded="false" title="Choose effect (${escHtml(draft.type)})"><span class="sd-eff-btn-name">${escHtml(effMeta.name)}</span><span class="sd-eff-cat ${effMeta.category === 'Tube' ? 'is-tube' : ''}">${escHtml(effMeta.category)}</span><span aria-hidden="true">&#9662;</span></button>
           <button type="button" class="btn" data-sd-copy-fx="${escHtml(vid)}" style="padding:5px 9px;font-size:11px" title="Copy this virtual's effect type &amp; settings">Copy FX</button>
           ${pasteBtnHtml}
-          <button type="button" class="btn" data-sd-add-copy="${escHtml(vid)}" style="padding:5px 9px;font-size:11px" title="Auto-clone this virtual and add another card to this scene">+ Clone</button>
+          ${cloneBtnHtml}
           <button type="button" class="tgl ${draft.muted ? 'on' : ''}" data-sd-mute="${escHtml(vid)}" style="padding:5px 9px;font-size:11px">${draft.muted ? 'Muted' : 'Mute'}</button>
           <button type="button" class="btn" data-sd-remove="${escHtml(vid)}" style="padding:5px 9px;font-size:11px;color:var(--bad)">Remove</button>
         </div>
@@ -1177,11 +1394,12 @@ function renderDesignerVirtualCards(){
     const cfgPatch = readDesignerMappingBar(cardsEl, vid);
     draft.virtual_config = cfgPatch;
     renderDesignerVirtualCards();
-    if(sdLiveAuto && !draft.muted){
+    const targetVid = sdTargetMode === 'roles' ? (sdResolveDraftTargetMap(sdLayoutId)[vid]?.targetVid || '') : vid;
+    if(sdLiveAuto && !draft.muted && targetVid){
       ensureDesignerSnapshot();
       try{
-        await api('/virtuals', { method: 'POST', body: JSON.stringify({ id: vid, config: cfgPatch, runtime_only: true }) });
-        if(virtualsCache[vid]?.config) Object.assign(virtualsCache[vid].config, cfgPatch);
+        await api('/virtuals', { method: 'POST', body: JSON.stringify({ id: targetVid, config: cfgPatch, runtime_only: true }) });
+        if(virtualsCache[targetVid]?.config) Object.assign(virtualsCache[targetVid].config, cfgPatch);
         await pushDesignerLive(true);
       }catch(e){
         toast('Preview mapping update failed: ' + e.message, true);
@@ -1233,6 +1451,10 @@ function renderDesignerVirtualCards(){
     sdLastEditedVid = vid;
     ensureDesignerSnapshot();
     scheduleDesignerPreview();
+    if(sdTargetMode === 'roles'){
+      const targetVid = sdResolveDraftTargetMap(sdLayoutId)[vid]?.targetVid || '';
+      return targetVid || false;
+    }
     return true;
   });
 
@@ -1337,21 +1559,23 @@ function renderDesignerVirtualCards(){
     btn.addEventListener('click', async () => {
       const vid = btn.dataset.sdMute;
       if(!sdDraftVirtuals[vid]) return;
+      const prevTarget = sdTargetMode === 'roles' ? (sdResolveDraftTargetMap(sdLayoutId)[vid]?.targetVid || '') : vid;
       sdDraftVirtuals[vid].muted = !sdDraftVirtuals[vid].muted;
       renderDesignerVirtualCards();
       renderDesignerCoverage();
-      if(sdLiveAuto) await pushDesignerLive(true, sdDraftVirtuals[vid].muted ? [vid] : []);
+      if(sdLiveAuto) await pushDesignerLive(true, sdDraftVirtuals[vid].muted && prevTarget ? [prevTarget] : []);
     });
   });
 
   cardsEl.querySelectorAll('[data-sd-remove]').forEach(btn => {
     btn.addEventListener('click', async () => {
       const vid = btn.dataset.sdRemove;
+      const prevTarget = sdTargetMode === 'roles' ? (sdResolveDraftTargetMap(sdLayoutId)[vid]?.targetVid || '') : vid;
       delete sdDraftVirtuals[vid];
       renderDesignerVirtChips();
       renderDesignerVirtualCards();
       renderDesignerCoverage();
-      if(sdLiveAuto) await pushDesignerLive(true, [vid]);
+      if(sdLiveAuto) await pushDesignerLive(true, prevTarget ? [prevTarget] : []);
     });
   });
 }
@@ -1373,11 +1597,14 @@ function renderDesignerCoverage(){
   for(const did of devIds) devDrivers.set(did, []);
 
   const draftEntries = Object.entries(sdDraftVirtuals);
+  const resolvedMap = sdResolveDraftTargetMap(sdLayoutId);
   draftEntries.forEach(([vid, draft], idx) => {
     if(!draft || draft.muted) return;
+    const targetVid = sdTargetMode === 'roles' ? (resolvedMap[vid]?.targetVid || '') : vid;
+    if(!targetVid) return;
     const color = sdColorAt(idx);
-    const vName = virtualsCache[vid]?.config?.name || vid;
-    for(const did of getVirtualTubeIds(vid)){
+    const vName = sdTargetMode === 'roles' ? `@${vid}` : (virtualsCache[targetVid]?.config?.name || targetVid);
+    for(const did of getVirtualTubeIds(targetVid)){
       if(devDrivers.has(did)){
         devDrivers.get(did).push({ vid, name: vName, color });
       }
@@ -1429,7 +1656,31 @@ async function loadDesignerScene(sid){
 
   sdDraftVirtuals = {};
   sdPreservedVirtuals = {};
-  if(sc && sc.virtuals){
+  const isPort = !!(sc && typeof isPortableScene === 'function' && isPortableScene(sc));
+  sdTargetMode = isPort ? 'roles' : 'virtuals';
+  if(isPort){
+    for(const [role, eff] of Object.entries(sc.roles || {})){
+      if(eff && eff.type){
+        const entry = {
+          action: 'activate',
+          type: eff.type,
+          config: JSON.parse(JSON.stringify({ ...defaultEffectConfig(eff.type), ...(eff.config || {}) })),
+          muted: false,
+        };
+        if(eff.virtual_config && typeof eff.virtual_config === 'object'){
+          entry.virtual_config = JSON.parse(JSON.stringify(eff.virtual_config));
+        }
+        sdDraftVirtuals[role] = entry;
+      }
+    }
+    if(sc.virtuals && typeof sc.virtuals === 'object'){
+      for(const [vid, eff] of Object.entries(sc.virtuals)){
+        if(eff && typeof eff === 'object' && Object.keys(eff).length){
+          sdPreservedVirtuals[vid] = JSON.parse(JSON.stringify(eff));
+        }
+      }
+    }
+  }else if(sc && sc.virtuals){
     for(const [vid, eff] of Object.entries(sc.virtuals)){
       if(eff && eff.type){
         const entry = {
@@ -1449,7 +1700,7 @@ async function loadDesignerScene(sid){
   }
 
   const activeVids = Object.keys(sdDraftVirtuals);
-  if(sc && activeVids.length){
+  if(sc && activeVids.length && !isPort){
     const curLayoutVirts = new Set(Object.keys(layoutsCache[sdLayoutId]?.virtuals || {}));
     const hasOverlap = activeVids.some(vid => curLayoutVirts.has(vid));
     if(!hasOverlap){
@@ -1512,7 +1763,31 @@ async function saveDesignerScene(){
   }
 
   const scene_notes = ($('#sdNotesIn')?.value || '').trim();
-  const payload = { name, scene_tags: tags, scene_notes, virtuals: mergedVirtuals };
+  const payload = { name, scene_tags: tags, scene_notes };
+  if(sdTargetMode === 'roles'){
+    const mergedRoles = {};
+    for(const [role, draft] of Object.entries(sdDraftVirtuals)){
+      if(!draft || !draft.type) continue;
+      const entry = {
+        action: 'activate',
+        type: draft.type,
+        config: JSON.parse(JSON.stringify(draft.config || {})),
+      };
+      if(draft.virtual_config && Object.keys(draft.virtual_config).length){
+        entry.virtual_config = JSON.parse(JSON.stringify(draft.virtual_config));
+      }
+      mergedRoles[role] = entry;
+    }
+    payload.roles = mergedRoles;
+    if(Object.keys(sdPreservedVirtuals).length){
+      payload.virtuals = JSON.parse(JSON.stringify(sdPreservedVirtuals));
+    }else{
+      payload.virtuals = {};
+    }
+  }else{
+    payload.virtuals = mergedVirtuals;
+    payload.roles = null;
+  }
   let existingEntry = null;
   if(sdSceneId && scenesCache[sdSceneId] && (scenesCache[sdSceneId]?.name || '').trim().toLowerCase() === name.toLowerCase()){
     existingEntry = [sdSceneId, scenesCache[sdSceneId]];
@@ -1627,6 +1902,13 @@ async function selectDesignerLayout(lid){
   sdSuppressAutoOpen = false;
   sdLayoutId = lid;
   if(typeof syncVisSubscription === 'function') syncVisSubscription();
+  // When authoring a Portable Roles scene, keep it open so the user can immediately
+  // audition how it resolves onto the newly selected layout!
+  if(sdTargetMode === 'roles' && Object.keys(sdDraftVirtuals).length){
+    renderSceneDesigner();
+    if(sdLiveAuto) await pushDesignerLive(true);
+    return;
+  }
   const activeSid = getActiveSceneForDesignerLayout(lid);
   if(activeSid && activeSid !== sdSceneId){
     loadDesignerScene(activeSid);
@@ -1781,7 +2063,9 @@ async function autoSaveDesignerTags(targetSceneId, rawTags){
     scene_tags: tags,
     virtuals: sc.virtuals || {},
   };
+  if(sc.roles !== undefined) payload.roles = sc.roles;
   if(sc.scene_notes !== undefined) payload.scene_notes = sc.scene_notes;
+  if(sc.roles !== undefined) payload.roles = sc.roles;
   if(sc.scene_group !== undefined) payload.scene_group = sc.scene_group;
   if(sc.variant_label !== undefined) payload.variant_label = sc.variant_label;
   try{
@@ -1838,6 +2122,7 @@ async function autoSaveDesignerNotes(targetSceneId, text, force = false){
     scene_notes: notes,
     virtuals: sc.virtuals || {},
   };
+  if(sc.roles !== undefined) payload.roles = sc.roles;
   if(sc.scene_group !== undefined) payload.scene_group = sc.scene_group;
   if(sc.variant_label !== undefined) payload.variant_label = sc.variant_label;
   try{
@@ -1882,5 +2167,105 @@ window.migrateLocalSceneNotesToConfig = migrateLocalSceneNotesToConfig;
     }
   });
 })();
+
+function convertDesignerDraftToPortable(){
+  const sem = (typeof effectiveSemanticRoles === 'function' && sdLayoutId) ? effectiveSemanticRoles(sdLayoutId) : {};
+  const invSem = {};
+  const roleOrder = typeof CANONICAL_ROLES !== 'undefined' ? CANONICAL_ROLES : Object.keys(sem);
+  for(const role of roleOrder){
+    if(sem[role] && !invSem[sem[role]]) invSem[sem[role]] = role;
+  }
+  const nextRoles = {};
+  const keptVirtuals = { ...sdPreservedVirtuals };
+  let converted = 0;
+  for(const [vid, draft] of Object.entries(sdDraftVirtuals || {})){
+    if(!draft || !draft.type) continue;
+    const role = invSem[vid] || (typeof inferRoleForVirtual === 'function' ? inferRoleForVirtual(vid) : null);
+    if(role && !(role in nextRoles)){
+      nextRoles[role] = JSON.parse(JSON.stringify(draft));
+      converted++;
+    }else if(role && (role in nextRoles)){
+      // Secondary alias mapping to an already-claimed role: keep in preserved virtuals so nothing is lost.
+      keptVirtuals[vid] = {
+        action: 'activate',
+        type: draft.type,
+        config: JSON.parse(JSON.stringify(draft.config || {})),
+        ...(draft.virtual_config ? { virtual_config: JSON.parse(JSON.stringify(draft.virtual_config)) } : {}),
+      };
+    }else{
+      // Non-tube (e.g. DMX) virtual stays concrete alongside portable tube roles.
+      keptVirtuals[vid] = {
+        action: 'activate',
+        type: draft.type,
+        config: JSON.parse(JSON.stringify(draft.config || {})),
+        ...(draft.virtual_config ? { virtual_config: JSON.parse(JSON.stringify(draft.virtual_config)) } : {}),
+      };
+    }
+  }
+  if(!converted && Object.keys(sdDraftVirtuals || {}).length){
+    toast('No tube virtuals in this draft could be mapped to semantic roles', true);
+    return false;
+  }
+  sdTargetMode = 'roles';
+  sdDraftVirtuals = nextRoles;
+  sdPreservedVirtuals = keptVirtuals;
+  renderDesignerVirtChips();
+  renderDesignerVirtualCards();
+  renderDesignerCoverage();
+  scheduleDesignerPreview();
+  if(converted) toast(`Converted ${converted} virtual${converted === 1 ? '' : 's'} to Portable Roles (click Save to persist)`);
+  return true;
+}
+
+function convertDesignerDraftToConcrete(){
+  const resolved = sdResolveDraftTargetMap(sdLayoutId);
+  const nextVirts = {};
+  for(const item of Object.values(resolved)){
+    if(!item || !item.draft) continue;
+    const targetVid = item.targetVid || item.shadowedTargetVid || '';
+    if(!targetVid || (targetVid in nextVirts)) continue;
+    const draftCopy = JSON.parse(JSON.stringify(item.draft));
+    if(item.extraVirtualConfig && !draftCopy.virtual_config){
+      draftCopy.virtual_config = { ...item.extraVirtualConfig };
+    }
+    nextVirts[targetVid] = draftCopy;
+  }
+  sdTargetMode = 'virtuals';
+  sdDraftVirtuals = nextVirts;
+  renderDesignerVirtChips();
+  renderDesignerVirtualCards();
+  renderDesignerCoverage();
+  scheduleDesignerPreview();
+}
+
+$('#sdTargetModeSeg')?.addEventListener('click', e => {
+  const btn = e.target.closest('[data-sd-mode]');
+  if(!btn) return;
+  const nextMode = btn.dataset.sdMode;
+  if(!nextMode || nextMode === sdTargetMode) return;
+  if(nextMode === 'roles'){
+    if(Object.keys(sdDraftVirtuals || {}).length){
+      convertDesignerDraftToPortable();
+    }else{
+      sdTargetMode = 'roles';
+      renderDesignerVirtChips();
+      renderDesignerVirtualCards();
+      renderDesignerCoverage();
+    }
+  }else{
+    if(Object.keys(sdDraftVirtuals || {}).length){
+      convertDesignerDraftToConcrete();
+    }else{
+      sdTargetMode = 'virtuals';
+      renderDesignerVirtChips();
+      renderDesignerVirtualCards();
+      renderDesignerCoverage();
+    }
+  }
+});
+
+$('#sdConvertPortableBtn')?.addEventListener('click', () => {
+  convertDesignerDraftToPortable();
+});
 
 refreshSceneDesignerIfVisible();

@@ -736,6 +736,7 @@ class LayoutProfile(LedFxModel):
     virtuals: dict[str, LayoutVirtualMapping] = Field(default_factory=dict)
     parent_layout_id: str = ""
     role_map: dict[str, str] = Field(default_factory=dict)
+    semantic_roles: dict[str, str] = Field(default_factory=dict)
     orientation: Literal["", "vertical", "horizontal"] = ""
 
 
@@ -879,6 +880,7 @@ class Scene(LedFxModel):
     scene_payload: str | None = Field(None, json_schema_extra=_UNSET)
     scene_midiactivate: str | None = Field(None, json_schema_extra=_UNSET)
     virtuals: dict[VirtualId, SceneVirtual] = {}
+    roles: dict[str, SceneVirtual] | None = Field(None, json_schema_extra=_UNSET)
 
 
 class PlaylistItem(LedFxModel):

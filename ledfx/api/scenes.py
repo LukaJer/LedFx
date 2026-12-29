@@ -21,26 +21,74 @@ _LOGGER = logging.getLogger(__name__)
 MAX_SCENE_DELAY = 86400
 
 
+def _entry_with_preset(
+    ledfx: "LedFxCore", effect_data: object
+) -> dict[str, object]:
+    entry_payload: dict[str, object] = effect_data.model_dump()  # type: ignore[attr-defined]
+    eff_type = getattr(effect_data, "type", None)
+    eff_cfg = getattr(effect_data, "config", None)
+    if eff_type is not None and eff_cfg:
+        preset_id, category = find_matching_preset(
+            ledfx_presets,
+            ledfx.config.user_presets,
+            ledfx.effects,
+            eff_type,
+            eff_cfg,
+        )
+        if preset_id:
+            entry_payload["preset"] = preset_id
+            entry_payload["preset_category"] = category
+    return entry_payload
+
+
+def _sanitize_scene_entries(
+    raw_entries: dict[str, object],
+) -> dict[str, object]:
+    cleaned: dict[str, object] = {}
+    for entry_key, raw_data in raw_entries.items():
+        if not isinstance(entry_key, str) or not isinstance(raw_data, dict):
+            continue
+        entry_cfg: dict[str, object] = {}
+        if "action" in raw_data:
+            entry_cfg["action"] = raw_data["action"]
+        if "type" in raw_data:
+            entry_cfg["type"] = raw_data["type"]
+        if "config" in raw_data:
+            entry_cfg["config"] = raw_data["config"]
+        if "preset" in raw_data:
+            if "type" in raw_data:
+                entry_cfg["preset"] = raw_data["preset"]
+            else:
+                _LOGGER.warning(
+                    "Scene entry '%s' has 'preset' field but missing required 'type' field. "
+                    "Preset field will not be saved.",
+                    entry_key,
+                )
+        if isinstance(raw_data.get("virtual_config"), dict):
+            vc_filtered = {
+                k: v
+                for k, v in raw_data["virtual_config"].items()
+                if k in ("mapping", "rows", "grouping", "rotate")
+            }
+            if vc_filtered:
+                entry_cfg["virtual_config"] = vc_filtered
+        cleaned[entry_key] = entry_cfg
+    return cleaned
+
+
 def scene_payload(ledfx: "LedFxCore", scene_id: str, scene: Scene) -> dict[str, object]:
     """A scene as the API shows it: active state and matched presets added."""
     payload = scene.model_dump()
     payload["active"] = ledfx.scenes.is_active(scene_id)
-    virtuals_with_presets = {}
-    for virtual_id, effect_data in scene.virtuals.items():
-        virtual_payload = effect_data.model_dump()
-        if effect_data.type is not None and effect_data.config:
-            preset_id, category = find_matching_preset(
-                ledfx_presets,
-                ledfx.config.user_presets,
-                ledfx.effects,
-                effect_data.type,
-                effect_data.config,
-            )
-            if preset_id:
-                virtual_payload["preset"] = preset_id
-                virtual_payload["preset_category"] = category
-        virtuals_with_presets[virtual_id] = virtual_payload
-    payload["virtuals"] = virtuals_with_presets
+    payload["virtuals"] = {
+        virtual_id: _entry_with_preset(ledfx, effect_data)
+        for virtual_id, effect_data in scene.virtuals.items()
+    }
+    if scene.roles is not None:
+        payload["roles"] = {
+            role_name: _entry_with_preset(ledfx, effect_data)
+            for role_name, effect_data in scene.roles.items()
+        }
     return payload
 
 
@@ -241,6 +289,10 @@ class ScenesEndpoint(RestEndpoint):
         virtuals = data.get("virtuals")
         if virtuals is not None and not isinstance(virtuals, dict):
             return await self.invalid_request('"virtuals" must be an object')
+        has_roles = "roles" in data
+        roles = data.get("roles")
+        if roles is not None and not isinstance(roles, dict):
+            return await self.invalid_request('"roles" must be an object')
 
         # Determine operation: update if ID provided, create if not
         if scene_id:
@@ -291,7 +343,7 @@ class ScenesEndpoint(RestEndpoint):
             if scene_image is None:
                 scene_image = "Wallpaper"
 
-            if virtuals is None:
+            if virtuals is None and not (isinstance(roles, dict) and roles):
                 scene_snapshot = True
 
             scene_config = {
@@ -313,48 +365,7 @@ class ScenesEndpoint(RestEndpoint):
                 # preserve existing virtuals if none provided
                 pass
             else:
-                scene_virtuals: dict[str, object] = {}
-                scene_config["virtuals"] = scene_virtuals
-                for virtualid in virtuals:
-                    virtual_data = virtuals[virtualid]
-                    if not isinstance(virtual_data, dict):
-                        continue
-
-                    # Preserve the entire virtual config including action field
-                    virtual_config = {}
-
-                    # Copy action field if present
-                    if "action" in virtual_data:
-                        virtual_config["action"] = virtual_data["action"]
-
-                    # Copy type and config if present (for activate action or legacy)
-                    if "type" in virtual_data:
-                        virtual_config["type"] = virtual_data["type"]
-                    if "config" in virtual_data:
-                        virtual_config["config"] = virtual_data["config"]
-
-                    # Copy preset if present (for activate action with preset)
-                    # Only save preset if type is also present (preset requires type)
-                    if "preset" in virtual_data:
-                        if "type" in virtual_data:
-                            virtual_config["preset"] = virtual_data["preset"]
-                        else:
-                            _LOGGER.warning(
-                                "Virtual '%s' has 'preset' field but missing required 'type' field. "
-                                "Preset field will not be saved.",
-                                virtualid,
-                            )
-
-                    if isinstance(virtual_data.get("virtual_config"), dict):
-                        vc_filtered = {
-                            k: v
-                            for k, v in virtual_data["virtual_config"].items()
-                            if k in ("mapping", "rows", "grouping", "rotate")
-                        }
-                        if vc_filtered:
-                            virtual_config["virtual_config"] = vc_filtered
-
-                    scene_virtuals[virtualid] = virtual_config
+                scene_config["virtuals"] = _sanitize_scene_entries(virtuals)
         else:
             # Force a snapshot of current virtual effects
             snapshot: dict[str, object] = {}
@@ -370,6 +381,12 @@ class ScenesEndpoint(RestEndpoint):
                     else:
                         _LOGGER.debug("Skipping DummyEffect for virtual %s", virtual.id)
                 snapshot[virtual.id] = effect
+
+        if has_roles:
+            if isinstance(roles, dict) and roles:
+                scene_config["roles"] = _sanitize_scene_entries(roles)
+            else:
+                scene_config.pop("roles", None)
 
         # Update the scene if it already exists, else create it
         try:

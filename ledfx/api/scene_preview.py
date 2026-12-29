@@ -19,6 +19,7 @@ from ledfx.effects import Effect
 from ledfx.effects.audio import AudioReactiveEffect
 from ledfx.effects.temporal import DEFAULT_RATE as TEMPORAL_DEFAULT_RATE
 from ledfx.effects.temporal import TemporalEffect
+from ledfx.roles import resolve_scene_for_layout
 from ledfx.utils import generate_id
 
 if TYPE_CHECKING:
@@ -360,23 +361,36 @@ def _snapshot_scene_specs(
     ledfx: "LedFxCore",
     scene_id: str,
     config_overrides: dict[str, dict[str, object]],
+    layout_id: str | None = None,
 ) -> list[tuple[str, str, dict[str, object], int, int, dict[str, object], str | None]] | None:
     """Snapshot scene virtuals and their resolved geometry on the event loop."""
     scene = ledfx.config.scenes.get(scene_id)
     if scene is None:
         return None
+    targets = resolve_scene_for_layout(
+        scene,
+        layout_id=layout_id,
+        layout_profiles=getattr(ledfx.config, "layout_profiles", None),
+        virtuals=getattr(ledfx, "virtuals", None),
+        config_virtuals=getattr(ledfx.config, "virtuals", None),
+        devices=getattr(ledfx, "devices", None),
+        active_layout_id=getattr(ledfx.config, "active_layout_id", ""),
+    )
     specs: list[
         tuple[str, str, dict[str, object], int, int, dict[str, object], str | None]
     ] = []
-    for vid, entry in scene.virtuals.items():
+    for target in targets:
+        vid = target.target_vid
+        entry = target.entry
         if entry.action in ("stop", "ignore", "forceblack") or not entry.type:
             continue
         eff_cfg: dict[str, object] = dict(entry.config or {})
-        override_patch = config_overrides.get(vid)
+        override_patch = config_overrides.get(vid) or config_overrides.get(
+            target.source_key
+        )
         if isinstance(override_patch, dict):
             eff_cfg.update(override_patch)
-        v_override = getattr(entry, "virtual_config", None)
-        v_override_dict = v_override if isinstance(v_override, dict) else None
+        v_override_dict = target.merged_virtual_config()
         try:
             raw_px, effective_px, v_cfg, is_device = _resolve_virtual_spec(
                 ledfx, vid, v_override_dict
@@ -532,6 +546,7 @@ def _make_cache_key(
     bpm: float,
     config_overrides: dict[str, dict[str, object]],
     geometry_sig: object = None,
+    layout_id: str | None = None,
 ) -> str:
     payload = json.dumps(
         {
@@ -542,6 +557,7 @@ def _make_cache_key(
             "bpm": round(bpm, 1),
             "o": config_overrides,
             "g": geometry_sig,
+            "l": layout_id or "",
         },
         sort_keys=True,
         default=str,
@@ -613,7 +629,14 @@ class ScenePreviewEndpoint(RestEndpoint):
                 if isinstance(k, str) and isinstance(v, dict):
                     config_overrides[k] = dict(v)
 
-        specs = _snapshot_scene_specs(self._ledfx, sid, config_overrides)
+        raw_layout_id = body.get("layout_id")
+        layout_id: str | None = None
+        if isinstance(raw_layout_id, str) and raw_layout_id.strip():
+            layout_id = raw_layout_id.strip()
+
+        specs = _snapshot_scene_specs(
+            self._ledfx, sid, config_overrides, layout_id=layout_id
+        )
         if specs is None:
             return await self.invalid_request(f"Scene {scene_id} does not exist")
         geometry_sig = [
@@ -628,14 +651,22 @@ class ScenePreviewEndpoint(RestEndpoint):
             for vid, _t, _c, raw_px, eff_px, v_cfg, _d in specs
         ]
 
+        scene_dump: dict[str, object] = {
+            "virtuals": {k: v.model_dump() for k, v in scene.virtuals.items()},
+        }
+        if scene.roles is not None:
+            scene_dump["roles"] = {
+                k: v.model_dump() for k, v in scene.roles.items()
+            }
         cache_key = _make_cache_key(
             sid,
-            {k: v.model_dump() for k, v in scene.virtuals.items()},
+            scene_dump,
             frames,
             fps,
             bpm,
             config_overrides,
             geometry_sig=geometry_sig,
+            layout_id=layout_id,
         )
         now = time.monotonic()
         cached = _PREVIEW_CACHE.get(cache_key)

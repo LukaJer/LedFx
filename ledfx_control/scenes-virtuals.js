@@ -133,8 +133,12 @@ function sceneEffectGlyphSvg(effTypes){
   return `<svg class="scene-ico" viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
 }
 
-function buildSceneCardVisuals(repScene, variants, chosenActive){
-  const activeEffs = Object.entries(repScene?.virtuals || {}).filter(([,eff]) => eff && eff.type);
+function buildSceneCardVisuals(repScene, variants, chosenActive, deckId = ''){
+  const isPort = typeof isPortableScene === 'function' && isPortableScene(repScene);
+  const rawEntries = isPort
+    ? [...Object.entries(repScene?.roles || {}), ...Object.entries(repScene?.virtuals || {})]
+    : Object.entries(repScene?.virtuals || {});
+  const activeEffs = rawEntries.filter(([,eff]) => eff && eff.type && eff.action !== 'stop' && eff.action !== 'ignore');
   const types = [...new Set(activeEffs.map(([,eff]) => eff.type))];
   const cols = (typeof extractSceneColors === 'function' ? extractSceneColors(repScene) : null) || [];
   const c1 = cols[0] || '';
@@ -147,7 +151,16 @@ function buildSceneCardVisuals(repScene, variants, chosenActive){
         return `<span class="scene-pip ${on ? 'on' : ''}" data-var-id="${escHtml(v.id)}" title="${escHtml(v.label + ': ' + v.name)}"></span>`;
       }).join('')}</div>`
     : '';
-  return { styleAttr, glyphHtml, pipsHtml, types, activeEffs };
+  let originBadgeHtml = '';
+  if(isPort){
+    originBadgeHtml = '<span class="portable-badge" title="Portable role-based scene">PORTABLE</span>';
+  }else if(deckId && typeof sceneMatchesLayoutFor === 'function' && !sceneMatchesLayoutFor(repScene, deckId, 0, { includeCrossLayout: false })){
+    const origin = typeof getSceneOriginLayout === 'function' ? getSceneOriginLayout(repScene, deckId) : null;
+    if(origin){
+      originBadgeHtml = `<span class="cross-layout-badge" title="Dynamically adapted from ${escHtml(origin.name)} via semantic roles">from ${escHtml(origin.name)}</span>`;
+    }
+  }
+  return { styleAttr, glyphHtml, pipsHtml, types, activeEffs, isPortable: isPort, originBadgeHtml };
 }
 window.buildSceneCardVisuals = buildSceneCardVisuals;
 
@@ -434,7 +447,7 @@ function renderScenes(){
   el.innerHTML = groups.map(g => {
     const repId = g.primaryId;
     const repScene = scenesCache[repId];
-    const vis = buildSceneCardVisuals(repScene, g.variants, chosenActive);
+    const vis = buildSceneCardVisuals(repScene, g.variants, chosenActive, activeDeckId || activeLayoutId);
     const activeEffs = vis.activeEffs;
     const types = vis.types;
     const summary = types.length
@@ -447,7 +460,7 @@ function renderScenes(){
     const tip = g.variants.length > 1
       ? g.variants.map(v => `${v.label}: ${v.name}`).join('\n')
       : (activeEffs.length
-          ? activeEffs.map(([vid, eff]) => `${vid}: ${eff.preset ? `${eff.type} (${eff.preset})` : eff.type}`).join('\n')
+          ? activeEffs.map(([vid, eff]) => `${vis.isPortable ? '@' : ''}${vid}: ${eff.preset ? `${eff.type} (${eff.preset})` : eff.type}`).join('\n')
           : 'No active effects in this scene');
     const isCur = g.variants.some(v => v.id === chosenActive);
     const isStarred = isGroupInSetlist(g);
@@ -455,9 +468,12 @@ function renderScenes(){
     const inPool = !activePool || g.variants.some(v => activePool.has(v.id));
     const groupIdsStr = g.variants.map(v => v.id).join(',');
     const tagTip = g.allTags.length ? `\nTags: ${g.allTags.join(', ')}` : '';
+    const badgesRow = (vis.originBadgeHtml || g.allTags.length)
+      ? `<div class="scene-tags">${vis.originBadgeHtml}${g.allTags.map(t => `<span class="stag stag-${escHtml(t)}">${escHtml(t)}</span>`).join('')}</div>`
+      : '';
     return `<button class="scene ${isCur?'cur':''}" ${vis.styleAttr} data-id="${escHtml(repId)}" data-group-key="${escHtml(g.baseKey)}" data-group-ids="${escHtml(groupIdsStr)}" data-tags="${escHtml(g.allTags.join(','))}" data-fullname="${escHtml(g.displayName)}" title="${escHtml(tip + tagTip)}">
       <div class="scene-head">${vis.glyphHtml}<span class="scene-name">${escHtml(g.displayName)}</span><span class="scene-star ${isStarred?'on':''}" data-sstar="${escHtml(g.baseKey)}" title="${isStarred?'Remove from ★ Setlist':'Pin to ★ Setlist'}">${isStarred?'&#9733;':'&#9734;'}</span><span class="cyc-pick ${inPool?'on':''}" data-scyc="${escHtml(repId)}" data-group-ids="${escHtml(groupIdsStr)}" title="Include in scene cycle">${inPool?'&#10003;':''}</span></div>
-      ${renderTagBadges(g.allTags)}
+      ${badgesRow}
       ${vis.pipsHtml}
       <div class="scene-strip">${strip}</div>
     </button>`;
@@ -619,7 +635,7 @@ async function activateScene(id, deckId, opts){
       });
     }else{
       const activateBody = { id, action: 'activate' };
-      if(rm && targetDeck) activateBody.layout_id = targetDeck;
+      if(targetDeck) activateBody.layout_id = targetDeck;
       await api('/scenes', {method:'PUT', body: JSON.stringify(activateBody)});
     }
     if(sceneActivateTokens[scopeKey] !== tok) return;
@@ -1488,21 +1504,22 @@ function createEffectFieldPusher(vid, key, draftMap, livePush){
     const firstKey = Object.keys(patchObj)[0];
     const shouldPush = typeof livePush === 'function' ? livePush(vid, firstKey, patchObj[firstKey]) : !!livePush;
     if(!shouldPush) return;
-    if(virtualsCache[vid]?.effect?.config) Object.assign(virtualsCache[vid].effect.config, patchObj);
+    const targetVid = typeof shouldPush === 'string' ? shouldPush : vid;
+    if(virtualsCache[targetVid]?.effect?.config) Object.assign(virtualsCache[targetVid].effect.config, patchObj);
     const send = () => {
       const draft = draftMap[vid];
       if(!draft) return;
-      const isLiveActive = !!(virtualsCache[vid]?.active && virtualsCache[vid]?.effect?.type === draft.type);
+      const isLiveActive = !!(virtualsCache[targetVid]?.active && virtualsCache[targetVid]?.effect?.type === draft.type);
       const req = isLiveActive
-        ? api(`/virtuals/${vid}/effects`, {method:'PUT', body: JSON.stringify({type: draft.type, config: patchObj})})
-            .catch(() => api(`/virtuals/${vid}/effects`, {method:'POST', body: JSON.stringify({type: draft.type, config: draft.config})}))
-        : api(`/virtuals/${vid}/effects`, {method:'POST', body: JSON.stringify({type: draft.type, config: draft.config})});
+        ? api(`/virtuals/${encodeURIComponent(targetVid)}/effects`, {method:'PUT', body: JSON.stringify({type: draft.type, config: patchObj})})
+            .catch(() => api(`/virtuals/${encodeURIComponent(targetVid)}/effects`, {method:'POST', body: JSON.stringify({type: draft.type, config: draft.config})}))
+        : api(`/virtuals/${encodeURIComponent(targetVid)}/effects`, {method:'POST', body: JSON.stringify({type: draft.type, config: draft.config})});
       return req
         .then(() => {
-          if(virtualsCache[vid]){
-            virtualsCache[vid].active = true;
-            if(!virtualsCache[vid].effect || virtualsCache[vid].effect.type !== draft.type){
-              virtualsCache[vid].effect = { type: draft.type, config: { ...draft.config } };
+          if(virtualsCache[targetVid]){
+            virtualsCache[targetVid].active = true;
+            if(!virtualsCache[targetVid].effect || virtualsCache[targetVid].effect.type !== draft.type){
+              virtualsCache[targetVid].effect = { type: draft.type, config: { ...draft.config } };
             }
           }
           if(typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview();

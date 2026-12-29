@@ -10,6 +10,7 @@ from ledfx.configuration.models import OneshotParams
 from ledfx.effects import DummyEffect
 from ledfx.events import Event
 from ledfx.live._base import GLOBAL_ZONE, _MixinBase, _norm_zone
+from ledfx.roles import resolve_scene_for_layout
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -18,23 +19,41 @@ class TriggersMixin(_MixinBase):
     """Scene activation, momentary Break/Drop/Hit restores, and Auto Breakdown/Drop."""
 
     def _resolve_scene_target_vids(
-        self, scene_id: str, zone_id: str | None
+        self,
+        scene_id: str,
+        zone_id: str | None,
+        *,
+        allow_inferred: bool = True,
     ) -> set[str]:
         sc = self._ledfx.scenes.get(scene_id)
         if sc is None:
             return set()
-        role_map = self._ledfx.scenes._resolve_role_map(layout_id=zone_id)
+        resolve_fn = getattr(self._ledfx.scenes, "resolve_targets", None)
+        if callable(resolve_fn):
+            targets = resolve_fn(
+                sc, layout_id=zone_id, allow_inferred=allow_inferred
+            )
+        else:
+            targets = resolve_scene_for_layout(
+                sc,
+                layout_id=zone_id,
+                layout_profiles=getattr(
+                    self._ledfx.config, "layout_profiles", None
+                ),
+                virtuals=getattr(self._ledfx, "virtuals", None),
+                config_virtuals=getattr(self._ledfx.config, "virtuals", None),
+                devices=getattr(self._ledfx, "devices", None),
+                active_layout_id=getattr(
+                    self._ledfx.config, "active_layout_id", ""
+                ),
+                allow_inferred=allow_inferred,
+            )
         active_set: set[str] = set()
-        for src_vid, vc in sc.virtuals.items():
-            if role_map is not None:
-                if src_vid not in role_map:
-                    continue
-                target_vid = role_map[src_vid]
-            else:
-                target_vid = src_vid
+        for target in targets:
+            vc = target.entry
             action = vc.action or ("activate" if vc.type else "ignore")
             if action not in ("stop", "ignore"):
-                active_set.add(target_vid)
+                active_set.add(target.target_vid)
         return active_set
 
     async def activate_scene_atomic(

@@ -832,7 +832,11 @@ let scenesCache = {};
 
 function extractSceneColors(s){
   const cols = [];
-  for(const eff of Object.values(s?.virtuals || {})){
+  const entries = [
+    ...Object.values(s?.virtuals || {}),
+    ...Object.values(s?.roles || {}),
+  ];
+  for(const eff of entries){
     if(!eff || !eff.type || !eff.config) continue;
     for(const [k, v] of Object.entries(eff.config)){
       if(k === 'background_color' || typeof v !== 'string') continue;
@@ -902,6 +906,470 @@ let layoutEditorOpen = false;
 let layoutEditDevices = new Set();
 let layoutEditVirtuals = new Set();
 let showAllScenes = false;
+let showCrossLayoutScenes = false;
+let layoutEditSemanticRoles = {};
+
+// ---- Semantic Roles & Portable Scene Resolution (mirrors ledfx/roles.py) ----
+const CANONICAL_ROLES = [
+  'all', 'copy', 'matrix', 'rings',
+  'left', 'right', 'odd', 'even',
+  'outer', 'inner', 'top', 'mid', 'bottom',
+];
+
+const ROLE_LABELS = {
+  all: 'All (Span)',
+  copy: 'Copy (Mirror)',
+  matrix: 'Matrix (2D)',
+  rings: 'Rings (Grp 4)',
+  left: 'Left Wing',
+  right: 'Right Wing',
+  odd: 'Odd Tubes',
+  even: 'Even Tubes',
+  outer: 'Outer Tubes',
+  inner: 'Inner Tubes',
+  top: 'Top / Front',
+  mid: 'Mid / Center',
+  bottom: 'Bottom / Rear',
+};
+
+const ROLE_FALLBACKS = {
+  all: ['all', 'copy', 'matrix'],
+  copy: ['copy', 'all'],
+  matrix: ['matrix', 'all'],
+  rings: ['rings', 'all', 'copy'],
+  left: ['left', 'odd', 'top', 'all'],
+  right: ['right', 'even', 'bottom', 'all'],
+  odd: ['odd', 'left', 'outer', 'all'],
+  even: ['even', 'right', 'inner', 'all'],
+  outer: ['outer', 'top', 'left', 'odd', 'all'],
+  inner: ['inner', 'mid', 'right', 'even', 'all'],
+  top: ['top', 'outer', 'left', 'all'],
+  mid: ['mid', 'inner', 'all'],
+  bottom: ['bottom', 'outer', 'right', 'all'],
+};
+
+const ROLE_COLLISION_PRIORITY = {
+  all: 0, mid: 1, inner: 2, left: 3, odd: 4, top: 5,
+  copy: 6, matrix: 7, rings: 8, right: 9, even: 10, outer: 11, bottom: 12,
+};
+
+function _entryAction(entry){
+  if(!entry || typeof entry !== 'object') return 'ignore';
+  if(entry.action != null) return String(entry.action);
+  if(entry.type == null && entry.config == null) return 'ignore';
+  return 'activate';
+}
+
+function isSceneEntryActionable(entry){
+  if(!entry || typeof entry !== 'object' || !Object.keys(entry).length) return false;
+  return _entryAction(entry) !== 'ignore';
+}
+
+function isPortableScene(scene){
+  const roles = scene?.roles;
+  if(!roles || typeof roles !== 'object') return false;
+  return Object.values(roles).some(isSceneEntryActionable);
+}
+
+function _effectiveSemanticRolesInner(layoutId, profiles, visited){
+  if(!layoutId || !profiles) return {};
+  const profile = profiles[layoutId];
+  if(!profile || visited.has(layoutId)) return {};
+  visited.add(layoutId);
+
+  const roles = {};
+  const parentId = String(profile.parent_layout_id || '').trim();
+  const rm = (profile.role_map && typeof profile.role_map === 'object') ? profile.role_map : {};
+  const ownVirts = (profile.virtuals && typeof profile.virtuals === 'object') ? profile.virtuals : {};
+  if(parentId && profiles[parentId]){
+    const parentRoles = _effectiveSemanticRolesInner(parentId, profiles, visited);
+    const hasRm = Object.keys(rm).length > 0;
+    for(const [rName, pVid] of Object.entries(parentRoles)){
+      if(rm[pVid]) roles[rName] = rm[pVid];
+      else if(!hasRm && (pVid in ownVirts)) roles[rName] = pVid;
+    }
+  }
+  const ownRoles = (profile.semantic_roles && typeof profile.semantic_roles === 'object') ? profile.semantic_roles : {};
+  for(const [rName, vid] of Object.entries(ownRoles)){
+    if(typeof rName === 'string' && typeof vid === 'string' && vid.trim()){
+      roles[rName] = vid.trim();
+    }
+  }
+  return roles;
+}
+
+function effectiveSemanticRoles(layoutId, profiles = layoutsCache){
+  return _effectiveSemanticRolesInner(layoutId, profiles, new Set());
+}
+
+function getInheritedSemanticRoles(layoutId, profiles = layoutsCache){
+  if(!layoutId || !profiles) return {};
+  const profile = profiles[layoutId];
+  const parentId = String(profile?.parent_layout_id || '').trim();
+  if(!parentId || !profiles[parentId]) return {};
+  const parentRoles = effectiveSemanticRoles(parentId, profiles);
+  const rm = (profile.role_map && typeof profile.role_map === 'object') ? profile.role_map : {};
+  const ownVirts = (profile.virtuals && typeof profile.virtuals === 'object') ? profile.virtuals : {};
+  const hasRm = Object.keys(rm).length > 0;
+  const inherited = {};
+  for(const [rName, pVid] of Object.entries(parentRoles)){
+    if(rm[pVid]) inherited[rName] = rm[pVid];
+    else if(!hasRm && (pVid in ownVirts)) inherited[rName] = pVid;
+  }
+  return inherited;
+}
+
+function _deviceIsDmx(devId, devices){
+  if(!devId || !devices) return false;
+  const dev = devices[devId];
+  return !!(dev && String(dev.type || '').toLowerCase() === 'dmx');
+}
+
+function isDmxLayoutProfile(layoutId, profile, devices = devicesCache){
+  if(!profile) return false;
+  if(String(profile.scene_tag || '').trim().toLowerCase() === 'dmx') return true;
+  if(String(layoutId || '').toLowerCase().includes('dmx')) return true;
+  if(profile.semantic_roles && Object.keys(profile.semantic_roles).length) return false;
+  const pv = profile.virtuals || {};
+  const vids = Object.keys(pv);
+  if(vids.length){
+    if(vids.every(v => v.toLowerCase().startsWith('dmx'))) return true;
+    if(devices){
+      const segDevs = [];
+      for(const vm of Object.values(pv)){
+        for(const seg of (vm?.segments || [])){
+          if(Array.isArray(seg) && typeof seg[0] === 'string' && !seg[0].startsWith('gap-')){
+            segDevs.push(seg[0]);
+          }
+        }
+      }
+      if(segDevs.length && segDevs.every(d => _deviceIsDmx(d, devices))) return true;
+    }
+  }
+  return false;
+}
+
+function _virtualIsDmx(vid, { layouts = layoutsCache, virtuals = virtualsCache, devices = devicesCache } = {}){
+  if(String(vid || '').toLowerCase().startsWith('dmx')) return true;
+  if(layouts){
+    for(const [lid, prof] of Object.entries(layouts)){
+      if(prof?.virtuals && (vid in prof.virtuals) && isDmxLayoutProfile(lid, prof, devices)) return true;
+    }
+  }
+  const lv = virtuals?.[vid];
+  if(lv && Array.isArray(lv.segments) && lv.segments.length && devices){
+    const segDevs = lv.segments
+      .filter(s => Array.isArray(s) && typeof s[0] === 'string' && !s[0].startsWith('gap-'))
+      .map(s => s[0]);
+    if(segDevs.length && segDevs.every(d => _deviceIsDmx(d, devices))) return true;
+  }
+  return false;
+}
+
+function _extractVirtualGeometry(vid, { layouts = layoutsCache, virtuals = virtualsCache } = {}){
+  const lv = virtuals?.[vid];
+  if(lv?.config){
+    return {
+      rows: Number(lv.config.rows || 1) || 1,
+      grouping: Number(lv.config.grouping || 1) || 1,
+      mapping: String(lv.config.mapping || 'span') || 'span',
+    };
+  }
+  if(layouts){
+    for(const prof of Object.values(layouts)){
+      const vm = prof?.virtuals?.[vid];
+      if(vm){
+        return {
+          rows: Number(vm.rows || 1) || 1,
+          grouping: Number(vm.grouping || 1) || 1,
+          mapping: 'span',
+        };
+      }
+    }
+  }
+  return null;
+}
+
+function inferRoleForVirtual(srcVid, opts = {}){
+  const layouts = opts.layouts !== undefined ? opts.layouts : layoutsCache;
+  const virtuals = opts.virtuals !== undefined ? opts.virtuals : virtualsCache;
+  const devices = opts.devices !== undefined ? opts.devices : devicesCache;
+  if(!srcVid || String(srcVid).startsWith('gap-')) return null;
+  if(_virtualIsDmx(srcVid, { layouts, virtuals, devices })) return null;
+
+  if(layouts){
+    for(const lid of Object.keys(layouts)){
+      const sem = effectiveSemanticRoles(lid, layouts);
+      for(const rName of CANONICAL_ROLES){
+        if(sem[rName] === srcVid) return rName;
+      }
+      for(const [rName, mappedVid] of Object.entries(sem)){
+        if(mappedVid === srcVid) return rName;
+      }
+    }
+  }
+
+  const geom = _extractVirtualGeometry(srcVid, { layouts, virtuals });
+  if(!geom) return null;
+  if(geom.rows > 1 && geom.grouping === 1) return 'matrix';
+  if(geom.mapping === 'copy') return 'copy';
+  if(geom.grouping === 4) return 'rings';
+  return 'all';
+}
+
+function autoDetectSemanticRolesForVirtuals(vids, opts = {}){
+  const virtuals = opts.virtuals !== undefined ? opts.virtuals : virtualsCache;
+  const devices = opts.devices !== undefined ? opts.devices : devicesCache;
+  const detected = {};
+  const list = [...(vids || [])].filter(v => v && !_virtualIsDmx(v, { layouts: opts.layouts || layoutsCache, virtuals, devices }));
+  if(!list.length) return detected;
+
+  const scoreName = (vid) => {
+    const nm = String(virtuals?.[vid]?.config?.name || vid).toLowerCase();
+    return `${vid.toLowerCase()} ${nm}`;
+  };
+  const segCount = (vid) => (virtuals?.[vid]?.segments || []).filter(s => Array.isArray(s) && s[0] && !String(s[0]).startsWith('gap-')).length;
+
+  const nameMatchers = [
+    ['top', /\b(top|front)\b|[-_]top$/],
+    ['mid', /\b(mid|middle|center)\b|[-_]mid$/],
+    ['bottom', /\b(bot|bottom|back|rear)\b|[-_]bot(tom)?$/],
+    ['left', /\b(left|leri|li)\b|[-_]left$/],
+    ['right', /\b(right|re)\b|[-_]right$/],
+    ['odd', /\bodd\b|[-_]odd$/],
+    ['even', /\beven\b|[-_]even$/],
+    ['outer', /\bouter\b|[-_]outer$/],
+    ['inner', /\binner\b|[-_]inner$/],
+    ['rings', /\brings?\b|[-_]rings?$/],
+    ['matrix', /\b(matrix|remap|grid|2d)\b/],
+    ['copy', /\b(copy|dragonfly|mirror|sync)\b/],
+  ];
+
+  const used = new Set();
+  for(const [role, re] of nameMatchers){
+    if(detected[role]) continue;
+    const hit = list.find(v => !used.has(v) && re.test(scoreName(v)));
+    if(hit){
+      detected[role] = hit;
+      used.add(hit);
+    }
+  }
+
+  for(const vid of list){
+    if(used.has(vid)) continue;
+    const geom = _extractVirtualGeometry(vid, { layouts: opts.layouts || layoutsCache, virtuals });
+    if(!geom) continue;
+    if(!detected.matrix && geom.rows > 1 && geom.grouping === 1){
+      detected.matrix = vid;
+      used.add(vid);
+    }else if(!detected.copy && geom.mapping === 'copy'){
+      detected.copy = vid;
+      used.add(vid);
+    }else if(!detected.rings && geom.grouping === 4){
+      detected.rings = vid;
+      used.add(vid);
+    }
+  }
+
+  if(!detected.all){
+    const remaining = list.filter(v => !used.has(v));
+    const pool = remaining.length ? remaining : list;
+    pool.sort((a, b) => segCount(b) - segCount(a) || a.localeCompare(b));
+    if(pool[0]) detected.all = pool[0];
+  }
+  return detected;
+}
+
+function _resolveRoleEntries(roleEntries, semRoles, via){
+  const winners = new Map(); // targetVid -> { rank: [dist, prio, declIdx], target }
+  roleEntries.forEach(([roleName, entry, sourceKey], declIdx) => {
+    if(!isSceneEntryActionable(entry)) return;
+    const chain = ROLE_FALLBACKS[roleName] || [roleName, 'all'];
+    let matchedVid = '';
+    let matchedRole = '';
+    let distance = 0;
+    for(let i = 0; i < chain.length; i++){
+      const cand = chain[i];
+      const v = semRoles[cand];
+      if(v){
+        matchedVid = v;
+        matchedRole = cand;
+        distance = i;
+        break;
+      }
+    }
+    if(!matchedVid) return;
+
+    const fallbackFrom = matchedRole !== roleName ? roleName : null;
+    let extraVirtualConfig = null;
+    if(
+      roleName === 'rings'
+      && matchedRole !== 'rings'
+      && !(entry.virtual_config && typeof entry.virtual_config === 'object' && ('grouping' in entry.virtual_config))
+    ){
+      extraVirtualConfig = { grouping: 4 };
+    }
+
+    const target = {
+      targetVid: matchedVid,
+      entry,
+      sourceKey,
+      via,
+      fallbackFrom,
+      extraVirtualConfig,
+    };
+    const rank = [distance, ROLE_COLLISION_PRIORITY[roleName] ?? 50, declIdx];
+    const prev = winners.get(matchedVid);
+    if(!prev || rank[0] < prev.rank[0] || (rank[0] === prev.rank[0] && (rank[1] < prev.rank[1] || (rank[1] === prev.rank[1] && rank[2] < prev.rank[2])))){
+      winners.set(matchedVid, { rank, target });
+    }
+  });
+
+  return [...winners.values()]
+    .sort((a, b) => a.rank[2] - b.rank[2])
+    .map(item => item.target);
+}
+
+function resolveSceneForLayout(scene, layoutId = '', opts = {}){
+  if(!scene || typeof scene !== 'object') return [];
+  const layouts = opts.layouts !== undefined ? opts.layouts : layoutsCache;
+  const virtuals = opts.virtuals !== undefined ? opts.virtuals : virtualsCache;
+  const devices = opts.devices !== undefined ? opts.devices : devicesCache;
+  const activeLid = opts.activeLayoutId !== undefined ? opts.activeLayoutId : activeLayoutId;
+  const allowInferred = opts.allowInferred !== undefined ? opts.allowInferred : true;
+  const explicitRm = opts.roleMap !== undefined ? opts.roleMap : null;
+
+  const sceneVirts = scene.virtuals && typeof scene.virtuals === 'object' ? scene.virtuals : {};
+  const sceneRoles = scene.roles && typeof scene.roles === 'object' ? scene.roles : {};
+  const hasRoles = Object.values(sceneRoles).some(isSceneEntryActionable);
+  const normLid = String(layoutId || '').trim();
+
+  // Case 1: Legacy global call
+  if(!normLid && !explicitRm){
+    const directTargets = Object.entries(sceneVirts)
+      .filter(([, entry]) => isSceneEntryActionable(entry))
+      .map(([vid, entry]) => ({ targetVid: vid, entry, sourceKey: vid, via: 'direct', fallbackFrom: null, extraVirtualConfig: null }));
+    if(!hasRoles) return directTargets;
+
+    const candLayouts = [];
+    if(layouts){
+      if(activeLid && layouts[activeLid] && Object.keys(effectiveSemanticRoles(activeLid, layouts)).length){
+        candLayouts.push(activeLid);
+      }
+      if(!candLayouts.length){
+        for(const [lid, prof] of Object.entries(layouts)){
+          if(prof?.enabled !== false && Object.keys(effectiveSemanticRoles(lid, layouts)).length){
+            candLayouts.push(lid);
+          }
+        }
+      }
+    }
+    const occupied = new Set(directTargets.map(t => t.targetVid));
+    const merged = [...directTargets];
+    const roleItems = Object.entries(sceneRoles).map(([r, e]) => [r, e, r]);
+    for(const lid of candLayouts){
+      const sem = effectiveSemanticRoles(lid, layouts);
+      for(const rt of _resolveRoleEntries(roleItems, sem, 'semantic_role')){
+        if(!occupied.has(rt.targetVid)){
+          occupied.add(rt.targetVid);
+          merged.push(rt);
+        }
+      }
+    }
+    return merged;
+  }
+
+  // Case 2: explicit roleMap without layoutId
+  if(!normLid && explicitRm){
+    return Object.entries(sceneVirts)
+      .filter(([vid, entry]) => (vid in explicitRm) && isSceneEntryActionable(entry))
+      .map(([vid, entry]) => ({ targetVid: explicitRm[vid], entry, sourceKey: vid, via: 'role_map', fallbackFrom: null, extraVirtualConfig: null }));
+  }
+
+  // Case 3+: layoutId provided
+  const profile = layouts?.[normLid];
+  if(!profile){
+    if(explicitRm){
+      return Object.entries(sceneVirts)
+        .filter(([vid, entry]) => (vid in explicitRm) && isSceneEntryActionable(entry))
+        .map(([vid, entry]) => ({ targetVid: explicitRm[vid], entry, sourceKey: vid, via: 'role_map', fallbackFrom: null, extraVirtualConfig: null }));
+    }
+    return [];
+  }
+
+  const ownedVids = new Set(Object.keys(profile.virtuals || {}));
+  const profRm = (profile.role_map && typeof profile.role_map === 'object' && Object.keys(profile.role_map).length) ? profile.role_map : null;
+  const effRm = explicitRm || profRm;
+
+  // Tier A: Direct & role_map matches
+  const tierA = [];
+  const seenTargets = new Set();
+  for(const [srcVid, entry] of Object.entries(sceneVirts)){
+    if(!isSceneEntryActionable(entry)) continue;
+    if(effRm && (srcVid in effRm)){
+      const targetVid = effRm[srcVid];
+      if(!seenTargets.has(targetVid)){
+        seenTargets.add(targetVid);
+        tierA.push({ targetVid, entry, sourceKey: srcVid, via: 'role_map', fallbackFrom: null, extraVirtualConfig: null });
+      }
+    }else if(ownedVids.has(srcVid) && !seenTargets.has(srcVid)){
+      seenTargets.add(srcVid);
+      tierA.push({ targetVid: srcVid, entry, sourceKey: srcVid, via: 'direct', fallbackFrom: null, extraVirtualConfig: null });
+    }
+  }
+
+  if(tierA.length && !hasRoles) return tierA;
+
+  const semRoles = effectiveSemanticRoles(normLid, layouts);
+
+  // Tier B: Explicit scene.roles
+  if(hasRoles){
+    if(!Object.keys(semRoles).length || isDmxLayoutProfile(normLid, profile, devices)) return tierA;
+    const roleItems = Object.entries(sceneRoles).map(([r, e]) => [r, e, r]);
+    const tierB = _resolveRoleEntries(roleItems, semRoles, 'semantic_role');
+    const merged = [...tierA];
+    for(const rt of tierB){
+      if(!seenTargets.has(rt.targetVid)){
+        seenTargets.add(rt.targetVid);
+        merged.push(rt);
+      }
+    }
+    return merged;
+  }
+
+  // Tier C: Dynamic role-inferred fallback
+  if(!allowInferred) return [];
+  if(!Object.keys(semRoles).length || isDmxLayoutProfile(normLid, profile, devices)) return [];
+
+  const inferredItems = [];
+  for(const [srcVid, entry] of Object.entries(sceneVirts)){
+    if(!isSceneEntryActionable(entry)) continue;
+    const inferredRole = inferRoleForVirtual(srcVid, { layouts, virtuals, devices });
+    if(inferredRole) inferredItems.push([inferredRole, entry, srcVid]);
+  }
+  if(!inferredItems.length) return [];
+  return _resolveRoleEntries(inferredItems, semRoles, 'inferred_role');
+}
+
+function getSceneOriginLayout(scene, excludeLid = '', profiles = layoutsCache){
+  if(!scene || isPortableScene(scene) || !profiles) return null;
+  const sVids = Object.entries(scene.virtuals || {})
+    .filter(([, e]) => isSceneEntryActionable(e))
+    .map(([vid]) => vid);
+  if(!sVids.length) return null;
+  const entries = Object.entries(profiles).sort((a, b) => {
+    const ap = a[1]?.parent_layout_id ? 1 : 0;
+    const bp = b[1]?.parent_layout_id ? 1 : 0;
+    return ap - bp || a[0].localeCompare(b[0]);
+  });
+  for(const [lid, prof] of entries){
+    if(lid === excludeLid || !prof?.virtuals) continue;
+    if(sVids.some(vid => vid in prof.virtuals)){
+      return { id: lid, name: prof.name || lid };
+    }
+  }
+  return null;
+}
 
 function getLayoutRoleMap(lid){
   const rm = lid ? layoutsCache[lid]?.role_map : null;
@@ -909,16 +1377,16 @@ function getLayoutRoleMap(lid){
   return Object.keys(rm).length ? rm : null;
 }
 
-function resolveSceneVirtualsForLayout(scene, lid){
-  const entries = Object.entries(scene?.virtuals || {});
-  const rm = getLayoutRoleMap(lid);
-  if(rm){
-    const ownVirts = layoutsCache[lid]?.virtuals || {};
-    return entries
-      .filter(([vid]) => (vid in rm) || (vid in ownVirts))
-      .map(([sourceVid, eff]) => ({ sourceVid, targetVid: (sourceVid in rm) ? rm[sourceVid] : sourceVid, eff }));
-  }
-  return entries.map(([vid, eff]) => ({ sourceVid: vid, targetVid: vid, eff }));
+function resolveSceneVirtualsForLayout(scene, lid, opts = {}){
+  const resolved = resolveSceneForLayout(scene, lid, opts);
+  return resolved.map(t => ({
+    sourceVid: t.sourceKey,
+    targetVid: t.targetVid,
+    eff: t.entry,
+    via: t.via,
+    fallbackFrom: t.fallbackFrom,
+    extraVirtualConfig: t.extraVirtualConfig,
+  }));
 }
 
 function sceneMatchesOrientation(s, orient){
@@ -932,7 +1400,7 @@ function sceneMatchesOrientation(s, orient){
   return true;
 }
 
-function sceneMatchesLayoutFor(s, lid, _depth = 0){
+function sceneMatchesLayoutFor(s, lid, _depth = 0, opts = null){
   if(showAllScenes || !lid) return true;
   const layout = layoutsCache[lid];
   if(!layout) return true;
@@ -940,6 +1408,13 @@ function sceneMatchesLayoutFor(s, lid, _depth = 0){
   const raw = String(s?.scene_tags || '').trim().toLowerCase();
   const tags = raw ? raw.split(',').map(x=>x.trim()).filter(Boolean) : [];
   if(tags.includes('all')) return true;
+
+  // Explicit portable scenes match any compatible non-DMX layout automatically.
+  if(isPortableScene(s)){
+    const portTargets = resolveSceneForLayout(s, lid, { allowInferred: false });
+    if(portTargets.length > 0) return true;
+  }
+
   const layoutVirts = new Set(Object.keys(layout.virtuals || {}));
   const sceneVirts = Object.entries(s?.virtuals || {}).filter(([,e]) => e && e.type).map(([vid]) => vid);
   let directMatch = false;
@@ -948,17 +1423,26 @@ function sceneMatchesLayoutFor(s, lid, _depth = 0){
   }else if(tag){
     directMatch = tags.includes(tag);
   }else{
-    directMatch = !layoutVirts.size && !sceneVirts.length;
+    directMatch = !layoutVirts.size && !sceneVirts.length && !isPortableScene(s);
   }
   if(directMatch) return true;
   if(layout.parent_layout_id && layoutsCache[layout.parent_layout_id] && _depth < 2){
-    return sceneMatchesLayoutFor(s, layout.parent_layout_id, _depth + 1);
+    if(sceneMatchesLayoutFor(s, layout.parent_layout_id, _depth + 1, { includeCrossLayout: false })) return true;
+  }
+
+  // Opt-in Cross-Layout mode: dynamically adaptable concrete scenes from other tube layouts.
+  const includeCross = opts && opts.includeCrossLayout !== undefined
+    ? !!opts.includeCrossLayout
+    : !!showCrossLayoutScenes;
+  if(includeCross && _depth === 0 && !isPortableScene(s)){
+    const inferred = resolveSceneForLayout(s, lid, { allowInferred: true });
+    if(inferred.some(t => t.via === 'inferred_role')) return true;
   }
   return false;
 }
 
-function sceneMatchesLayout(s){
-  return sceneMatchesLayoutFor(s, activeDeckId || activeLayoutId);
+function sceneMatchesLayout(s, opts = null){
+  return sceneMatchesLayoutFor(s, activeDeckId || activeLayoutId, 0, opts);
 }
 
 function getLayoutDevices(p){
@@ -1082,6 +1566,7 @@ function renderLayoutsOverview(){
     const active = p.enabled !== false;
     const devs = getLayoutDevices(p);
     const vCount = Object.keys(p.virtuals || {}).length;
+    const roleCount = Object.keys(effectiveSemanticRoles(id)).length;
     const conflict = !active ? findLayoutTubeConflict(id, devs) : null;
     const pills = devs.length
       ? devs.map(did => `<span class="layout-pill">${escHtml(devicesCache[did]?.config?.name || did)}</span>`).join('')
@@ -1091,7 +1576,7 @@ function renderLayoutsOverview(){
         <div class="layout-card-head">
           <div>
             <div class="layout-card-title">${escHtml(p.name || id)}</div>
-            <div class="status">${p.parent_layout_id ? `&crarr; ${escHtml(layoutsCache[p.parent_layout_id]?.name || p.parent_layout_id)} &middot; ` : ''}${p.orientation ? `${escHtml(p.orientation)} &middot; ` : ''}${p.scene_tag ? `tag: ${escHtml(p.scene_tag)} · ` : ''}${devs.length} tube(s) · ${vCount} virtual(s)</div>
+            <div class="status">${p.parent_layout_id ? `&crarr; ${escHtml(layoutsCache[p.parent_layout_id]?.name || p.parent_layout_id)} &middot; ` : ''}${p.orientation ? `${escHtml(p.orientation)} &middot; ` : ''}${p.scene_tag ? `tag: ${escHtml(p.scene_tag)} · ` : ''}${devs.length} tube(s) · ${vCount} virtual(s)${roleCount ? ` · ${roleCount} role${roleCount===1?'':'s'}` : ''}</div>
           </div>
           <button class="tgl ${active?'on':''}" data-ltog="${escHtml(id)}" ${conflict ? `title="Conflict: ${escHtml(conflict.devId)} is active in ${escHtml(conflict.layoutName)}"` : ''}>${active ? 'Active' : 'Inactive'}</button>
         </div>
@@ -1198,7 +1683,83 @@ function renderLayoutEditorBoxes(){
     }));
     if(typeof applyLayoutVirtDmxFilter === 'function') applyLayoutVirtDmxFilter();
   }
+  if(typeof renderLayoutSemanticRolesEditor === 'function') renderLayoutSemanticRolesEditor();
   if(typeof renderLayoutCopyScenes === 'function') renderLayoutCopyScenes();
+}
+
+function renderLayoutSemanticRolesEditor(){
+  const sec = $('#layoutSemanticRolesSec');
+  const box = $('#layoutSemanticRolesBox');
+  const sum = $('#layoutRolesSummary');
+  if(!sec || !box) return;
+
+  const existing = layoutEditingId ? layoutsCache[layoutEditingId] : null;
+  const tagVal = ($('#layoutTagIn')?.value || existing?.scene_tag || '').trim().toLowerCase();
+  const isDmx = tagVal === 'dmx' || (existing && isDmxLayoutProfile(layoutEditingId, existing));
+  sec.hidden = !!isDmx;
+  if(isDmx) return;
+
+  const inherited = layoutEditingId ? getInheritedSemanticRoles(layoutEditingId) : {};
+  const parentId = $('#layoutParentSel')?.value || existing?.parent_layout_id || '';
+  const parentName = parentId ? (layoutsCache[parentId]?.name || parentId) : '';
+
+  const candSet = new Set([...layoutEditVirtuals]);
+  if(existing?.virtuals){
+    for(const vid of Object.keys(existing.virtuals)) candSet.add(vid);
+  }
+  for(const vid of Object.values(layoutEditSemanticRoles || {})){
+    if(vid) candSet.add(vid);
+  }
+  for(const vid of Object.values(inherited)){
+    if(vid) candSet.add(vid);
+  }
+  const candVids = [...candSet]
+    .filter(vid => vid && !_virtualIsDmx(vid))
+    .sort((a, b) => (virtualsCache[a]?.config?.name || a).localeCompare(virtualsCache[b]?.config?.name || b));
+
+  const ownCount = Object.values(layoutEditSemanticRoles || {}).filter(Boolean).length;
+  const inhCount = Object.keys(inherited).filter(r => !layoutEditSemanticRoles?.[r]).length;
+  if(sum){
+    if(ownCount || inhCount){
+      const parts = [];
+      if(ownCount) parts.push(`${ownCount} mapped`);
+      if(inhCount) parts.push(`${inhCount} inherited from ${parentName || 'parent'}`);
+      sum.textContent = parts.join(' · ');
+    }else{
+      sum.textContent = 'Map roles for portable & cross-layout scenes';
+    }
+  }
+
+  box.innerHTML = CANONICAL_ROLES.map(role => {
+    const ownVal = layoutEditSemanticRoles?.[role] || '';
+    const inhVal = inherited[role] || '';
+    const isInheritedOnly = !ownVal && !!inhVal;
+    const inhLabel = inhVal
+      ? `Inherited: ${virtualsCache[inhVal]?.config?.name || inhVal}`
+      : '— None —';
+    const opts = [
+      `<option value="">${escHtml(inhLabel)}</option>`,
+      ...candVids.map(vid => {
+        const vName = virtualsCache[vid]?.config?.name || vid;
+        const label = vName !== vid ? `${vName} (${vid})` : vid;
+        return `<option value="${escHtml(vid)}" ${ownVal === vid ? 'selected' : ''}>${escHtml(label)}</option>`;
+      }),
+    ].join('');
+    return `<label class="sem-role-row ${isInheritedOnly ? 'is-inherited' : (ownVal ? 'is-mapped' : '')}">
+      <span class="sem-role-key" title="${escHtml(ROLE_LABELS[role] || role)}"><code>${escHtml(role)}</code><span class="sem-role-sub">${escHtml(ROLE_LABELS[role] || '')}</span></span>
+      <select data-sem-role="${escHtml(role)}">${opts}</select>
+    </label>`;
+  }).join('');
+
+  box.querySelectorAll('select[data-sem-role]').forEach(sel => {
+    sel.addEventListener('change', () => {
+      const role = sel.dataset.semRole;
+      if(!role) return;
+      if(sel.value) layoutEditSemanticRoles[role] = sel.value;
+      else delete layoutEditSemanticRoles[role];
+      renderLayoutSemanticRolesEditor();
+    });
+  });
 }
 
 function syncLayoutParentSelect(selectedId){
@@ -1265,6 +1826,7 @@ function loadLayoutIntoEditor(id){
     syncLayoutInheritUI(false);
     layoutEditDevices = new Set();
     layoutEditVirtuals = new Set();
+    layoutEditSemanticRoles = {};
     renderLayoutEditorBoxes();
     if(typeof gridCells !== 'undefined'){
       gridCells = {};
@@ -1280,6 +1842,9 @@ function loadLayoutIntoEditor(id){
   syncLayoutInheritUI(true);
   layoutEditDevices = new Set(Array.isArray(p.devices) ? p.devices : []);
   layoutEditVirtuals = new Set(Object.keys(p.virtuals || {}));
+  layoutEditSemanticRoles = (p.semantic_roles && typeof p.semantic_roles === 'object')
+    ? { ...p.semantic_roles }
+    : {};
   renderLayoutEditorBoxes();
   if(p.grid_cols && p.grid_rows && typeof renderStageGrid === 'function'){
     gridCols = p.grid_cols;
@@ -1396,6 +1961,35 @@ $('#layoutParentSel')?.addEventListener('change', () => {
   }
 });
 
+$('#layoutAutoRolesBtn')?.addEventListener('click', () => {
+  const existing = layoutEditingId ? layoutsCache[layoutEditingId] : null;
+  const vids = layoutEditVirtuals.size
+    ? [...layoutEditVirtuals]
+    : Object.keys(existing?.virtuals || {});
+  if(!vids.length){
+    toast('Select virtuals in this layout first', true);
+    return;
+  }
+  const detected = autoDetectSemanticRolesForVirtuals(vids);
+  const count = Object.keys(detected).length;
+  if(!count){
+    toast('No tube roles could be auto-detected from selected virtuals', true);
+    return;
+  }
+  layoutEditSemanticRoles = { ...layoutEditSemanticRoles, ...detected };
+  renderLayoutSemanticRolesEditor();
+  toast(`Auto-detected ${count} semantic role${count === 1 ? '' : 's'} (click Save to persist)`);
+});
+
+$('#layoutClearRolesBtn')?.addEventListener('click', () => {
+  layoutEditSemanticRoles = {};
+  renderLayoutSemanticRolesEditor();
+});
+
+$('#layoutTagIn')?.addEventListener('input', () => {
+  renderLayoutSemanticRolesEditor();
+});
+
 $('#saveLayoutBtn').addEventListener('click', async ()=>{
   const name = $('#layoutNameIn').value.trim();
   const scene_tag = $('#layoutTagIn').value.trim();
@@ -1423,6 +2017,10 @@ $('#saveLayoutBtn').addEventListener('click', async ()=>{
       return;
     }
   }
+  const cleanedRoles = {};
+  for(const [rKey, rVid] of Object.entries(layoutEditSemanticRoles || {})){
+    if(rKey && typeof rVid === 'string' && rVid.trim()) cleanedRoles[rKey] = rVid.trim();
+  }
   const payload = {
     name,
     scene_tag,
@@ -1431,6 +2029,7 @@ $('#saveLayoutBtn').addEventListener('click', async ()=>{
     parent_layout_id,
     orientation,
     provision_from_parent,
+    semantic_roles: cleanedRoles,
     grid_cols: typeof gridCols === 'number' ? gridCols : 5,
     grid_rows: typeof gridRows === 'number' ? gridRows : 2,
     grid_cells: typeof sanitizeGridCells === 'function' ? sanitizeGridCells(gridCells) : {},
@@ -1453,6 +2052,12 @@ $('#saveLayoutBtn').addEventListener('click', async ()=>{
   }catch(e){
     toast('Save layout failed: '+e.message, true);
   }
+});
+
+$('#crossLayoutBtn')?.addEventListener('click', ()=>{
+  showCrossLayoutScenes = !showCrossLayoutScenes;
+  $('#crossLayoutBtn').classList.toggle('on', showCrossLayoutScenes);
+  if(typeof renderScenes === 'function') renderScenes();
 });
 
 $('#allScenesBtn').addEventListener('click', ()=>{

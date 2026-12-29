@@ -9,6 +9,7 @@ from ledfx.api.virtual import _v1_segments
 from ledfx.configuration.fields import VirtualIdStr
 from ledfx.configuration.models import LayoutProfile, VirtualConfig
 from ledfx.errors import Invalid, NotFound, ensure_writable
+from ledfx.roles import CANONICAL_ROLES_SET
 from ledfx.utils import generate_id
 
 _LOGGER = logging.getLogger(__name__)
@@ -95,6 +96,15 @@ class LayoutsEndpoint(RestEndpoint):
             )
         ):
             return '"role_map" must be an object mapping strings to strings'
+        semantic_roles_payload = data.get("semantic_roles")
+        if semantic_roles_payload is not None and (
+            not isinstance(semantic_roles_payload, dict)
+            or not all(
+                isinstance(k, str) and isinstance(v, str)
+                for k, v in semantic_roles_payload.items()
+            )
+        ):
+            return '"semantic_roles" must be an object mapping strings to strings'
         if not isinstance(data.get("provision_from_parent", False), bool):
             return '"provision_from_parent" must be a boolean'
         if "snapshot" in data and not isinstance(data.get("snapshot"), bool):
@@ -307,6 +317,7 @@ class LayoutsEndpoint(RestEndpoint):
         virtuals_payload = data.get("virtuals")
         parent_layout_id = data.get("parent_layout_id")
         role_map_payload = data.get("role_map")
+        semantic_roles_payload = data.get("semantic_roles")
         provision_from_parent = bool(data.get("provision_from_parent", False))
         has_snapshot = "snapshot" in data
         snapshot = data.get("snapshot")
@@ -349,6 +360,7 @@ class LayoutsEndpoint(RestEndpoint):
                 "virtuals": dict[str, object](),
                 "parent_layout_id": "",
                 "role_map": dict[str, str](),
+                "semantic_roles": dict[str, str](),
                 "orientation": "",
             }
 
@@ -397,6 +409,37 @@ class LayoutsEndpoint(RestEndpoint):
             if not isinstance(virtuals_payload, dict):
                 return await self.invalid_request('"virtuals" must be an object')
             profile_dict["virtuals"] = virtuals_payload
+
+        if isinstance(semantic_roles_payload, dict):
+            cleaned_sem_roles: dict[str, str] = {}
+            profile_vids_raw = profile_dict.get("virtuals")
+            known_vids = (
+                set(profile_vids_raw.keys())
+                if isinstance(profile_vids_raw, dict)
+                else set()
+            )
+            for role_key, vid_val in semantic_roles_payload.items():
+                rk = role_key.strip()
+                vv = vid_val.strip()
+                if not rk or not vv:
+                    continue
+                if rk not in CANONICAL_ROLES_SET:
+                    _LOGGER.warning(
+                        "Layout %s uses non-canonical semantic role '%s'",
+                        layout_id,
+                        rk,
+                    )
+                if (
+                    known_vids
+                    and vv not in known_vids
+                    and self._ledfx.virtuals.get(vv) is None
+                ):
+                    self._rollback_virtual_changes(reused_rollback, created_vids)
+                    return await self.invalid_request(
+                        f"semantic_roles['{rk}'] references unknown virtual '{vv}'"
+                    )
+                cleaned_sem_roles[rk] = vv
+            profile_dict["semantic_roles"] = cleaned_sem_roles
 
         try:
             profile = LayoutProfile.model_validate(profile_dict)
