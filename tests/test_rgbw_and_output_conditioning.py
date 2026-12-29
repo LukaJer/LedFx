@@ -294,7 +294,7 @@ class TestWledDdpAndDmxIntegration(unittest.TestCase):
                 pkt_br = receiver.recvfrom(65535)[0]
                 self.assertEqual(pkt_br[2], 0x1B)
                 # Brighter with gain 0.5 has non-zero R,G,B and W ~= 0.5 * R
-                r, g, b, w = pkt_br[10:14]
+                r, _g, _b, w = pkt_br[10:14]
                 self.assertGreater(r, 100)
                 self.assertAlmostEqual(w, r // 2, delta=2)
 

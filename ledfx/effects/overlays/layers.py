@@ -29,7 +29,9 @@ def _parse_rgb_array(color: str | tuple[float, float, float] | list[float]) -> n
         vals: list[float] = []
         for c in color:
             if isinstance(c, bool):
-                raise ValueError(f"RGB color components must be numeric, got {c!r}")
+                raise ValueError(  # noqa: TRY004
+                    f"RGB color components must be numeric, got {c!r}"
+                )
             try:
                 v = float(c)
             except (TypeError, ValueError) as exc:
@@ -55,13 +57,16 @@ def _slice_frame_weights(
         # Inverted segment starting at data_start == 0: pixels[start:None:-1]
         if 0 <= start < total and (start + 1) == seg_len:
             return frame_weights[start::-1]
-    elif start >= 0 and stop >= start:
-        if stop <= total and (stop - start) == seg_len:
-            return frame_weights[start:stop]
-    elif start >= 0 and stop < start:
+    elif start >= 0 and stop >= start and stop <= total and (stop - start) == seg_len:
+        return frame_weights[start:stop]
+    elif (
+        start >= 0
+        and stop < start < total
+        and stop >= 0
+        and (start - stop) == seg_len
+    ):
         # Inverted segment with data_start > 0: pixels[start:stop:-1]
-        if start < total and stop >= 0 and (start - stop) == seg_len:
-            return frame_weights[start:stop:-1]
+        return frame_weights[start:stop:-1]
     if total >= seg_len:
         return frame_weights[:seg_len]
     return None
@@ -589,7 +594,7 @@ class SparkleOverlay(OverlayLayer):
                 use_ring = self._granularity == "ring" and n >= 8 and (n % 4 == 0)
                 n_units = (n // 4) if use_ring else n
                 if is_beat:
-                    count = max(1, int(round(n_units * self._density * 0.45 * drive)))
+                    count = max(1, round(n_units * self._density * 0.45 * drive))
                 else:
                     lam = n_units * self._density * drive * max(step, 1.0 / 60.0) * 6.5
                     count = int(self._rng.poisson(min(lam, float(n_units))))

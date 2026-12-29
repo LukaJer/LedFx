@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from ledfx.configuration.models import LiveSettingsConfig
 from ledfx.events import Event, LiveStateUpdateEvent
 from ledfx.live import (
+    _PREF_FIELDS,
     GLOBAL_ZONE,
     RIG_ZONE,
     ComposerMixin,
@@ -18,7 +19,6 @@ from ledfx.live import (
     SyncMixin,
     TriggersMixin,
     _norm_zone,
-    _PREF_FIELDS,
 )
 from ledfx.palettes_engine import norm_hue_360
 
@@ -29,9 +29,9 @@ _LOGGER = logging.getLogger(__name__)
 
 __all__ = [
     "GLOBAL_ZONE",
-    "LivePerformanceManager",
     "RIG_ZONE",
     "_PREF_FIELDS",
+    "LivePerformanceManager",
     "_norm_zone",
 ]
 
@@ -152,7 +152,7 @@ class LivePerformanceManager(
         if self._graph_unsub is not None:
             try:
                 self._graph_unsub()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 _LOGGER.debug("LiveState stop graph unsubscribe failed: %s", exc)
             self._graph_unsub = None
 
@@ -179,7 +179,7 @@ class LivePerformanceManager(
         elif not needs_audio and self._graph_unsub is not None:
             try:
                 self._graph_unsub()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 _LOGGER.debug("LiveState audio listener unsubscribe failed: %s", exc)
             self._graph_unsub = None
 
@@ -262,7 +262,7 @@ class LivePerformanceManager(
     @staticmethod
     def _finite_float(val: object, field: str) -> float:
         if isinstance(val, bool) or not isinstance(val, (int, float)):
-            raise ValueError(f"{field} must be a finite number")
+            raise ValueError(f"{field} must be a finite number")  # noqa: TRY004
         fv = float(val)
         if not math.isfinite(fv):
             raise ValueError(f"{field} must be a finite number")
@@ -276,7 +276,7 @@ class LivePerformanceManager(
 
         if "hype" in patch:
             self.hype = max(
-                0, min(100, int(round(self._finite_float(patch["hype"], "hype"))))
+                0, min(100, round(self._finite_float(patch["hype"], "hype")))
             )
             self.energy_active = True
             prefs_dirty = True
@@ -319,7 +319,7 @@ class LivePerformanceManager(
         for key, attr, lo, hi in int_clamps:
             if key in patch:
                 fv = self._finite_float(patch[key], key)
-                setattr(self, attr, max(lo, min(hi, int(round(fv)))))
+                setattr(self, attr, max(lo, min(hi, round(fv))))
                 self.energy_active = True
                 prefs_dirty = True
                 needs_recompose = True
@@ -400,7 +400,7 @@ class LivePerformanceManager(
                 if isinstance(zk, str):
                     dv = self._finite_float(deg, f"hueShift.{zk}")
                     norm_z = _norm_zone(zk)
-                    val = max(-180, min(180, int(round(dv))))
+                    val = max(-180, min(180, round(dv)))
                     if norm_z == GLOBAL_ZONE:
                         self.hue_shift.clear()
                     if val == 0:
@@ -524,7 +524,11 @@ class LivePerformanceManager(
                 q = self.queued_scene
                 self.queued_scene = None
                 self._sync_audio_listener()
-                qz = q["zone_id"] or None
+                qz = (
+                    None
+                    if q.get("zone_id") in (None, "", GLOBAL_ZONE)
+                    else q["zone_id"]
+                )
                 self._activate_scene_locked(q["scene_id"], zone_id=qz, persist=True)
                 self.broadcast()
             return self.snapshot()
@@ -557,7 +561,7 @@ class LivePerformanceManager(
         self, _act: str, payload: Mapping[str, object], zone_id: str | None
     ) -> dict[str, object]:
         mode = str(payload.get("mode") or "normal").lower()
-        if zone_id is None:
+        if zone_id is None or zone_id == GLOBAL_ZONE:
             return await self.patch_state(
                 {
                     "masterBlackout": mode == "black",
@@ -635,6 +639,8 @@ class LivePerformanceManager(
         handler = handlers.get(act)
         if handler is None:
             raise ValueError(f"Unknown live_state action: {action!r}")
+        if zone_id == GLOBAL_ZONE:
+            zone_id = None
         return await handler(act, payload, zone_id)
 
     # ---- Snapshot & Broadcast ----------------------------------------------

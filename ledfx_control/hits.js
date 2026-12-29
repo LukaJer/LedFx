@@ -461,7 +461,7 @@ function cancelActiveHits(){
   for(const [k, meta] of Object.entries(activeHoldMeta)){
     delete activeHoldMeta[k];
     if(meta?.linkedDmxStrobe){
-      api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 0 }) }).catch(()=>{});
+      api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'trigger', kind: 'strobe', value: 0 }) }).catch(()=>{});
     }
     if(meta?.overlayPadId && typeof window.runLiveAction === 'function'){
       runHoldLiveAction('hold_end', {
@@ -664,7 +664,7 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
     zoneHoldSet(meta.holdKey).add(key);
     if(isBlinder && fxs.blinderLinkDmx){
       meta.linkedDmxStrobe = true;
-      api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 255 }) }).catch(()=>{});
+      api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'trigger', kind: 'strobe', value: 255 }) }).catch(()=>{});
     }
     await dispatchHoldStartAction(key, h.id, meta, { color: col, brightness: bri, ramp_ms: 10, fade_ms: meta.blinderFadeMs });
   }
@@ -726,7 +726,7 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
     if(hitIntervals[key]){ clearInterval(hitIntervals[key]); delete hitIntervals[key]; }
     if(fxs.linkDmxStrobe){
       meta.linkedDmxStrobe = true;
-      api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 255 }) }).catch(()=>{});
+      api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'trigger', kind: 'strobe', value: 255 }) }).catch(()=>{});
     }
     const sp = getStrobeParams(meta.effZone);
     const rp = resolveZoneResolvedPalette(meta.effZone);
@@ -764,7 +764,7 @@ async function hitUpSingleZone(h, key, btn, effZone, isPrimaryProgress, sharedFi
   })();
   delete activeHoldMeta[key];
   if(meta.linkedDmxStrobe){
-    api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'strobe', level: 0 }) }).catch(()=>{});
+    api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'trigger', kind: 'strobe', value: 0 }) }).catch(()=>{});
   }
   if(h.kind !== 'oneshot' && h.kind !== 'punch'){
     hitPressTokens[key] = (hitPressTokens[key] || 0) + 1;

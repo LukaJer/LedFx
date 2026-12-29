@@ -7,7 +7,7 @@ import time
 from collections.abc import Mapping
 
 from ledfx.effects.overlays import SolidHoldOverlay, create_overlay
-from ledfx.live._base import GLOBAL_ZONE, _MixinBase, _norm_zone
+from ledfx.live._base import GLOBAL_ZONE, RIG_ZONE, _MixinBase, _norm_zone
 from ledfx.utils import generate_id
 
 
@@ -85,6 +85,45 @@ class HoldsMixin(_MixinBase):
                     )
                 else:
                     v.release_overlay(oid_white, fade_ms=60.0)
+
+        # Synthetic Whole-Rig (__rig__) output mode
+        rig_mode = self.zone_out_mode.get(RIG_ZONE) or "normal"
+        rig_prof = self._get_rig_synthetic_profile()
+        rig_vids: list[str] = (
+            list(rig_prof.virtuals.keys())
+            if rig_prof is not None
+            else list(getattr(self, "_rig_virtual_ids", ()))
+        )
+        oid_rig_black = f"live:zone_blackout:{RIG_ZONE}"
+        oid_rig_white = f"live:zone_whiteout:{RIG_ZONE}"
+        for vid in rig_vids:
+            v = self._ledfx.virtuals.get(vid)
+            if v is None:
+                continue
+            if rig_mode == "black":
+                v.set_overlay(
+                    SolidHoldOverlay(
+                        overlay_id=oid_rig_black,
+                        color="#000000",
+                        z_order=98,
+                        ramp_ms=0.0,
+                        fade_ms=0.0,
+                    )
+                )
+            else:
+                v.release_overlay(oid_rig_black, fade_ms=0.0)
+            if rig_mode == "white":
+                v.set_overlay(
+                    SolidHoldOverlay(
+                        overlay_id=oid_rig_white,
+                        color="#ffffff",
+                        z_order=91,
+                        ramp_ms=0.0,
+                        fade_ms=60.0,
+                    )
+                )
+            else:
+                v.release_overlay(oid_rig_white, fade_ms=60.0)
 
     async def set_hold(
         self,

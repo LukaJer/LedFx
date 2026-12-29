@@ -685,6 +685,18 @@ class Virtual:
             RuntimeError: If an error occurs while setting the active effect.
 
         """
+        detach_source_id: str | None = None
+        with self.lock:
+            if self._mirror_source_id is not None:
+                detach_source_id = self._mirror_source_id
+                self._mirror_source_id = None
+        if detach_source_id is not None:
+            virtuals_mgr = getattr(self._ledfx, "virtuals", None)
+            if virtuals_mgr is not None:
+                src = virtuals_mgr.get(detach_source_id)
+                if src is not None and hasattr(src, "remove_mirror_target"):
+                    src.remove_mirror_target(self.id)
+
         with self.lock:
             if not self._devices:
                 error = (
@@ -1536,6 +1548,9 @@ class Virtual:
         if self._active:
             self.deactivate()
         with self.lock:
+            self.clear_active_effect()
+            self.clear_transition_effect()
+            self.fallback_clear()
             self._mirror_source_id = source_id
             self._streaming = True
         if self._segments:
@@ -2094,6 +2109,16 @@ class Virtuals:
             else:
                 disabled_layout_virts.update(vids.keys())
         disabled_only_virts = disabled_layout_virts - enabled_layout_virts
+        has_active_member_virt = any(
+            e.active is not False
+            and e.effect is not None
+            and e.id in enabled_layout_virts
+            for e in config
+        )
+        active_setup_id = str(
+            getattr(self._ledfx.config, "active_setup_id", "") or ""
+        ).strip()
+        rig_prefix = f"rig-{active_setup_id}-" if active_setup_id else ""
 
         for entry in config:
             _LOGGER.debug("Loading virtual from config: %s", entry)
@@ -2125,8 +2150,22 @@ class Virtuals:
             # profiles should not activate audio/render threads at boot only to
             # be deactivated 2 lines later. Store their configured effect lazily
             # so Virtual.activate() activates it on first real use.
+            # Also pause auto-generated rig-* virtuals on boot if they do not
+            # belong to the active setup or if member virtuals are also active
+            # (preventing competing DDP streams on startup).
+            is_stale_or_competing_rig = (
+                entry.auto_generated
+                and entry.id.startswith("rig-")
+                and (
+                    not rig_prefix
+                    or not entry.id.startswith(rig_prefix)
+                    or has_active_member_virt
+                )
+            )
             should_pause = (
-                entry.active is False or entry.id in disabled_only_virts
+                entry.active is False
+                or entry.id in disabled_only_virts
+                or is_stale_or_competing_rig
             )
 
             # Pre-check: skip effect restore if the virtual has no valid
@@ -2491,6 +2530,19 @@ class Virtuals:
         """Delete a virtual, its device if it is one, and its scene entries."""
         ensure_writable(self._ledfx)
         virtual = self.get_or_raise(virtual_id)
+        # Detach any frame-mirror links (as follower or leader) before destroying
+        if virtual.is_mirror_follower:
+            src_id = virtual.mirror_source_id
+            if src_id is not None:
+                src = self.get(src_id)
+                if src is not None and hasattr(src, "remove_mirror_target"):
+                    src.remove_mirror_target(virtual.id)
+            virtual.exit_mirror_follower(flush_black=False)
+        for follower_virt, _ in list(getattr(virtual, "_mirror_targets", ())):
+            if hasattr(follower_virt, "exit_mirror_follower"):
+                follower_virt.exit_mirror_follower(flush_black=True)
+        if hasattr(virtual, "clear_mirror_targets"):
+            virtual.clear_mirror_targets()
         virtual.clear_effect()
         # Finish the clear now: a deferred clear_frame would run after destroy
         # and flush through devices whose segments still name this virtual.
@@ -2874,6 +2926,19 @@ class Virtuals:
         """Stop the running effect (it stays in the history)."""
         ensure_writable(self._ledfx)
         virtual = self.get_or_raise(virtual_id)
+        # Detach any frame-mirror links (as follower or leader) before destroying
+        if virtual.is_mirror_follower:
+            src_id = virtual.mirror_source_id
+            if src_id is not None:
+                src = self.get(src_id)
+                if src is not None and hasattr(src, "remove_mirror_target"):
+                    src.remove_mirror_target(virtual.id)
+            virtual.exit_mirror_follower(flush_black=False)
+        for follower_virt, _ in list(getattr(virtual, "_mirror_targets", ())):
+            if hasattr(follower_virt, "exit_mirror_follower"):
+                follower_virt.exit_mirror_follower(flush_black=True)
+        if hasattr(virtual, "clear_mirror_targets"):
+            virtual.clear_mirror_targets()
         virtual.clear_effect()
         if store:
             entry = virtual.entry
@@ -3092,7 +3157,7 @@ class Virtuals:
                 virtual.add_oneshot(_flash(params))
             return
         virtual = self.get_or_raise(virtual_id)
-        if not virtual.active:
+        if not virtual.active and not virtual.is_mirror_follower:
             raise Conflict(f"Virtual {virtual_id} is not active")
         if virtual.add_oneshot(_flash(params)) is False:
             raise Conflict(

@@ -328,7 +328,7 @@
   }
 
   function renderDmxUniverseBar(cfg, ports, templates){
-    const uniDrawerOpen = $('#dmxUniDrawer') && !$('#dmxUniDrawer').hidden;
+    const uniDrawerOpen = $('#dmxUniverseDrawer') && !$('#dmxUniverseDrawer').hidden;
     if(!uniDrawerOpen){
       if($('#dmxTransportSel')) $('#dmxTransportSel').value = cfg.transport || 'sim';
       if($('#dmxRateSlider')) $('#dmxRateSlider').value = cfg.refresh_rate || 40;
@@ -1145,9 +1145,9 @@
     if(btn) btn.classList.toggle('on', val > 0);
     if(kind === 'strobe' && liveSettings.strobeTubes){
       const preferMaster = (typeof activeDeckId === 'undefined' || !activeDeckId) || $('#hits')?.hidden;
-      const pad = (preferMaster ? document.querySelector('#masterHitsBar .hit-btn[data-hit-id="strobe"]') : null)
+      const pad = (preferMaster ? document.querySelector('#masterHitsBar .hit-btn[data-hit-id="hold-strobe"]') : null)
         || document.querySelector('#hits .hit-strobe')
-        || document.querySelector('#masterHitsBar .hit-btn[data-hit-id="strobe"]');
+        || document.querySelector('#masterHitsBar .hit-btn[data-hit-id="hold-strobe"]');
       if(pad){
         pad.dispatchEvent(new PointerEvent(val > 0 ? 'pointerdown' : 'pointerup', { bubbles: true }));
       }

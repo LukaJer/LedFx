@@ -228,10 +228,10 @@ function syncHypeTogglesUI(){
 
 function getHypeTargetScopeLabel(){
   if(typeof activeDeckId !== 'undefined' && activeDeckId){
-    return layoutsCache?.[activeDeckId]?.name || activeDeckId;
+    return (typeof getLayoutOrRigProfile === 'function' ? getLayoutOrRigProfile(activeDeckId)?.name : layoutsCache?.[activeDeckId]?.name) || activeDeckId;
   }
   if(typeof mainTargetZone !== 'undefined' && mainTargetZone){
-    return layoutsCache?.[mainTargetZone]?.name || mainTargetZone;
+    return (typeof getLayoutOrRigProfile === 'function' ? getLayoutOrRigProfile(mainTargetZone)?.name : layoutsCache?.[mainTargetZone]?.name) || mainTargetZone;
   }
   return 'All Zones';
 }

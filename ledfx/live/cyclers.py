@@ -9,7 +9,7 @@ import random
 import time
 from collections.abc import Mapping
 
-from ledfx.live._base import GLOBAL_ZONE, _MixinBase, _norm_zone
+from ledfx.live._base import GLOBAL_ZONE, RIG_ZONE, _MixinBase, _norm_zone
 from ledfx.palettes_engine import norm_hue_360
 from ledfx.utils import generate_id
 
@@ -20,7 +20,7 @@ class CyclersMixin(_MixinBase):
     """Server-side palette and scene cycler state, stepping, and background loop."""
 
     def _has_audio_palette_cycler(self) -> bool:
-        for st in self.palette_cyclers.values():
+        for st in list(self.palette_cyclers.values()):
             if st.get("on") and str(st.get("mode") or "").startswith("audio_"):
                 return True
         return False
@@ -184,7 +184,7 @@ class CyclersMixin(_MixinBase):
                 "div": st.get("div"),
                 "rand": bool(st.get("rand", False)),
                 "pool": list(raw_pool) if isinstance(raw_pool, list) else None,
-                "nextAtMs": int(round(float(st.get("next_at", 0.0) or 0.0) * 1000.0)),
+                "nextAtMs": round(float(st.get("next_at", 0.0) or 0.0) * 1000.0),
             }
             if "mode" in st:
                 item["mode"] = str(st.get("mode") or "bpm_pal")
@@ -313,6 +313,8 @@ class CyclersMixin(_MixinBase):
     def _is_zone_enabled(self, z_key: str) -> bool:
         if z_key == GLOBAL_ZONE:
             return True
+        if z_key == RIG_ZONE:
+            return self._get_rig_synthetic_profile() is not None
         prof = self._get_layout_profile(z_key)
         return prof is not None and bool(getattr(prof, "enabled", True))
 
@@ -353,7 +355,7 @@ class CyclersMixin(_MixinBase):
         div_f = max(0.5, float(st.get("div", 1.0) or 1.0))
         deg_per_beat = 30.0 / div_f
         accum = float(st.get("smooth_hue_accum", 0.0) or 0.0) + dt_beats * deg_per_beat
-        delta = int(math.floor(accum))
+        delta = math.floor(accum)
         if delta < 1:
             st["smooth_hue_accum"] = accum
             return False
@@ -621,6 +623,10 @@ class CyclersMixin(_MixinBase):
     def _step_scene_cycler_locked(
         self, z_key: str, st: dict[str, object]
     ) -> bool:
+        # Never overwrite an active frame_mirror follower from a background cycler
+        sync_cfg = self.zone_sync.get(z_key)
+        if sync_cfg is not None and sync_cfg.get("mode") == "frame_mirror":
+            return False
         ids = self._scene_cycle_candidates(z_key, st)
         if not ids:
             return False
@@ -629,7 +635,12 @@ class CyclersMixin(_MixinBase):
         )
         st["idx"] = idx
         scope = None if z_key == GLOBAL_ZONE else z_key
-        return self._activate_scene_locked(ids[idx], zone_id=scope, persist=True)
+        return self._activate_scene_locked(
+            ids[idx],
+            zone_id=scope,
+            persist=True,
+            _allow_auto_unlink=False,
+        )
 
     async def _step_audio_palette_cyclers(self, zone_keys: list[str]) -> None:
         async with self._lock:

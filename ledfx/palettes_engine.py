@@ -41,7 +41,7 @@ NO_BG_EFFECTS: frozenset[str] = frozenset(
 
 
 def _js_round(value: float) -> int:
-    return int(math.floor(value + 0.5))
+    return math.floor(value + 0.5)
 
 
 def norm_hex(val: object, fallback: str) -> str:
@@ -248,9 +248,7 @@ def normalize_palette_obj(
             if isinstance(v, str) and HEX6_RE.match(v.strip()):
                 alt[k] = v.strip().lower()
 
-    default_hue = norm_hue_360(
-        raw["default_hue"] if "default_hue" in raw else 210
-    )
+    default_hue = norm_hue_360(raw.get("default_hue", 210))
     obj: dict[str, object] = {
         "name": str(raw.get("name") or "Custom").strip() or "Custom",
         "kind": kind,

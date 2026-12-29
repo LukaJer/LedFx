@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import logging
-from typing_extensions import override
 
-import numpy as np
 from pydantic import Field
+from typing_extensions import override
 
 from ledfx.configuration.fields import CoercedInt
 from ledfx.configuration.plugin import TypedConfig

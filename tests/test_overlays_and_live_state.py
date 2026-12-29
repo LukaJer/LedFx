@@ -13,7 +13,6 @@ from ledfx.configuration.models import (
     ColorPalette,
     LiveSettingsConfig,
     ParametricSlot,
-    VirtualConfig,
 )
 from ledfx.configuration.plugin import PluginConfig
 from ledfx.effects.oneshots.oneshot import Flash
@@ -55,7 +54,7 @@ class _DummyEffectConfig(PluginConfig):
     flash_2_color: str = "#ffffff"
     trigger_source: str = "beat"
     flash_2_trigger: str = "highs"
-    palette_slots: dict[str, str] = {}
+    palette_slots: dict[str, str] = Field(default_factory=dict)
 
 
 class _FakeEffect:
@@ -104,7 +103,7 @@ class _FakeVirtual:
             return True
 
     def set_overlay(self, overlay: object) -> bool:
-        setattr(overlay, "pixel_count", self.pixel_count)
+        overlay.pixel_count = self.pixel_count
         init_fn = getattr(overlay, "init", None)
         if callable(init_fn):
             init_fn()
@@ -657,7 +656,7 @@ class TestOverlaysAndLiveState(unittest.TestCase):
             SparkleOverlay(overlay_id="sp", color="#ffffff", source="auto", density=1.0),
             BuildRiserOverlay(overlay_id="br", color="#ffffff", bars=1.0, bpm=120.0, pulses=False),
         ):
-            setattr(ov, "pixel_count", 36)
+            ov.pixel_count = 36
             ov.init()
             ov.update(0.6, None)
             ov._frame_weights = np.linspace(0.0, 1.0, 36, dtype=np.float64)
@@ -795,12 +794,14 @@ class TestOverlaysAndLiveState(unittest.TestCase):
     def test_wave4_live_mixins_exports_action_dispatch_and_patch_precedence(self) -> None:
         from ledfx.live import (
             GLOBAL_ZONE as LIVE_GLOBAL_ZONE,
+        )
+        from ledfx.live import (
             ComposerMixin,
             CyclersMixin,
             HoldsMixin,
             TriggersMixin,
         )
-        from ledfx.live_state import GLOBAL_ZONE, _PREF_FIELDS, _norm_zone
+        from ledfx.live_state import _PREF_FIELDS, GLOBAL_ZONE, _norm_zone
 
         self.assertEqual(GLOBAL_ZONE, LIVE_GLOBAL_ZONE)
         self.assertEqual(_norm_zone(""), GLOBAL_ZONE)

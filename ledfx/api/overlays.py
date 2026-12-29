@@ -34,7 +34,7 @@ def resolve_target_virtual_ids(
         if profile is not None:
             return [
                 vid
-                for vid in profile.virtuals.keys()
+                for vid in profile.virtuals
                 if ledfx.virtuals.get(vid) is not None
             ]
         return []

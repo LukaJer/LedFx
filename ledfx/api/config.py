@@ -34,6 +34,8 @@ from ledfx.configuration.store import (
     DMX_FILE_NAME,
     DMX_PORTABLE_KEYS,
     DOMAIN_FILES,
+    SETUPS_FILE_NAME,
+    SETUPS_PORTABLE_KEYS,
 )
 from ledfx.consts import LEGACY_CONFIGURATION_VERSION
 from ledfx.dmx_universe import get_dmx_universe
@@ -218,6 +220,13 @@ class ConfigEndpoint(RestEndpoint):
                 "Smoke · Strobe · Triggers",
             ),
             (
+                "setups",
+                SETUPS_FILE_NAME,
+                "Rig Setups",
+                True,
+                f"{len(cfg.setups)} setups · {len(cfg.setup_cues)} cues",
+            ),
+            (
                 "core",
                 CONFIG_FILE_NAME,
                 "Core & Local",
@@ -298,6 +307,9 @@ class ConfigEndpoint(RestEndpoint):
             store.data.active_genre_pack_id = reloaded.data.active_genre_pack_id
             store.data.palettes = reloaded.data.palettes
             store.data.live_settings = reloaded.data.live_settings
+            store.data.setups = reloaded.data.setups
+            store.data.setup_cues = reloaded.data.setup_cues
+            store.data.active_setup_id = reloaded.data.active_setup_id
             self._sync_virtual_segments(reloaded.data.virtuals)
             self._reconfigure_dmx_runtime()
             return (
@@ -331,9 +343,14 @@ class ConfigEndpoint(RestEndpoint):
         elif filename == DOMAIN_FILES["live_settings"]:
             store.data.live_settings = reloaded.data.live_settings
             msg = f"Reloaded live settings from {filename}."
+        elif filename == SETUPS_FILE_NAME:
+            store.data.setups = reloaded.data.setups
+            store.data.setup_cues = reloaded.data.setup_cues
+            msg = f"Reloaded {len(store.data.setups)} setups and {len(store.data.setup_cues)} cues from {filename}."
         elif filename == CONFIG_FILE_NAME:
             store.data.active_layout_id = reloaded.data.active_layout_id
             store.data.active_genre_pack_id = reloaded.data.active_genre_pack_id
+            store.data.active_setup_id = reloaded.data.active_setup_id
             store.data.dmx.transport = reloaded.data.dmx.transport
             store.data.dmx.com_port = reloaded.data.dmx.com_port
             store.data.dmx.refresh_rate = reloaded.data.dmx.refresh_rate
@@ -508,6 +525,42 @@ class ConfigEndpoint(RestEndpoint):
                     {
                         "status": "success",
                         "message": f"Loaded {len(store.data.dmx.fixtures)} DMX fixtures into {fname}.",
+                        "files": self._list_config_files(),
+                    }
+                )
+            if fname == SETUPS_FILE_NAME:
+                if store.read_only:
+                    return await self.invalid_request(
+                        "LedFx is in safe mode; import a full config or reset before importing individual files."
+                    )
+                if not isinstance(payload_data, dict):
+                    return await self.invalid_request(
+                        "setups.json must be a JSON object."
+                    )
+                prev_vals = {k: getattr(store.data, k) for k in SETUPS_PORTABLE_KEYS}
+                validated_vals: dict[str, object] = {}
+                for key in SETUPS_PORTABLE_KEYS:
+                    if key not in payload_data:
+                        continue
+                    field_info = LedFxConfig.model_fields[key]
+                    try:
+                        validated_vals[key] = TypeAdapter(
+                            field_info.annotation
+                        ).validate_python(payload_data[key])
+                    except ValidationError as exc:
+                        return await self.invalid_request(
+                            f"Invalid data for {fname} ({key}): {exc.errors()[0]['msg']}"
+                        )
+                for key, val in validated_vals.items():
+                    setattr(store.data, key, val)
+                if not store.save_now():
+                    for key, val in prev_vals.items():
+                        setattr(store.data, key, val)
+                    return await self.internal_error(WRITE_FAILED)
+                return await self.bare_request_success(
+                    {
+                        "status": "success",
+                        "message": f"Loaded {len(store.data.setups)} setups and {len(store.data.setup_cues)} cues into {fname}.",
                         "files": self._list_config_files(),
                     }
                 )

@@ -135,6 +135,7 @@ class DDPDevice(NativePacketDevice):
                     _LOGGER.info("DDP connection to %s re-established.", self.name)
                     self.connection_warning = False
                     self._online = True
+                    self.mark_online()
                     event = True
             except OSError as error:
                 # A valid attempted frame advances the native wire sequence too.
@@ -146,6 +147,7 @@ class DDPDevice(NativePacketDevice):
                     )
                     self.connection_warning = True
                     self._online = False
+                    self.mark_offline(f"DDP send error: {error}")
                     event = True
                 self.trigger_reconnect()
         if event:

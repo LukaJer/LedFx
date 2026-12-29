@@ -34,7 +34,7 @@ function toggleKeepPalette(deckId){
     const srvKey = key === '__global__' ? '__all__' : key;
     window.patchLiveState({ keepPalette: { [srvKey]: !!keepPaletteMap[key] } }).catch(()=>{});
   }
-  const label = (typeof layoutsCache === 'object' && layoutsCache[key]?.name) || key;
+  const label = (typeof getLayoutOrRigProfile === 'function' ? getLayoutOrRigProfile(key)?.name : layoutsCache[key]?.name) || key;
   toast(`${label}: Keep Palette ${keepPaletteMap[key] ? 'ON' : 'OFF'}`);
 }
 syncKeepPaletteUI();
@@ -58,7 +58,7 @@ function getDisabledOnlyLayoutVirtuals(){
 }
 function targets(zoneOverride){
   const zoneId = zoneOverride !== undefined ? zoneOverride : (activeDeckId || mainTargetZone);
-  const deck = zoneId ? layoutsCache[zoneId] : null;
+  const deck = zoneId ? (typeof getLayoutOrRigProfile === 'function' ? getLayoutOrRigProfile(zoneId) : layoutsCache[zoneId]) : null;
   const deckVirts = deck && deck.virtuals && Object.keys(deck.virtuals).length ? new Set(Object.keys(deck.virtuals)) : null;
   const disabledOnly = deckVirts ? null : getDisabledOnlyLayoutVirtuals();
   return Object.keys(virtualsCache).filter(id => (!deckVirts || deckVirts.has(id)) && (!disabledOnly || !disabledOnly.has(id)) && (S.target==='All' || groups[id]===S.target));
@@ -366,7 +366,9 @@ function computeDesiredVisTargets(){
     if(isSim){
       let added = 0;
       if(typeof sdDraftVirtuals === 'object' && sdDraftVirtuals){
-        for(const vid of Object.keys(sdDraftVirtuals)){ add(vid, false); added++; }
+        for(const vid of Object.keys(sdDraftVirtuals)){
+          if(virtualsCache[vid]){ add(vid, false); added++; }
+        }
       }
       if(lay?.virtuals){
         for(const vid of Object.keys(lay.virtuals)){ add(vid, false); added++; }

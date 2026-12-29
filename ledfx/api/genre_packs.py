@@ -213,7 +213,13 @@ def apply_genre_pack_audio_tuning(
     if not patch:
         return {}
 
-    candidate = AudioConfig.model_validate({**cur_audio.model_dump(), **patch})
+    try:
+        candidate = AudioConfig.model_validate({**cur_audio.model_dump(), **patch})
+    except (ValidationError, ValueError, TypeError) as exc:
+        _LOGGER.warning(
+            "Skipped incompatible genre pack audio_tuning %s: %s", patch, exc
+        )
+        return {}
     cfg.audio = candidate
     audio = getattr(ledfx, "audio", None)
     if audio is not None and hasattr(audio, "update_config"):

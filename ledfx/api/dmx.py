@@ -6,6 +6,7 @@ import logging
 from json import JSONDecodeError
 
 from aiohttp import web
+from pydantic import ValidationError
 
 from ledfx.api import RestEndpoint
 from ledfx.configuration.models import (
@@ -96,9 +97,7 @@ class DmxEndpoint(RestEndpoint):
             if entry.id == device_id:
                 if hasattr(dev_cfg, "model_dump"):
                     entry.config = dev_cfg.model_dump()
-                elif isinstance(dev_cfg, dict):
-                    entry.config = dict(dev_cfg)
-                elif callable(cfg_model):
+                elif isinstance(dev_cfg, dict) or callable(cfg_model):
                     entry.config = dict(dev_cfg)
                 break
 
@@ -128,7 +127,7 @@ class DmxEndpoint(RestEndpoint):
         try:
             dev.update_config(patch)
             self._sync_device_config_entry(device_id, dev)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             _LOGGER.debug(
                 "Failed to sync linked dmx_usb device %s on %s: %s",
                 device_id,
@@ -162,11 +161,16 @@ class DmxEndpoint(RestEndpoint):
             data = await request.json()
         except JSONDecodeError:
             return await self.json_decode_error()
+        if not isinstance(data, dict):
+            return await self.invalid_request("Request body must be a JSON object")
         dmx_dict = dict(self._get_dmx_dict())
         for k in ("transport", "com_port", "refresh_rate"):
             if k in data:
                 dmx_dict[k] = data[k]
-        saved = self._save_dmx_dict(dmx_dict)
+        try:
+            saved = self._save_dmx_dict(dmx_dict)
+        except (ValidationError, ValueError, TypeError) as exc:
+            return await self.invalid_request(f"Invalid DMX configuration: {exc}")
         universe = get_dmx_universe()
         universe.configure(
             transport=str(saved.get("transport", "sim")),
@@ -195,13 +199,18 @@ class DmxEndpoint(RestEndpoint):
             channels = ["r", "g", "b"]
         if not channels:
             return await self.invalid_request("At least one channel is required")
-        tpl = DmxFixtureTemplate(
-            name=name,
-            kind=str(data.get("kind", "color")),
-            channels=channels,
-            pixel_count=int(data.get("pixel_count", 1)),
-        ).model_dump()
-        templates[tpl_id] = tpl
+        try:
+            tpl = DmxFixtureTemplate(
+                name=name,
+                kind=str(data.get("kind", "color")),
+                channels=channels,
+                pixel_count=int(data.get("pixel_count", 1)),
+            ).model_dump()
+            templates[tpl_id] = tpl
+            dmx_dict["templates"] = templates
+            saved = self._save_dmx_dict(dmx_dict)
+        except (ValidationError, ValueError, TypeError) as exc:
+            return await self.invalid_request(f"Invalid DMX template: {exc}")
         for f in fixtures.values():
             if f.get("template_id") != tpl_id:
                 continue
@@ -210,8 +219,6 @@ class DmxEndpoint(RestEndpoint):
                 self._sync_linked_dmx_device(
                     dev_id, tpl_id, tpl, context="template edit"
                 )
-        dmx_dict["templates"] = templates
-        saved = self._save_dmx_dict(dmx_dict)
         return await self.request_success(
             data={
                 "template_id": tpl_id,
@@ -254,10 +261,24 @@ class DmxEndpoint(RestEndpoint):
             return await self.invalid_request(f"Parent template '{tpl_id}' not found")
         raw_fid = str(data.get("id") or "").strip()
         fid = raw_fid if raw_fid else _unique_id(name, fixtures)
-        start_address = int(data.get("start_address", 1))
+        try:
+            start_address = int(data.get("start_address", 1))
+        except (ValueError, TypeError) as exc:
+            return await self.invalid_request(f"Invalid start_address: {exc}")
         existing = fixtures.get(fid, {})
         device_id = existing.get("device_id")
         tpl = templates[tpl_id]
+
+        # Validate fixture instance BEFORE mutating live universe or linked devices
+        try:
+            DmxFixtureInstance(
+                name=name,
+                template_id=tpl_id,
+                start_address=start_address,
+                device_id=device_id,
+            )
+        except (ValidationError, ValueError, TypeError) as exc:
+            return await self.invalid_request(f"Invalid DMX fixture: {exc}")
 
         # Zero old channel range if fixture moved or changed template
         if existing and (
@@ -286,7 +307,7 @@ class DmxEndpoint(RestEndpoint):
             try:
                 device = await self._ledfx.devices.add_new_device("dmx_usb", dev_cfg)
                 device_id = device.id
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 _LOGGER.warning(
                     "Could not auto-create dmx_usb device for %s: %s", name, exc
                 )
@@ -300,15 +321,18 @@ class DmxEndpoint(RestEndpoint):
                 context="fixture edit",
             )
 
-        inst = DmxFixtureInstance(
-            name=name,
-            template_id=tpl_id,
-            start_address=start_address,
-            device_id=device_id,
-        ).model_dump()
-        fixtures[fid] = inst
-        dmx_dict["fixtures"] = fixtures
-        saved = self._save_dmx_dict(dmx_dict)
+        try:
+            inst = DmxFixtureInstance(
+                name=name,
+                template_id=tpl_id,
+                start_address=start_address,
+                device_id=device_id,
+            ).model_dump()
+            fixtures[fid] = inst
+            dmx_dict["fixtures"] = fixtures
+            saved = self._save_dmx_dict(dmx_dict)
+        except (ValidationError, ValueError, TypeError) as exc:
+            return await self.invalid_request(f"Invalid DMX fixture: {exc}")
         return await self.request_success(
             data={
                 "fixture_id": fid,
@@ -344,7 +368,7 @@ class DmxEndpoint(RestEndpoint):
                     dev.deactivate()
                     dev.remove_from_virtuals()
                     self._ledfx.devices.destroy(dev_id)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     _LOGGER.debug(
                         "Failed to destroy linked device %s: %s", dev_id, exc
                     )
@@ -402,56 +426,63 @@ class DmxEndpoint(RestEndpoint):
         if data.get("blackout"):
             universe.blackout()
             return await self.request_success(data={"universe": universe.get_snapshot()})
-        if "address" in data:
-            universe.set_channel(int(data["address"]), int(data.get("value", 0)))
-            return await self.request_success(data={"universe": universe.get_snapshot()})
-        kind_target = str(data.get("kind", "")).strip().lower()
-        if kind_target:
+        try:
+            if "address" in data:
+                universe.set_channel(int(data["address"]), int(data.get("value", 0)))
+                return await self.request_success(
+                    data={"universe": universe.get_snapshot()}
+                )
+            kind_target = str(data.get("kind", "")).strip().lower()
+            if kind_target:
+                val = int(data.get("value", 0))
+                matched = 0
+                for f in fixtures.values():
+                    tpl = templates.get(str(f.get("template_id", "")), {})
+                    if str(tpl.get("kind", "")).lower() != kind_target:
+                        continue
+                    chs = list(tpl.get("channels", []))
+                    px = int(tpl.get("pixel_count", 1))
+                    if kind_target == "strobe":
+                        dim_val = int(data.get("dimmer", 255)) if val > 0 else 0
+                        universe.set_fixture_trigger(
+                            int(f["start_address"]), chs, "dimmer", dim_val, px
+                        )
+                        universe.set_fixture_trigger(
+                            int(f["start_address"]), chs, "strobe", val, px
+                        )
+                    else:
+                        universe.set_fixture_trigger(
+                            int(f["start_address"]), chs, kind_target, val, px
+                        )
+                    matched += 1
+                return await self.request_success(
+                    data={"matched": matched, "universe": universe.get_snapshot()}
+                )
+            fid = str(data.get("fixture_id", "")).strip()
+            if fid not in fixtures:
+                return await self.invalid_request(f"Fixture '{fid}' not found")
+            f = fixtures[fid]
+            tpl = templates.get(str(f.get("template_id", "")), {})
+            ch_type = str(data.get("channel_type", tpl.get("kind", "smoke")))
             val = int(data.get("value", 0))
-            matched = 0
-            for f in fixtures.values():
-                tpl = templates.get(str(f.get("template_id", "")), {})
-                if str(tpl.get("kind", "")).lower() != kind_target:
-                    continue
-                chs = list(tpl.get("channels", []))
-                px = int(tpl.get("pixel_count", 1))
-                if kind_target == "strobe":
-                    dim_val = int(data.get("dimmer", 255)) if val > 0 else 0
-                    universe.set_fixture_trigger(
-                        int(f["start_address"]), chs, "dimmer", dim_val, px
-                    )
-                    universe.set_fixture_trigger(
-                        int(f["start_address"]), chs, "strobe", val, px
-                    )
-                else:
-                    universe.set_fixture_trigger(
-                        int(f["start_address"]), chs, kind_target, val, px
-                    )
-                matched += 1
-            return await self.request_success(
-                data={"matched": matched, "universe": universe.get_snapshot()}
+            universe.set_fixture_trigger(
+                int(f["start_address"]),
+                list(tpl.get("channels", [])),
+                ch_type,
+                val,
+                int(tpl.get("pixel_count", 1)),
             )
-        fid = str(data.get("fixture_id", "")).strip()
-        if fid not in fixtures:
-            return await self.invalid_request(f"Fixture '{fid}' not found")
-        f = fixtures[fid]
-        tpl = templates.get(str(f.get("template_id", "")), {})
-        ch_type = str(data.get("channel_type", tpl.get("kind", "smoke")))
-        val = int(data.get("value", 0))
-        universe.set_fixture_trigger(
-            int(f["start_address"]),
-            list(tpl.get("channels", [])),
-            ch_type,
-            val,
-            int(tpl.get("pixel_count", 1)),
-        )
-        return await self.request_success(data={"universe": universe.get_snapshot()})
+            return await self.request_success(data={"universe": universe.get_snapshot()})
+        except (ValueError, TypeError) as exc:
+            return await self.invalid_request(f"Invalid DMX trigger parameter: {exc}")
 
     async def post(self, request: web.Request) -> web.Response:
         try:
             data = await request.json()
         except JSONDecodeError:
             return await self.json_decode_error()
+        if not isinstance(data, dict):
+            return await self.invalid_request("Request body must be a JSON object")
 
         action = str(data.get("action", "")).strip().lower()
         dmx_dict = dict(self._get_dmx_dict())

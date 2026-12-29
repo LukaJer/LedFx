@@ -185,6 +185,7 @@ class NativePacketDevice(NetworkedDevice):
             with self.device_lock:
                 if generation == self._generation and address == self.config.ip_address:
                     self._online = False
+                    self.mark_offline(f"Resolve failed: {error}")
                     _LOGGER.warning("Device %s: %s", self.name, error)
                     if self._requested:
                         self._schedule_retry(address, generation)
@@ -202,7 +203,9 @@ class NativePacketDevice(NetworkedDevice):
             # Publish only after construction succeeds, keeping the live sender
             # and DNS metadata consistent on candidate failure.
             self._destination = destination
-            self._online = True
+            if not getattr(self, "connection_warning", False):
+                self._online = True
+                self.mark_online()
             if candidate is not None:
                 self._replace(candidate)
                 if not self.is_active():

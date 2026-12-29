@@ -9,7 +9,7 @@ import timeit
 from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from functools import cache, cached_property, lru_cache
+from functools import cache
 from typing import Any, ClassVar, Protocol, cast
 
 import aubio
@@ -47,22 +47,21 @@ from ledfx.configuration.fields import (
     register_enum_source,
 )
 from ledfx.configuration.models import AudioConfig, MelbanksConfig, replace_model
-from ledfx.effects import Effect
-from ledfx.effects.demand import Demand
-from ledfx.effects.math import ExpFilter
 from ledfx.effects.audio_dsp import (
-    SHELF_POLE_HZ,
-    SHELF_ZERO_HZ,
+    _LOG_EQ_BAND_FREQS,  # noqa: F401
+    SHELF_POLE_HZ,  # noqa: F401
+    SHELF_ZERO_HZ,  # noqa: F401
     TEMPO_RESTART_SILENCE_S,
-    AudioReactiveEffect,
+    AudioReactiveEffect,  # noqa: F401
     BandPowerMixin,
     BpmBeatMixin,
     BreakdownGateMixin,
     IirKickMixin,
-    _LOG_EQ_BAND_FREQS,
     _build_eq_curve,
     pre_emphasis_filter,
 )
+from ledfx.effects.demand import Demand
+from ledfx.effects.math import ExpFilter
 from ledfx.effects.melbank import FFT_SIZE, MIC_RATE, Melbanks
 from ledfx.events import AudioDeviceChangeEvent, AudioSourceErrorEvent, Event
 from ledfx.pipewire_route import is_stalled_when_quiet

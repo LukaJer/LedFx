@@ -118,6 +118,7 @@ class UDPRealtimeDevice(NativePacketDevice):
                     _LOGGER.info("UDP connection to %s re-established.", self.name)
                     self.connection_warning = False
                     self._online = True
+                    self.mark_online()
                     event = True
             except OSError as error:
                 self.record_frame_dropped(f"UDP send error: {error}")
@@ -127,6 +128,7 @@ class UDPRealtimeDevice(NativePacketDevice):
                     )
                     self.connection_warning = True
                     self._online = False
+                    self.mark_offline(f"UDP send error: {error}")
                     event = True
                 self.trigger_reconnect()
         if event:

@@ -70,11 +70,16 @@ class SetupsEndpoint(RestEndpoint):
             return await self.invalid_request('Required attribute "name" was not provided')
 
         raw_id = data.get("id")
-        setup_id = (
-            generate_id(raw_id)
-            if isinstance(raw_id, str) and raw_id.strip()
-            else generate_id(raw_name)
-        )
+        if isinstance(raw_id, str) and raw_id.strip():
+            setup_id = generate_id(raw_id)
+        else:
+            base_id = generate_id(raw_name)
+            setup_id = base_id
+            if setup_id:
+                idx = 2
+                while setup_id in self._ledfx.config.setups:
+                    setup_id = f"{base_id}-{idx}"
+                    idx += 1
         if not setup_id:
             return await self.invalid_request("Setup name produced an empty ID")
 
@@ -95,8 +100,8 @@ class SetupsEndpoint(RestEndpoint):
             if errs:
                 return await self.invalid_request("; ".join(errs))
 
+        prev_setup = self._ledfx.config.setups.get(setup_id)
         self._ledfx.config.setups[setup_id] = setup
-        self._ledfx.config_store.request_save()
 
         # If this setup is currently active, re-apply so updated sync/whole_rig takes effect
         if (
@@ -106,7 +111,13 @@ class SetupsEndpoint(RestEndpoint):
             try:
                 await live_state.activate_setup(setup_id)
             except ValueError as err:
+                if prev_setup is None:
+                    self._ledfx.config.setups.pop(setup_id, None)
+                else:
+                    self._ledfx.config.setups[setup_id] = prev_setup
                 return await self.invalid_request(str(err))
+        else:
+            self._ledfx.config_store.request_save()
 
         _LOGGER.info("Saved Rig Setup %s (%s)", setup_id, setup.name)
         return await self.bare_request_success(
@@ -239,11 +250,16 @@ class CuesEndpoint(RestEndpoint):
             return await self.invalid_request('Required attribute "name" was not provided')
 
         raw_id = data.get("id")
-        cue_id = (
-            generate_id(raw_id)
-            if isinstance(raw_id, str) and raw_id.strip()
-            else generate_id(raw_name)
-        )
+        if isinstance(raw_id, str) and raw_id.strip():
+            cue_id = generate_id(raw_id)
+        else:
+            base_id = generate_id(raw_name)
+            cue_id = base_id
+            if cue_id:
+                idx = 2
+                while cue_id in self._ledfx.config.setup_cues:
+                    cue_id = f"{base_id}-{idx}"
+                    idx += 1
         if not cue_id:
             return await self.invalid_request("Cue name produced an empty ID")
 

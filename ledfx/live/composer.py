@@ -37,6 +37,10 @@ class ComposerMixin(_MixinBase):
         """Return enabled layout IDs that include ``virtual_id``."""
         if virtual_id in getattr(self, "_rig_virtual_ids", ()):
             return [RIG_ZONE]
+        if getattr(self, "_rig_mode_active", False):
+            rig_prof = self._get_rig_synthetic_profile()
+            if rig_prof is not None and virtual_id in rig_prof.virtuals:
+                return [RIG_ZONE]
         profiles = getattr(self._ledfx.config, "layout_profiles", None) or {}
         zones: list[str] = []
         for lid, prof in profiles.items():
@@ -76,7 +80,7 @@ class ComposerMixin(_MixinBase):
             if prof is not None:
                 vids = [
                     vid
-                    for vid in (getattr(prof, "virtuals", None) or {}).keys()
+                    for vid in (getattr(prof, "virtuals", None) or {})
                     if self._ledfx.virtuals.get(vid) is not None
                 ]
                 return (
@@ -120,7 +124,7 @@ class ComposerMixin(_MixinBase):
             return cached
         try:
             cls = self._ledfx.effects.get_class(eff_type)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             _LOGGER.debug("LiveState schema lookup failed for %s: %s", eff_type, exc)
             return {}
         props = extract_effect_schema_props(cls)
@@ -233,9 +237,7 @@ class ComposerMixin(_MixinBase):
             return True
         if self.drop_active and not self.drop_uses_scene:
             return True
-        if self._active_pack_has_effect_feel():
-            return True
-        return False
+        return bool(self._active_pack_has_effect_feel())
 
     def modifier_summary(self) -> list[str]:
         parts: list[str] = []
@@ -294,7 +296,7 @@ class ComposerMixin(_MixinBase):
                         if isinstance(pmax, (int, float)):
                             fv = min(float(pmax), fv)
                         v = (
-                            int(round(fv))
+                            round(fv)
                             if prop_type == "integer"
                             else round(fv, 4)
                         )
@@ -364,17 +366,20 @@ class ComposerMixin(_MixinBase):
                 effective.update(
                     build_break_patch(eff_type, effective, scale_base, schema_props)
                 )
-        elif self.drop_active and not self.drop_uses_scene:
-            if (
+        elif (
+            self.drop_active
+            and not self.drop_uses_scene
+            and (
                 self.drop_zone == GLOBAL_ZONE
                 or self.drop_zone in zones
                 or any(self._is_scene_linked_to(z, self.drop_zone) for z in zones)
-            ):
-                effective.update(
-                    build_drop_boost_patch(
-                        eff_type, effective, scale_base, schema_props
-                    )
+            )
+        ):
+            effective.update(
+                build_drop_boost_patch(
+                    eff_type, effective, scale_base, schema_props
                 )
+            )
 
         # 3. Active Palette + OKLCH Parametric Base Hue
         pal_name_obj = self._zone_value(self.active_palette, zones)
@@ -471,7 +476,7 @@ class ComposerMixin(_MixinBase):
                         prop.get("type") if isinstance(prop, Mapping) else None
                     )
                     effective[pkey] = (
-                        int(round(shifted))
+                        round(shifted)
                         if prop_type == "integer"
                         else round(shifted, 4)
                     )

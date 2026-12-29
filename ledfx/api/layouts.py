@@ -174,8 +174,10 @@ class LayoutsEndpoint(RestEndpoint):
         )
         if not source_devices or len(child_devices) != len(source_devices):
             return (
-                f"Expected {len(source_devices)} device(s) to match parent layout "
-                f"'{resolved_parent_id}', got {len(child_devices)}",
+                (
+                    f"Expected {len(source_devices)} device(s) to match parent layout "
+                    f"'{resolved_parent_id}', got {len(child_devices)}"
+                ),
                 created_vids,
                 reused_rollback,
             )
@@ -563,6 +565,10 @@ class LayoutsEndpoint(RestEndpoint):
         layout_id = generate_id(raw_id)
         if layout_id not in self._ledfx.config.layout_profiles:
             return await self.invalid_request(f"Layout '{raw_id}' not found")
+
+        live_state = getattr(self._ledfx, "live_state", None)
+        if live_state is not None and hasattr(live_state, "on_layout_disabled"):
+            live_state.on_layout_disabled(layout_id)
 
         del self._ledfx.config.layout_profiles[layout_id]
         if self._ledfx.config.active_layout_id == layout_id:

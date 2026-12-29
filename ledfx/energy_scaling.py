@@ -195,7 +195,7 @@ NEUTRAL_ENERGY_RANGE: dict[str, float] = {
 
 def _js_round(value: float) -> int:
     """Match JS Math.round() half-towards-+infinity semantics."""
-    return int(math.floor(value + 0.5))
+    return math.floor(value + 0.5)
 
 
 def _num(val: object) -> float | None:

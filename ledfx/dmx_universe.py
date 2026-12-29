@@ -20,7 +20,7 @@ ENTTEC_PRO_END = 0xE7
 ENTTEC_PRO_SEND_DMX_LABEL = 0x06
 
 
-def _clamp_u8(val: float | int) -> int:
+def _clamp_u8(val: float) -> int:
     fval = float(val)
     if not math.isfinite(fval):
         return 0
@@ -49,7 +49,7 @@ def list_serial_ports() -> list[dict[str, str]]:
                     "description": str(p.description or p.device),
                 }
             )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         _LOGGER.debug("Failed to enumerate serial ports: %s", exc)
     return out
 
@@ -117,8 +117,8 @@ class DmxUniverseManager:
         if ser is not None:
             try:
                 ser.close()
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001
+                _LOGGER.debug("DMX serial close failed: %s", exc)
         with self._lock:
             if self._transport != "sim":
                 self._connected = False
@@ -160,7 +160,7 @@ class DmxUniverseManager:
                 self._connected = True
                 self._error = ""
             _LOGGER.info("DMX universe opened (%s on %s)", transport, com_port)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._serial = None
             with self._lock:
                 self._connected = False
@@ -190,7 +190,7 @@ class DmxUniverseManager:
                 self._serial.break_condition = False
                 time.sleep(0.00002)
                 self._serial.write(b"\x00" + frame)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             with self._lock:
                 self._connected = False
                 self._error = str(exc)

@@ -266,12 +266,14 @@ def main():
     # Elsewhere a higher priority needs root, which LedFx should not run as.
     if have_psutil and psutil.WINDOWS:
         p = psutil.Process(os.getpid())
-        try:
-            p.nice(psutil.HIGH_PRIORITY_CLASS)
-        except psutil.Error:
-            _LOGGER.info(
-                "Unable to set priority, please run as Administrator if you are experiencing frame rate issues"
-            )
+        high_prio = getattr(psutil, "HIGH_PRIORITY_CLASS", None)
+        if high_prio is not None:
+            try:
+                p.nice(high_prio)
+            except psutil.Error:
+                _LOGGER.info(
+                    "Unable to set priority, please run as Administrator if you are experiencing frame rate issues"
+                )
         # p.ionice(psutil.IOPRIO_HIGH)
 
     if args.offline_mode is False and os.environ.get("LEDFX_ENABLE_SENTRY") == "1":

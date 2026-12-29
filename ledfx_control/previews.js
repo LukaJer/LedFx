@@ -992,7 +992,7 @@ function rebuildMultiDeckGrid(multiGrid, enabledLayouts){
 }
 
 let _multiPreviewSceneCount = -1;
-let _multiPreviewLayoutCount = -1;
+let _multiPreviewLayoutSig = '';
 function drawTubePreview(){
   if(document.hidden || !isPreviewVisible()) return;
   const singleCanvas = $('#tubePreviewCanvas');
@@ -1002,9 +1002,10 @@ function drawTubePreview(){
     singleCanvas.hidden = true;
     multiGrid.hidden = false;
     const scCount = Object.keys(scenesCache).length;
-    if(!multiPreviewKey || scCount !== _multiPreviewSceneCount || enabledLayouts.length !== _multiPreviewLayoutCount){
+    const layoutSig = enabledLayouts.map(([id, p]) => `${id}:${p?.name||''}`).join('|');
+    if(!multiPreviewKey || scCount !== _multiPreviewSceneCount || layoutSig !== _multiPreviewLayoutSig){
       _multiPreviewSceneCount = scCount;
-      _multiPreviewLayoutCount = enabledLayouts.length;
+      _multiPreviewLayoutSig = layoutSig;
       const key = enabledLayouts.map(([id, p]) => `${id}:${p.name}:${p.scene_tag||''}:${p.parent_layout_id||''}:${p.orientation||''}`).join('|') + '::' + Object.keys(scenesCache).map(k => `${k}=${scenesCache[k]?.scene_tags||''}`).join(',');
       if(key !== multiPreviewKey){
         multiPreviewKey = key;
@@ -1024,7 +1025,7 @@ function drawTubePreview(){
   if(multiGrid) multiGrid.hidden = true;
   if(singleCanvas){
     singleCanvas.hidden = false;
-    const deckLayout = activeDeckId ? layoutsCache[activeDeckId] : null;
+    const deckLayout = activeDeckId ? (typeof getLayoutOrRigProfile === 'function' ? getLayoutOrRigProfile(activeDeckId) : layoutsCache[activeDeckId]) : null;
     renderTubeCanvas(singleCanvas, $('#previewMeta'), deckLayout, activeDeckId);
   }
 }
@@ -2008,7 +2009,11 @@ window.addEventListener('focus', () => {
 renderMacros();
 renderPalettes();
 scheduleTubePreview();
-if(HOST) connect();
+if(HOST){
+  // Wait for all deferred scripts (hype-drop.js, setups.js, dmx.js, etc.) to finish
+  // executing before running initial connect() so loadSetupsAndCues/loadLiveState exist.
+  document.addEventListener('DOMContentLoaded', () => connect(), { once: true });
+}
 
 // ---- Floating Scene Hover Preview Popover (offscreen backend render) ----
 (function initSceneHoverPreview(){
@@ -2198,7 +2203,7 @@ if(HOST) connect();
     if(!scene) return;
 
     const deckId = resolveDeckForTile(tile);
-    const deckLayout = deckId ? (layoutsCache[deckId] || null) : null;
+    const deckLayout = deckId ? (typeof getLayoutOrRigProfile === 'function' ? getLayoutOrRigProfile(deckId) : (layoutsCache[deckId] || null)) : null;
     const pop = ensurePop();
     const resolvedForMeta = typeof resolveSceneForLayout === 'function'
       ? resolveSceneForLayout(scene, deckId || '', { allowInferred: true })

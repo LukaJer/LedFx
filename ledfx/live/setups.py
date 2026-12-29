@@ -18,6 +18,7 @@ from ledfx.errors import LedFxError
 from ledfx.live._base import RIG_ZONE, _MixinBase
 from ledfx.roles import effective_semantic_roles, is_dmx_layout
 from ledfx.utils import generate_id
+from ledfx.virtuals import MAX_ID_LENGTH
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -140,7 +141,12 @@ class SetupsMixin(_MixinBase):
         return stitched, used_zones
 
     def _rig_virtual_id(self, setup_id: str, suffix: str) -> str:
-        return generate_id(f"rig-{setup_id}-{suffix}")
+        raw = generate_id(f"rig-{setup_id}-{suffix}")
+        if len(raw) <= MAX_ID_LENGTH:
+            return raw
+        tail = f"-{generate_id(suffix)}"
+        prefix = generate_id(f"rig-{setup_id}")[: MAX_ID_LENGTH - len(tail)]
+        return f"{prefix}{tail}"
 
     def _provision_whole_rig_virtuals(
         self, setup_id: str, setup: RigSetup
@@ -153,6 +159,7 @@ class SetupsMixin(_MixinBase):
 
         stitched_raw, used_zones = self._collect_whole_rig_segments(setup)
         if not stitched_raw:
+            self._cleanup_rig_virtuals_for_setup(setup_id)
             self._rig_virtual_ids = []
             return []
 
@@ -233,6 +240,61 @@ class SetupsMixin(_MixinBase):
                 found.append(vid)
         self._rig_virtual_ids = found
         return found
+
+    def restore_active_setup(self) -> None:
+        """Restore active RigSetup runtime state (rig-* IDs, zone_sync, DDP arbitration) on startup."""
+        sid, setup = self._active_setup()
+        if not sid or setup is None:
+            return
+
+        if setup.whole_rig.enabled:
+            found = self._sync_rig_virtual_ids_from_existing()
+            if not found:
+                self._provision_whole_rig_virtuals(sid, setup)
+
+        rig_active = any(
+            (v := self._ledfx.virtuals.get(vid)) is not None and v.active
+            for vid in self._rig_virtual_ids
+        )
+
+        # Re-apply configured zone_sync links from the active setup
+        self._teardown_all_mirrors()
+        self.zone_sync.clear()
+        self._suspended_mirrors.clear()
+        for z in setup.zones:
+            if z.sync_mode == "independent":
+                continue
+            try:
+                self._set_zone_sync_locked(
+                    z.layout_id,
+                    mode=z.sync_mode,
+                    leader=z.sync_leader,
+                    transform=z.mirror_transform,
+                    invert_flip=z.invert_flip,
+                    invert_mirror_sides=z.invert_mirror_sides,
+                    phase_offset=z.phase_offset,
+                )
+            except ValueError as exc:
+                _LOGGER.warning(
+                    "Startup setup '%s' skipped invalid sync link on '%s': %s",
+                    sid,
+                    z.layout_id,
+                    exc,
+                )
+
+        if rig_active:
+            # Ensure member zones do not compete with active rig-* virtuals
+            self._arbitrate_for_rig_locked()
+        else:
+            self._rig_mode_active = False
+
+        _LOGGER.info(
+            "Restored active Rig Setup '%s' (rig_virtuals=%d, rig_active=%s, sync_links=%d)",
+            sid,
+            len(self._rig_virtual_ids),
+            self._rig_mode_active,
+            len(self.zone_sync),
+        )
 
     def _get_rig_synthetic_profile(self) -> LayoutProfile | None:
         """Build an in-memory LayoutProfile for synthetic zone ``__rig__``."""
@@ -526,6 +588,26 @@ class SetupsMixin(_MixinBase):
             getattr(self._ledfx.config, "active_setup_id", "") or ""
         ).strip()
 
+        prev_scene_links = [
+            fid
+            for fid, cfg in self.zone_sync.items()
+            if cfg.get("mode") == "scene_link"
+        ]
+
+        # Clear any active rig-* effects before resetting _rig_mode_active
+        for vid in list(self._rig_virtual_ids):
+            if self._ledfx.virtuals.get(vid) is not None:
+                try:
+                    self._ledfx.virtuals.clear_effect(
+                        VirtualIdStr(vid), store=False
+                    )
+                except (LedFxError, ValueError, RuntimeError) as exc:
+                    _LOGGER.debug(
+                        "Setup activate failed clearing rig virtual %s: %s",
+                        vid,
+                        exc,
+                    )
+
         # Tear down existing sync/mirrors & suspended mirrors
         self._teardown_all_mirrors()
         self.zone_sync.clear()
@@ -558,6 +640,9 @@ class SetupsMixin(_MixinBase):
         if setup.zones:
             self._ledfx.config.active_layout_id = setup.zones[0].layout_id
         self._provision_whole_rig_virtuals(norm_id, setup)
+        for fid in prev_scene_links:
+            if fid in member_ids and fid not in self.zone_sync:
+                self.recompose(zone_id=fid)
         self.active_cue_id = ""
         self._ledfx.config_store.request_save()
         _LOGGER.info("Activated Rig Setup '%s' (%s)", norm_id, setup.name)
@@ -572,6 +657,11 @@ class SetupsMixin(_MixinBase):
         prev_setup_id = str(
             getattr(self._ledfx.config, "active_setup_id", "") or ""
         ).strip()
+        prev_scene_links = [
+            fid
+            for fid, cfg in self.zone_sync.items()
+            if cfg.get("mode") == "scene_link"
+        ]
         self._teardown_all_mirrors()
         self.zone_sync.clear()
         self._suspended_mirrors.clear()
@@ -579,6 +669,8 @@ class SetupsMixin(_MixinBase):
         self.active_scenes.pop(RIG_ZONE, None)
         if prev_setup_id:
             self._cleanup_rig_virtuals_for_setup(prev_setup_id)
+        for fid in prev_scene_links:
+            self.recompose(zone_id=fid)
         self._ledfx.config.active_setup_id = ""
         self.active_cue_id = ""
         self._ledfx.config_store.request_save()
@@ -676,6 +768,10 @@ class SetupsMixin(_MixinBase):
                 self.active_palette[target_zone] = cue.palette
                 self.palette_rot_offset.pop(target_zone, None)
                 self._propagate_scene_link_color_locked(target_zone)
+            elif cue.hue_shift is not None:
+                # Clear any stale prior palette so cue.hue_shift applies to the cue scene's own colors
+                self.active_palette.pop(target_zone, None)
+                self.palette_rot_offset.pop(target_zone, None)
             if cue.hue_shift is not None:
                 self.hue_shift[target_zone] = int(cue.hue_shift)
                 self._propagate_scene_link_color_locked(target_zone)

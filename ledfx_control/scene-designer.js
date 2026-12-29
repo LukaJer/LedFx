@@ -1427,8 +1427,11 @@ function renderDesignerVirtualCards(){
       if(!draft) return;
       sdLastEditedVid = vid;
       delete draft.virtual_config;
-      if(sdLiveAuto && !draft.muted && sdLiveSnapshot?.[vid]?.config){
-        const baseCfg = sdLiveSnapshot[vid].config;
+      const targetVid = (sdTargetMode === 'roles' && typeof sdResolveDraftTargetMap === 'function')
+        ? (sdResolveDraftTargetMap(sdLayoutId)[vid]?.targetVid || '')
+        : vid;
+      if(sdLiveAuto && !draft.muted && targetVid && sdLiveSnapshot?.[targetVid]?.config){
+        const baseCfg = sdLiveSnapshot[targetVid].config;
         const restorePatch = {
           mapping: baseCfg.mapping || 'span',
           rows: Number(baseCfg.rows) || 1,
@@ -1436,8 +1439,8 @@ function renderDesignerVirtualCards(){
           rotate: Number(baseCfg.rotate) || 0,
         };
         try{
-          await api('/virtuals', { method: 'POST', body: JSON.stringify({ id: vid, config: restorePatch, runtime_only: true }) });
-          if(virtualsCache[vid]?.config) Object.assign(virtualsCache[vid].config, restorePatch);
+          await api('/virtuals', { method: 'POST', body: JSON.stringify({ id: targetVid, config: restorePatch, runtime_only: true }) });
+          if(virtualsCache[targetVid]?.config) Object.assign(virtualsCache[targetVid].config, restorePatch);
         }catch(e){}
       }
       renderDesignerVirtualCards();

@@ -85,14 +85,17 @@ class TriggersMixin(_MixinBase):
         keep_palette: bool | None = None,
         persist: bool = True,
         _from_sync: bool = False,
+        _allow_auto_unlink: bool = True,
     ) -> bool:
         sc = self._ledfx.scenes.get(scene_id)
         if sc is None:
             return False
+        if zone_id == GLOBAL_ZONE:
+            zone_id = None
 
         # Manual scene activation on a follower automatically unlinks it so
         # the DJ is never stuck behind a sync lock mid-set.
-        if zone_id and zone_id != RIG_ZONE and not _from_sync:
+        if zone_id and zone_id != RIG_ZONE and not _from_sync and _allow_auto_unlink:
             self._auto_unlink_on_manual_action_locked(zone_id)
 
         z_key = _norm_zone(zone_id)
@@ -119,6 +122,15 @@ class TriggersMixin(_MixinBase):
 
         # Stop stale overlapping virtuals in this zone so they don't bleed underneath
         target_vids = self._resolve_scene_target_vids(scene_id, zone_id)
+        if zone_id and not target_vids:
+            # If the scene has no resolved targets at all for this zone, it is
+            # incompatible with the zone — do not blank the zone or record active_scenes.
+            resolve_fn = getattr(self._ledfx.scenes, "resolve_targets", None)
+            all_targets = (
+                resolve_fn(sc, layout_id=zone_id) if callable(resolve_fn) else []
+            )
+            if not all_targets:
+                return False
 
         # Whole-Rig vs. Per-Zone DDP Arbitration (prevent competing frames to same WLED IP)
         if z_key == RIG_ZONE:
@@ -127,13 +139,18 @@ class TriggersMixin(_MixinBase):
             self._arbitrate_for_member_zone_locked(zone_id)
 
         zone_vids = self._resolve_scope_virtual_ids(zone_id, include_inactive=False)
+        apply_vc_fn = getattr(
+            self._ledfx.scenes, "_apply_scene_virtual_config", None
+        )
         for vid in zone_vids:
             if vid not in target_vids:
                 try:
                     self._ledfx.virtuals.clear_effect(
                         VirtualIdStr(vid), store=persist
                     )
-                except Exception as exc:
+                    if callable(apply_vc_fn):
+                        apply_vc_fn(VirtualIdStr(vid), None)
+                except Exception as exc:  # noqa: BLE001
                     _LOGGER.debug(
                         "LiveState failed clearing overlapping virtual %s: %s",
                         vid,
@@ -151,7 +168,7 @@ class TriggersMixin(_MixinBase):
                 self._propagate_scene_link_activation_locked(
                     zone_id,
                     scene_id,
-                    keep_palette=keep_palette,
+                    keep_palette=keep,
                     persist=persist,
                 )
         return ok
@@ -204,38 +221,85 @@ class TriggersMixin(_MixinBase):
             else:
                 try:
                     self._ledfx.virtuals.clear_effect(VirtualIdStr(vid), store=False)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     _LOGGER.debug(
                         "LiveState failed clearing restored virtual %s: %s",
                         vid,
                         exc,
                     )
 
-    def _snapshot_momentary(self, vids: list[str]) -> dict[str, object]:
+    def _snapshot_momentary(
+        self, vids: list[str], zone_keys: set[str] | None = None
+    ) -> dict[str, object]:
+        if zone_keys is not None:
+            keys = set(zone_keys)
+            return {
+                "virtuals": self._snapshot_virtuals(vids),
+                "scoped_zones": keys,
+                "active_scenes": {
+                    k: self.active_scenes[k] for k in keys if k in self.active_scenes
+                },
+                "active_palette": {
+                    k: self.active_palette[k] for k in keys if k in self.active_palette
+                },
+                "palette_rot_offset": {
+                    k: self.palette_rot_offset[k]
+                    for k in keys
+                    if k in self.palette_rot_offset
+                },
+                "hue_shift": {
+                    k: self.hue_shift[k] for k in keys if k in self.hue_shift
+                },
+                "rig_mode_active": bool(getattr(self, "_rig_mode_active", False)),
+            }
         return {
             "virtuals": self._snapshot_virtuals(vids),
+            "scoped_zones": None,
             "active_scenes": dict(self.active_scenes),
             "active_palette": dict(self.active_palette),
             "palette_rot_offset": dict(self.palette_rot_offset),
             "hue_shift": dict(self.hue_shift),
+            "rig_mode_active": bool(getattr(self, "_rig_mode_active", False)),
         }
 
     def _restore_momentary(self, bundle: dict[str, object]) -> None:
         virts = bundle.get("virtuals")
-        if isinstance(bundle.get("active_scenes"), dict):
-            self.active_scenes = dict(bundle["active_scenes"])  # type: ignore[arg-type]
-        if isinstance(bundle.get("active_palette"), dict):
-            self.active_palette = dict(bundle["active_palette"])  # type: ignore[arg-type]
-        if isinstance(bundle.get("palette_rot_offset"), dict):
-            self.palette_rot_offset = dict(bundle["palette_rot_offset"])  # type: ignore[arg-type]
-        if isinstance(bundle.get("hue_shift"), dict):
-            self.hue_shift = dict(bundle["hue_shift"])  # type: ignore[arg-type]
+        scoped_zones = bundle.get("scoped_zones")
+        if isinstance(scoped_zones, set):
+            for field_name in (
+                "active_scenes",
+                "active_palette",
+                "palette_rot_offset",
+                "hue_shift",
+            ):
+                saved_map = bundle.get(field_name)
+                if not isinstance(saved_map, dict):
+                    continue
+                target_map = getattr(self, field_name)
+                for zk in scoped_zones:
+                    if zk in saved_map:
+                        target_map[zk] = saved_map[zk]
+                    else:
+                        target_map.pop(zk, None)
+        else:
+            if isinstance(bundle.get("active_scenes"), dict):
+                self.active_scenes = dict(bundle["active_scenes"])  # type: ignore[arg-type]
+            if isinstance(bundle.get("active_palette"), dict):
+                self.active_palette = dict(bundle["active_palette"])  # type: ignore[arg-type]
+            if isinstance(bundle.get("palette_rot_offset"), dict):
+                self.palette_rot_offset = dict(bundle["palette_rot_offset"])  # type: ignore[arg-type]
+            if isinstance(bundle.get("hue_shift"), dict):
+                self.hue_shift = dict(bundle["hue_shift"])  # type: ignore[arg-type]
+        if "rig_mode_active" in bundle:
+            self._rig_mode_active = bool(bundle["rig_mode_active"])
         if isinstance(virts, dict):
             self._restore_virtuals(virts)  # type: ignore[arg-type]
 
     def _collect_trigger_jobs(
         self, zone_id: str | None, field: str
     ) -> list[tuple[str | None, str]]:
+        if zone_id == GLOBAL_ZONE:
+            zone_id = None
         ls = self._live_settings()
         triggers = ls.sceneTriggers or {}
         jobs: list[tuple[str | None, str]] = []
@@ -258,8 +322,23 @@ class TriggersMixin(_MixinBase):
                 jobs.append((zone_id, sid))
             return jobs
         profiles = getattr(self._ledfx.config, "layout_profiles", None) or {}
+        rig_active = bool(getattr(self, "_rig_mode_active", False))
+        rig_member_zones = (
+            self._active_setup_tube_zone_ids() if rig_active else set()
+        )
+        if rig_active:
+            rig_entry = triggers.get(RIG_ZONE) or triggers.get(GLOBAL_ZONE)
+            rig_sid = getattr(rig_entry, field, "") if rig_entry is not None else ""
+            if _scene_valid_for_zone(RIG_ZONE, rig_sid):
+                jobs.append((RIG_ZONE, rig_sid))
         for lid, prof in profiles.items():
             if not getattr(prof, "enabled", True):
+                continue
+            if lid in rig_member_zones:
+                continue
+            # Skip active sync followers: frame_mirror copies leader pixels and
+            # scene_link followers receive the trigger via leader propagation.
+            if lid in self.zone_sync:
                 continue
             entry = triggers.get(lid) or triggers.get(GLOBAL_ZONE)
             sid = getattr(entry, field, "") if entry is not None else ""
@@ -272,14 +351,28 @@ class TriggersMixin(_MixinBase):
                 jobs.append((None, sid))
         return jobs
 
+    def _collect_job_zones_and_vids(
+        self, jobs: list[tuple[str | None, str]]
+    ) -> tuple[set[str] | None, list[str]]:
+        vids: set[str] = set()
+        zone_keys: set[str] = set()
+        is_global = False
+        for zid, _ in jobs:
+            if zid is None:
+                is_global = True
+            else:
+                zone_keys.add(zid)
+                for fid in self._sync_followers_of(zid, mode="scene_link"):
+                    zone_keys.add(fid)
+                    vids.update(
+                        self._resolve_scope_virtual_ids(fid, include_inactive=True)
+                    )
+            vids.update(self._resolve_scope_virtual_ids(zid, include_inactive=True))
+        return (None if is_global else zone_keys), list(vids)
+
     def _collect_job_vids(self, jobs: list[tuple[str | None, str]]) -> list[str]:
-        return list(
-            {
-                vid
-                for zid, _ in jobs
-                for vid in self._resolve_scope_virtual_ids(zid, include_inactive=True)
-            }
-        )
+        _, vids = self._collect_job_zones_and_vids(jobs)
+        return vids
 
     async def set_break(
         self, active: bool, *, zone_id: str | None = None, auto: bool = False
@@ -292,6 +385,8 @@ class TriggersMixin(_MixinBase):
     def _set_break_locked(
         self, active: bool, *, zone_id: str | None = None, auto: bool = False
     ) -> None:
+        if zone_id == GLOBAL_ZONE:
+            zone_id = None
         if active:
             if self.break_active:
                 return
@@ -301,10 +396,17 @@ class TriggersMixin(_MixinBase):
             jobs = self._collect_trigger_jobs(zone_id, "breakScene")
             if jobs:
                 self.break_uses_scene = True
-                snap_vids = self._collect_job_vids(jobs)
-                self._momentary_restores["break"] = self._snapshot_momentary(snap_vids)
+                snap_zones, snap_vids = self._collect_job_zones_and_vids(jobs)
+                self._momentary_restores["break"] = self._snapshot_momentary(
+                    snap_vids, zone_keys=snap_zones
+                )
                 for zid, sid in jobs:
-                    self._activate_scene_locked(sid, zone_id=zid, persist=False)
+                    self._activate_scene_locked(
+                        sid,
+                        zone_id=zid,
+                        persist=False,
+                        _allow_auto_unlink=False,
+                    )
             else:
                 self.break_uses_scene = False
                 self.recompose(zone_id=zone_id)
@@ -337,6 +439,8 @@ class TriggersMixin(_MixinBase):
             return self.snapshot()
 
     def _set_drop_locked(self, active: bool, *, zone_id: str | None = None) -> None:
+        if zone_id == GLOBAL_ZONE:
+            zone_id = None
         if active:
             if self.drop_active:
                 return
@@ -366,21 +470,43 @@ class TriggersMixin(_MixinBase):
             jobs = self._collect_trigger_jobs(zone_id, "dropScene")
             if jobs:
                 self.drop_uses_scene = True
-                snap_vids = self._collect_job_vids(jobs)
+                snap_zones, snap_vids = self._collect_job_zones_and_vids(jobs)
                 if inherited_snap is not None:
-                    # Merge any newly targeted virtuals not already in the inherited break snapshot
+                    # Merge any newly targeted virtuals/zones not already in the inherited break snapshot
                     existing_virts = inherited_snap.get("virtuals")
                     if isinstance(existing_virts, dict):
                         missing = [vid for vid in snap_vids if vid not in existing_virts]
                         if missing:
                             existing_virts.update(self._snapshot_virtuals(missing))
+                    existing_zones = inherited_snap.get("scoped_zones")
+                    if isinstance(existing_zones, set):
+                        if snap_zones is None:
+                            inherited_snap["scoped_zones"] = None
+                        else:
+                            for zk in snap_zones - existing_zones:
+                                existing_zones.add(zk)
+                                for fn in (
+                                    "active_scenes",
+                                    "active_palette",
+                                    "palette_rot_offset",
+                                    "hue_shift",
+                                ):
+                                    cur_map = getattr(self, fn)
+                                    saved_map = inherited_snap.get(fn)
+                                    if isinstance(saved_map, dict) and zk in cur_map:
+                                        saved_map[zk] = cur_map[zk]
                     self._momentary_restores["drop"] = inherited_snap
                 else:
                     self._momentary_restores["drop"] = self._snapshot_momentary(
-                        snap_vids
+                        snap_vids, zone_keys=snap_zones
                     )
                 for zid, sid in jobs:
-                    self._activate_scene_locked(sid, zone_id=zid, persist=False)
+                    self._activate_scene_locked(
+                        sid,
+                        zone_id=zid,
+                        persist=False,
+                        _allow_auto_unlink=False,
+                    )
             else:
                 self.drop_uses_scene = False
                 if inherited_snap is not None:
@@ -410,6 +536,8 @@ class TriggersMixin(_MixinBase):
     async def _set_hit_scene_locked(
         self, active: bool, *, zone_id: str | None = None
     ) -> bool:
+        if zone_id == GLOBAL_ZONE:
+            zone_id = None
         z_key = _norm_zone(zone_id)
         tag = f"hit:{z_key}"
         if active:
@@ -418,8 +546,10 @@ class TriggersMixin(_MixinBase):
             jobs = self._collect_trigger_jobs(zone_id, "hitScene")
             if not jobs:
                 return False
-            snap_vids = self._collect_job_vids(jobs)
-            self._momentary_restores[tag] = self._snapshot_momentary(snap_vids)
+            snap_zones, snap_vids = self._collect_job_zones_and_vids(jobs)
+            self._momentary_restores[tag] = self._snapshot_momentary(
+                snap_vids, zone_keys=snap_zones
+            )
             self.hit_scene_active[z_key] = True
             for zid, sid in jobs:
                 self._activate_scene_locked(sid, zone_id=zid, persist=False)
@@ -435,11 +565,21 @@ class TriggersMixin(_MixinBase):
     def _trigger_drop_flash_locked(
         self, *, zone_id: str | None = None, guard: bool = False
     ) -> None:
+        if zone_id == GLOBAL_ZONE:
+            zone_id = None
         if self.master_blackout:
             return
         if zone_id and self.zone_out_mode.get(zone_id) == "black":
             return
-        vids = self._resolve_scope_virtual_ids(zone_id, include_inactive=False)
+        all_scope_vids = self._resolve_scope_virtual_ids(
+            zone_id, include_inactive=True
+        )
+        vids = [
+            vid
+            for vid in all_scope_vids
+            if (v := self._ledfx.virtuals.get(vid)) is not None
+            and (v.active or getattr(v, "is_mirror_follower", False))
+        ]
         params = OneshotParams(
             color="#ffffff",
             ramp_ms=5.0,
@@ -453,7 +593,7 @@ class TriggersMixin(_MixinBase):
                 continue
             try:
                 self._ledfx.virtuals.oneshot(VirtualIdStr(vid), params)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 _LOGGER.debug(
                     "LiveState drop flash oneshot failed for %s: %s",
                     vid,
@@ -507,7 +647,7 @@ class TriggersMixin(_MixinBase):
                 is_peak = bass > 0.14 and bass > (self._pal_bass_avg * 1.42)
                 self._pal_bass_avg = self._pal_bass_avg * 0.90 + bass * 0.10
                 if is_peak:
-                    for zk, st in self.palette_cyclers.items():
+                    for zk, st in list(self.palette_cyclers.items()):
                         if not st.get("on"):
                             continue
                         if not str(st.get("mode") or "").startswith("audio_"):
@@ -584,7 +724,10 @@ class TriggersMixin(_MixinBase):
                             took_over_break = True
                         for zid, sid in jobs:
                             self._activate_scene_locked(
-                                sid, zone_id=zid, persist=True
+                                sid,
+                                zone_id=zid,
+                                persist=True,
+                                _allow_auto_unlink=False,
                             )
                         changed = True
             if will_break_exit and not took_over_break:

@@ -469,7 +469,11 @@ def resolve_scene_for_layout(
         if layout_profiles:
             if active_layout_id:
                 aid, aprof = _lookup_profile(active_layout_id, layout_profiles)
-                if aprof is not None and effective_semantic_roles(aid, layout_profiles):
+                if (
+                    aprof is not None
+                    and aprof.enabled
+                    and effective_semantic_roles(aid, layout_profiles)
+                ):
                     candidate_layouts.append(aid)
             if not candidate_layouts:
                 for lid, prof in layout_profiles.items():

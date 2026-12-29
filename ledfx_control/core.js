@@ -1405,9 +1405,17 @@ function sceneMatchesOrientation(s, orient){
   return true;
 }
 
+function getLayoutOrRigProfile(lid){
+  if(!lid) return null;
+  if(lid === '__rig__' && typeof getSyntheticWholeRigProfile === 'function'){
+    return getSyntheticWholeRigProfile();
+  }
+  return layoutsCache?.[lid] || null;
+}
+
 function sceneMatchesLayoutFor(s, lid, _depth = 0, opts = null){
   if(showAllScenes || !lid) return true;
-  const layout = layoutsCache[lid];
+  const layout = getLayoutOrRigProfile(lid);
   if(!layout) return true;
   const tag = (layout.scene_tag || '').trim().toLowerCase();
   const raw = String(s?.scene_tags || '').trim().toLowerCase();

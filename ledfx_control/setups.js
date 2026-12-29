@@ -63,6 +63,10 @@ async function loadSetupsAndCues(){
     if(typeof renderDeckTabs === 'function') renderDeckTabs();
   }catch(e){
     console.warn('loadSetupsAndCues failed:', e);
+    const box = $('#rigSetupsOverview');
+    if(box){
+      box.innerHTML = `<div class="empty">Could not load Rig Setups (${escHtml(e?.message || 'API error')}). Restart LedFx if you just updated.</div>`;
+    }
   }
 }
 window.loadSetupsAndCues = loadSetupsAndCues;
@@ -230,7 +234,9 @@ async function deleteCueById(cid){
 }
 
 async function openSnapshotCueModal(){
-  const ls = (typeof liveState === 'object' && liveState) ? liveState : {};
+  const ls = (typeof window !== 'undefined' && window.serverLiveState && typeof window.serverLiveState === 'object')
+    ? window.serverLiveState
+    : {};
   const activeScenes = (ls.activeScenes && typeof ls.activeScenes === 'object') ? ls.activeScenes : {};
   const zoneScenes = {};
 
@@ -589,6 +595,7 @@ async function saveSetupEditor(){
     await api('/setups', { method: 'POST', body: JSON.stringify(payload) });
     closeSetupEditor();
     await loadSetupsAndCues();
+    if(typeof loadLayouts === 'function') await loadLayouts();
     if(typeof loadVirtuals === 'function') await loadVirtuals();
     toast(`Saved Rig Setup "${name}"`);
   }catch(e){

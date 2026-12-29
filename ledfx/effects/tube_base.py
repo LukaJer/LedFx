@@ -1,6 +1,6 @@
-from dataclasses import dataclass
 import math
 import time
+from dataclasses import dataclass
 from typing import override
 
 import numpy as np
@@ -196,20 +196,20 @@ class TubeBandTracker:
     """Tracks 5-band envelopes, rolling averages, and drop transitions for tube effects."""
 
     __slots__ = (
-        "low",
-        "low_mid",
-        "high_mid",
-        "mid",
-        "high",
-        "low_avg",
-        "low_mid_avg",
-        "high_mid_avg",
-        "mid_avg",
-        "high_avg",
-        "energy_state",
-        "_peak_decays",
-        "_ema_alpha",
         "_avg_alpha",
+        "_ema_alpha",
+        "_peak_decays",
+        "energy_state",
+        "high",
+        "high_avg",
+        "high_mid",
+        "high_mid_avg",
+        "low",
+        "low_avg",
+        "low_mid",
+        "low_mid_avg",
+        "mid",
+        "mid_avg",
     )
 
     def __init__(

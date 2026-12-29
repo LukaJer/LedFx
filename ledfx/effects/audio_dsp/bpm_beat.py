@@ -7,7 +7,6 @@ import time
 from collections import deque
 from functools import cache
 
-import aubio
 import numpy as np
 
 _LOGGER = logging.getLogger(__name__)

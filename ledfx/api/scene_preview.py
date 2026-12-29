@@ -83,7 +83,7 @@ class _SyntheticAudioData:
         self._t = t
         beat_period = 60.0 / self._bpm
         beat_pos = t / beat_period
-        beat_idx = int(math.floor(beat_pos))
+        beat_idx = math.floor(beat_pos)
         phase = beat_pos - beat_idx
         self._beat_phase = phase
         self._bar_phase = (beat_pos % 4.0) / 4.0
@@ -202,6 +202,12 @@ class _SyntheticAudioData:
     def beat_oscillator(self) -> float:
         return self._beat_phase
 
+    def block_time(self) -> float:
+        return self._t
+
+    def sections(self) -> object | None:
+        return None
+
     def bar_oscillator(self) -> float:
         return self._bar_phase
 
@@ -255,17 +261,13 @@ def _shift_effect_clocks(effect: Effect, dt: float, now_mono: float) -> None:
         if not isinstance(val, float):
             continue
         if (
-            attr == "_last_time"
-            or attr.endswith("_time")
-            or attr.endswith("_at")
-            or attr.endswith("_until")
-        ):
-            if abs(now_mono - val) < 3600.0:
-                setattr(effect, attr, val - dt)
+            attr == "_last_time" or attr.endswith(("_time", "_at", "_until"))
+        ) and abs(now_mono - val) < 3600.0:
+            setattr(effect, attr, val - dt)
     now_timer = timeit.default_timer()
     if hasattr(effect, "_last_frame_time"):
-        setattr(effect, "_last_frame_time", now_timer - dt)
-    setattr(effect, "passed", dt)
+        effect._last_frame_time = now_timer - dt
+    effect.passed = dt
 
 
 def _raw_pixels_from_segments(segs: object, mapping: str) -> int:
@@ -391,7 +393,23 @@ def _snapshot_scene_specs(
         entry = target.entry
         if entry.action in ("stop", "ignore", "forceblack") or not entry.type:
             continue
-        eff_cfg: dict[str, object] = dict(entry.config or {})
+        if entry.preset:
+            resolve_preset_fn = getattr(ledfx.scenes, "_resolve_preset", None)
+            if callable(resolve_preset_fn):
+                try:
+                    eff_cfg = dict(resolve_preset_fn(entry.type, entry.preset) or {})
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.debug(
+                        "Scene preview failed resolving preset %s for %s: %s",
+                        entry.preset,
+                        entry.type,
+                        err,
+                    )
+                    eff_cfg = dict(entry.config or {})
+            else:
+                eff_cfg = dict(entry.config or {})
+        else:
+            eff_cfg = dict(entry.config or {})
         override_patch = config_overrides.get(vid) or config_overrides.get(
             target.source_key
         )
@@ -402,7 +420,7 @@ def _snapshot_scene_specs(
             raw_px, effective_px, v_cfg, is_device = _resolve_virtual_spec(
                 ledfx, vid, v_override_dict
             )
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001
             _LOGGER.debug(
                 "Scene preview failed resolving virtual %s in scene %s: %s",
                 vid,
@@ -518,7 +536,7 @@ def _render_scene_preview_sync(
                 "pixel_count": effective_px,
                 "frames_b64": base64.b64encode(buf.tobytes()).decode("ascii"),
             }
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001
             _LOGGER.debug(
                 "Scene preview skipped virtual %s (%s) in scene %s: %s",
                 vid,
@@ -532,8 +550,8 @@ def _render_scene_preview_sync(
                     if isinstance(effect, AudioReactiveEffect):
                         effect.audio = None
                     effect.deactivate()
-                except Exception:
-                    pass
+                except Exception as exc:  # noqa: BLE001
+                    _LOGGER.debug("Scene preview cleanup failed: %s", exc)
 
     return {
         "status": "success",

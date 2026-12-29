@@ -75,6 +75,14 @@ class _SetupFakeVirtual(FakeVirtual):
     def exit_mirror_follower(self, *, flush_black: bool = True) -> None:
         self._mirror_source_id = None
 
+    def set_overlay(self, overlay: object) -> None:
+        oid = getattr(overlay, "overlay_id", "")
+        if oid:
+            self.overlays[oid] = overlay
+
+    def release_overlay(self, overlay_id: str, *, fade_ms: float = 0.0) -> None:
+        self.overlays.pop(overlay_id, None)
+
 
 class _FakeVirtualsManager:
     def __init__(self, virtuals: dict[str, _SetupFakeVirtual]) -> None:
@@ -82,6 +90,9 @@ class _FakeVirtualsManager:
 
     def get(self, vid: str) -> _SetupFakeVirtual | None:
         return self._virtuals.get(vid)
+
+    def keys(self):
+        return self._virtuals.keys()
 
     def items(self):
         return self._virtuals.items()
@@ -597,6 +608,93 @@ class TestSetupsAndCues(unittest.TestCase):
         # pair-ii stayed frame_mirror follower (was skipped instead of auto-unlinked!)
         self.assertTrue(ledfx.virtuals.get("pair-ii-pillars").is_mirror_follower)
         self.assertEqual(snap["activeScenes"].get("pair-ii"), "portable-sweep")
+
+    def test_post_a4_bugfix_regressions(self) -> None:
+        from ledfx.api.genre_packs import apply_genre_pack_audio_tuning
+        from ledfx.api.scene_preview import _SyntheticAudioData
+        from ledfx.configuration.models import (
+            AudioConfig,
+            GenrePack,
+            LiveSettingsConfig,
+        )
+        from ledfx.live._base import GLOBAL_ZONE
+        from ledfx.virtuals import MAX_ID_LENGTH
+
+        ledfx, lpm = _build_rig_harness()
+        ledfx.config.setups["full-club"] = RigSetup(
+            name="Full Club",
+            zones=[
+                SetupZone(layout_id="pair-i", zone_role="front", order=0),
+                SetupZone(layout_id="libelle", zone_role="main", order=1),
+                SetupZone(
+                    layout_id="pair-ii",
+                    zone_role="back",
+                    order=2,
+                    sync_mode="scene_link",
+                    sync_leader="pair-i",
+                ),
+            ],
+            whole_rig=WholeRigConfig(enabled=True),
+        )
+        asyncio.run(lpm.activate_setup("full-club"))
+
+        # H1: restore_active_setup restores _rig_virtual_ids and zone_sync after fresh manager boot
+        lpm2 = LivePerformanceManager(ledfx)
+        ledfx.live_state = lpm2
+        lpm2.restore_active_setup()
+        self.assertEqual(len(lpm2._rig_virtual_ids), 4)
+        self.assertIn("pair-ii", lpm2.zone_sync)
+        self.assertEqual(lpm2.zone_sync["pair-ii"]["mode"], "scene_link")
+
+        # H3: Global Break trigger preserves active zone_sync links
+        ledfx.config.live_settings = LiveSettingsConfig(
+            sceneTriggers={GLOBAL_ZONE: {"breakScene": "portable-sweep"}}
+        )
+        asyncio.run(lpm2.set_break(True))
+        self.assertIn("pair-ii", lpm2.zone_sync)
+        asyncio.run(lpm2.set_break(False))
+        self.assertIn("pair-ii", lpm2.zone_sync)
+
+        # H4: Whole-Rig (__rig__) _virtual_zones, _is_zone_enabled, and zone_out_mode
+        asyncio.run(lpm2.activate_scene_atomic("tier-depth", zone_id=RIG_ZONE))
+        self.assertTrue(lpm2._rig_mode_active)
+        self.assertEqual(lpm2._virtual_zones("pair-i-pillars"), [RIG_ZONE])
+        self.assertTrue(lpm2._is_zone_enabled(RIG_ZONE))
+        asyncio.run(
+            lpm2.handle_action("set_out_mode", {"mode": "black", "zone_id": RIG_ZONE})
+        )
+        self.assertEqual(lpm2.zone_out_mode.get(RIG_ZONE), "black")
+
+        # L1: GLOBAL_ZONE ("__all__") normalizes to global scope in set_out_mode
+        asyncio.run(
+            lpm2.handle_action(
+                "set_out_mode", {"mode": "black", "zone_id": GLOBAL_ZONE}
+            )
+        )
+        self.assertTrue(lpm2.master_blackout)
+        asyncio.run(
+            lpm2.handle_action(
+                "set_out_mode", {"mode": "normal", "zone_id": GLOBAL_ZONE}
+            )
+        )
+        self.assertFalse(lpm2.master_blackout)
+
+        # L2: _rig_virtual_id respects MAX_ID_LENGTH
+        long_sid = "a" * 150
+        self.assertLessEqual(len(lpm2._rig_virtual_id(long_sid, "depth")), MAX_ID_LENGTH)
+
+        # H6: apply_genre_pack_audio_tuning catches conflicting beat range ValidationError
+        ledfx.config.audio = AudioConfig(beat_min_freq=40, beat_max_freq=60)
+        bad_pack = GenrePack(name="Bad Range", audio_tuning={"beat_min_freq": 80})
+        applied = apply_genre_pack_audio_tuning(ledfx, bad_pack)
+        self.assertEqual(applied, {})
+        self.assertEqual(ledfx.config.audio.beat_min_freq, 40)
+
+        # M6: _SyntheticAudioData provides block_time() and sections() for DropPulse
+        synth = _SyntheticAudioData(bpm=128.0)
+        synth.step(0.5)
+        self.assertAlmostEqual(synth.block_time(), 0.5)
+        self.assertIsNone(synth.sections())
 
 
 if __name__ == "__main__":

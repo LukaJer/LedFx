@@ -173,14 +173,21 @@ class SyncMixin(_MixinBase):
         """Detach sync/mirror links involving a newly disabled or deleted layout."""
         resolved = self._find_layout_id(layout_id) or layout_id
         changed = False
+        recompose_zones: list[str] = []
         if resolved in self.zone_sync:
+            prev = self.zone_sync.pop(resolved, None)
             self._detach_frame_mirror_locked(resolved, flush_black=True)
-            self.zone_sync.pop(resolved, None)
+            if prev is not None and prev.get("mode") == "scene_link":
+                recompose_zones.append(resolved)
             changed = True
         for fid in list(self._sync_followers_of(resolved)):
+            prev = self.zone_sync.pop(fid, None)
             self._detach_frame_mirror_locked(fid, flush_black=True)
-            self.zone_sync.pop(fid, None)
+            if prev is not None and prev.get("mode") == "scene_link":
+                recompose_zones.append(fid)
             changed = True
+        for zid in recompose_zones:
+            self.recompose(zone_id=zid)
         if changed:
             self.broadcast()
 
@@ -280,15 +287,33 @@ class SyncMixin(_MixinBase):
         }
 
         if norm_mode == "frame_mirror":
-            attached = self._attach_frame_mirror_locked(
-                resolved_leader, resolved_lid, norm_transform
+            rig_active = bool(getattr(self, "_rig_mode_active", False))
+            rig_members = (
+                self._active_setup_tube_zone_ids() if rig_active else set()
             )
-            if not attached:
-                self.zone_sync.pop(resolved_lid, None)
-                raise ValueError(
-                    f"No compatible virtual pairs found between "
-                    f"'{resolved_leader}' and '{resolved_lid}' for frame_mirror"
+            if rig_active and (
+                resolved_lid in rig_members or resolved_leader in rig_members
+            ):
+                pairs = self._pair_layout_virtuals(resolved_leader, resolved_lid)
+                if not pairs:
+                    self.zone_sync.pop(resolved_lid, None)
+                    raise ValueError(
+                        f"No compatible virtual pairs found between "
+                        f"'{resolved_leader}' and '{resolved_lid}' for frame_mirror"
+                    )
+                self._suspended_mirrors[resolved_lid] = dict(
+                    self.zone_sync[resolved_lid]
                 )
+            else:
+                attached = self._attach_frame_mirror_locked(
+                    resolved_leader, resolved_lid, norm_transform
+                )
+                if not attached:
+                    self.zone_sync.pop(resolved_lid, None)
+                    raise ValueError(
+                        f"No compatible virtual pairs found between "
+                        f"'{resolved_leader}' and '{resolved_lid}' for frame_mirror"
+                    )
             leader_scene = self.active_scenes.get(resolved_leader)
             if leader_scene:
                 self.active_scenes[resolved_lid] = leader_scene
@@ -298,10 +323,13 @@ class SyncMixin(_MixinBase):
             self._copy_color_state_locked(resolved_leader, resolved_lid)
             leader_scene = self.active_scenes.get(resolved_leader)
             if leader_scene and self._ledfx.scenes.get(leader_scene) is not None:
+                has_copied_color = bool(self.active_palette.get(resolved_lid)) or (
+                    abs(int(self.hue_shift.get(resolved_lid, 0) or 0)) >= 1
+                )
                 self._activate_scene_locked(
                     leader_scene,
                     zone_id=resolved_lid,
-                    keep_palette=bool(self.active_palette.get(resolved_lid)),
+                    keep_palette=has_copied_color,
                     persist=False,
                     _from_sync=True,
                 )

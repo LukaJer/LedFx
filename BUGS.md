@@ -6,7 +6,10 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
 
 ## Open (Fork)
 
-*(No open fork bugs — remaining upstream-sync polish items are tracked in [docs/fork/UPSTREAM_SYNC.md](docs/fork/UPSTREAM_SYNC.md).)*
+Remaining upstream-sync polish items are tracked in [docs/fork/UPSTREAM_SYNC.md](docs/fork/UPSTREAM_SYNC.md).
+
+### Low
+- **Pyrefly strict baseline drift in fork modules** — `tools/pyrefly_check.py --error-stale-baseline` — `pyrefly_errors.json` still has stale upstream suppressions and strict typing diagnostics in fork modules (`ledfx/api/dmx.py`, `ledfx/live/*.py`, tests); Ruff check (`ledfx/` and `tests/`) and `ledfx/__main__.py` Linux `psutil.HIGH_PRIORITY_CLASS` guard are clean.
 
 ## Open (Upstream / Core Codebase)
 

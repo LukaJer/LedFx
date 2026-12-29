@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -61,7 +60,7 @@ class _FakeLedFx:
             genre_packs=default_genre_packs(),
             layout_profiles={},
             palettes=[],
-            live_settings=SimpleNamespace(model_dump=lambda: {}),
+            live_settings=SimpleNamespace(model_dump=dict),
         )
         self.config_store = SimpleNamespace(
             read_only=True, request_save=lambda: None
@@ -71,7 +70,7 @@ class _FakeLedFx:
             fire_event=lambda *a, **kw: None,
         )
         self.virtuals = {}
-        self.effects = SimpleNamespace(classes=lambda: {})
+        self.effects = SimpleNamespace(classes=dict)
         self.scenes = SimpleNamespace(is_active=lambda sid: False)
         self.audio = None
         self.loop = None
@@ -107,13 +106,13 @@ class TestPlanA2Waves2And3(unittest.TestCase):
         results: list[float] = []
         for hz in (30, 60, 120):
             eff = TubeHelixEffect(ledfx=_FakeLedFx(), config={"decay": 0.85})
-            t_now = 100.0
-            with patch("ledfx.effects.tube_base.time.monotonic", lambda: t_now):
+            t_now = [100.0]
+            with patch("ledfx.effects.tube_base.time.monotonic", lambda t=t_now: t[0]):
                 eff.on_activate(36)
                 eff._low = 1.0
                 dt = 1.0 / hz
                 for _ in range(hz // 2):  # 0.5 seconds of silence
-                    t_now += dt
+                    t_now[0] += dt
                     eff.audio_data_updated(_FakeAudio(low=0.0))
                 results.append(eff._low)
         # All three hop rates should produce identical exponential decay over 0.5s
@@ -127,13 +126,13 @@ class TestPlanA2Waves2And3(unittest.TestCase):
             eff = RainAudioEffect(ledfx=_FakeLedFx(), config={"speed": 0.5})
             eff.pixels = np.zeros((36, 3), dtype=np.float64)
             eff.n_frames = 100
-            t_now = 200.0
-            with patch("ledfx.effects.rain.time.monotonic", lambda: t_now):
+            t_now = [200.0]
+            with patch("ledfx.effects.rain.time.monotonic", lambda t=t_now: t[0]):
                 eff.on_activate(36)
                 eff.new_drop(5, [255, 255, 255])
                 dt = 1.0 / hz
                 for _ in range(hz // 2):  # 0.5 seconds
-                    t_now += dt
+                    t_now[0] += dt
                     eff.update_drop_frames()
                 results.append(float(eff.drop_frames[5]))
         self.assertAlmostEqual(results[0], results[1], places=4)
