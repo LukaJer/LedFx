@@ -884,7 +884,14 @@ class Melbanks:
             self.want(i)
             drop_now_fn = getattr(self._audio, "drop_now", None)
             drop_now = bool(drop_now_fn()) if callable(drop_now_fn) else False
-            min_dt = self.GRAPH_BROADCAST_MIN_INTERVAL
+            vis_fps = getattr(
+                getattr(self._ledfx, "config", None), "visualisation_fps", 30
+            )
+            try:
+                vis_fps_f = max(1.0, min(60.0, float(vis_fps)))
+            except (TypeError, ValueError):
+                vis_fps_f = 30.0
+            min_dt = 1.0 / vis_fps_f if self.GRAPH_BROADCAST_MIN_INTERVAL > 0.0 else 0.0
             if min_dt > 0.0:
                 now = time.monotonic()
                 if not drop_now:

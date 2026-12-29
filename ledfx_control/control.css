@@ -108,8 +108,8 @@
   @keyframes policeLights{0%,100%{background:radial-gradient(circle at 20% 20%,rgba(239,68,68,.38),transparent 55%),radial-gradient(circle at 80% 20%,rgba(59,130,246,.08),transparent 55%)}50%{background:radial-gradient(circle at 20% 20%,rgba(239,68,68,.08),transparent 55%),radial-gradient(circle at 80% 20%,rgba(59,130,246,.42),transparent 55%)}}
   .police-overlay{position:fixed;inset:0;z-index:9985;pointer-events:none;animation:policeLights .36s steps(2,end) infinite}
   body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"Segoe UI",Roboto,sans-serif;padding-bottom:60px}
-  .strip{height:6px;background:linear-gradient(90deg,#2b1a08,#f0a336,#ff7a3d,#f0a336,#2b1a08);background-size:200% 100%;animation:flow 6s linear infinite}
-  @keyframes flow{to{background-position:200% 0}}
+  .strip{height:6px;background:linear-gradient(90deg,#2b1a08,#f0a336,#ff7a3d,#f0a336,#2b1a08)}
+  .pane{contain:layout style}
   header{display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:18px 24px;border-bottom:1px solid var(--line)}
   header h1{font-size:19px;margin:0;font-weight:650;letter-spacing:.2px}
   header h1 span{color:var(--amber2)}
@@ -476,7 +476,7 @@
   .lab-tuner label{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:5px}
   .lab-tuner input[type=range]{width:100%;accent-color:var(--amber)}
   .multi-previews{display:flex;gap:18px;overflow-x:auto;padding-bottom:8px;align-items:stretch;width:100%}
-  .lprev-card{flex:1 1 560px;min-width:520px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;transition:border-color .15s}
+  .lprev-card{flex:1 1 560px;min-width:520px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;transition:border-color .15s;contain:layout style}
   .lprev-head{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:16px;font-weight:700}
   .lprev-head[data-open-tab],.lprev-card canvas[data-open-tab]{cursor:pointer}
   .lprev-head[data-open-tab]:hover .lprev-title{color:var(--amber)}
@@ -634,7 +634,7 @@
   .lockout-playhead.in-ready{background:#4ade80;box-shadow:0 0 6px rgba(34,197,94,.9)}
   .vu-row{display:flex;flex-direction:column;gap:4px}
   .vu-track{position:relative;height:14px;border-radius:6px;background:rgba(255,255,255,.05);border:1px solid var(--line);overflow:visible;cursor:ew-resize;touch-action:none}
-  .vu-fill{height:100%;border-radius:5px;width:0%;transition:width 60ms linear,background-color 120ms ease;pointer-events:none}
+  .vu-fill{height:100%;border-radius:5px;width:100%;transform-origin:left center;transform:scaleX(0);transition:transform 60ms linear,background-color 120ms ease;pointer-events:none;will-change:transform}
   .vu-fill.is-open{background:linear-gradient(90deg,rgba(34,197,94,.38),rgba(74,222,128,.82))}
   .vu-fill.is-gated{background:linear-gradient(90deg,rgba(245,158,11,.32),rgba(251,191,36,.82))}
   .vu-fill.is-beat{background:linear-gradient(90deg,rgba(244,63,94,.35),rgba(251,113,133,.85))}
@@ -642,7 +642,7 @@
   .vu-thr-tick{position:absolute;top:-3px;bottom:-3px;width:2px;background:#fcd34d;box-shadow:0 0 5px rgba(251,191,36,.8);border-radius:2px;pointer-events:none;transform:translateX(-1px)}
   .vu-thr-tick.is-beat{background:#fda4af;box-shadow:0 0 5px rgba(244,63,94,.8)}
   .vu-sub-track{position:relative;height:7px;border-radius:999px;background:rgba(255,255,255,.06);overflow:hidden}
-  .vu-sub-fill{height:100%;border-radius:999px;width:100%;background:linear-gradient(90deg,#22c55e,#86efac);transition:width 80ms linear,background 160ms ease}
+  .vu-sub-fill{height:100%;border-radius:999px;width:100%;transform-origin:left center;transform:scaleX(1);background:linear-gradient(90deg,#22c55e,#86efac);transition:transform 80ms linear,background 160ms ease;will-change:transform}
   .vu-sub-fill.is-gated{background:linear-gradient(90deg,#d97706,#fcd34d)}
   .vu-pill-txt{font-weight:700;letter-spacing:.03em}
   .vu-pill-txt.is-open{color:#86efac}

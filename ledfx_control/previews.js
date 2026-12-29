@@ -139,16 +139,18 @@ let _lastPreviewDrawAt = 0;
 let _previewThrottleT = 0;
 function scheduleTubePreview(){
   if(previewRaf || document.hidden || !isPreviewVisible()) return;
-  const minInterval = (window.innerWidth <= 680) ? 45 : 33;
-  const elapsed = performance.now() - _lastPreviewDrawAt;
-  if(elapsed < minInterval){
-    if(!_previewThrottleT){
-      _previewThrottleT = setTimeout(()=>{
-        _previewThrottleT = 0;
-        scheduleTubePreview();
-      }, Math.max(4, minInterval - elapsed));
+  const minInterval = typeof getUiFrameMinIntervalMs === 'function' ? getUiFrameMinIntervalMs() : ((window.innerWidth <= 680) ? 45 : 28);
+  if(minInterval > 0){
+    const elapsed = performance.now() - _lastPreviewDrawAt;
+    if(elapsed < minInterval){
+      if(!_previewThrottleT){
+        _previewThrottleT = setTimeout(()=>{
+          _previewThrottleT = 0;
+          scheduleTubePreview();
+        }, Math.max(4, minInterval - elapsed));
+      }
+      return;
     }
-    return;
   }
   previewRaf = requestAnimationFrame(()=>{
     previewRaf = 0;
@@ -702,6 +704,8 @@ function rebuildMultiDeckGrid(multiGrid, enabledLayouts){
   if(typeof syncDropQueueUI === 'function') syncDropQueueUI();
 }
 
+let _multiPreviewSceneCount = -1;
+let _multiPreviewLayoutCount = -1;
 function drawTubePreview(){
   if(document.hidden || !isPreviewVisible()) return;
   const singleCanvas = $('#tubePreviewCanvas');
@@ -710,10 +714,15 @@ function drawTubePreview(){
   if(!activeDeckId && enabledLayouts.length && multiGrid && singleCanvas){
     singleCanvas.hidden = true;
     multiGrid.hidden = false;
-    const key = enabledLayouts.map(([id, p]) => `${id}:${p.name}:${p.scene_tag||''}:${p.parent_layout_id||''}:${p.orientation||''}`).join('|') + '::' + Object.keys(scenesCache).map(k => `${k}=${scenesCache[k]?.scene_tags||''}`).join(',');
-    if(key !== multiPreviewKey){
-      multiPreviewKey = key;
-      rebuildMultiDeckGrid(multiGrid, enabledLayouts);
+    const scCount = Object.keys(scenesCache).length;
+    if(!multiPreviewKey || scCount !== _multiPreviewSceneCount || enabledLayouts.length !== _multiPreviewLayoutCount){
+      _multiPreviewSceneCount = scCount;
+      _multiPreviewLayoutCount = enabledLayouts.length;
+      const key = enabledLayouts.map(([id, p]) => `${id}:${p.name}:${p.scene_tag||''}:${p.parent_layout_id||''}:${p.orientation||''}`).join('|') + '::' + Object.keys(scenesCache).map(k => `${k}=${scenesCache[k]?.scene_tags||''}`).join(',');
+      if(key !== multiPreviewKey){
+        multiPreviewKey = key;
+        rebuildMultiDeckGrid(multiGrid, enabledLayouts);
+      }
     }
     const meta = $('#previewMeta');
     const metaTxt = `${enabledLayouts.length} layout(s) · click a preview to open tab`;
@@ -1330,7 +1339,7 @@ function paintTubeDeviceCell(ctx, cell, rawPixels, opts){
     }
     smoothTile.ctx.putImageData(smoothTile.img, 0, 0);
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingQuality = 'low';
     ctx.drawImage(smoothTile.canvas, 0, 0, matCols, matRows, bx, by, bodyW, bodyH);
   }else{
     let lastRgb = -1;
@@ -1377,6 +1386,31 @@ function paintTubeDeviceCell(ctx, cell, rawPixels, opts){
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   ctx.fillText(online ? label : `${label} (off)`, sx + slotW / 2, by + bodyH + 5);
+}
+
+const _tubeCellsCache = new WeakMap();
+function getTubeLayoutCellsCached(canvas, devs, deckLayout, deckId, w, h){
+  const gridRef = (deckLayout && deckLayout.grid_cells && Object.keys(deckLayout.grid_cells).length)
+    ? deckLayout.grid_cells
+    : (typeof gridCells !== 'undefined' && gridCells ? gridCells : null);
+  const gridCount = gridRef ? Object.keys(gridRef).length : 0;
+  const prev = canvas ? _tubeCellsCache.get(canvas) : null;
+  if(prev && prev.w === w && prev.h === h && prev.deckId === (deckId || '') && prev.devsLen === devs.length && prev.gridRef === gridRef && prev.gridCount === gridCount){
+    // Refresh dev refs in place in case online status updated without changing count
+    const byId = prev.byId;
+    for(let i = 0; i < devs.length; i++){
+      const cell = byId.get(devs[i][0]);
+      if(cell) cell.dev = devs[i][1];
+    }
+    return prev.cells;
+  }
+  const cells = computeTubeLayoutCells(devs, deckLayout, w, h);
+  if(canvas){
+    const byId = new Map();
+    for(let i = 0; i < cells.length; i++) byId.set(cells[i].id, cells[i]);
+    _tubeCellsCache.set(canvas, { w, h, deckId: deckId || '', devsLen: devs.length, gridRef, gridCount, cells, byId });
+  }
+  return cells;
 }
 
 function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtualOverrides, syntheticFrames){
@@ -1426,7 +1460,7 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
     if(meta.textContent !== mTxt) meta.textContent = mTxt;
   }
 
-  const cells = computeTubeLayoutCells(devs, deckLayout, w, h);
+  const cells = getTubeLayoutCellsCached(canvas, devs, deckLayout, deckId, w, h);
   const useOptics = typeof tubeOpticsMode !== 'undefined' && tubeOpticsMode === 'optics';
   const opticsCfg = useOptics ? getActiveTubeOpticsCfg() : null;
   const glowScale = opticsCfg ? Math.max(0, Math.min(2, (Number(opticsCfg.glow ?? 50)) / 50)) : 0;
@@ -1437,10 +1471,26 @@ function renderTubeCanvas(canvas, meta, deckLayout, deckId, preferredVids, virtu
 }
 
 let layoutPreviewRaf = 0;
+let _lastLayoutPreviewAt = 0;
+let _layoutPreviewThrottleT = 0;
 function scheduleLayoutPreview(){
-  if(layoutPreviewRaf || !isLayoutPreviewVisible()) return;
+  if(layoutPreviewRaf || document.hidden || !isLayoutPreviewVisible()) return;
+  const minInterval = typeof getUiFrameMinIntervalMs === 'function' ? getUiFrameMinIntervalMs() : ((window.innerWidth <= 680) ? 45 : 28);
+  if(minInterval > 0){
+    const elapsed = performance.now() - _lastLayoutPreviewAt;
+    if(elapsed < minInterval){
+      if(!_layoutPreviewThrottleT){
+        _layoutPreviewThrottleT = setTimeout(()=>{
+          _layoutPreviewThrottleT = 0;
+          scheduleLayoutPreview();
+        }, Math.max(4, minInterval - elapsed));
+      }
+      return;
+    }
+  }
   layoutPreviewRaf = requestAnimationFrame(()=>{
     layoutPreviewRaf = 0;
+    _lastLayoutPreviewAt = performance.now();
     drawLayoutPreview();
   });
 }
@@ -1565,10 +1615,26 @@ function drawLayoutPreview(){
 }
 
 let virtPreviewRaf = 0;
+let _lastVirtPreviewAt = 0;
+let _virtPreviewThrottleT = 0;
 function scheduleVirtualsPreview(){
-  if(virtPreviewRaf || !isVirtualsPreviewVisible()) return;
+  if(virtPreviewRaf || document.hidden || !isVirtualsPreviewVisible()) return;
+  const minInterval = typeof getUiFrameMinIntervalMs === 'function' ? getUiFrameMinIntervalMs() : ((window.innerWidth <= 680) ? 45 : 28);
+  if(minInterval > 0){
+    const elapsed = performance.now() - _lastVirtPreviewAt;
+    if(elapsed < minInterval){
+      if(!_virtPreviewThrottleT){
+        _virtPreviewThrottleT = setTimeout(()=>{
+          _virtPreviewThrottleT = 0;
+          scheduleVirtualsPreview();
+        }, Math.max(4, minInterval - elapsed));
+      }
+      return;
+    }
+  }
   virtPreviewRaf = requestAnimationFrame(()=>{
     virtPreviewRaf = 0;
+    _lastVirtPreviewAt = performance.now();
     drawVirtualsPreview();
   });
 }
@@ -1624,6 +1690,7 @@ function drawVirtualsPreview(){
 }
 
 $('#arrVirtSel')?.addEventListener('change', () => {
+  if(typeof syncVisSubscription === 'function') syncVisSubscription();
   scheduleLayoutPreview();
   scheduleVirtualsPreview();
 });

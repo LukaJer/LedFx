@@ -952,6 +952,7 @@ async function loadVirtuals(){
     virtualsCache = virtuals || {};
     renderVirtualsList();
     refreshArranger();
+    if(typeof syncVisSubscription === 'function') syncVisSubscription();
     if(typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview();
     if(typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview();
     if(typeof scheduleTubePreview === 'function') scheduleTubePreview();

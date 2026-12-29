@@ -71,7 +71,34 @@ function quantWait(mode){
 }
 // live audio energy meter (LedFx websocket, graph_update events)
 let ws=null, wsReconnectT=null, wsWasDropped=false, lastAudio=0, lastWsMsg=0, runMax=0.0001, wsSeen=0, levels=null, energy=0;
-let previewLive = true, viewMode = localStorage.getItem('ledfx_view_mode') || 'sim', tubeOpticsMode = localStorage.getItem('ledfx_tube_optics') === 'optics' ? 'optics' : 'grid', visFrames = {}, visFrameAt = {}, virtualFrames = {}, virtualShapes = {}, virtualFrameAt = {}, previewRaf = 0;
+let previewLive = true, viewMode = localStorage.getItem('ledfx_view_mode') || 'sim', uiTargetFps = Number(localStorage.getItem('ledfx_ui_fps')) === 60 ? 60 : 30, tubeOpticsMode = localStorage.getItem('ledfx_tube_optics') === 'optics' ? 'optics' : 'grid', visFrames = {}, visFrameAt = {}, virtualFrames = {}, virtualShapes = {}, virtualFrameAt = {}, previewRaf = 0;
+function getUiFrameMinIntervalMs(){
+  if(uiTargetFps >= 60) return 0;
+  return (typeof window !== 'undefined' && window.innerWidth <= 680) ? 45 : 28;
+}
+function syncUiFpsUI(){
+  document.querySelectorAll('[data-ui-fps]').forEach(el => {
+    const active = Number(el.dataset.uiFps) === uiTargetFps;
+    el.classList.toggle('on', active);
+    el.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+async function setUiTargetFps(fps, persistServer = true){
+  const next = Number(fps) >= 45 ? 60 : 30;
+  const changed = uiTargetFps !== next;
+  uiTargetFps = next;
+  localStorage.setItem('ledfx_ui_fps', String(next));
+  syncUiFpsUI();
+  if(persistServer && changed && HOST){
+    try{
+      await api('/config', { method: 'PUT', body: JSON.stringify({ visualisation_fps: next }) });
+      if(typeof toast === 'function') toast(`Preview & Spectrum set to ${next} FPS`);
+    }catch(e){
+      if(typeof toast === 'function') toast('Failed to save FPS: ' + (e?.message || e), true);
+    }
+  }
+}
+syncUiFpsUI();
 const TUBE_OPTICS_DEFAULTS = { smooth: true, wrap: 50, blur: 55, gamma: 2.2, glow: 50 };
 function loadTubeOpticsCfg(){
   try{
@@ -218,6 +245,8 @@ document.addEventListener('keydown', e => {
 document.addEventListener('click', e => {
   const vm = e.target?.closest?.('[data-view-mode]');
   if(vm){ setViewMode(vm.dataset.viewMode); return; }
+  const fpsBtn = e.target?.closest?.('[data-ui-fps]');
+  if(fpsBtn){ setUiTargetFps(Number(fpsBtn.dataset.uiFps), true); return; }
   const om = e.target?.closest?.('[data-optics-mode]');
   if(om){ setTubeOpticsMode(om.dataset.opticsMode); return; }
   const sm = e.target?.closest?.('[data-optics-cfg="smooth"]');
@@ -265,7 +294,35 @@ function decodeVisPixels(px, targetBuf){
   }
   return null;
 }
-let _visSubMode = 'off';
+const VIS_BINARY_MAGIC = 0x4C;
+const VIS_BINARY_VERSION = 1;
+const VIS_BINARY_HEADER_BYTES = 12;
+
+function decodeBinaryVisFrame(buf, subById){
+  if(!(buf instanceof ArrayBuffer) || buf.byteLength < VIS_BINARY_HEADER_BYTES) return null;
+  const dv = new DataView(buf);
+  if(dv.getUint8(0) !== VIS_BINARY_MAGIC || dv.getUint8(1) !== VIS_BINARY_VERSION) return null;
+  const bpp = dv.getUint8(3);
+  if(bpp !== 3) return null;
+  const isDev = (dv.getUint8(2) & 1) !== 0;
+  const subId = dv.getUint32(4, true);
+  const rows = dv.getUint16(8, true);
+  const cols = dv.getUint16(10, true);
+  const meta = subById ? subById.get(subId) : null;
+  if(!meta || !meta.visId) return null;
+  const byteLen = rows * cols * 3;
+  if(byteLen <= 0 || VIS_BINARY_HEADER_BYTES + byteLen > buf.byteLength) return null;
+  return {
+    visId: meta.visId,
+    isDev,
+    shape: [rows, cols],
+    pixels: new Uint8Array(buf, VIS_BINARY_HEADER_BYTES, byteLen),
+  };
+}
+
+let _visSubsByKey = new Map();
+let _visSubsById = new Map();
+let _nextVisSubId = 100;
 let _graphSubscribed = false;
 function needsVisSubscription(){
   if(!previewLive || document.hidden) return false;
@@ -275,22 +332,110 @@ function needsVisSubscription(){
   if(typeof isDesignerPreviewVisible === 'function' && isDesignerPreviewVisible()) return true;
   return false;
 }
-function desiredVisSubMode(){
-  if(!needsVisSubscription()) return 'off';
-  // In Sim View all tube/DMX/layout previews read virtualFrames (is_device: false),
-  // avoiding redundant per-device base64+JSON encoding on every frame.
-  return viewMode === 'sim' ? 'sim' : 'all';
+function computeDesiredVisTargets(){
+  const out = new Map();
+  if(!needsVisSubscription()) return out;
+  const add = (visId, isDev) => {
+    if(!visId) return;
+    const key = `${isDev ? 'd' : 'v'}:${visId}`;
+    if(!out.has(key)) out.set(key, { visId, isDev: !!isDev });
+  };
+  const isSim = viewMode === 'sim';
+  const virtIds = Object.keys(virtualsCache || {});
+  const addAllVirtuals = () => { for(let i = 0; i < virtIds.length; i++) add(virtIds[i], false); };
+  const addAllTubes = () => {
+    const tubes = typeof getTubeDevicesCached === 'function'
+      ? getTubeDevicesCached()
+      : Object.entries(devicesCache || {}).filter(([, d]) => d && d.type !== 'dummy' && d.type !== 'dmx_usb');
+    for(let i = 0; i < tubes.length; i++) add(tubes[i][0], true);
+  };
+
+  if(typeof isVirtualsPreviewVisible === 'function' && isVirtualsPreviewVisible()){
+    const vid = $('#arrVirtSel')?.value || '';
+    if(vid){
+      add(vid, false);
+      if(!isSim){
+        const segs = virtualsCache[vid]?.segments || [];
+        for(let i = 0; i < segs.length; i++) add(segs[i]?.[0], true);
+      }
+    }
+    return out;
+  }
+  if(typeof isDesignerPreviewVisible === 'function' && isDesignerPreviewVisible()){
+    const lay = (typeof sdLayoutId === 'string' && sdLayoutId) ? layoutsCache?.[sdLayoutId] : null;
+    if(isSim){
+      let added = 0;
+      if(typeof sdDraftVirtuals === 'object' && sdDraftVirtuals){
+        for(const vid of Object.keys(sdDraftVirtuals)){ add(vid, false); added++; }
+      }
+      if(lay?.virtuals){
+        for(const vid of Object.keys(lay.virtuals)){ add(vid, false); added++; }
+      }
+      if(!added) addAllVirtuals();
+    }else if(lay && typeof getLayoutDevices === 'function'){
+      const devs = getLayoutDevices(lay);
+      if(devs.length) for(let i = 0; i < devs.length; i++) add(devs[i], true);
+      else addAllTubes();
+    }else{
+      addAllTubes();
+    }
+    return out;
+  }
+  if(typeof isLayoutPreviewVisible === 'function' && isLayoutPreviewVisible()){
+    if(isSim){
+      addAllVirtuals();
+    }else if(typeof gridCells === 'object' && gridCells && Object.keys(gridCells).length){
+      for(const cell of Object.values(gridCells)){ if(cell?.deviceId) add(cell.deviceId, true); }
+    }else{
+      addAllTubes();
+    }
+    return out;
+  }
+  // Main / Deck preview
+  if(isSim){
+    addAllVirtuals();
+  }else if(activeDeckId && layoutsCache?.[activeDeckId] && typeof getLayoutDevices === 'function'){
+    const devs = getLayoutDevices(layoutsCache[activeDeckId]);
+    if(devs.length) for(let i = 0; i < devs.length; i++) add(devs[i], true);
+    else addAllTubes();
+  }else{
+    addAllTubes();
+  }
+  return out;
 }
 function syncVisSubscription(force = false){
-  if(!ws || ws.readyState !== 1){ _visSubMode = 'off'; return; }
-  const want = desiredVisSubMode();
-  if(!force && want === _visSubMode) return;
-  _visSubMode = want;
-  if(want === 'off'){
-    ws.send(JSON.stringify({id:2,type:'unsubscribe_event',event_type:'visualisation_update'}));
-  }else{
-    const filter = want === 'sim' ? { is_device: false } : {};
-    ws.send(JSON.stringify({id:2,type:'subscribe_event',event_type:'visualisation_update',event_filter:filter}));
+  if(!ws || ws.readyState !== 1){
+    _visSubsByKey.clear();
+    _visSubsById.clear();
+    return;
+  }
+  if(force){
+    _visSubsByKey.clear();
+    _visSubsById.clear();
+  }
+  const desired = computeDesiredVisTargets();
+  for(const [key, sub] of _visSubsByKey){
+    if(!desired.has(key)){
+      ws.send(JSON.stringify({ id: sub.subId, type: 'unsubscribe_event', event_type: 'visualisation_update' }));
+      _visSubsByKey.delete(key);
+      _visSubsById.delete(sub.subId);
+    }
+  }
+  for(const [key, t] of desired){
+    if(!_visSubsByKey.has(key)){
+      const subId = _nextVisSubId++;
+      if(_nextVisSubId > 2147483000) _nextVisSubId = 100;
+      const entry = { key, subId, visId: t.visId, isDev: t.isDev };
+      _visSubsByKey.set(key, entry);
+      _visSubsById.set(subId, entry);
+      ws.send(JSON.stringify({
+        id: subId,
+        type: 'subscribe_event',
+        event_type: 'visualisation_update',
+        binary: true,
+        event_filter: { vis_id: t.visId, is_device: t.isDev },
+      }));
+    }
   }
 }
 function needsGraphSubscription(){
@@ -329,12 +474,29 @@ function findArr(o,d=0){
   if(o&&typeof o==='object'&&d<4) for(const k in o){ const r=findArr(o[k],d+1); if(r) return r; }
   return null;
 }
+function applyDecodedVisFrame(visId, isDev, px, shape){
+  if(!visId || !px) return;
+  const now = performance.now();
+  if(isDev === false){
+    virtualFrames[visId] = px;
+    virtualShapes[visId] = shape ?? null;
+    virtualFrameAt[visId] = now;
+  }else{
+    visFrames[visId] = px;
+    visFrameAt[visId] = now;
+  }
+  if(previewLive && typeof scheduleTubePreview === 'function') scheduleTubePreview();
+  if(previewLive && typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview();
+  if(previewLive && typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview();
+  if(previewLive && typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview();
+}
 function connectWS(){
   clearTimeout(wsReconnectT);
   if(ws){ const old=ws; ws=null; try{old.onclose=null; old.close();}catch(e){} }
   if(!HOST) return;
   const wsProto = (typeof location !== 'undefined' && location.protocol === 'https:') ? 'wss' : 'ws';
   const sock=new WebSocket(`${wsProto}://${HOST}/api/websocket`);
+  sock.binaryType = 'arraybuffer';
   ws=sock;
   sock.onopen=()=>{
     lastWsMsg = Date.now();
@@ -343,8 +505,7 @@ function connectWS(){
     syncGraphSubscription(true);
     logCall('subscribe graph_update','WS','sent',0);
     ws.send(JSON.stringify({id:3,type:'subscribe_event',event_type:'live_state_update',event_filter:{}}));
-    _visSubMode = 'off';
-    if(needsVisSubscription()) syncVisSubscription(true);
+    syncVisSubscription(true);
     if(wsWasDropped){
       wsWasDropped=false;
       loadSchema()
@@ -355,6 +516,11 @@ function connectWS(){
   };
   sock.onmessage=ev=>{
     lastWsMsg = Date.now();
+    if(ev.data instanceof ArrayBuffer){
+      const frame = decodeBinaryVisFrame(ev.data, _visSubsById);
+      if(frame) applyDecodedVisFrame(frame.visId, frame.isDev, frame.pixels, frame.shape);
+      return;
+    }
     let m; try{ m=JSON.parse(ev.data); }catch(e){ return; }
     const evtType = m.event_type || m.data?.event_type;
     if(evtType === 'live_state_update'){
@@ -370,19 +536,7 @@ function connectWS(){
       const rawPx = m.pixels ?? m.data?.pixels;
       const existingBuf = visId ? (isDev === false ? virtualFrames[visId] : visFrames[visId]) : null;
       const px = decodeVisPixels(rawPx, existingBuf);
-      if(visId && px){
-        const now = performance.now();
-        if(isDev === false){
-          virtualFrames[visId] = px;
-          virtualShapes[visId] = m.shape ?? m.data?.shape ?? null;
-          virtualFrameAt[visId] = now;
-        }
-        else{ visFrames[visId] = px; visFrameAt[visId] = now; }
-        if(previewLive && typeof scheduleTubePreview === 'function') scheduleTubePreview();
-        if(previewLive && typeof scheduleLayoutPreview === 'function') scheduleLayoutPreview();
-        if(previewLive && typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview();
-        if(previewLive && typeof scheduleDesignerPreview === 'function') scheduleDesignerPreview();
-      }
+      applyDecodedVisFrame(visId, isDev, px, m.shape ?? m.data?.shape ?? null);
       return;
     }
     if(wsSeen<8){ wsSeen++; logCall(ev.data.slice(0,160),'WS','msg',0); }

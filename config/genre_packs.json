@@ -178,6 +178,7 @@
         ]
     },
     "warehouse": {
+        "audio_tuning": {},
         "builtin": true,
         "color": "#8b5cf6",
         "effect_feel": {

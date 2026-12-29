@@ -375,4 +375,68 @@ describe('previews.js — Wave 3 modular layout, DMX spotlight, pixel resolution
     assert.ok(cardHtml.includes('class="lprev-hits-top"'));
     assert.ok(cardHtml.includes('data-fold-body="pal" class="lprev-box-collapsed"'));
   });
+
+  it('caches tube layout geometry per canvas and invalidates on resize', () => {
+    const fakeCanvas = {};
+    const devs = [['tube-1', { online: true, config: { name: 'T1', pixel_count: 36 } }]];
+    const layout = { grid_cells: { '0,0': { deviceId: 'tube-1', dir: 'V+' } } };
+    const first = prev.getTubeLayoutCellsCached(fakeCanvas, devs, layout, 'duo', 600, 200);
+    const second = prev.getTubeLayoutCellsCached(fakeCanvas, devs, layout, 'duo', 600, 200);
+    assert.equal(first, second);
+    const resized = prev.getTubeLayoutCellsCached(fakeCanvas, devs, layout, 'duo', 800, 200);
+    assert.notEqual(first, resized);
+  });
+});
+
+describe('performance.js — decodeBinaryVisFrame', () => {
+  function loadBinaryDecoder() {
+    const src = fs.readFileSync(path.join(rootDir, 'ledfx_control/performance.js'), 'utf8');
+    const start = src.indexOf('const VIS_BINARY_MAGIC');
+    const end = src.indexOf('let _visSubsByKey');
+    assert.ok(start >= 0 && end > start, 'VIS_BINARY constants and decodeBinaryVisFrame found');
+    const ctx = { ArrayBuffer, DataView, Uint8Array, Map };
+    vm.createContext(ctx);
+    vm.runInContext(src.slice(start, end), ctx, { filename: 'performance.js#binaryVis' });
+    return ctx.decodeBinaryVisFrame;
+  }
+
+  it('decodes a valid 12-byte header + raw RGB payload with zero copy', () => {
+    const decodeBinaryVisFrame = loadBinaryDecoder();
+    const buf = new ArrayBuffer(12 + 2 * 3);
+    const dv = new DataView(buf);
+    dv.setUint8(0, 0x4C); // magic
+    dv.setUint8(1, 1);    // version
+    dv.setUint8(2, 1);    // flags: is_device = true
+    dv.setUint8(3, 3);    // bpp = 3
+    dv.setUint32(4, 105, true); // subscription id
+    dv.setUint16(8, 1, true);   // rows
+    dv.setUint16(10, 2, true);  // cols
+    const payload = new Uint8Array(buf, 12);
+    payload.set([255, 10, 20, 30, 40, 250]);
+
+    const subById = new Map([[105, { visId: 'wled-bb00', isDev: true }]]);
+    const out = decodeBinaryVisFrame(buf, subById);
+    assert.ok(out);
+    assert.equal(out.visId, 'wled-bb00');
+    assert.equal(out.isDev, true);
+    assert.deepEqual(Array.from(out.shape), [1, 2]);
+    assert.deepEqual(Array.from(out.pixels), [255, 10, 20, 30, 40, 250]);
+    assert.equal(out.pixels.buffer, buf); // zero-copy view
+  });
+
+  it('rejects bad magic, truncated buffers, or unknown subscription ids', () => {
+    const decodeBinaryVisFrame = loadBinaryDecoder();
+    const subById = new Map([[105, { visId: 'wled-bb00', isDev: true }]]);
+    assert.equal(decodeBinaryVisFrame(new ArrayBuffer(8), subById), null);
+
+    const badMagic = new ArrayBuffer(18);
+    new DataView(badMagic).setUint8(0, 0x00);
+    assert.equal(decodeBinaryVisFrame(badMagic, subById), null);
+
+    const unknownSub = new ArrayBuffer(18);
+    const dv = new DataView(unknownSub);
+    dv.setUint8(0, 0x4C); dv.setUint8(1, 1); dv.setUint8(3, 3);
+    dv.setUint32(4, 999, true); dv.setUint16(8, 1, true); dv.setUint16(10, 2, true);
+    assert.equal(decodeBinaryVisFrame(unknownSub, subById), null);
+  });
 });

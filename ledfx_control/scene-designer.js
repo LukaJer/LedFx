@@ -685,10 +685,26 @@ function isDesignerPreviewVisible(){
   return !!(p && !p.hidden && $('#sdPreviewCanvas'));
 }
 
+let _lastSdPreviewAt = 0;
+let _sdPreviewThrottleT = 0;
 function scheduleDesignerPreview(){
-  if(sdPreviewRaf || !isDesignerPreviewVisible()) return;
+  if(sdPreviewRaf || document.hidden || !isDesignerPreviewVisible()) return;
+  const minInterval = typeof getUiFrameMinIntervalMs === 'function' ? getUiFrameMinIntervalMs() : ((window.innerWidth <= 680) ? 45 : 28);
+  if(minInterval > 0){
+    const elapsed = performance.now() - _lastSdPreviewAt;
+    if(elapsed < minInterval){
+      if(!_sdPreviewThrottleT){
+        _sdPreviewThrottleT = setTimeout(() => {
+          _sdPreviewThrottleT = 0;
+          scheduleDesignerPreview();
+        }, Math.max(4, minInterval - elapsed));
+      }
+      return;
+    }
+  }
   sdPreviewRaf = requestAnimationFrame(() => {
     sdPreviewRaf = 0;
+    _lastSdPreviewAt = performance.now();
     drawDesignerPreview();
   });
 }
@@ -1610,6 +1626,7 @@ async function selectDesignerLayout(lid){
   if(!lid || lid === sdLayoutId) return;
   sdSuppressAutoOpen = false;
   sdLayoutId = lid;
+  if(typeof syncVisSubscription === 'function') syncVisSubscription();
   const activeSid = getActiveSceneForDesignerLayout(lid);
   if(activeSid && activeSid !== sdSceneId){
     loadDesignerScene(activeSid);

@@ -1322,6 +1322,7 @@ async function loadLayouts(){
     if(layoutEditorOpen && layoutEditingId && layoutsCache[layoutEditingId]) loadLayoutIntoEditor(layoutEditingId);
     syncLayoutUI();
     renderScenes();
+    if(typeof syncVisSubscription === 'function') syncVisSubscription();
     if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
     if(typeof refreshSceneDesignerIfVisible === 'function') refreshSceneDesignerIfVisible();
   }catch(e){

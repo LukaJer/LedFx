@@ -955,7 +955,7 @@
               <span class="vu-pill-txt is-open" id="gateVuState">OPEN</span>
             </div>
             <div class="vu-track" id="gateBassTrack">
-              <div class="vu-fill is-open" id="gateBassFill" style="width:50%"></div>
+              <div class="vu-fill is-open" id="gateBassFill" style="transform:scaleX(0.5)"></div>
               <div class="vu-thr-tick" id="gateThrTick" style="left:35%"></div>
             </div>
           </div>
@@ -965,7 +965,7 @@
               <span id="gateOutLbl">100% · Full</span>
             </div>
             <div class="vu-sub-track">
-              <div class="vu-sub-fill" id="gateOutFill" style="width:100%"></div>
+              <div class="vu-sub-fill" id="gateOutFill" style="transform:scaleX(1)"></div>
             </div>
           </div>
         </div>
@@ -1004,7 +1004,7 @@
               <span class="vu-pill-txt is-open" id="beatVuState">READY</span>
             </div>
             <div class="vu-track" id="beatLevelTrack">
-              <div class="vu-fill is-beat" id="beatPeakFill" style="width:0%"></div>
+              <div class="vu-fill is-beat" id="beatPeakFill" style="transform:scaleX(0)"></div>
               <div class="vu-thr-tick is-beat" id="beatThrTick" style="left:50%"></div>
             </div>
           </div>
@@ -1590,6 +1590,15 @@
           <span class="live-set-lbl">Preview Mode</span>
           <div class="live-set-row-ctrl">
             <button class="tgl on" id="viewModeBtn" title="Toggle between Real device view and Simulated virtual view">Sim View</button>
+          </div>
+        </div>
+        <div class="live-set-row is-controls">
+          <span class="live-set-lbl">Preview &amp; Spectrum FPS</span>
+          <div class="live-set-row-ctrl">
+            <div class="seg" id="uiFpsSeg" role="group" aria-label="Preview and Spectrum FPS">
+              <button type="button" class="on" data-ui-fps="30" aria-pressed="true" title="30 FPS (lower CPU/GPU usage)">30 FPS</button>
+              <button type="button" data-ui-fps="60" aria-pressed="false" title="60 FPS (smoothest spectrum &amp; live previews)">60 FPS</button>
+            </div>
           </div>
         </div>
         <div class="live-set-row is-controls">
