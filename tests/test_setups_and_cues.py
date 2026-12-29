@@ -696,6 +696,14 @@ class TestSetupsAndCues(unittest.TestCase):
         self.assertAlmostEqual(synth.block_time(), 0.5)
         self.assertIsNone(synth.sections())
 
+    def test_rest_api_registers_setups_and_cues(self):
+        from ledfx.api import RestApi
+
+        rest = RestApi(None)
+        paths = {cls.ENDPOINT_PATH for cls in rest.classes().values()}
+        self.assertIn("/api/setups", paths)
+        self.assertIn("/api/cues", paths)
+
 
 if __name__ == "__main__":
     unittest.main()

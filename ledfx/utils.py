@@ -939,6 +939,17 @@ class BaseRegistry(ABC):
             cls._registry = {}
 
         name = cls.__module__.split(".")[-1]
+        existing = cls._registry.get(name)
+        if existing is not None and existing is not cls:
+            _LOGGER.warning(
+                "Registry key '%s' overwritten in %s: %s.%s replaced by %s.%s",
+                name,
+                cls.__module__,
+                existing.__module__,
+                existing.__name__,
+                cls.__module__,
+                cls.__name__,
+            )
         cls._registry[name] = cls
 
     @classmethod
