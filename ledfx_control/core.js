@@ -1310,6 +1310,7 @@ function syncLayoutUI(){
   renderDeckTabs();
   renderLayoutsOverview();
   renderLayoutEditorBoxes();
+  if(typeof window.renderHeaderHealthStrip === 'function') window.renderHeaderHealthStrip();
   if(typeof renderLabFromActivePills === 'function') renderLabFromActivePills();
   if(layoutEditorOpen && typeof renderStageGrid === 'function') renderStageGrid();
 }

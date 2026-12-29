@@ -1003,12 +1003,12 @@ function classifyTubeHealth(d, diag){
   return 'idle';
 }
 
-function buildTubeHealthTooltip(id, d, diag){
+function buildTubeHealthTooltip(id, d, diag, layoutName){
   const name = d?.config?.name || id;
   const ip = d?.config?.ip_address || '';
   const h = d?.health || {};
   const online = d?.online !== false;
-  const lines = [`${name}${ip ? ` (${ip})` : ''} · ${online ? 'Online' : 'Offline'}`];
+  const lines = [`${name}${ip ? ` (${ip})` : ''}${layoutName ? ` · ${layoutName}` : ''} · ${online ? 'Online' : 'Offline'}`];
   if(!online){
     const reason = h.offline_reason || 'Unreachable';
     const offAge = formatHealthAge(h.offline_age_s);
@@ -1056,10 +1056,24 @@ function jumpToTubeFirmwareDrawer(id){
   }
 }
 
+function getActiveLayoutHealthTubes(){
+  const allTubes = typeof getTubeDevices === 'function' ? getTubeDevices() : [];
+  if(!allTubes.length) return { tubes: [], activeMap: null };
+  const hasLayouts = typeof layoutsCache !== 'undefined' && layoutsCache && Object.keys(layoutsCache).length > 0;
+  if(hasLayouts && typeof getUsedActiveDevices === 'function'){
+    const activeMap = getUsedActiveDevices();
+    return {
+      tubes: allTubes.filter(([id]) => activeMap.has(id)),
+      activeMap,
+    };
+  }
+  return { tubes: allTubes, activeMap: null };
+}
+
 function renderHeaderHealthStrip(){
   const host = $('#hdrHealthStrip');
   if(!host) return;
-  const tubes = typeof getTubeDevices === 'function' ? getTubeDevices() : [];
+  const { tubes, activeMap } = getActiveLayoutHealthTubes();
   if(!tubes.length){
     host.hidden = true;
     host.innerHTML = '';
@@ -1082,7 +1096,8 @@ function renderHeaderHealthStrip(){
       if(worstRssi === null || r < worstRssi) worstRssi = r;
     }
     const lbl = shortTubeLabel(id, d);
-    const tip = buildTubeHealthTooltip(id, d, diag);
+    const layoutName = activeMap ? (activeMap.get(id) || '') : '';
+    const tip = buildTubeHealthTooltip(id, d, diag, layoutName);
     return `<button type="button" class="hh-chip is-${cls}" data-hh-id="${escHtml(id)}" title="${escHtml(tip)}"><span class="hh-dot"></span>${escHtml(lbl)}</button>`;
   }).join('');
 

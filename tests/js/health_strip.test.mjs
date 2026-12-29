@@ -134,7 +134,7 @@ describe('Live Hardware Health Strip helpers', () => {
     assert.match(offlineTip, /Last packet: 21s ago/);
   });
 
-  it('renders header health strip summary and chips', () => {
+  it('renders header health strip summary and chips filtered to active layouts', () => {
     const hostEl = {
       hidden: true,
       innerHTML: '',
@@ -156,12 +156,29 @@ describe('Live Hardware Health Strip helpers', () => {
           config: { name: 'WLEDBB01', ip_address: '10.0.0.2', refresh_rate: 45 },
           health: { offline_reason: 'Host unreachable', offline_age_s: 12 },
         },
+        wledbb08: {
+          type: 'wled',
+          online: false,
+          config: { name: 'WLEDBB08', ip_address: '10.0.0.9', refresh_rate: 45 },
+          health: { offline_reason: 'Unassigned', offline_age_s: 60 },
+        },
       },
     });
+    ctx.layoutsCache = {
+      rotator: { name: 'Rotator3000', enabled: true, devices: ['wledbb00', 'wledbb01'] },
+      spare: { name: 'Spare', enabled: false, devices: ['wledbb08'] },
+    };
+    ctx.getUsedActiveDevices = () => new Map([
+      ['wledbb00', 'Rotator3000'],
+      ['wledbb01', 'Rotator3000'],
+    ]);
     ctx.renderHeaderHealthStrip();
     assert.equal(hostEl.hidden, false);
     assert.match(hostEl.innerHTML, />1\/2</);
     assert.match(hostEl.innerHTML, /data-hh-id="wledbb00"/);
+    assert.match(hostEl.innerHTML, /data-hh-id="wledbb01"/);
+    assert.doesNotMatch(hostEl.innerHTML, /wledbb08/);
+    assert.match(hostEl.innerHTML, /Rotator3000/);
     assert.match(hostEl.innerHTML, /hh-chip is-live/);
     assert.match(hostEl.innerHTML, /hh-chip is-off/);
     assert.match(hostEl.innerHTML, /01: Host unreachable \(12s\)/);
