@@ -2598,3 +2598,31 @@ body.compact-mode .st-scard{padding:5px 8px}
 .deck-sync-pop .dsp-chk{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text);cursor:pointer}
 .deck-sync-pop .dsp-hint{font-size:10.5px;color:var(--muted);line-height:1.35}
 .deck-sync-pop .dsp-actions{display:flex;justify-content:flex-end;gap:6px;padding-top:4px;border-top:1px solid var(--line)}
+
+/* Named Rig Setups, Whole-Rig & Multi-Zone Cues (Plan A4.4) */
+.rig-cues-sec{padding:10px 14px;margin-bottom:12px}
+.rig-cues-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.rig-cues-left{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.setup-switcher-pill{background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;cursor:pointer}
+.setup-rig-badge{font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;border:1px solid rgba(167,139,250,.45);color:#c4b5fd;background:rgba(139,92,246,.14)}
+.setup-rig-badge.on{border-color:rgba(52,211,153,.7);color:#6ee7b7;background:rgba(16,185,129,.22)}
+.rig-cues-grid{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.cue-tile{background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:7px 10px;min-width:165px;max-width:280px;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s}
+.cue-tile:hover{border-color:var(--accent);background:rgba(124,58,237,.12)}
+.cue-tile.on{border-color:#a78bfa;background:rgba(124,58,237,.22);box-shadow:0 0 0 1px rgba(167,139,250,.35)}
+.cue-tile-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.cue-tile-name{font-size:12.5px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cue-del-btn{background:transparent;border:none;color:var(--muted);font-size:14px;line-height:1;padding:0 3px;cursor:pointer;opacity:.6}
+.cue-del-btn:hover{color:var(--bad);opacity:1}
+.cue-tile-chips{display:flex;flex-wrap:wrap;gap:4px}
+.cue-zchip{font-size:10.5px;padding:2px 6px;border-radius:5px;background:rgba(255,255,255,.06);color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cue-zchip b{color:var(--text);font-weight:600}
+.cue-pchip{font-size:10.5px;padding:2px 6px;border-radius:5px;background:rgba(251,191,36,.15);color:#fcd34d}
+.setup-editor-wrap{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.setup-zones-list{display:flex;flex-direction:column;gap:8px}
+.setup-zone-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 9px}
+.setup-zone-row select{background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:5px 8px;border-radius:7px;font-size:12px}
+.setup-zone-ord{font-size:11px;font-weight:700;color:var(--muted);min-width:22px}
+.setup-zone-btns{margin-left:auto;display:flex;gap:4px}
+.setup-rig-pill{border-color:rgba(167,139,250,.5)!important;color:#c4b5fd!important;background:rgba(139,92,246,.16)!important}
+.deck-tab-rig{border-color:rgba(167,139,250,.45)!important;color:#ddd6fe!important}

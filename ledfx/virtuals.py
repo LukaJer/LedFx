@@ -2293,7 +2293,13 @@ class Virtuals:
             raise NotFound("Virtual", virtual_id)
         return virtual
 
-    def add(self, config: VirtualConfig) -> Virtual:
+    def add(
+        self,
+        config: VirtualConfig,
+        *,
+        explicit_id: str | None = None,
+        auto_generated: bool = False,
+    ) -> Virtual:
         """Create a virtual (id from its name, made unique) and store it.
 
         Raises Invalid (loc body.config.<field>) for a frequency range with
@@ -2302,7 +2308,11 @@ class Virtuals:
         then."""
         ensure_writable(self._ledfx)
         self._check_config(config, None)
-        virtual_id = generate_id(config.name)[:MAX_ID_LENGTH]
+        virtual_id = (
+            generate_id(explicit_id)[:MAX_ID_LENGTH]
+            if explicit_id
+            else generate_id(config.name)[:MAX_ID_LENGTH]
+        )
         if virtual_id in RESERVED_IDS:
             raise Invalid(
                 f"The id '{virtual_id}' is reserved; give the virtual another name",
@@ -2312,6 +2322,7 @@ class Virtuals:
             id=virtual_id,
             config=config,
             is_device=False,
+            auto_generated=auto_generated,
             ledfx=self._ledfx,
         )
         self._ledfx.config.virtuals.append(

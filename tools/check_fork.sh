@@ -20,7 +20,8 @@ echo "==> [1/5] Fork Python unit tests"
   tests/test_upstream_reconciliation.py \
   tests/test_device_health.py \
   tests/test_portable_roles.py \
-  tests/test_cross_layout_sync.py
+  tests/test_cross_layout_sync.py \
+  tests/test_setups_and_cues.py
 
 echo "==> [2/5] ClassVar audit"
 "$PYTHON" tools/classvar_audit.py
@@ -41,6 +42,7 @@ patterns = [
     "ledfx/effects/audio_dsp/*.py",
     "ledfx/devices/utils/*.py",
     "ledfx/api/layouts.py",
+    "ledfx/api/setups.py",
     "ledfx/api/dmx.py",
     "ledfx/api/wled_info.py",
     "ledfx/api/live_state.py",

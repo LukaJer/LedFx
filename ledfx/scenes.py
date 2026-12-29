@@ -174,10 +174,17 @@ class Scenes:
         allow_inferred: bool = True,
     ) -> list[ResolvedSceneTarget]:
         """Resolve a scene's concrete virtual targets for an optional layout."""
+        profiles = getattr(self._ledfx.config, "layout_profiles", None)
+        if layout_id == "__rig__":
+            live_state = getattr(self._ledfx, "live_state", None)
+            rig_prof_fn = getattr(live_state, "_get_rig_synthetic_profile", None)
+            rig_prof = rig_prof_fn() if callable(rig_prof_fn) else None
+            if rig_prof is not None:
+                profiles = {**(profiles or {}), "__rig__": rig_prof}
         return resolve_scene_for_layout(
             scene,
             layout_id=layout_id,
-            layout_profiles=getattr(self._ledfx.config, "layout_profiles", None),
+            layout_profiles=profiles,
             role_map=role_map,
             virtuals=getattr(self._ledfx, "virtuals", None),
             config_virtuals=getattr(self._ledfx.config, "virtuals", None),

@@ -11,8 +11,6 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 
 ## Next — Tier 2 Plans
 
-- [ ] **Plan A4 — Setups, Cross-Layout Sync & Role-Based Portable Scenes** *(High · [plans/A4_setups_sync_and_portable_roles.md](plans/A4_setups_sync_and_portable_roles.md))*
-  - Semantic layout roles (`all`, `copy`, `matrix`, `rings`, `left`/`right`, `odd`/`even`, `outer`/`inner`, `top`/`mid`/`bottom`) with dynamic role-inferred fallback for existing scenes, cross-layout `Scene Link` + opt-in zero-drift `Frame Mirror`, named Rig Setups with auto-stitched Whole-Rig virtuals, and atomic Multi-Zone Cues.
 - [ ] **Plan A5 — 2D Stage Layout + DMX Angles** *(Medium–High)*
   - Visual 2D stage placement (with angles/rotation) for tubes and DMX fixtures in the Layout Editor, feeding into a spatial 2D preview on Main.
 

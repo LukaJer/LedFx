@@ -46,7 +46,15 @@ DMX_FILE_NAME = "dmx.json"
 # Portable DMX patch keys stored in dmx.json; transport/com_port/refresh_rate
 # stay machine-local in config.json.
 DMX_PORTABLE_KEYS: tuple[str, ...] = ("templates", "fixtures")
-ALL_DOMAIN_FILENAMES: tuple[str, ...] = (*DOMAIN_FILES.values(), DMX_FILE_NAME)
+SETUPS_FILE_NAME = "setups.json"
+# Portable Rig Setups and Multi-Zone Cues stored in setups.json;
+# active_setup_id stays machine-local in config.json.
+SETUPS_PORTABLE_KEYS: tuple[str, ...] = ("setups", "setup_cues")
+ALL_DOMAIN_FILENAMES: tuple[str, ...] = (
+    *DOMAIN_FILES.values(),
+    DMX_FILE_NAME,
+    SETUPS_FILE_NAME,
+)
 
 BACKUP_REASONS = {
     "DECODE": "config.json is not valid JSON.",
@@ -281,6 +289,32 @@ class ConfigStore:
                     merged_dmx[key] = dmx_parsed[key]
             raw["dmx"] = merged_dmx
 
+        setups_path = os.path.join(config_dir, SETUPS_FILE_NAME)
+        if os.path.isfile(setups_path):
+            try:
+                with open(setups_path, encoding="utf-8") as file:
+                    setups_parsed = json.load(file)
+                if not isinstance(setups_parsed, dict):
+                    raise ValueError("top level is not a JSON object")  # noqa: TRY004
+            except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as err:
+                store._enter_safe_mode(
+                    "DECODE",
+                    f"{SETUPS_FILE_NAME} is not valid JSON: {err}",
+                    source_filename=SETUPS_FILE_NAME,
+                )
+                return False
+            except OSError as err:
+                store.unreadable = True
+                store._enter_safe_mode(
+                    "OSERROR",
+                    f"{SETUPS_FILE_NAME} could not be read: {err}",
+                    source_filename=SETUPS_FILE_NAME,
+                )
+                return False
+            for key in SETUPS_PORTABLE_KEYS:
+                if key in setups_parsed:
+                    raw[key] = setups_parsed[key]
+
         return True
 
     # ---- loading -------------------------------------------------------
@@ -350,9 +384,13 @@ class ConfigStore:
             strip_envelope(raw)
 
         dmx_raw = raw.get("dmx")
-        has_inline_split = any(k in raw for k in DOMAIN_FILES) or (
-            isinstance(dmx_raw, dict)
-            and any(k in dmx_raw for k in DMX_PORTABLE_KEYS)
+        has_inline_split = (
+            any(k in raw for k in DOMAIN_FILES)
+            or any(k in raw for k in SETUPS_PORTABLE_KEYS)
+            or (
+                isinstance(dmx_raw, dict)
+                and any(k in dmx_raw for k in DMX_PORTABLE_KEYS)
+            )
         )
 
         if not cls._load_domain_files(config_dir, raw, store):
@@ -481,6 +519,13 @@ class ConfigStore:
             files[DMX_FILE_NAME] = json.dumps(
                 dmx_portable, ensure_ascii=False, sort_keys=True, indent=4
             )
+
+        setups_portable: dict[str, object] = {}
+        for key in SETUPS_PORTABLE_KEYS:
+            setups_portable[key] = view.pop(key, {})
+        files[SETUPS_FILE_NAME] = json.dumps(
+            setups_portable, ensure_ascii=False, sort_keys=True, indent=4
+        )
 
         view["schema_version"] = CURRENT_SCHEMA_VERSION
         view["configuration_version"] = LEGACY_CONFIGURATION_VERSION

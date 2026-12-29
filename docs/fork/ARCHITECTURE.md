@@ -57,14 +57,17 @@ Files: `ledfx/api/{layouts,genre_packs,palettes,live_settings}.py`, `ledfx/confi
 
 ## 7. Persistent Overlays & Backend Live Performance State
 
-Files: `ledfx/effects/overlays/layers.py`, `ledfx/energy_scaling.py`, `ledfx/palettes_engine.py`, `ledfx/live_state.py`, `ledfx/live/{_base,composer,holds,triggers,cyclers}.py`, `ledfx/api/{overlays,overlay,live_state,live_state_action}.py`.
+Files: `ledfx/effects/overlays/layers.py`, `ledfx/energy_scaling.py`, `ledfx/palettes_engine.py`, `ledfx/roles.py`, `ledfx/live_state.py`, `ledfx/live/{_base,composer,holds,triggers,cyclers,sync,setups}.py`, `ledfx/api/{overlays,overlay,live_state,live_state_action,setups}.py`.
 
 - **`OverlayLayer`:** `SolidHoldOverlay`, `DimOverlay`, `StrobeOverlay`, `SparkleOverlay`, `BuildRiserOverlay` extending `Oneshot` with named `overlay_id` slots, `z_order`, explicit `blend_mode` (`alpha`/`additive`/`multiply`/`carve`/`max`), indefinite persistence, smooth release, and strict `update(dt, audio)` vs. idempotent `apply()` separation (`/api/overlays`, `/api/overlays/{overlay_id}`).
-- **`Virtual` Base vs. Runtime Config:** Canonical `_base_effect_config` (persisted in `virtuals.json`, read by Scenes & Scene Designer) separated from in-place `apply_runtime_effect_config()` (zero disk writes, zero flicker) with pre-activation composition on `Virtuals.set_effect()`.
+- **`Virtual` Base vs. Runtime Config & Frame Mirror:** Canonical `_base_effect_config` (persisted in `virtuals.json`, read by Scenes & Scene Designer) separated from in-place `apply_runtime_effect_config()` (zero disk writes, zero flicker) with pre-activation composition on `Virtuals.set_effect()`. Lock-safe `_mirror_targets` / `push_mirrored_frame()` (`copy`, `reverse_tubes`, `flip_lr`, `reverse_pixels`) pushes leader frames to followers at render rate while keeping follower overlays independent.
+- **Portable Roles (`ledfx/roles.py`):** Canonical semantic layout roles (`all`, `copy`, `matrix`, `rings`, `left`/`right`, `odd`/`even`, `outer`/`inner`, `top`/`mid`/`bottom`) with deterministic fallback chains, collision deduplication, dynamic cross-layout inference, and DMX isolation (`resolve_scene_for_layout()`).
 - **`LivePerformanceManager` (`ledfx/live_state.py` facade + `ledfx/live/` mixins):**
-  - `_base.py`: `GLOBAL_ZONE`, `_PREF_FIELDS`, `_norm_zone`, `TYPE_CHECKING` `_LiveStateHost` stub.
-  - `composer.py`: `ComposerMixin` (zone/scope resolution, Master Energy scaling, OKLCH & 4-band palette mapping, Live Hue Shift, `compose_effect_config`, `recompose`).
+  - `_base.py`: `GLOBAL_ZONE`, `RIG_ZONE` (`"__rig__"`), `_PREF_FIELDS`, `_norm_zone`, `TYPE_CHECKING` `_LiveStateHost` stub.
+  - `composer.py`: `ComposerMixin` (zone/scope resolution including `"__rig__"`, Master Energy scaling, OKLCH & 4-band palette mapping, Live Hue Shift, follower modifiers, `compose_effect_config`, `recompose`).
   - `holds.py`: `HoldsMixin` (overlay-backed Master/Zone Blackout/Whiteout & Hold-to-FX pads).
-  - `triggers.py`: `TriggersMixin` (atomic zero-flash `activate_scene`, Break/Drop/Hit momentary stacks, Scene Queue, Auto-Breakdown/Drop).
+  - `triggers.py`: `TriggersMixin` (atomic zero-flash `activate_scene`, Whole-Rig vs. member-zone DDP arbitration, Break/Drop/Hit momentary stacks, Scene Queue, Auto-Breakdown/Drop).
   - `cyclers.py`: `CyclersMixin` (server-side Scene/Palette/Hue Cyclers and `_cycler_loop`).
+  - `sync.py`: `SyncMixin` (acyclic depth-1 cross-layout `scene_link` and `frame_mirror` coordination).
+  - `setups.py`: `SetupsMixin` (Named Rig Setups persisted in `config/setups.json`, auto-provisioned `rig-<id>-*` Whole-Rig spatial virtuals, DDP conflict arbitration, and atomic Multi-Zone Cues via `/api/setups` and `/api/cues`).
   - Exposed at `GET/PATCH/PUT /api/live_state`, `POST /api/live_state/action`, and `Event.LIVE_STATE_UPDATE` WS broadcast.

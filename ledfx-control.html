@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LedFx Control</title>
-<link rel="stylesheet" href="ledfx_control/control.css?v=sd107">
+<link rel="stylesheet" href="ledfx_control/control.css?v=sd108">
 </head>
 <body>
 <div class="top-energy" title="Input Signal Amplitude (VU Meter — green: good, amber: hot, red: clipping)"><i id="eFill"></i></div>
@@ -156,6 +156,19 @@
         <button type="button" class="btn" id="dropQueueClearBtn">&times;</button>
       </div>
     </div>
+  </div>
+  <div class="section live-set-card accent-purple rig-cues-sec" id="rigCuesSec" hidden>
+    <div class="rig-cues-head">
+      <div class="rig-cues-left">
+        <h2 class="fold" id="toggleRigCuesBtn" role="button" tabindex="0" aria-expanded="true" style="margin:0"><span class="tri">&#9662;</span> Rig Cues</h2>
+        <select id="mainSetupSel" class="setup-switcher-pill" title="Switch active Rig Setup" hidden><option value="">Setup: Manual</option></select>
+        <span class="setup-rig-badge" id="mainWholeRigBadge" hidden>All Rig Ready</span>
+      </div>
+      <div class="row2" style="margin:0;gap:6px">
+        <button type="button" class="btn sm primary" id="snapshotCueBtn" title="Capture current scenes &amp; palette across all active decks as a one-click Multi-Zone Cue">+ Snapshot Rig as Cue</button>
+      </div>
+    </div>
+    <div class="rig-cues-grid" id="rigCuesGrid"></div>
   </div>
   <div class="section" id="tubePreviewSec">
     <div class="preview-toolbar">
@@ -1175,6 +1188,36 @@
   </div>
 </div>
 <div id="pane-layout" class="pane" hidden>
+  <div class="section live-set-card accent-purple" id="rigSetupsSec">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+      <h2 style="margin:0">Named Rig Setups <span style="text-transform:none;font-weight:400">— combine layouts, sync/mirror links &amp; Whole-Rig spatial virtuals</span></h2>
+      <button type="button" class="btn primary" id="newSetupBtn" title="Create a new named Rig Setup">+ New Setup</button>
+    </div>
+    <div class="layout-cards" id="rigSetupsOverview"><div class="empty">Connect to LedFx to load Rig Setups.</div></div>
+    <div id="setupEditorWrap" class="setup-editor-wrap" hidden>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <h3 style="margin:0;font-size:14px">Rig Setup Editor</h3>
+          <span class="layout-pill" id="setupModeBadge" style="font-size:11px;padding:3px 10px">Creating New Setup</span>
+        </div>
+        <div class="row2" style="margin:0;gap:6px">
+          <button type="button" class="btn" id="cancelSetupBtn">Cancel</button>
+          <button type="button" class="btn primary" id="saveSetupBtn">Create Setup</button>
+        </div>
+      </div>
+      <div class="row2" style="margin:0 0 10px;flex-wrap:wrap">
+        <input id="setupNameIn" placeholder="Setup name (e.g. Full Club)" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:7px 10px;border-radius:8px;width:200px">
+        <input id="setupDescIn" placeholder="Description (optional)" style="background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:7px 10px;border-radius:8px;flex:1;min-width:180px">
+        <label class="status" style="display:inline-flex;align-items:center;gap:6px" title="Auto-provision rig-*-all/copy/depth/rings virtuals stitched across ordered tube zones"><input type="checkbox" id="setupWholeRigChk"> Whole-Rig Virtuals</label>
+        <label class="status" style="display:inline-flex;align-items:center;gap:6px" title="Include DMX zones in Whole-Rig stitched virtuals"><input type="checkbox" id="setupWholeRigDmxChk"> Include DMX</label>
+      </div>
+      <div class="setup-zones-list" id="setupZonesList"></div>
+      <div class="row2" style="margin:10px 0 0">
+        <button type="button" class="btn sm" id="addSetupZoneBtn">+ Add Zone</button>
+        <span class="status">Order determines Front &rarr; Back sweep direction for Whole-Rig Depth virtuals.</span>
+      </div>
+    </div>
+  </div>
   <div class="section live-set-card accent-indigo">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
       <h2 style="margin:0">Saved Layouts Overview <span style="text-transform:none;font-weight:400">— activate/deactivate layouts (tubes cannot belong to two active layouts)</span></h2>
@@ -1740,21 +1783,22 @@
   </div>
 </div>
 
-<script defer src="ledfx_control/color-utils.js?v=sd107"></script>
-<script defer src="ledfx_control/core.js?v=sd107"></script>
-<script defer src="ledfx_control/effect-layouts.js?v=sd107"></script>
-<script defer src="ledfx_control/scenes-virtuals.js?v=sd107"></script>
-<script defer src="ledfx_control/tubes-virtuals.js?v=sd107"></script>
-<script defer src="ledfx_control/palettes.js?v=sd107"></script>
-<script defer src="ledfx_control/energy-scaling.js?v=sd107"></script>
-<script defer src="ledfx_control/performance.js?v=sd107"></script>
-<script defer src="ledfx_control/hits.js?v=sd107"></script>
-<script defer src="ledfx_control/palette-lab.js?v=sd107"></script>
-<script defer src="ledfx_control/audio-eq.js?v=sd107"></script>
-<script defer src="ledfx_control/previews.js?v=sd107"></script>
-<script defer src="ledfx_control/hype-drop.js?v=sd107"></script>
-<script defer src="ledfx_control/scene-designer.js?v=sd107"></script>
-<script defer src="ledfx_control/dmx.js?v=sd107"></script>
-<script defer src="ledfx_control/command-palette.js?v=sd107"></script>
+<script defer src="ledfx_control/color-utils.js?v=sd108"></script>
+<script defer src="ledfx_control/core.js?v=sd108"></script>
+<script defer src="ledfx_control/effect-layouts.js?v=sd108"></script>
+<script defer src="ledfx_control/scenes-virtuals.js?v=sd108"></script>
+<script defer src="ledfx_control/tubes-virtuals.js?v=sd108"></script>
+<script defer src="ledfx_control/palettes.js?v=sd108"></script>
+<script defer src="ledfx_control/energy-scaling.js?v=sd108"></script>
+<script defer src="ledfx_control/performance.js?v=sd108"></script>
+<script defer src="ledfx_control/hits.js?v=sd108"></script>
+<script defer src="ledfx_control/palette-lab.js?v=sd108"></script>
+<script defer src="ledfx_control/audio-eq.js?v=sd108"></script>
+<script defer src="ledfx_control/previews.js?v=sd108"></script>
+<script defer src="ledfx_control/hype-drop.js?v=sd108"></script>
+<script defer src="ledfx_control/setups.js?v=sd108"></script>
+<script defer src="ledfx_control/scene-designer.js?v=sd108"></script>
+<script defer src="ledfx_control/dmx.js?v=sd108"></script>
+<script defer src="ledfx_control/command-palette.js?v=sd108"></script>
 </body>
 </html>

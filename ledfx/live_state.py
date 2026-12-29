@@ -10,9 +10,11 @@ from ledfx.configuration.models import LiveSettingsConfig
 from ledfx.events import Event, LiveStateUpdateEvent
 from ledfx.live import (
     GLOBAL_ZONE,
+    RIG_ZONE,
     ComposerMixin,
     CyclersMixin,
     HoldsMixin,
+    SetupsMixin,
     SyncMixin,
     TriggersMixin,
     _norm_zone,
@@ -28,13 +30,14 @@ _LOGGER = logging.getLogger(__name__)
 __all__ = [
     "GLOBAL_ZONE",
     "LivePerformanceManager",
+    "RIG_ZONE",
     "_PREF_FIELDS",
     "_norm_zone",
 ]
 
 
 class LivePerformanceManager(
-    ComposerMixin, HoldsMixin, TriggersMixin, CyclersMixin, SyncMixin
+    ComposerMixin, HoldsMixin, TriggersMixin, CyclersMixin, SyncMixin, SetupsMixin
 ):
     """Backend source of truth for DJ live performance state, non-destructive
     effect modifiers, persistent overlays, atomic scene activation, momentary
@@ -113,6 +116,10 @@ class LivePerformanceManager(
         self.preview_raw_base: bool = False
         self.zone_sync: dict[str, dict[str, object]] = {}
         self._mirror_pairs: dict[str, list[tuple[str, str]]] = {}
+        self.active_cue_id: str = ""
+        self._rig_virtual_ids: list[str] = []
+        self._rig_mode_active: bool = False
+        self._suspended_mirrors: dict[str, dict[str, object]] = {}
 
         # Ordered momentary scene restore snapshots: tag -> bundle
         self._momentary_restores: dict[str, dict[str, object]] = {}
@@ -622,6 +629,8 @@ class LivePerformanceManager(
             "recompose": self._action_recompose,
             "cycler_set": self._action_cycler_set,
             "set_zone_sync": self._action_set_zone_sync,
+            "activate_cue": self._action_activate_cue,
+            "activate_setup": self._action_activate_setup,
         }
         handler = handlers.get(act)
         if handler is None:
@@ -683,6 +692,11 @@ class LivePerformanceManager(
             "queuedScene": dict(self.queued_scene) if self.queued_scene else None,
             "previewRawBase": self.preview_raw_base,
             "zoneSync": self._serialize_zone_sync(),
+            "activeSetupId": str(
+                getattr(self._ledfx.config, "active_setup_id", "") or ""
+            ),
+            "activeCueId": self.active_cue_id,
+            "wholeRig": self._serialize_whole_rig(),
             "hasActiveModifiers": self.has_active_modifiers(),
             "modifierSummary": self.modifier_summary(),
             "overlays": overlays_by_id,

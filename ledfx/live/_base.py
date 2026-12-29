@@ -7,11 +7,16 @@ from collections.abc import Callable, Coroutine, Mapping
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ledfx.configuration.models import LiveSettingsConfig
+    from ledfx.configuration.models import (
+        LayoutProfile,
+        LiveSettingsConfig,
+        RigSetup,
+    )
     from ledfx.core import LedFxCore
     from ledfx.events import Event
 
 GLOBAL_ZONE = "__all__"
+RIG_ZONE = "__rig__"
 
 _PREF_FIELDS: frozenset[str] = frozenset(
     {
@@ -104,6 +109,10 @@ if TYPE_CHECKING:
         preview_raw_base: bool
         zone_sync: dict[str, dict[str, object]]
         _mirror_pairs: dict[str, list[tuple[str, str]]]
+        active_cue_id: str
+        _rig_virtual_ids: list[str]
+        _rig_mode_active: bool
+        _suspended_mirrors: dict[str, dict[str, object]]
 
         _momentary_restores: dict[str, dict[str, object]]
         _graph_unsub: Callable[[], None] | None
@@ -214,7 +223,50 @@ if TYPE_CHECKING:
             invert_mirror_sides: bool = False,
             phase_offset: float = 0.0,
         ) -> dict[str, object]: ...
+        def _set_zone_sync_locked(
+            self,
+            layout_id: str,
+            *,
+            mode: str = "independent",
+            leader: str = "",
+            transform: str = "copy",
+            invert_flip: bool = False,
+            invert_mirror_sides: bool = False,
+            phase_offset: float = 0.0,
+        ) -> None: ...
+        def _detach_frame_mirror_locked(
+            self, follower_id: str, *, flush_black: bool = True
+        ) -> None: ...
+        def _attach_frame_mirror_locked(
+            self, leader_id: str, follower_id: str, transform: str
+        ) -> list[tuple[str, str]]: ...
+        def _find_layout_id(self, layout_id: str) -> str | None: ...
         async def _action_set_zone_sync(
+            self,
+            _act: str,
+            payload: Mapping[str, object],
+            zone_id: str | None,
+        ) -> dict[str, object]: ...
+
+        # SetupsMixin methods
+        def _get_rig_synthetic_profile(self) -> LayoutProfile | None: ...
+        def _serialize_whole_rig(self) -> dict[str, object]: ...
+        def _arbitrate_for_rig_locked(
+            self, keep_vids: set[str] | None = None
+        ) -> None: ...
+        def _arbitrate_for_member_zone_locked(self, zone_id: str) -> None: ...
+        def _cleanup_rig_virtuals_for_setup(self, setup_id: str) -> list[str]: ...
+        def validate_rig_setup(self, setup: RigSetup) -> list[str]: ...
+        async def activate_setup(self, setup_id: str) -> dict[str, object]: ...
+        async def deactivate_setup(self) -> dict[str, object]: ...
+        async def activate_cue_atomic(self, cue_id: str) -> dict[str, object]: ...
+        async def _action_activate_cue(
+            self,
+            _act: str,
+            payload: Mapping[str, object],
+            zone_id: str | None,
+        ) -> dict[str, object]: ...
+        async def _action_activate_setup(
             self,
             _act: str,
             payload: Mapping[str, object],

@@ -739,7 +739,7 @@ async function connect(silent){
     setConnected(true); wsSeen=0; connectWS();
     const hr = new Date().getHours();
     toast((hr >= 3 && hr < 6) ? `Connected to ${info.name} ${info.version} — Still going strong 🌙` : `Connected to ${info.name} ${info.version}`);
-    await Promise.all([loadSchema(), loadGradients(), loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(true), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null, typeof loadPalettes === 'function' ? loadPalettes() : null, typeof loadLiveSettings === 'function' ? loadLiveSettings() : null, typeof loadLiveState === 'function' ? loadLiveState() : null, loadConfigFiles(), loadConfigBackups()]);
+    await Promise.all([loadSchema(), loadGradients(), loadLayouts(), loadScenes(), loadVirtuals(), loadAudioConfig(true), loadDevices(), typeof loadGenrePacks === 'function' ? loadGenrePacks() : null, typeof loadPalettes === 'function' ? loadPalettes() : null, typeof loadLiveSettings === 'function' ? loadLiveSettings() : null, typeof loadLiveState === 'function' ? loadLiveState() : null, typeof loadSetupsAndCues === 'function' ? loadSetupsAndCues() : null, loadConfigFiles(), loadConfigBackups()]);
     if(typeof migrateLocalSceneNotesToConfig === 'function') migrateLocalSceneNotesToConfig().catch(()=>{});
     if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
     renderDeckTabs();
@@ -1287,7 +1287,12 @@ function resolveSceneForLayout(scene, layoutId = '', opts = {}){
   }
 
   // Case 3+: layoutId provided
-  const profile = layouts?.[normLid];
+  let effLayouts = layouts;
+  if(normLid === '__rig__' && (!effLayouts || !effLayouts.__rig__) && typeof window.getSyntheticWholeRigProfile === 'function'){
+    const rigProf = window.getSyntheticWholeRigProfile();
+    if(rigProf) effLayouts = { ...(effLayouts || {}), __rig__: rigProf };
+  }
+  const profile = effLayouts?.[normLid];
   if(!profile){
     if(explicitRm){
       return Object.entries(sceneVirts)
@@ -1320,7 +1325,7 @@ function resolveSceneForLayout(scene, layoutId = '', opts = {}){
 
   if(tierA.length && !hasRoles) return tierA;
 
-  const semRoles = effectiveSemanticRoles(normLid, layouts);
+  const semRoles = effectiveSemanticRoles(normLid, effLayouts);
 
   // Tier B: Explicit scene.roles
   if(hasRoles){
@@ -1517,10 +1522,18 @@ function renderDeckTabs(){
   const holder = $('#deckTabs');
   if(!holder) return;
   const enabled = getOrderedLayoutEntries(true);
+  const hasWholeRig = !!(typeof window.wholeRigState === 'object' && window.wholeRigState && window.wholeRigState.enabled);
+  const rigTabHtml = hasWholeRig
+    ? `<button data-t="main" data-deck="__rig__" class="deck-tab-rig">All Rig</button>`
+    : '';
   holder.innerHTML = enabled.map(([id, p]) =>
     `<button data-t="main" data-deck="${escHtml(id)}">${escHtml(p.name || id)}</button>`
-  ).join('');
-  if(activeDeckId && (!layoutsCache[activeDeckId] || layoutsCache[activeDeckId].enabled === false)) activeDeckId = '';
+  ).join('') + rigTabHtml;
+  if(activeDeckId === '__rig__'){
+    if(!hasWholeRig) activeDeckId = '';
+  }else if(activeDeckId && (!layoutsCache[activeDeckId] || layoutsCache[activeDeckId].enabled === false)){
+    activeDeckId = '';
+  }
   const mainVisible = !$('#pane-main').hidden;
   document.querySelectorAll('#tabs button[data-t="main"]').forEach(b => {
     b.classList.toggle('on', mainVisible && (b.dataset.deck || '') === activeDeckId);
@@ -1534,10 +1547,13 @@ function renderDeckTabs(){
   const zoneBar = $('#mainZoneBar');
   if(zoneBar){
     if(!activeDeckId && enabled.length){
-      if(mainTargetZone && (!layoutsCache[mainTargetZone] || layoutsCache[mainTargetZone].enabled === false)) mainTargetZone = '';
+      if(mainTargetZone && mainTargetZone !== '__rig__' && (!layoutsCache[mainTargetZone] || layoutsCache[mainTargetZone].enabled === false)) mainTargetZone = '';
+      if(mainTargetZone === '__rig__' && !hasWholeRig) mainTargetZone = '';
       zoneBar.hidden = false;
       zoneBar.innerHTML = `<span class="status">CONTROL ZONE</span><div class="seg" id="zoneSeg"><button data-z="" class="${!mainTargetZone?'on':''}">All Zones</button>` +
-        enabled.map(([id, p]) => `<button data-z="${escHtml(id)}" class="${mainTargetZone===id?'on':''}">${escHtml(p.name || id)}</button>`).join('') + `</div>`;
+        enabled.map(([id, p]) => `<button data-z="${escHtml(id)}" class="${mainTargetZone===id?'on':''}">${escHtml(p.name || id)}</button>`).join('') +
+        (hasWholeRig ? `<button data-z="__rig__" class="${mainTargetZone==='__rig__'?'on':''}">All Rig</button>` : '') +
+        `</div>`;
       zoneBar.querySelectorAll('#zoneSeg button').forEach(b => b.addEventListener('click', () => {
         mainTargetZone = b.dataset.z || '';
         renderDeckTabs();
@@ -1546,6 +1562,7 @@ function renderDeckTabs(){
       zoneBar.hidden = true;
     }
   }
+  if(typeof renderMainSetupAndCuesBar === 'function') renderMainSetupAndCuesBar();
   if(typeof syncHypeUI === 'function') syncHypeUI(false);
 }
 

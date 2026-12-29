@@ -19,7 +19,7 @@ from ledfx.energy_scaling import (
     extract_effect_schema_props,
     get_hype_mapped_values,
 )
-from ledfx.live._base import GLOBAL_ZONE, _MixinBase, _norm_zone
+from ledfx.live._base import GLOBAL_ZONE, RIG_ZONE, _MixinBase, _norm_zone
 from ledfx.palettes_engine import (
     apply_hue_shift_to_config,
     build_color_patch,
@@ -35,6 +35,8 @@ class ComposerMixin(_MixinBase):
 
     def _virtual_zones(self, virtual_id: str) -> list[str]:
         """Return enabled layout IDs that include ``virtual_id``."""
+        if virtual_id in getattr(self, "_rig_virtual_ids", ()):
+            return [RIG_ZONE]
         profiles = getattr(self._ledfx.config, "layout_profiles", None) or {}
         zones: list[str] = []
         for lid, prof in profiles.items():
@@ -49,6 +51,25 @@ class ComposerMixin(_MixinBase):
         self, zone_id: str | None = None, *, include_inactive: bool = False
     ) -> list[str]:
         z = _norm_zone(zone_id)
+        if z == RIG_ZONE:
+            rig_prof = self._get_rig_synthetic_profile()
+            if rig_prof is None:
+                return []
+            vids = [
+                vid
+                for vid in rig_prof.virtuals
+                if self._ledfx.virtuals.get(vid) is not None
+            ]
+            return (
+                vids
+                if include_inactive
+                else [
+                    vid
+                    for vid in vids
+                    if (virt := self._ledfx.virtuals.get(vid)) is not None
+                    and virt.active
+                ]
+            )
         profiles = getattr(self._ledfx.config, "layout_profiles", None) or {}
         if z != GLOBAL_ZONE:
             prof = profiles.get(generate_id(z)) or profiles.get(z)
@@ -70,7 +91,8 @@ class ComposerMixin(_MixinBase):
                 )
             return []
 
-        # Global scope: virtuals in enabled layouts (excluding disabled-only virtuals)
+        # Global scope: virtuals in enabled layouts (excluding disabled-only virtuals
+        # and idle auto-generated rig-* virtuals when not in Whole-Rig mode)
         enabled_vids: set[str] = set()
         disabled_vids: set[str] = set()
         for prof in profiles.values():
@@ -80,9 +102,13 @@ class ComposerMixin(_MixinBase):
             else:
                 disabled_vids.update(vids.keys())
         excluded = disabled_vids - enabled_vids
+        rig_set = set(getattr(self, "_rig_virtual_ids", ()))
+        rig_mode = bool(getattr(self, "_rig_mode_active", False))
         out: list[str] = []
         for vid, v in self._ledfx.virtuals.items():
             if vid in excluded:
+                continue
+            if vid in rig_set and not rig_mode and not v.active:
                 continue
             if include_inactive or v.active:
                 out.append(vid)

@@ -367,10 +367,17 @@ def _snapshot_scene_specs(
     scene = ledfx.config.scenes.get(scene_id)
     if scene is None:
         return None
+    profiles = getattr(ledfx.config, "layout_profiles", None)
+    if layout_id == "__rig__":
+        live_state = getattr(ledfx, "live_state", None)
+        rig_prof_fn = getattr(live_state, "_get_rig_synthetic_profile", None)
+        rig_prof = rig_prof_fn() if callable(rig_prof_fn) else None
+        if rig_prof is not None:
+            profiles = {**(profiles or {}), "__rig__": rig_prof}
     targets = resolve_scene_for_layout(
         scene,
         layout_id=layout_id,
-        layout_profiles=getattr(ledfx.config, "layout_profiles", None),
+        layout_profiles=profiles,
         virtuals=getattr(ledfx, "virtuals", None),
         config_virtuals=getattr(ledfx.config, "virtuals", None),
         devices=getattr(ledfx, "devices", None),

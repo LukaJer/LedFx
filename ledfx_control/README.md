@@ -21,6 +21,7 @@ Keep this table updated whenever scripts are added, reordered, or split.
 | 11 | `audio-eq.js` | **EQ & Spectrum** tab, 5-band EQ, Beat Gate & Timing, live spectrum | `hdrSpecCanvas` rendering |
 | 12 | `previews.js` | Live 2D tube & DMX spotlight previews, multi-layout deck cards, Tube Optics | `drawTubePreview()`, `renderTubeCanvas()`, `mapVirtualFrameToDevicePixels()`, `getCanvasCssSize()` |
 | 13 | `hype-drop.js` | Master Energy dial, Genre Packs, server `live_state` WS sync | `applyServerLiveState()`, `syncLiveGlobalFromServer()`, `syncLiveZonesFromServer()`, `liveState` |
-| 14 | `scene-designer.js` | **Scene Designer** tab, hover preview popover, Copy/Paste FX, raw-base toggle | — |
-| 15 | `dmx.js` | **DMX** tab (`Patched Devices`, `DMX Virtuals`, `Device Types`, Address Map) | `renderDmxUI()` |
-| 16 | `command-palette.js` | Quick Command Palette (`Ctrl+K` / `/`) | — |
+| 14 | `setups.js` | Named Rig Setups manager, Whole-Rig spatial deck state, Multi-Zone Cues bar & snapshot capture | `loadSetupsAndCues()`, `syncSetupsFromLiveState()`, `wholeRigState`, `getSyntheticWholeRigProfile()` |
+| 15 | `scene-designer.js` | **Scene Designer** tab, hover preview popover, Copy/Paste FX, raw-base toggle | — |
+| 16 | `dmx.js` | **DMX** tab (`Patched Devices`, `DMX Virtuals`, `Device Types`, Address Map) | `renderDmxUI()` |
+| 17 | `command-palette.js` | Quick Command Palette (`Ctrl+K` / `/`) | — |

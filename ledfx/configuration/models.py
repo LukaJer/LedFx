@@ -1077,6 +1077,56 @@ class LiveSettingsConfig(LedFxModel):
     paletteCyclePool: list[str] = Field(default_factory=list)
 
 
+ZoneRole = Literal[
+    "main", "front", "back", "left", "right", "booth", "dmx", "accent"
+]
+SyncMode = Literal["independent", "scene_link", "frame_mirror"]
+MirrorTransform = Literal["copy", "reverse_tubes", "flip_lr", "reverse_pixels"]
+
+
+class SetupZone(LedFxModel):
+    """One layout zone belonging to a named RigSetup."""
+
+    layout_id: str
+    zone_role: ZoneRole = "main"
+    order: int = 0
+    sync_mode: SyncMode = "independent"
+    sync_leader: str = ""
+    mirror_transform: MirrorTransform = "copy"
+    invert_flip: bool = False
+    invert_mirror_sides: bool = False
+    phase_offset: float = Field(0.0, ge=0.0, le=1.0)
+
+
+class WholeRigConfig(LedFxModel):
+    """Whole-rig stitched spatial virtuals configuration for a RigSetup."""
+
+    enabled: bool = False
+    include_dmx: bool = False
+
+
+class RigSetup(LedFxModel):
+    """Named multi-zone rig setup combining layouts, sync links, and optional whole-rig virtuals."""
+
+    name: str
+    description: str = ""
+    zones: list[SetupZone] = Field(default_factory=list)
+    whole_rig: WholeRigConfig = Field(default_factory=WholeRigConfig)
+
+
+class SetupCue(LedFxModel):
+    """Atomic multi-zone rig cue firing scenes, optional palette/hue, and sync overrides."""
+
+    name: str
+    setup_id: str = ""
+    tags: str = ""
+    notes: str = ""
+    zone_scenes: dict[str, str] = Field(default_factory=dict)
+    palette: str = ""
+    hue_shift: int | None = Field(None, ge=-180, le=180)
+    sync_overrides: dict[str, SyncMode] = Field(default_factory=dict)
+
+
 class LedFxConfig(LedFxModel):
     """The persisted config.json (minus schema_version/configuration_version)."""
 
@@ -1208,6 +1258,18 @@ class LedFxConfig(LedFxModel):
     )
     live_settings: LiveSettingsConfig = Field(
         default_factory=LiveSettingsConfig,
+        json_schema_extra={X_LEGACY: {"omit": True}},
+    )
+    setups: dict[str, RigSetup] = Field(
+        default_factory=dict,
+        json_schema_extra={X_LEGACY: {"omit": True}},
+    )
+    active_setup_id: str = Field(
+        "",
+        json_schema_extra={X_LEGACY: {"omit": True}},
+    )
+    setup_cues: dict[str, SetupCue] = Field(
+        default_factory=dict,
         json_schema_extra={X_LEGACY: {"omit": True}},
     )
     # Keys older builds only tolerated via ALLOW_EXTRA; not in the legacy schema.

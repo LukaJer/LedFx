@@ -9,7 +9,7 @@ from ledfx.configuration.fields import VirtualIdStr
 from ledfx.configuration.models import OneshotParams
 from ledfx.effects import DummyEffect
 from ledfx.events import Event
-from ledfx.live._base import GLOBAL_ZONE, _MixinBase, _norm_zone
+from ledfx.live._base import GLOBAL_ZONE, RIG_ZONE, _MixinBase, _norm_zone
 from ledfx.roles import resolve_scene_for_layout
 
 _LOGGER = logging.getLogger(__name__)
@@ -34,12 +34,15 @@ class TriggersMixin(_MixinBase):
                 sc, layout_id=zone_id, allow_inferred=allow_inferred
             )
         else:
+            profiles = getattr(self._ledfx.config, "layout_profiles", None)
+            if zone_id == RIG_ZONE:
+                rig_prof = self._get_rig_synthetic_profile()
+                if rig_prof is not None:
+                    profiles = {**(profiles or {}), RIG_ZONE: rig_prof}
             targets = resolve_scene_for_layout(
                 sc,
                 layout_id=zone_id,
-                layout_profiles=getattr(
-                    self._ledfx.config, "layout_profiles", None
-                ),
+                layout_profiles=profiles,
                 virtuals=getattr(self._ledfx, "virtuals", None),
                 config_virtuals=getattr(self._ledfx.config, "virtuals", None),
                 devices=getattr(self._ledfx, "devices", None),
@@ -89,7 +92,7 @@ class TriggersMixin(_MixinBase):
 
         # Manual scene activation on a follower automatically unlinks it so
         # the DJ is never stuck behind a sync lock mid-set.
-        if zone_id and not _from_sync:
+        if zone_id and zone_id != RIG_ZONE and not _from_sync:
             self._auto_unlink_on_manual_action_locked(zone_id)
 
         z_key = _norm_zone(zone_id)
@@ -116,6 +119,13 @@ class TriggersMixin(_MixinBase):
 
         # Stop stale overlapping virtuals in this zone so they don't bleed underneath
         target_vids = self._resolve_scene_target_vids(scene_id, zone_id)
+
+        # Whole-Rig vs. Per-Zone DDP Arbitration (prevent competing frames to same WLED IP)
+        if z_key == RIG_ZONE:
+            self._arbitrate_for_rig_locked(keep_vids=target_vids)
+        elif zone_id:
+            self._arbitrate_for_member_zone_locked(zone_id)
+
         zone_vids = self._resolve_scope_virtual_ids(zone_id, include_inactive=False)
         for vid in zone_vids:
             if vid not in target_vids:
