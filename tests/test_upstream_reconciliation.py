@@ -1,6 +1,7 @@
-"""Unit tests for Upstream vs. Fork Reconciliation Phases 1 & 3:
+"""Unit tests for Upstream vs. Fork Reconciliation Phases 1, 2 & 3:
 - PCEN x BreakdownGateMixin parity via Melbank.gain_only_bands
 - Autogain + PCEN double-compression warning guardrail
+- GenrePack audio_tuning defaults, validation, and non-destructive live apply
 - Lazy snare / hi_hat triggers on tube_base & TubeBeatFlashEffect
 """
 
@@ -13,8 +14,13 @@ import unittest
 from types import SimpleNamespace
 
 import numpy as np
+from pydantic import ValidationError
 
-from ledfx.configuration.models import AudioConfig, MelbanksConfig
+from ledfx.api.genre_packs import (
+    apply_genre_pack_audio_tuning,
+    default_genre_packs,
+)
+from ledfx.configuration.models import AudioConfig, GenrePack, MelbanksConfig
 from ledfx.effects.audio import AudioAnalysisSource
 from ledfx.effects.melbank import Melbank, Melbanks
 from ledfx.effects.tube_base import TubeBandTracker, eval_tube_trigger
@@ -321,6 +327,101 @@ class TestTubeDrumTriggers(unittest.TestCase):
         gated_peak = float(np.max(eff_drums.pixels))
         self.assertGreater(gated_peak, 10.0)
         self.assertLess(gated_peak, 80.0)
+
+
+class TestGenrePackAudioTuning(unittest.TestCase):
+    def test_default_genre_packs_have_expected_tempo_ranges(self) -> None:
+        packs = default_genre_packs()
+        self.assertEqual(packs["dnb"].audio_tuning.get("tempo_range"), "fast")
+        self.assertEqual(packs["house"].audio_tuning.get("tempo_range"), "house")
+        self.assertEqual(packs["techno"].audio_tuning.get("tempo_range"), "house")
+        self.assertEqual(packs["warehouse"].audio_tuning, {})
+
+    def test_genre_pack_audio_tuning_rejects_unknown_or_invalid_values(self) -> None:
+        with self.assertRaises(ValidationError):
+            GenrePack(name="BadKey", audio_tuning={"fft_size": 1024})
+        with self.assertRaises(ValidationError):
+            GenrePack(name="BadRange", audio_tuning={"tempo_range": "hyper"})
+
+    def test_apply_genre_pack_updates_tempo_range_without_dropping_stream_or_bpm_lock(
+        self,
+    ) -> None:
+        """Switching packs updates tempo_range live, preserves active_bpm, and never rebuilds the stream."""
+        prior_calls: list[float] = []
+
+        class _FakeTempo:
+            def __init__(self) -> None:
+                self._prior = 120.0
+
+            def get_prior(self) -> float:
+                return self._prior
+
+            def set_prior(self, bpm: float, sigma: float = 0.0) -> None:
+                self._prior = bpm
+                prior_calls.append(bpm)
+
+            def set_phase_advance_ms(self, ms: int) -> None:
+                pass
+
+        src = object.__new__(AudioAnalysisSource)
+        src._config = AudioConfig(tempo_range="auto", active_bpm=174.0)
+        src._analysis_lock = threading.RLock()
+        src._tempo = _FakeTempo()
+        src._phase_oscillator = False
+        src._last_phase = None
+        src._phase_shown = None
+        src._pipeline_rebuilt = False
+        rebuilds = 0
+
+        def _spy_init_analysis() -> None:
+            nonlocal rebuilds
+            rebuilds += 1
+
+        src.initialise_analysis = _spy_init_analysis  # type: ignore[method-assign]
+        # Bypass AudioInputSource stream teardown (not needed for tempo_range).
+        def _update_cfg_wrapper(new_cfg: dict[str, object]) -> None:
+            old_config = src._config
+            src._config = AudioConfig.model_validate(new_cfg)
+            self.assertFalse(
+                any(
+                    getattr(old_config, k) != getattr(src._config, k)
+                    for k in AudioAnalysisSource._ANALYSIS_REBUILD_KEYS
+                )
+            )
+            self.assertFalse(
+                any(
+                    getattr(old_config, k) != getattr(src._config, k)
+                    for k in AudioAnalysisSource._PIPELINE_KEYS
+                )
+            )
+            from ledfx.effects.audio import apply_tempo_prior
+
+            apply_tempo_prior(src._tempo, src._config)
+
+        src.update_config = _update_cfg_wrapper  # type: ignore[method-assign]
+
+        fired: list[object] = []
+        ledfx_stub = SimpleNamespace(
+            config=SimpleNamespace(audio=src._config),
+            audio=src,
+            events=SimpleNamespace(fire_event=fired.append),
+        )
+
+        packs = default_genre_packs()
+        applied = apply_genre_pack_audio_tuning(ledfx_stub, packs["dnb"])
+        self.assertEqual(applied, {"tempo_range": "fast"})
+        self.assertEqual(ledfx_stub.config.audio.tempo_range, "fast")
+        # Manual BPM lock must remain intact
+        self.assertEqual(ledfx_stub.config.audio.active_bpm, 174.0)
+        self.assertEqual(rebuilds, 0)
+        self.assertEqual(prior_calls, [170.0])
+        self.assertEqual(len(fired), 1)
+
+        # Switching to a pack without audio_tuning is a non-destructive no-op
+        applied_wh = apply_genre_pack_audio_tuning(ledfx_stub, packs["warehouse"])
+        self.assertEqual(applied_wh, {})
+        self.assertEqual(ledfx_stub.config.audio.tempo_range, "fast")
+        self.assertEqual(ledfx_stub.config.audio.active_bpm, 174.0)
 
 
 if __name__ == "__main__":

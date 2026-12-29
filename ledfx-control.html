@@ -1024,6 +1024,67 @@
       </div>
     </div>
   </div>
+  <div class="section live-set-card accent-sky" id="tempoProfileSec">
+    <div class="row2" style="margin:0 0 10px;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <h2 style="margin:0">Tempo &amp; Input Profile</h2>
+        <div class="gate-seg" id="inputProfileSeg" title="Booth / Line-In uses shared melbank gain + optional Autogain. Room Mic enables per-band PCEN and disables Autogain to prevent double-compression.">
+          <button type="button" class="btn input-profile-btn on" data-profile="booth">Booth / Line-In</button>
+          <button type="button" class="btn input-profile-btn" data-profile="mic">Room Mic (PCEN)</button>
+        </div>
+        <div class="audio-ctrl" id="pcenTauWrap" hidden style="margin:0">
+          <span class="ac-lbl">PCEN Tau</span>
+          <input type="range" id="pcenTauSlider" min="0.05" max="2.0" step="0.05" value="0.4" title="PCEN averaging time constant (seconds). Shorter recovers faster; longer keeps sustained notes brighter.">
+          <span class="ac-val" id="pcenTauVal">0.40s</span>
+        </div>
+        <span class="status" id="inputProfileHint" style="font-size:11px">Gain mode · Autogain available</span>
+      </div>
+      <span class="status" style="font-size:11px">Genre Packs auto-tune Tempo Range without resetting Tap BPM</span>
+    </div>
+    <div class="audio-strip">
+      <div class="audio-ctrl">
+        <span class="ac-lbl">Tempo Range</span>
+        <select id="tempoRangeSel" title="Prior BPM centre for aubio tempo tracker (prevents half/double-time on DnB or downtempo)">
+          <option value="auto">Auto (120)</option>
+          <option value="slow">Slow (90)</option>
+          <option value="house">House / Techno (128)</option>
+          <option value="fast">Fast / DnB (170)</option>
+          <option value="custom">Custom BPM</option>
+        </select>
+      </div>
+      <div class="audio-ctrl" id="tempoBpmWrap" hidden>
+        <span class="ac-lbl">Centre BPM</span>
+        <input type="number" id="tempoBpmIn" min="50" max="220" step="1" value="120" style="width:68px;background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:3px 6px;border-radius:6px;font-size:12px" title="Custom tempo prior centre (50–220 BPM)">
+      </div>
+      <div class="audio-ctrl">
+        <span class="ac-lbl">Tracker</span>
+        <select id="tempoMethodSel" title="Beat tracker algorithm: Default (aubio) or BeatNN (neural network)">
+          <option value="default">Default</option>
+          <option value="beatnn">BeatNN (Neural)</option>
+        </select>
+      </div>
+      <div class="audio-ctrl">
+        <span class="ac-lbl">Beat Advance</span>
+        <input type="range" id="beatAdvanceSlider" min="0" max="200" step="2" value="0" title="Show beats early (ms) to cancel audio + Wi-Fi + WLED latency (try 20–40 ms). Double-click to reset to 0.">
+        <span class="ac-val" id="beatAdvanceVal">0ms</span>
+      </div>
+      <div class="audio-ctrl">
+        <span class="ac-lbl">Oscillator</span>
+        <select id="beatOscSourceSel" title="Drives beat/bar oscillators: Beats (step on detected beat) or Phase (continuous aubio beat phase)">
+          <option value="beats">Beats</option>
+          <option value="phase">Phase</option>
+        </select>
+      </div>
+      <div class="audio-ctrl">
+        <span class="ac-lbl">Onset Latency</span>
+        <select id="onsetLowLatencySel" title="Report onsets on peak frame (40–60 ms sooner). Auto enables it for all methods except energy and wphase.">
+          <option value="auto">Auto</option>
+          <option value="on">Low-Lat ON</option>
+          <option value="off">Off (Confirm)</option>
+        </select>
+      </div>
+    </div>
+  </div>
   <div class="section live-set-card accent-indigo">
     <h2>Beat &amp; Audio Detection</h2>
     <div class="audio-strip">
@@ -1039,6 +1100,7 @@
           <option value="kl">kl</option>
           <option value="mkl">mkl</option>
           <option value="specflux">specflux</option>
+          <option value="superflux">superflux</option>
         </select>
       </div>
       <div class="audio-ctrl">
@@ -1047,8 +1109,7 @@
           <option value="yinfft">yinfft</option>
           <option value="yin">yin</option>
           <option value="yinfast">yinfast</option>
-          <option value="schmitt">schmitt</option>
-          <option value="specacf">specacf</option>
+          <option value="pyinfft">pyinfft</option>
         </select>
       </div>
       <div class="audio-ctrl">

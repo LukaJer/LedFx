@@ -13,7 +13,7 @@ const EQ_PRESETS = {
   scoop:    {eq_low:6,   eq_low_mid:2,   eq_mid:-6, eq_high_mid:3,  eq_high:6},
   crisp:    {eq_low:0,   eq_low_mid:-2,  eq_mid:0,  eq_high_mid:5,  eq_high:8}
 };
-let eqState = {eq_enabled:false, eq_low:0, eq_low_mid:0, eq_mid:0, eq_high_mid:0, eq_high:0, input_gain:1.0, autogain:false, autogain_target:0.5, autogain_speed:0.5, min_volume:0.2, pitch_method:'yinfft', onset_method:'hfc', pitch_tolerance:0.8, delay_ms:0, fft_size:4096, band_power_mode:'mean', beat_min_freq:20, beat_max_freq:100, beat_threshold:0.5, beat_bass_gate:true, beat_gate_threshold:0.35, beat_gate_delay:5.0, beat_gate_dampen:0.2, beat_gate_target:'beat_and_bass', beat_gate_mode:'hybrid', beat_gate_inhibit_sputter:true, beat_gate_inhibit_sparks:false, beat_lockout_pct:65};
+let eqState = {eq_enabled:false, eq_low:0, eq_low_mid:0, eq_mid:0, eq_high_mid:0, eq_high:0, input_gain:1.0, autogain:false, autogain_target:0.5, autogain_speed:0.5, min_volume:0.2, pitch_method:'yinfft', onset_method:'hfc', onset_low_latency:'auto', tempo_method:'default', tempo_range:'auto', tempo_bpm:120, beat_oscillator_source:'beats', beat_advance_ms:0, pitch_tolerance:0.8, delay_ms:0, fft_size:4096, band_power_mode:'mean', beat_min_freq:20, beat_max_freq:100, beat_threshold:0.5, beat_bass_gate:true, beat_gate_threshold:0.35, beat_gate_delay:5.0, beat_gate_dampen:0.2, beat_gate_target:'beat_and_bass', beat_gate_mode:'hybrid', beat_gate_inhibit_sputter:true, beat_gate_inhibit_sparks:false, beat_lockout_pct:65};
 const DEFAULT_BAND_MAX_FREQS = [250, 1000, 3500, 15000];
 function normalizeBandMaxFreqs(raw){
   if(!Array.isArray(raw) || !raw.length) return [...DEFAULT_BAND_MAX_FREQS];
@@ -27,7 +27,7 @@ function normalizeBandMaxFreqs(raw){
   }
   return [...DEFAULT_BAND_MAX_FREQS];
 }
-let melbanksState = {max_frequencies:[...DEFAULT_BAND_MAX_FREQS], min_frequency:20, peak_isolation:0.4, coeffs_type:'matt_mel', samples:24};
+let melbanksState = {max_frequencies:[...DEFAULT_BAND_MAX_FREQS], min_frequency:20, peak_isolation:0.4, coeffs_type:'matt_mel', samples:24, normalization:'gain', pcen_time_constant:0.4};
 let melbanksSaveTimer = null;
 let eqSaveTimer = null;
 const dirtyEqKeys = new Set();
@@ -123,6 +123,27 @@ function syncEqUI(){
   document.querySelectorAll('.beat-lock-pre').forEach(b => b.classList.toggle('on', Number(b.dataset.pct) === blPct));
   syncGateVisuals();
   if($('#onsetMethodSel')) $('#onsetMethodSel').value = eqState.onset_method || 'hfc';
+  if($('#onsetLowLatencySel')) $('#onsetLowLatencySel').value = eqState.onset_low_latency || 'auto';
+  if($('#tempoRangeSel')) $('#tempoRangeSel').value = eqState.tempo_range || 'auto';
+  const isCustomTempo = (eqState.tempo_range || 'auto') === 'custom';
+  if($('#tempoBpmWrap')) $('#tempoBpmWrap').hidden = !isCustomTempo;
+  if($('#tempoBpmIn')) $('#tempoBpmIn').value = Math.round(Number(eqState.tempo_bpm ?? 120));
+  if($('#tempoMethodSel')) $('#tempoMethodSel').value = eqState.tempo_method || 'default';
+  if($('#beatOscSourceSel')) $('#beatOscSourceSel').value = eqState.beat_oscillator_source || 'beats';
+  if($('#beatAdvanceSlider')) $('#beatAdvanceSlider').value = Math.round(Number(eqState.beat_advance_ms ?? 0));
+  if($('#beatAdvanceVal')) $('#beatAdvanceVal').textContent = `${Math.round(Number(eqState.beat_advance_ms ?? 0))}ms`;
+  const isPcen = (melbanksState.normalization || 'gain') === 'pcen';
+  document.querySelectorAll('.input-profile-btn').forEach(b => {
+    b.classList.toggle('on', b.dataset.profile === (isPcen ? 'mic' : 'booth'));
+  });
+  if($('#pcenTauWrap')) $('#pcenTauWrap').hidden = !isPcen;
+  if($('#pcenTauSlider')) $('#pcenTauSlider').value = Number(melbanksState.pcen_time_constant ?? 0.4);
+  if($('#pcenTauVal')) $('#pcenTauVal').textContent = `${Number(melbanksState.pcen_time_constant ?? 0.4).toFixed(2)}s`;
+  if($('#inputProfileHint')){
+    $('#inputProfileHint').textContent = isPcen
+      ? (eqState.autogain ? 'PCEN + Autogain both ON (double-compression!)' : 'Room Mic · PCEN per-band active (Autogain OFF)')
+      : (eqState.autogain ? 'Booth · Gain mode + Autogain ON' : 'Booth · Gain mode (Autogain available)');
+  }
   if($('#pitchMethodSel')) $('#pitchMethodSel').value = eqState.pitch_method || 'yinfft';
   if($('#pitchTolSlider')) $('#pitchTolSlider').value = eqState.pitch_tolerance ?? 0.8;
   if($('#pitchTolVal')) $('#pitchTolVal').textContent = `${Math.round(Number(eqState.pitch_tolerance ?? 0.8) * 100)}%`;
@@ -270,6 +291,12 @@ async function loadAudioConfig(forceClearDirty = false){
     if(!dirtyEqKeys.has('min_volume') && typeof a.min_volume === 'number') eqState.min_volume = a.min_volume;
     if(!dirtyEqKeys.has('pitch_method') && typeof a.pitch_method === 'string') eqState.pitch_method = a.pitch_method;
     if(!dirtyEqKeys.has('onset_method') && typeof a.onset_method === 'string') eqState.onset_method = a.onset_method;
+    if(!dirtyEqKeys.has('onset_low_latency') && typeof a.onset_low_latency === 'string') eqState.onset_low_latency = a.onset_low_latency;
+    if(!dirtyEqKeys.has('tempo_method') && typeof a.tempo_method === 'string') eqState.tempo_method = a.tempo_method;
+    if(!dirtyEqKeys.has('tempo_range') && typeof a.tempo_range === 'string') eqState.tempo_range = a.tempo_range;
+    if(!dirtyEqKeys.has('tempo_bpm') && typeof a.tempo_bpm === 'number') eqState.tempo_bpm = a.tempo_bpm;
+    if(!dirtyEqKeys.has('beat_oscillator_source') && typeof a.beat_oscillator_source === 'string') eqState.beat_oscillator_source = a.beat_oscillator_source;
+    if(!dirtyEqKeys.has('beat_advance_ms') && typeof a.beat_advance_ms === 'number') eqState.beat_advance_ms = a.beat_advance_ms;
     if(!dirtyEqKeys.has('pitch_tolerance') && typeof a.pitch_tolerance === 'number') eqState.pitch_tolerance = a.pitch_tolerance;
     if(!dirtyEqKeys.has('delay_ms') && typeof a.delay_ms === 'number') eqState.delay_ms = a.delay_ms;
     if(!dirtyEqKeys.has('fft_size') && typeof a.fft_size === 'number') eqState.fft_size = a.fft_size;
@@ -296,6 +323,8 @@ async function loadAudioConfig(forceClearDirty = false){
     const prevSamples = melbanksState.samples;
     if(!dirtyMelbanksKeys.has('coeffs_type') && typeof mb.coeffs_type === 'string') melbanksState.coeffs_type = mb.coeffs_type;
     if(!dirtyMelbanksKeys.has('samples') && typeof mb.samples === 'number') melbanksState.samples = mb.samples;
+    if(!dirtyMelbanksKeys.has('normalization') && typeof mb.normalization === 'string') melbanksState.normalization = mb.normalization;
+    if(!dirtyMelbanksKeys.has('pcen_time_constant') && typeof mb.pcen_time_constant === 'number') melbanksState.pcen_time_constant = mb.pcen_time_constant;
     if(melbanksState.coeffs_type !== prevCoeffsType || melbanksState.samples !== prevSamples){
       specPeaks = [];
       specFreqs = null;
@@ -363,6 +392,11 @@ $('#audioGainSlider')?.addEventListener('dblclick', () => {
 });
 $('#audioAutogainBtn')?.addEventListener('click', () => {
   eqState.autogain = !eqState.autogain;
+  if(eqState.autogain && melbanksState.normalization === 'pcen'){
+    melbanksState.normalization = 'gain';
+    scheduleMelbanksSave('normalization');
+    toast('Autogain ON — switched Input Profile to Booth / Line-In (Gain)');
+  }
   syncEqUI();
   scheduleEqSave('autogain');
 });
@@ -690,6 +724,77 @@ function scheduleMelbanksSave(...keys){
   }, 80);
 }
 $('#onsetMethodSel')?.addEventListener('change', e => { eqState.onset_method = e.target.value; scheduleEqSave('onset_method'); });
+$('#onsetLowLatencySel')?.addEventListener('change', e => { eqState.onset_low_latency = e.target.value; syncEqUI(); scheduleEqSave('onset_low_latency'); });
+$('#tempoRangeSel')?.addEventListener('change', e => {
+  eqState.tempo_range = e.target.value;
+  syncEqUI();
+  scheduleEqSave('tempo_range');
+});
+$('#tempoBpmIn')?.addEventListener('change', e => {
+  const v = Math.max(50, Math.min(220, Math.round(Number(e.target.value) || 120)));
+  eqState.tempo_bpm = v;
+  syncEqUI();
+  scheduleEqSave('tempo_bpm');
+});
+$('#tempoMethodSel')?.addEventListener('change', e => {
+  eqState.tempo_method = e.target.value;
+  syncEqUI();
+  scheduleEqSave('tempo_method');
+});
+$('#beatOscSourceSel')?.addEventListener('change', e => {
+  eqState.beat_oscillator_source = e.target.value;
+  syncEqUI();
+  scheduleEqSave('beat_oscillator_source');
+});
+$('#beatAdvanceSlider')?.addEventListener('input', e => {
+  eqState.beat_advance_ms = Math.max(0, Math.min(200, Math.round(Number(e.target.value) || 0)));
+  syncEqUI();
+  scheduleEqSave('beat_advance_ms');
+});
+$('#beatAdvanceSlider')?.addEventListener('dblclick', () => {
+  eqState.beat_advance_ms = 0;
+  syncEqUI();
+  scheduleEqSave('beat_advance_ms');
+});
+document.querySelectorAll('.input-profile-btn').forEach(btn => btn.addEventListener('click', () => {
+  const prof = btn.dataset.profile === 'mic' ? 'mic' : 'booth';
+  if(prof === 'mic'){
+    melbanksState.normalization = 'pcen';
+    const disabledAg = !!eqState.autogain;
+    if(disabledAg){
+      eqState.autogain = false;
+      scheduleEqSave('autogain');
+    }
+    syncEqUI();
+    scheduleMelbanksSave('normalization');
+    toast(disabledAg
+      ? 'Input Profile → Room Mic (PCEN enabled, Autogain disabled)'
+      : 'Input Profile → Room Mic (PCEN per-band normalization)');
+  }else{
+    melbanksState.normalization = 'gain';
+    syncEqUI();
+    scheduleMelbanksSave('normalization');
+    toast('Input Profile → Booth / Line-In (shared Gain mode)');
+  }
+}));
+$('#pcenTauSlider')?.addEventListener('input', e => {
+  melbanksState.pcen_time_constant = Number(e.target.value) || 0.4;
+  syncEqUI();
+  scheduleMelbanksSave('pcen_time_constant');
+});
+function applyAudioTuningToEqUI(tuning){
+  if(!tuning || typeof tuning !== 'object') return;
+  let changed = false;
+  for(const k of ['tempo_range', 'tempo_bpm', 'onset_method', 'beat_min_freq', 'beat_max_freq']){
+    if(k in tuning && eqState[k] !== tuning[k]){
+      eqState[k] = tuning[k];
+      dirtyEqKeys.delete(k);
+      changed = true;
+    }
+  }
+  if(changed) syncEqUI();
+}
+window.applyAudioTuningToEqUI = applyAudioTuningToEqUI;
 $('#pitchMethodSel')?.addEventListener('change', e => { eqState.pitch_method = e.target.value; scheduleEqSave('pitch_method'); });
 $('#pitchTolSlider')?.addEventListener('input', e => { eqState.pitch_tolerance = Number(e.target.value); syncEqUI(); scheduleEqSave('pitch_tolerance'); });
 $('#peakIsolSlider')?.addEventListener('input', e => { melbanksState.peak_isolation = Number(e.target.value); syncEqUI(); scheduleMelbanksSave('peak_isolation'); });

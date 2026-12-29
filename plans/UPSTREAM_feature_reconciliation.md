@@ -155,7 +155,7 @@ This plan audits every real and potential collision, decides which system is aut
    - Log a warning (and show a UI hint / toggle guard in `/control`) if both `autogain` and `normalization="pcen"` are enabled simultaneously.
 4. **Tests**: Add unit tests in `tests/` verifying `BreakdownGateMixin` still detects breakdowns and drops cleanly under `normalization="pcen"`.
 
-### Phase 2 — Surface & Wire Merged Upstream Audio Controls *(Medium effort, ~2–3 hrs)*
+### Phase 2 — Surface & Wire Merged Upstream Audio Controls *(Done)*
 1. **`ledfx_control/audio-eq.js` + `ledfx-control.html`**:
    - Add a compact **"Tempo & Input Profile"** card in the **Audio & EQ** tab exposing:
      - **Input Profile** quick-toggle: `Booth / Line-In` (`gain` + optional `autogain`) vs. `Room Mic` (`pcen`, `autogain=false`).
@@ -192,5 +192,5 @@ Once `LedFx/LedFx` `v3.0.0` settles (avoiding RC churn), selectively port ONLY t
 
 - [x] `bash tools/check_fork.sh` passes (Python unit tests, ClassVar audit, AST `Any`/`G004` check, JS syntax & `node --test`).
 - [x] Unit test: `BreakdownGateMixin` enters `breakdown` and triggers `drop_now()` identically under `normalization="gain"` and `normalization="pcen"`.
-- [ ] Unit test: `GenrePack` switch updates `tempo_range` cleanly without dropping audio stream or resetting active BPM lock.
+- [x] Unit test: `GenrePack` switch updates `tempo_range` cleanly without dropping audio stream or resetting active BPM lock.
 - [ ] Hardware check (live audio + WLED tubes): test `beat_advance_ms` (`20–40 ms`) and `tempo_range="fast"` on 174 BPM DnB and `tempo_range="house"` on 128–135 BPM House/Techno; verify zero kick latency regression on `tube_beat_flash`.

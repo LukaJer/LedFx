@@ -21,7 +21,7 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 ## Backlog & Ideas
 
 ### Quick Wins & Maintainability
-- [ ] **Merge / reconcile upstream `LedFx/LedFx` features & post-`v3.0.0` fixes** *(Medium–High · [plans/UPSTREAM_feature_reconciliation.md](plans/UPSTREAM_feature_reconciliation.md) · [docs/fork/UPSTREAM_SYNC.md](docs/fork/UPSTREAM_SYNC.md))* — fix PCEN × Breakdown Gate collision, surface `tempo_range`/`beatnn`/`beat_advance_ms` + Booth/Room-Mic profile in `/control` & `GenrePack`, expose optional `snare`/`hat` triggers, and port settled `v3.0.0` safety/perf fixes once tagged.
+- [ ] **Port settled upstream `LedFx/LedFx` `v3.0.0` safety & perf fixes (Phase 4)** *(Medium · [plans/UPSTREAM_feature_reconciliation.md](plans/UPSTREAM_feature_reconciliation.md) · [docs/fork/UPSTREAM_SYNC.md](docs/fork/UPSTREAM_SYNC.md))* — Phases 1–3 complete; once `v3.0.0` / `v3.0.1` is tagged, selectively port the conflict-free safety/perf fixes listed in Phase 4.
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — unify ordering or add a circular virtual for `Libelle` 6-tube effects.
 
 ### DJ Controller & Live Performance
@@ -50,7 +50,7 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 ### Audio, BPM & Effects
 - [ ] **Live hardware verification** *(Needs physical rig)* — verify AGC transitions, sound-to-light feel, Target & Hit pads, and Plan A1 RGBW/gamma on `wledbb00`–`09` ([checklist](plans/A1_rgbw_and_output_gamma.md)).
 - [ ] **Improve BPM detection (autocorrelation / comb-filter tracker)** *(High)* — bias toward `110–180 BPM` electronic tempos to replace noisy `aubio.tempo`.
-- [ ] **Audio source profile (Booth / Line-In vs. Room Mic) + `CLIP` warning badge** *(Low–Medium)* — input pre-filtering/noise-floor presets and peak-level clip indicator on the top VU bar.
+- [ ] **Audio `CLIP` warning badge & input noise-floor presets** *(Low)* — peak-level clip indicator on the top VU bar (Booth / Line-In vs. Room Mic PCEN profile toggle is now live in Audio & EQ).
 - [ ] **Beat Gate & Lockout refinements** *(Medium)* — configurable Beat Gate per scene/effect, tighter BPM-grid beat window, double-beat handling brainstorm, and long-term auto beat frequency detection / beat prediction.
 - [ ] **Music-aware audio features (Melodic Centroid + Tonality & Snare/Hat triggers)** *(Medium · [plans/A6_music_aware_hue_and_scene_color.md](plans/A6_music_aware_hue_and_scene_color.md))* — compute log-weighted Melodic Centroid (`250 Hz–6 kHz`, slow rolling baseline delta) + Tonality (spectral flatness/peakiness) in `audio_dsp/` with an EQ tab live meter; feed per-scene Audio/Energy Hue Shift (via `LivePerformanceManager`), and optionally expose `Snare` / `Hi-Hat` triggers (from existing `aubio.drums`) and centroid-driven sparkle height for `tube_*` effects.
 - [ ] **Effect tweaks** *(Low–Medium)* — fix effects that struggle with fast music, clearer mirroring controls in UI, sparkles for `concentric`, more options for `real_strobe`, and finer base pulse settings for `tube_beat_flash`.

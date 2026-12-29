@@ -1632,7 +1632,10 @@ async function selectGenrePack(packId, opts){
   }
   if(!opts?.skipPersist){
     try{
-      await api('/genre_packs', { method: 'PUT', body: JSON.stringify({ id: nextId }) });
+      const res = await api('/genre_packs', { method: 'PUT', body: JSON.stringify({ id: nextId }) });
+      if(res?.applied_audio_tuning && typeof applyAudioTuningToEqUI === 'function'){
+        applyAudioTuningToEqUI(res.applied_audio_tuning);
+      }
     }catch(e){
       if(typeof toast === 'function') toast('Pack save failed: ' + e.message, true);
     }

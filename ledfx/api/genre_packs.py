@@ -6,8 +6,14 @@ from aiohttp import web
 from pydantic import ValidationError
 
 from ledfx.api import RestEndpoint
-from ledfx.configuration.models import EnergyRange, GenrePack
+from ledfx.configuration.models import (
+    GENRE_AUDIO_TUNING_KEYS,
+    AudioConfig,
+    EnergyRange,
+    GenrePack,
+)
 from ledfx.errors import ensure_writable
+from ledfx.events import BaseConfigUpdateEvent
 from ledfx.utils import generate_id
 
 _LOGGER = logging.getLogger(__name__)
@@ -51,6 +57,7 @@ def default_genre_packs() -> dict[str, GenrePack]:
                     "min_beat_gap": 0.22,
                 },
             },
+            audio_tuning={"tempo_range": "house"},
         ),
         "dnb": GenrePack(
             name="DnB",
@@ -89,6 +96,7 @@ def default_genre_packs() -> dict[str, GenrePack]:
                     "min_beat_gap": 0.08,
                 },
             },
+            audio_tuning={"tempo_range": "fast"},
         ),
         "techno": GenrePack(
             name="Techno",
@@ -126,6 +134,7 @@ def default_genre_packs() -> dict[str, GenrePack]:
                     "min_beat_gap": 0.14,
                 },
             },
+            audio_tuning={"tempo_range": "house"},
         ),
         "warehouse": GenrePack(
             name="Warehouse",
@@ -177,6 +186,49 @@ def _serialize_packs(packs: dict[str, GenrePack]) -> dict[str, dict[str, object]
     return {
         pack_id: pack.model_dump(mode="json") for pack_id, pack in packs.items()
     }
+
+
+def apply_genre_pack_audio_tuning(
+    ledfx: object, pack: GenrePack | None
+) -> dict[str, object]:
+    """Non-destructively apply a GenrePack's ``audio_tuning`` to live audio config.
+
+    Preserves ``active_bpm`` (manual BPM lock) and all unrelated audio settings.
+    Returns the dict of actually-changed audio keys (empty if nothing changed).
+    """
+    if pack is None or not pack.audio_tuning:
+        return {}
+    cfg = getattr(ledfx, "config", None)
+    cur_audio = getattr(cfg, "audio", None)
+    if cfg is None or cur_audio is None:
+        return {}
+
+    patch: dict[str, object] = {}
+    for key in GENRE_AUDIO_TUNING_KEYS:
+        if key not in pack.audio_tuning:
+            continue
+        val = pack.audio_tuning[key]
+        if getattr(cur_audio, key, None) != val:
+            patch[key] = val
+    if not patch:
+        return {}
+
+    candidate = AudioConfig.model_validate({**cur_audio.model_dump(), **patch})
+    cfg.audio = candidate
+    audio = getattr(ledfx, "audio", None)
+    if audio is not None and hasattr(audio, "update_config"):
+        try:
+            audio.update_config(candidate.model_dump())
+        except (ValueError, TypeError, RuntimeError, ValidationError) as exc:
+            cfg.audio = cur_audio
+            _LOGGER.warning(
+                "Failed to apply genre pack audio_tuning %s: %s", patch, exc
+            )
+            return {}
+    events = getattr(ledfx, "events", None)
+    if events is not None and hasattr(events, "fire_event"):
+        events.fire_event(BaseConfigUpdateEvent({"audio": patch}))
+    return patch
 
 
 class GenrePacksEndpoint(RestEndpoint):
@@ -260,14 +312,19 @@ class GenrePacksEndpoint(RestEndpoint):
                 for pk, pv in eff_map.items():
                     if not isinstance(pk, str):
                         continue
-                    if isinstance(pv, (int, float)) and not isinstance(pv, bool):
-                        if not math.isfinite(float(pv)):
-                            return await self.invalid_request(
-                                f'"effect_feel.{eff_k}.{pk}" must be finite'
-                            )
+                    if (
+                        isinstance(pv, (int, float))
+                        and not isinstance(pv, bool)
+                        and not math.isfinite(float(pv))
+                    ):
+                        return await self.invalid_request(
+                            f'"effect_feel.{eff_k}.{pk}" must be finite'
+                        )
                     cleaned_inner[pk] = pv
                 cleaned_feel[eff_k] = cleaned_inner
             payload["effect_feel"] = cleaned_feel
+        if "audio_tuning" in data and isinstance(data["audio_tuning"], dict):
+            payload["audio_tuning"] = dict(data["audio_tuning"])
 
         try:
             pack = GenrePack.model_validate(payload)
@@ -275,8 +332,10 @@ class GenrePacksEndpoint(RestEndpoint):
             return await self.invalid_request(f"Invalid genre pack: {exc}")
 
         self._ledfx.config.genre_packs[pack_id] = pack
+        applied_audio: dict[str, object] = {}
         if data.get("activate") is True:
             self._ledfx.config.active_genre_pack_id = pack_id
+            applied_audio = apply_genre_pack_audio_tuning(self._ledfx, pack)
         self._ledfx.config_store.request_save()
         live_state = getattr(self._ledfx, "live_state", None)
         if live_state is not None:
@@ -288,6 +347,7 @@ class GenrePacksEndpoint(RestEndpoint):
                 "status": "success",
                 "id": pack_id,
                 "active_genre_pack_id": self._ledfx.config.active_genre_pack_id,
+                "applied_audio_tuning": applied_audio,
                 "pack": pack.model_dump(mode="json"),
                 "packs": _serialize_packs(self._ledfx.config.genre_packs),
             }
@@ -332,6 +392,12 @@ class GenrePacksEndpoint(RestEndpoint):
             pack_id = norm_id
 
         self._ledfx.config.active_genre_pack_id = pack_id
+        selected_pack = (
+            self._ledfx.config.genre_packs.get(pack_id) if pack_id else None
+        )
+        applied_audio = apply_genre_pack_audio_tuning(
+            self._ledfx, selected_pack
+        )
         self._ledfx.config_store.request_save()
         live_state = getattr(self._ledfx, "live_state", None)
         if live_state is not None:
@@ -342,6 +408,7 @@ class GenrePacksEndpoint(RestEndpoint):
             {
                 "status": "success",
                 "active_genre_pack_id": pack_id,
+                "applied_audio_tuning": applied_audio,
             }
         )
 

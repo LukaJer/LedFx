@@ -1,5 +1,8 @@
 {
     "dnb": {
+        "audio_tuning": {
+            "tempo_range": "fast"
+        },
         "builtin": true,
         "color": "#06b6d4",
         "effect_feel": {
@@ -52,6 +55,9 @@
         ]
     },
     "house": {
+        "audio_tuning": {
+            "tempo_range": "house"
+        },
         "builtin": true,
         "color": "#f59e0b",
         "effect_feel": {
@@ -107,6 +113,9 @@
         ]
     },
     "techno": {
+        "audio_tuning": {
+            "tempo_range": "house"
+        },
         "builtin": true,
         "color": "#ef4444",
         "effect_feel": {

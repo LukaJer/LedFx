@@ -52,7 +52,7 @@ Files: `ledfx/devices/utils/output_conditioning.py`, `ledfx/devices/utils/ddp_rg
 Files: `ledfx/api/{layouts,genre_packs,palettes,live_settings}.py`, `ledfx/configuration/models.py`, `ledfx_control/{hype-drop,palettes,palette-lab,energy-scaling,performance,scene-designer}.js`.
 
 - **Layouts:** `LedFxConfig.layout_profiles` (`dict[str, LayoutProfile]`) and `active_layout_id` store named virtual `segments`/`rows`/`grouping` mappings with optional `scene_tag` filtering (`/api/layouts`). Disabling a layout deactivates its exclusive virtuals (persisting `active: False` and zeroing DMX channels) and excludes them from `All Zones`.
-- **Genre Packs & Live Settings:** `LedFxConfig.genre_packs` (`House`, `DnB`, `Techno`, `Warehouse`, plus user packs with 3-point `min`/`mid`/`max` `EnergyRange`, `palettes`, and `effect_feel`) via `/api/genre_packs`; `LedFxConfig.live_settings` (`LiveSettingsConfig`) via `/api/live_settings`.
+- **Genre Packs & Live Settings:** `LedFxConfig.genre_packs` (`House`, `DnB`, `Techno`, `Warehouse`, plus user packs with 3-point `min`/`mid`/`max` `EnergyRange`, `palettes`, `effect_feel`, and optional `audio_tuning` such as `tempo_range` applied non-destructively on pack switch) via `/api/genre_packs`; `LedFxConfig.live_settings` (`LiveSettingsConfig`) via `/api/live_settings`.
 - **Semantic 4-Band + BG Palettes:** `LedFxConfig.palettes` (`kind: "color" | "parametric"`, `bg`/`low`/`low_mid`/`high_mid`/`high`, optional `alt` diagonal splits, `group`, `variant_label`, OKLCH `default_hue` & `slots`) via `/api/palettes`, driving trigger-aware `buildColorPatch()`, per-scene `effect.config.palette_slots` overrides, `0°–360°` live Base Hue, and Palette/Scene Cycler modes.
 
 ## 7. Persistent Overlays & Backend Live Performance State

@@ -773,8 +773,17 @@ class EnergyRange(LedFxModel):
         return self
 
 
+GENRE_AUDIO_TUNING_KEYS: tuple[str, ...] = (
+    "tempo_range",
+    "tempo_bpm",
+    "onset_method",
+    "beat_min_freq",
+    "beat_max_freq",
+)
+
+
 class GenrePack(LedFxModel):
-    """Unified genre/mood pack defining energy curve range, mood palettes, and optional effect feel."""
+    """Unified genre/mood pack defining energy curve range, mood palettes, effect feel, and optional audio tuning."""
 
     name: str
     color: str = "#7c3aed"
@@ -782,6 +791,23 @@ class GenrePack(LedFxModel):
     energy_range: EnergyRange = Field(default_factory=EnergyRange)
     palettes: list[str] = Field(default_factory=list)
     effect_feel: dict[str, dict[str, object]] = Field(default_factory=dict)
+    audio_tuning: dict[str, object] = Field(default_factory=dict)
+
+    @field_validator("audio_tuning")
+    @classmethod
+    def _validate_audio_tuning(
+        cls, value: dict[str, object]
+    ) -> dict[str, object]:
+        if not value:
+            return {}
+        unknown = [k for k in value if k not in GENRE_AUDIO_TUNING_KEYS]
+        if unknown:
+            raise ValueError(
+                f"Unsupported audio_tuning keys: {', '.join(sorted(unknown))}"
+            )
+        # Validate values against AudioAnalysisConfig field constraints
+        validated = AudioAnalysisConfig.model_validate(value)
+        return {k: getattr(validated, k) for k in value}
 
 
 class ParametricSlot(LedFxModel):

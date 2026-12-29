@@ -2,7 +2,7 @@
 
 Relevant upstream commits on `LedFx/LedFx` (`main`) since our last synced upstream commit **`717e8916`** (`chore(deps): update dependency setuptools to v84.1.0 [security] (#2122)`, **2026-11-14**), reviewed up to **`34192f0f`** (**2026-12-29**, **1,159 commits** total: 850 through Dec 25 + 309 Dec 25–29 `v3.0.0rc1` / `3.1.0-dev0` stabilization commits).
 
-> **Feature Collision & Merge Plan:** See [`plans/UPSTREAM_feature_reconciliation.md`](../../plans/UPSTREAM_feature_reconciliation.md) for the full domain-by-domain reconciliation matrix (kick/beat vs. `aubio.drums`/`tempo_range`, Breakdown Gate vs. `SongSection`, PCEN × Breakdown Gate bugfix, Autogain vs. PCEN profiles, WLED polling, and post-`v3.0.0` Keep/Skip rules).
+> **Feature Collision & Merge Plan:** See [`plans/UPSTREAM_feature_reconciliation.md`](../../plans/UPSTREAM_feature_reconciliation.md) for the full domain-by-domain reconciliation matrix. Phases 1–3 (PCEN × Breakdown Gate fix + Autogain guardrail, `/control` Tempo & Input Profile card + `GenrePack.audio_tuning`, and lazy `snare`/`hi_hat` tube triggers) are complete; Phase 4 awaits upstream `v3.0.0` / `v3.0.1`.
 >
 > **3.0 RC Policy (2026-12-29):** Hold off on the bulk of Dec 25–29 `v3.0.0rc1` commits until `v3.0.0` / `v3.0.1` is tagged (high RC churn). Five isolated, zero-risk fixes from Dec 26–28 were already cherry-ported in commit `5db3e1f0`: `15a0ab6b` (`#3594` Linux/macOS priority), `089a1519` (`#3442` `DropPulse.USES_MELBANK_RANGE`), `80281d0e` (`#3383` small-light gradient speed), `22f2ccdd` (`#3478` silence hit/drum suppression), and `28c42e79` (`#3745` beat oscillators rest in silence).
 >
