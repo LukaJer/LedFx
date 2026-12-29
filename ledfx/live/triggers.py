@@ -81,10 +81,16 @@ class TriggersMixin(_MixinBase):
         zone_id: str | None = None,
         keep_palette: bool | None = None,
         persist: bool = True,
+        _from_sync: bool = False,
     ) -> bool:
         sc = self._ledfx.scenes.get(scene_id)
         if sc is None:
             return False
+
+        # Manual scene activation on a follower automatically unlinks it so
+        # the DJ is never stuck behind a sync lock mid-set.
+        if zone_id and not _from_sync:
+            self._auto_unlink_on_manual_action_locked(zone_id)
 
         z_key = _norm_zone(zone_id)
         keep = (
@@ -131,6 +137,13 @@ class TriggersMixin(_MixinBase):
         )
         if ok:
             self.active_scenes[z_key] = scene_id
+            if zone_id and not _from_sync:
+                self._propagate_scene_link_activation_locked(
+                    zone_id,
+                    scene_id,
+                    keep_palette=keep_palette,
+                    persist=persist,
+                )
         return ok
 
     def _snapshot_virtuals(self, vids: list[str]) -> dict[str, dict[str, object]]:
@@ -285,6 +298,9 @@ class TriggersMixin(_MixinBase):
             else:
                 self.break_uses_scene = False
                 self.recompose(zone_id=zone_id)
+                if zone_id:
+                    for fid in self._sync_followers_of(zone_id, mode="scene_link"):
+                        self.recompose(zone_id=fid)
         else:
             if not self.break_active:
                 return
@@ -298,6 +314,9 @@ class TriggersMixin(_MixinBase):
                 self._restore_momentary(snap)
             else:
                 self.recompose(zone_id=prev_zone)
+                if prev_zone:
+                    for fid in self._sync_followers_of(prev_zone, mode="scene_link"):
+                        self.recompose(zone_id=fid)
 
     async def set_drop(
         self, active: bool, *, zone_id: str | None = None
@@ -358,6 +377,9 @@ class TriggersMixin(_MixinBase):
                     # Restore pre-break scene first so Drop boost enhances it rather than the Break scene
                     self._restore_momentary(inherited_snap)
                 self.recompose(zone_id=zone_id)
+                if zone_id:
+                    for fid in self._sync_followers_of(zone_id, mode="scene_link"):
+                        self.recompose(zone_id=fid)
             if self.auto_drop_flash:
                 self._trigger_drop_flash_locked(zone_id=zone_id)
         else:
@@ -371,6 +393,9 @@ class TriggersMixin(_MixinBase):
                 self._restore_momentary(snap)
             else:
                 self.recompose(zone_id=prev_zone)
+                if prev_zone:
+                    for fid in self._sync_followers_of(prev_zone, mode="scene_link"):
+                        self.recompose(zone_id=fid)
 
     async def _set_hit_scene_locked(
         self, active: bool, *, zone_id: str | None = None

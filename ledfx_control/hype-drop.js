@@ -1169,6 +1169,9 @@ function syncLiveGlobalFromServer(st, now){
 }
 
 function syncLiveZonesFromServer(st){
+  if(st.zoneSync && typeof st.zoneSync === 'object' && typeof window.syncZoneSyncFromServer === 'function'){
+    window.syncZoneSyncFromServer(st.zoneSync);
+  }
   if(st.zoneOutMode && typeof st.zoneOutMode === 'object' && typeof deckOutMode === 'object'){
     for(const k of Object.keys(deckOutMode)) delete deckOutMode[k];
     for(const [did, mode] of Object.entries(st.zoneOutMode)){

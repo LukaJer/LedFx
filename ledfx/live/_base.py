@@ -102,6 +102,8 @@ if TYPE_CHECKING:
         hit_scene_active: dict[str, bool]
         queued_scene: dict[str, str] | None
         preview_raw_base: bool
+        zone_sync: dict[str, dict[str, object]]
+        _mirror_pairs: dict[str, list[tuple[str, str]]]
 
         _momentary_restores: dict[str, dict[str, object]]
         _graph_unsub: Callable[[], None] | None
@@ -145,6 +147,7 @@ if TYPE_CHECKING:
             zone_id: str | None = None,
             keep_palette: bool | None = None,
             persist: bool = True,
+            _from_sync: bool = False,
         ) -> bool: ...
         async def _set_hit_scene_locked(
             self, active: bool, *, zone_id: str | None = None
@@ -176,6 +179,46 @@ if TYPE_CHECKING:
             latched: bool = False,
             params: Mapping[str, object] | None = None,
             toggle: bool = False,
+        ) -> dict[str, object]: ...
+
+        # SyncMixin methods
+        def _serialize_zone_sync(self) -> dict[str, dict[str, object]]: ...
+        def _sync_followers_of(
+            self, leader_id: str, *, mode: str | None = None
+        ) -> list[str]: ...
+        def _is_scene_linked_to(self, zone_id: str, leader_id: str) -> bool: ...
+        def _get_sync_follower_modifiers(
+            self, zones: list[str]
+        ) -> dict[str, object] | None: ...
+        def _teardown_all_mirrors(self) -> None: ...
+        def _propagate_scene_link_color_locked(self, leader_id: str) -> list[str]: ...
+        def _propagate_scene_link_activation_locked(
+            self,
+            leader_id: str,
+            scene_id: str,
+            *,
+            keep_palette: bool | None,
+            persist: bool,
+        ) -> None: ...
+        def _auto_unlink_on_manual_action_locked(
+            self, zone_id: str | None
+        ) -> bool: ...
+        async def set_zone_sync(
+            self,
+            layout_id: str,
+            *,
+            mode: str = "independent",
+            leader: str = "",
+            transform: str = "copy",
+            invert_flip: bool = False,
+            invert_mirror_sides: bool = False,
+            phase_offset: float = 0.0,
+        ) -> dict[str, object]: ...
+        async def _action_set_zone_sync(
+            self,
+            _act: str,
+            payload: Mapping[str, object],
+            zone_id: str | None,
         ) -> dict[str, object]: ...
 
     _MixinBase = _LiveStateHost

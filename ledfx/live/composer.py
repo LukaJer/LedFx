@@ -330,12 +330,20 @@ class ComposerMixin(_MixinBase):
 
         # 2. Break / Drop parameter modifier (when not using a full Break/Drop scene)
         if self.break_active and not self.break_uses_scene:
-            if self.break_zone == GLOBAL_ZONE or self.break_zone in zones:
+            if (
+                self.break_zone == GLOBAL_ZONE
+                or self.break_zone in zones
+                or any(self._is_scene_linked_to(z, self.break_zone) for z in zones)
+            ):
                 effective.update(
                     build_break_patch(eff_type, effective, scale_base, schema_props)
                 )
         elif self.drop_active and not self.drop_uses_scene:
-            if self.drop_zone == GLOBAL_ZONE or self.drop_zone in zones:
+            if (
+                self.drop_zone == GLOBAL_ZONE
+                or self.drop_zone in zones
+                or any(self._is_scene_linked_to(z, self.drop_zone) for z in zones)
+            ):
                 effective.update(
                     build_drop_boost_patch(
                         eff_type, effective, scale_base, schema_props
@@ -372,6 +380,76 @@ class ComposerMixin(_MixinBase):
         hue_obj = self._zone_value(self.hue_shift, zones)
         if isinstance(hue_obj, (int, float)) and abs(float(hue_obj)) >= 1.0:
             effective.update(apply_hue_shift_to_config(effective, float(hue_obj)))
+
+        # 5. Scene Link follower non-destructive spatial/phase modifiers
+        sync_mod = self._get_sync_follower_modifiers(zones)
+        if sync_mod is not None:
+            if sync_mod.get("invert_flip") and (
+                "flip" in effective or "flip" in schema_props
+            ):
+                effective["flip"] = not bool(effective.get("flip", False))
+
+            if sync_mod.get("invert_mirror_sides"):
+                for side_key in ("mirror_sides", "flip_sides"):
+                    if side_key in effective or side_key in schema_props:
+                        effective[side_key] = not bool(
+                            effective.get(side_key, False)
+                        )
+                dir_val = effective.get("direction")
+                if isinstance(dir_val, str):
+                    dir_flip = {
+                        "in": "out",
+                        "out": "in",
+                        "left": "right",
+                        "right": "left",
+                        "up": "down",
+                        "down": "up",
+                        "cw": "ccw",
+                        "ccw": "cw",
+                    }
+                    flipped = dir_flip.get(dir_val.lower())
+                    if flipped is not None:
+                        effective["direction"] = flipped
+
+            po_raw = sync_mod.get("phase_offset")
+            po = float(po_raw) if isinstance(po_raw, (int, float)) else 0.0
+            if po > 0.0:
+                for pkey in ("beat_offset", "gradient_roll", "tube_phase_spread"):
+                    if pkey not in effective and pkey not in schema_props:
+                        continue
+                    prop = schema_props.get(pkey) if schema_props else None
+                    pmin = (
+                        float(prop["minimum"])
+                        if isinstance(prop, Mapping)
+                        and isinstance(prop.get("minimum"), (int, float))
+                        else 0.0
+                    )
+                    pmax = (
+                        float(prop["maximum"])
+                        if isinstance(prop, Mapping)
+                        and isinstance(prop.get("maximum"), (int, float))
+                        else 1.0
+                    )
+                    span = pmax - pmin
+                    if span <= 0.0:
+                        continue
+                    cur = effective.get(pkey, pmin)
+                    base_val = (
+                        float(cur)
+                        if isinstance(cur, (int, float))
+                        and not isinstance(cur, bool)
+                        else pmin
+                    )
+                    shifted = pmin + ((base_val - pmin + po * span) % span)
+                    prop_type = (
+                        prop.get("type") if isinstance(prop, Mapping) else None
+                    )
+                    effective[pkey] = (
+                        int(round(shifted))
+                        if prop_type == "integer"
+                        else round(shifted, 4)
+                    )
+                    break
 
         return effective
 

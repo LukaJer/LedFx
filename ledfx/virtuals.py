@@ -201,6 +201,69 @@ def repaired_config(config: VirtualConfig) -> VirtualConfig:
     return config
 
 
+MIRROR_TRANSFORMS: frozenset[str] = frozenset(
+    {"copy", "reverse_tubes", "flip_lr", "reverse_pixels"}
+)
+_TUBE_PIXEL_COUNT = 36
+_TUBE_SIDE_COUNT = 4
+_TUBE_RING_COUNT = 9
+
+
+def transform_mirrored_frame(
+    pixels: np.ndarray,
+    target_len: int,
+    transform: str = "copy",
+) -> np.ndarray:
+    """Spatially transform a leader's physical RGB frame ``(N, 3)`` for a mirror follower.
+
+    Supported transforms:
+    - ``copy``: exact copy (linearly interpolated only if ``len(pixels) != target_len``).
+    - ``reverse_tubes``: reverse tube order along the 36-px tube axis (keeps vertical order).
+    - ``flip_lr``: reverse tube order AND mirror the 4 sides ``[3, 2, 1, 0]`` per 36-px tube.
+    - ``reverse_pixels``: full 1D pixel reversal ``[::-1]``.
+    """
+    arr = np.asarray(pixels, dtype=np.float64)
+    if target_len <= 0:
+        return np.zeros((0, 3), dtype=np.float64)
+    if arr.ndim != 2 or arr.shape[1] != 3 or len(arr) == 0:
+        return np.zeros((target_len, 3), dtype=np.float64)
+
+    t = str(transform or "copy").strip().lower()
+    if t not in MIRROR_TRANSFORMS:
+        t = "copy"
+
+    if len(arr) != target_len:
+        arr = interpolate_pixels(arr, target_len)
+    else:
+        arr = arr.copy()
+
+    if t == "copy":
+        return arr
+
+    if t == "reverse_pixels":
+        return arr[::-1].copy()
+
+    if target_len >= _TUBE_PIXEL_COUNT and target_len % _TUBE_PIXEL_COUNT == 0:
+        n_tubes = target_len // _TUBE_PIXEL_COUNT
+        if t == "reverse_tubes":
+            return (
+                arr.reshape((n_tubes, _TUBE_PIXEL_COUNT, 3))[::-1, :, :]
+                .reshape((target_len, 3))
+                .copy()
+            )
+        if t == "flip_lr":
+            return (
+                arr.reshape((n_tubes, _TUBE_SIDE_COUNT, _TUBE_RING_COUNT, 3))[
+                    ::-1, :, :, :
+                ][:, [3, 2, 1, 0], :, :]
+                .reshape((target_len, 3))
+                .copy()
+            )
+
+    # Non-tube fallback for reverse_tubes / flip_lr
+    return arr[::-1].copy()
+
+
 class Virtual:
     # Set by Virtuals.create.
     is_device: str | Literal[False] = False
@@ -253,6 +316,8 @@ class Virtual:
         self.fallback_suppress_transition = False
         self._streaming = False
         self.complex_segments = config.complex_segments
+        self._mirror_targets: list[tuple[Virtual, str]] = []
+        self._mirror_source_id: str | None = None
 
         # Precompiled device remap structure for fast pixel mapping
         # Maps virtual indices to device indices per device
@@ -822,7 +887,7 @@ class Virtual:
             self.flush(self.assembled_frame)
             self._fire_update_event()
 
-    def _fire_update_event(self, frame=None):
+    def _fire_update_event(self, frame=None, *, physical: bool = False):
         sampler = getattr(self._ledfx, "preview_sampler", None)
         wants_preview = sampler is not None and sampler.wants(False, self.id)
         wants_raw = self._ledfx.events.has_listeners(Event.VIRTUAL_UPDATE)
@@ -832,7 +897,7 @@ class Virtual:
         if frame is None:
             frame = self.assembled_frame
 
-        phys = self._effective_to_physical_pixels(frame)
+        phys = frame if physical else self._effective_to_physical_pixels(frame)
         copied = False
         if self._oneshots:
             phys = phys.copy()
@@ -906,6 +971,8 @@ class Virtual:
 
             # An exception here would end the thread and freeze the virtual
             # while it still reports active; log it (rate-limited) and carry on.
+            mirror_targets: tuple[tuple[Virtual, str], ...] = ()
+            mirror_pixels: np.ndarray | None = None
             try:
                 # we need to lock before we test, or we could deactivate
                 # between test and execution
@@ -920,6 +987,11 @@ class Virtual:
                         # )
                         self.assembled_frame = self.assemble_frame()
                         if self.assembled_frame is not None and not self._paused:
+                            if self._mirror_targets:
+                                mirror_targets = tuple(self._mirror_targets)
+                                mirror_pixels = self._effective_to_physical_pixels(
+                                    self.assembled_frame
+                                ).copy()
                             if not self._config.preview_only:
                                 # self._ledfx.thread_executor.submit(self.flush)
                                 # await self._ledfx.loop.run_in_executor(
@@ -930,6 +1002,19 @@ class Virtual:
                                 self._update_oneshots()
 
                             self._fire_update_event()
+                # Push mirrored frames AFTER releasing self.lock (zero deadlock risk)
+                if mirror_targets and mirror_pixels is not None:
+                    for follower_v, transform in mirror_targets:
+                        try:
+                            follower_v.push_mirrored_frame(mirror_pixels, transform)
+                        except Exception:
+                            if start_time - self._last_render_error >= 5:
+                                self._last_render_error = start_time
+                                _LOGGER.exception(
+                                    "Virtual %s: mirror push to %s failed",
+                                    self.id,
+                                    follower_v.id,
+                                )
             except Exception:
                 if start_time - self._last_render_error >= 5:
                     self._last_render_error = start_time
@@ -1410,10 +1495,124 @@ class Virtual:
 
             data.append((pattern, self._hl_start, self._hl_end))
 
+    @property
+    def is_mirror_follower(self) -> bool:
+        return self._mirror_source_id is not None
+
+    @property
+    def mirror_source_id(self) -> str | None:
+        return self._mirror_source_id
+
+    def add_mirror_target(
+        self, follower: "Virtual", transform: str = "copy"
+    ) -> None:
+        """Register a follower virtual to receive zero-drift frames from this leader."""
+        if follower is self or follower.id == self.id:
+            raise ValueError("Cannot mirror a virtual to itself")
+        t = str(transform or "copy").strip().lower()
+        if t not in MIRROR_TRANSFORMS:
+            t = "copy"
+        with self.lock:
+            self._mirror_targets = [
+                (v, tr) for v, tr in self._mirror_targets if v.id != follower.id
+            ]
+            self._mirror_targets.append((follower, t))
+
+    def remove_mirror_target(self, follower_id: str) -> bool:
+        """Detach a follower virtual from this leader."""
+        with self.lock:
+            before = len(self._mirror_targets)
+            self._mirror_targets = [
+                (v, tr) for v, tr in self._mirror_targets if v.id != follower_id
+            ]
+            return len(self._mirror_targets) < before
+
+    def clear_mirror_targets(self) -> None:
+        with self.lock:
+            self._mirror_targets.clear()
+
+    def enter_mirror_follower(self, source_id: str) -> None:
+        """Switch this virtual into passive frame-mirror follower mode."""
+        if self._active:
+            self.deactivate()
+        with self.lock:
+            self._mirror_source_id = source_id
+            self._streaming = True
+        if self._segments:
+            try:
+                self.activate_segments(self._segments)
+            except ValueError as exc:
+                _LOGGER.warning(
+                    "Virtual %s: mirror activate_segments failed: %s",
+                    self.id,
+                    exc,
+                )
+        virtuals_mgr = getattr(self._ledfx, "virtuals", None)
+        if virtuals_mgr is not None:
+            virtuals_mgr.check_and_deactivate_devices()
+
+    def exit_mirror_follower(self, *, flush_black: bool = True) -> None:
+        """Leave passive frame-mirror follower mode and release follower devices if idle."""
+        was_follower = self._mirror_source_id is not None
+        with self.lock:
+            self._mirror_source_id = None
+            if (
+                was_follower
+                and flush_black
+                and not self._active
+                and self._devices
+                and self.pixel_count > 0
+            ):
+                black = np.zeros((self.pixel_count, 3), dtype=np.float64)
+                self.assembled_frame = black
+                if not self._config.preview_only:
+                    if (
+                        self.complex_segments
+                        and self._config.mapping == "span"
+                        and self._device_remap
+                        and not self._calibration
+                    ):
+                        self._flush_complex_segments(black)
+                    else:
+                        self._flush_simple_segments(black)
+                self._fire_update_event(black, physical=True)
+        if was_follower and not self._active:
+            self.deactivate_segments()
+            virtuals_mgr = getattr(self._ledfx, "virtuals", None)
+            if virtuals_mgr is not None:
+                virtuals_mgr.check_and_deactivate_devices()
+
+    def push_mirrored_frame(
+        self, pixels: np.ndarray, transform: str = "copy"
+    ) -> bool:
+        """Receive a pre-overlay physical frame from the mirror leader (non-blocking)."""
+        if not self.lock.acquire(blocking=False):
+            return False
+        try:
+            if self._mirror_source_id is None or self._paused:
+                return False
+            phys = transform_mirrored_frame(pixels, self.pixel_count, transform)
+            self.assembled_frame = phys
+            self._update_oneshots()
+            if not self._config.preview_only:
+                if (
+                    self.complex_segments
+                    and self._config.mapping == "span"
+                    and self._device_remap
+                    and not self._calibration
+                ):
+                    self._flush_complex_segments(phys)
+                else:
+                    self._flush_simple_segments(phys)
+            self._fire_update_event(phys, physical=True)
+            return True
+        finally:
+            self.lock.release()
+
     def add_oneshot(self, oneshot: Oneshot) -> bool:
         """Start a one-shot. False if the virtual is not active, or already
         runs MAX_ONESHOTS_PER_VIRTUAL transient flashes."""
-        if not self._active:
+        if not self._active and not self.is_mirror_follower:
             return False
 
         oneshot.pixel_count = self.pixel_count
@@ -1461,7 +1660,7 @@ class Virtual:
                 if getattr(oneshot, "overlay_id", None) == overlay_id:
                     found = True
                     oneshot.release(fade_ms=fade_ms)
-                    if oneshot.active and self._active:
+                    if oneshot.active and (self._active or self.is_mirror_follower):
                         remaining.append(oneshot)
                 else:
                     remaining.append(oneshot)
@@ -3045,7 +3244,7 @@ class Virtuals:
 
         active_devices = set()
         for virtual in self.values():
-            if virtual.active:
+            if virtual.active or virtual.is_mirror_follower:
                 for device_id, _, _, _ in virtual.segments:
                     if self._ledfx.devices.get(device_id) is not None:
                         active_devices.add(device_id)

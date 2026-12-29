@@ -160,6 +160,266 @@ function scheduleTubePreview(){
 }
 
 const deckOutMode = {}, deckOutSnapshot = {}, deckOutBusy = {}, deckFxOpen = {};
+const deckZoneSync = {};
+let _deckSyncPopoverEl = null;
+let _deckSyncPopoverCleanup = null;
+
+function getEnabledTubeLayouts(){
+  return Object.entries(layoutsCache || {}).filter(([lid, prof]) => {
+    if(!prof || prof.enabled === false) return false;
+    if(typeof isDmxLayoutProfile === 'function' && isDmxLayoutProfile(lid, prof)) return false;
+    return true;
+  });
+}
+
+function getDeckSyncPillInfo(deckId){
+  const cfg = deckZoneSync[deckId];
+  if(cfg && cfg.mode && cfg.mode !== 'independent' && cfg.leader){
+    const leaderName = layoutsCache[cfg.leader]?.name || cfg.leader;
+    if(cfg.mode === 'frame_mirror'){
+      const tMap = { reverse_tubes: 'Rev', flip_lr: 'L↔R', reverse_pixels: '1D Rev' };
+      const tSuffix = tMap[cfg.transform] ? ` · ${tMap[cfg.transform]}` : '';
+      return {
+        cls: 'is-mirror',
+        text: `🪞 ${leaderName}${tSuffix}`,
+        title: `Frame Mirror from ${leaderName} (${cfg.transform || 'copy'}) — click to configure`,
+      };
+    }
+    const fSuffix = cfg.invertFlip ? ' · ⇄' : '';
+    return {
+      cls: 'is-link',
+      text: `🔗 ${leaderName}${fSuffix}`,
+      title: `Scene Link from ${leaderName} — click to configure`,
+    };
+  }
+  const followers = Object.entries(deckZoneSync)
+    .filter(([, c]) => c && c.mode !== 'independent' && c.leader === deckId)
+    .map(([fid]) => layoutsCache[fid]?.name || fid);
+  if(followers.length){
+    return {
+      cls: 'is-leader',
+      text: `★ Leader (${followers.length})`,
+      title: `Sync leader for: ${followers.join(', ')}`,
+    };
+  }
+  return {
+    cls: '',
+    text: 'Indep',
+    title: 'Independent zone — click to Link or Frame-Mirror to another tube layout',
+  };
+}
+
+function buildDeckSyncPillHtml(deckId, layoutProfile){
+  if(typeof isDmxLayoutProfile === 'function' && isDmxLayoutProfile(deckId, layoutProfile)) return '';
+  if(getEnabledTubeLayouts().length < 2) return '';
+  const info = getDeckSyncPillInfo(deckId);
+  return `<button type="button" class="deck-sync-pill ${info.cls}" data-deck-sync="${escHtml(deckId)}" title="${escHtml(info.title)}">${escHtml(info.text)}</button>`;
+}
+
+function refreshDeckSyncPills(){
+  document.querySelectorAll('[data-deck-sync]').forEach(btn => {
+    const did = btn.dataset.deckSync;
+    if(!did) return;
+    const info = getDeckSyncPillInfo(did);
+    btn.className = 'deck-sync-pill' + (info.cls ? ' ' + info.cls : '');
+    btn.textContent = info.text;
+    btn.title = info.title;
+  });
+}
+
+function syncZoneSyncFromServer(zoneSyncMap){
+  for(const k of Object.keys(deckZoneSync)) delete deckZoneSync[k];
+  if(zoneSyncMap && typeof zoneSyncMap === 'object'){
+    for(const [lid, cfg] of Object.entries(zoneSyncMap)){
+      if(cfg && typeof cfg === 'object' && cfg.mode && cfg.mode !== 'independent'){
+        deckZoneSync[lid] = { ...cfg };
+      }
+    }
+  }
+  refreshDeckSyncPills();
+}
+window.syncZoneSyncFromServer = syncZoneSyncFromServer;
+
+function closeDeckSyncPopover(){
+  if(_deckSyncPopoverCleanup){
+    _deckSyncPopoverCleanup();
+    _deckSyncPopoverCleanup = null;
+  }
+  if(_deckSyncPopoverEl){
+    _deckSyncPopoverEl.remove();
+    _deckSyncPopoverEl = null;
+  }
+}
+
+function openDeckSyncPopover(anchorBtn, deckId){
+  if(_deckSyncPopoverEl && _deckSyncPopoverEl.dataset.deckId === deckId){
+    closeDeckSyncPopover();
+    return;
+  }
+  closeDeckSyncPopover();
+
+  const tubeLayouts = getEnabledTubeLayouts();
+  const cur = deckZoneSync[deckId] || {
+    mode: 'independent',
+    leader: '',
+    transform: 'copy',
+    invertFlip: false,
+    invertMirrorSides: false,
+    phaseOffset: 0,
+  };
+  const leaderCandidates = tubeLayouts.filter(([lid]) => {
+    if(lid === deckId) return false;
+    const c = deckZoneSync[lid];
+    return !(c && c.mode && c.mode !== 'independent');
+  });
+  const isCurrentLeader = Object.values(deckZoneSync).some(
+    c => c && c.mode && c.mode !== 'independent' && c.leader === deckId
+  );
+
+  let mode = cur.mode || 'independent';
+  let leader = cur.leader || (leaderCandidates[0]?.[0] || '');
+  let transform = cur.transform || 'copy';
+  let invertFlip = !!cur.invertFlip;
+  let invertMirrorSides = !!cur.invertMirrorSides;
+  let phaseOffset = Number(cur.phaseOffset) || 0;
+
+  const pop = document.createElement('div');
+  pop.className = 'deck-sync-pop';
+  pop.dataset.deckId = deckId;
+  const deckName = layoutsCache[deckId]?.name || deckId;
+
+  const renderPop = () => {
+    const leaderOpts = leaderCandidates.length
+      ? leaderCandidates.map(([lid, prof]) => `<option value="${escHtml(lid)}" ${lid === leader ? 'selected' : ''}>${escHtml(prof.name || lid)}</option>`).join('')
+      : '<option value="">No available leader</option>';
+    const followerDisabled = isCurrentLeader ? 'disabled title="Unlink this layout\'s followers first"' : '';
+    pop.innerHTML = `
+      <div class="dsp-hdr">
+        <span>Cross-Layout Sync · <b>${escHtml(deckName)}</b></span>
+        <button type="button" class="dsp-x" data-dsp-close>&times;</button>
+      </div>
+      ${isCurrentLeader ? '<div class="dsp-warn">This layout is currently a leader. Unlink its followers before making it a follower.</div>' : ''}
+      <div class="dsp-modes">
+        <button type="button" class="tgl ${mode==='independent'?'on':''}" data-dsp-mode="independent">Indep</button>
+        <button type="button" class="tgl ${mode==='scene_link'?'on':''}" data-dsp-mode="scene_link" ${followerDisabled}>🔗 Scene Link</button>
+        <button type="button" class="tgl ${mode==='frame_mirror'?'on':''}" data-dsp-mode="frame_mirror" ${followerDisabled}>🪞 Frame Mirror</button>
+      </div>
+      ${mode !== 'independent' ? `
+        <label class="dsp-row">
+          <span>Leader Layout</span>
+          <select data-dsp-leader>${leaderOpts}</select>
+        </label>
+      ` : ''}
+      ${mode === 'frame_mirror' ? `
+        <label class="dsp-row">
+          <span>Spatial Transform</span>
+          <select data-dsp-transform>
+            <option value="copy" ${transform==='copy'?'selected':''}>Copy (Exact)</option>
+            <option value="reverse_tubes" ${transform==='reverse_tubes'?'selected':''}>Reverse Tubes</option>
+            <option value="flip_lr" ${transform==='flip_lr'?'selected':''}>Flip L↔R (Stage Mirror)</option>
+            <option value="reverse_pixels" ${transform==='reverse_pixels'?'selected':''}>Reverse Pixels (1D)</option>
+          </select>
+        </label>
+        <div class="dsp-hint">Zero-drift RGB mirror from leader. Follower Blackout / Whiteout / Strobe stay independent.</div>
+      ` : ''}
+      ${mode === 'scene_link' ? `
+        <label class="dsp-chk"><input type="checkbox" data-dsp-flip ${invertFlip?'checked':''}> Invert Flip (opposite sweep)</label>
+        <label class="dsp-chk"><input type="checkbox" data-dsp-sides ${invertMirrorSides?'checked':''}> Invert Mirror Sides / Direction</label>
+        <label class="dsp-row">
+          <span>Phase Offset (<span data-dsp-po-val>${Math.round(phaseOffset * 100)}%</span>)</span>
+          <input type="range" data-dsp-po min="0" max="1" step="0.05" value="${phaseOffset}">
+        </label>
+        <div class="dsp-hint">Mirrors scene, palette, hue &amp; Break/Drop. Clicking a scene on this deck auto-unlinks.</div>
+      ` : ''}
+      <div class="dsp-actions">
+        ${cur.mode && cur.mode !== 'independent' ? '<button type="button" class="btn" data-dsp-unlink>Unlink</button>' : ''}
+        <button type="button" class="btn primary" data-dsp-apply ${(mode !== 'independent' && !leader) ? 'disabled' : ''}>Apply</button>
+      </div>
+    `;
+    pop.querySelector('[data-dsp-close]')?.addEventListener('click', () => closeDeckSyncPopover());
+    pop.querySelectorAll('[data-dsp-mode]').forEach(b => b.addEventListener('click', () => {
+      mode = b.dataset.dspMode;
+      renderPop();
+    }));
+    pop.querySelector('[data-dsp-leader]')?.addEventListener('change', e => {
+      leader = e.target.value;
+    });
+    pop.querySelector('[data-dsp-transform]')?.addEventListener('change', e => {
+      transform = e.target.value;
+    });
+    pop.querySelector('[data-dsp-flip]')?.addEventListener('change', e => {
+      invertFlip = e.target.checked;
+    });
+    pop.querySelector('[data-dsp-sides]')?.addEventListener('change', e => {
+      invertMirrorSides = e.target.checked;
+    });
+    pop.querySelector('[data-dsp-po]')?.addEventListener('input', e => {
+      phaseOffset = Number(e.target.value) || 0;
+      const lbl = pop.querySelector('[data-dsp-po-val]');
+      if(lbl) lbl.textContent = Math.round(phaseOffset * 100) + '%';
+    });
+    pop.querySelector('[data-dsp-unlink]')?.addEventListener('click', async () => {
+      if(typeof window.runLiveAction !== 'function') return;
+      try{
+        await window.runLiveAction('set_zone_sync', { layout_id: deckId, sync_mode: 'independent' });
+        closeDeckSyncPopover();
+        if(typeof toast === 'function') toast(`${deckName} unlinked`);
+      }catch(err){
+        if(typeof toast === 'function') toast('Unlink failed: ' + (err?.message || err), true);
+      }
+    });
+    pop.querySelector('[data-dsp-apply]')?.addEventListener('click', async () => {
+      if(typeof window.runLiveAction !== 'function') return;
+      try{
+        await window.runLiveAction('set_zone_sync', {
+          layout_id: deckId,
+          sync_mode: mode,
+          sync_leader: mode === 'independent' ? '' : leader,
+          mirror_transform: transform,
+          invert_flip: invertFlip,
+          invert_mirror_sides: invertMirrorSides,
+          phase_offset: phaseOffset,
+        });
+        closeDeckSyncPopover();
+        if(typeof toast === 'function'){
+          const lName = layoutsCache[leader]?.name || leader;
+          toast(mode === 'independent'
+            ? `${deckName}: Independent`
+            : `${deckName} → ${mode === 'frame_mirror' ? 'Mirror' : 'Link'} (${lName})`);
+        }
+      }catch(err){
+        if(typeof toast === 'function') toast('Sync failed: ' + (err?.message || err), true);
+      }
+    });
+  };
+
+  renderPop();
+  document.body.appendChild(pop);
+  _deckSyncPopoverEl = pop;
+
+  const rect = anchorBtn.getBoundingClientRect();
+  const popW = pop.offsetWidth || 280;
+  const left = Math.max(8, Math.min(window.innerWidth - popW - 8, rect.right - popW));
+  const top = Math.min(window.innerHeight - (pop.offsetHeight || 220) - 8, rect.bottom + 6);
+  pop.style.left = left + 'px';
+  pop.style.top = Math.max(8, top) + 'px';
+
+  const onDocClick = (ev) => {
+    if(pop.contains(ev.target) || anchorBtn.contains(ev.target)) return;
+    closeDeckSyncPopover();
+  };
+  const onKey = (ev) => {
+    if(ev.key === 'Escape') closeDeckSyncPopover();
+  };
+  setTimeout(() => {
+    document.addEventListener('click', onDocClick);
+    document.addEventListener('keydown', onKey);
+  }, 0);
+  _deckSyncPopoverCleanup = () => {
+    document.removeEventListener('click', onDocClick);
+    document.removeEventListener('keydown', onKey);
+  };
+}
 async function toggleDeckOutMode(deckId, mode, card){
   if(guardLock() || deckOutBusy[deckId]) return;
   deckOutBusy[deckId] = true;
@@ -295,6 +555,7 @@ function buildMultiDeckCardHtml(id, p, enabledCount, deckCollapsed){
       <option value="audio_pal" ${dc.mode==='audio_pal'?'selected':''}>Audio Peak → Next Palette</option>
       <option value="audio_var" ${dc.mode==='audio_var'?'selected':''}>Audio Peak → Next Variant</option>
       <option value="audio_rot" ${dc.mode==='audio_rot'?'selected':''}>Audio Peak → Rotate Colors</option>`;
+  const syncPillHtml = buildDeckSyncPillHtml(id, p);
   return `
   <div class="lprev-card" data-deck="${escHtml(id)}">
     <div class="lprev-top">
@@ -305,6 +566,7 @@ function buildMultiDeckCardHtml(id, p, enabledCount, deckCollapsed){
         </div>
         <div class="lprev-bri"><input type="range" data-ctl="bri" min="0" max="100" value="${ctl.bri}" title="Layout Brightness"><span class="lprev-bri-val" data-val="bri">${ctl.bri}%</span></div>
       </div>
+      ${syncPillHtml}
     </div>
     ${enabledCount > 1 ? `<div class="lprev-hits-top">
       <div class="lprev-hits">${hitsHtml}</div>
@@ -624,6 +886,11 @@ function wireDeckControlsAndHits(card, deckId){
     e.stopPropagation();
     toggleDeckOutMode(deckId, ob.dataset.deckOut, card);
   }));
+  card.querySelector('[data-deck-sync]')?.addEventListener('click', e => {
+    e.stopPropagation();
+    if(guardLock()) return;
+    openDeckSyncPopover(e.currentTarget, deckId);
+  });
   card.querySelectorAll('[data-open-tab]').forEach(el => el.addEventListener('click', e => {
     e.stopPropagation();
     const tabBtn = [...document.querySelectorAll('#tabs button[data-t="main"]')].find(b => (b.dataset.deck || '') === deckId);

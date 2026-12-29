@@ -316,6 +316,13 @@ class CyclersMixin(_MixinBase):
         prof = self._get_layout_profile(z_key)
         return prof is not None and bool(getattr(prof, "enabled", True))
 
+    def _recompose_with_sync_locked(self, z_key: str) -> None:
+        scope = None if z_key == GLOBAL_ZONE else z_key
+        self.recompose(zone_id=scope)
+        if scope is not None:
+            for fid in self._propagate_scene_link_color_locked(scope):
+                self.recompose(zone_id=fid)
+
     def _set_zone_palette_locked(self, z_key: str, palette_name: str) -> None:
         if z_key == GLOBAL_ZONE:
             self.active_palette.clear()
@@ -360,8 +367,7 @@ class CyclersMixin(_MixinBase):
             self.param_base_hue[GLOBAL_ZONE] = next_hue
         else:
             self.param_base_hue[z_key] = next_hue
-        scope = None if z_key == GLOBAL_ZONE else z_key
-        self.recompose(zone_id=scope)
+        self._recompose_with_sync_locked(z_key)
         return True
 
     def _group_matches_pool(
@@ -385,7 +391,6 @@ class CyclersMixin(_MixinBase):
         )
         cur_name = self.active_palette.get(z_key) or self.active_palette.get(GLOBAL_ZONE)
         cur_pal = self._find_palette(cur_name) if cur_name else None
-        scope = None if z_key == GLOBAL_ZONE else z_key
 
         if mode in ("bpm_jump45", "bpm_jump90", "bpm_jump137", "audio_jump90"):
             base = (
@@ -418,7 +423,7 @@ class CyclersMixin(_MixinBase):
                 self.param_base_hue[GLOBAL_ZONE] = next_hue
             else:
                 self.param_base_hue[z_key] = next_hue
-            self.recompose(zone_id=scope)
+            self._recompose_with_sync_locked(z_key)
             return True
 
         if mode in ("bpm_param_rec", "audio_param_rec"):
@@ -441,7 +446,7 @@ class CyclersMixin(_MixinBase):
                 and GLOBAL_ZONE not in self.param_base_hue
             ):
                 self.param_base_hue[z_key] = self._palette_default_hue(picked)
-            self.recompose(zone_id=scope)
+            self._recompose_with_sync_locked(z_key)
             return True
 
         if mode.endswith("_rot"):
@@ -468,7 +473,7 @@ class CyclersMixin(_MixinBase):
                 self.palette_rot_offset[GLOBAL_ZONE] = next_rot
             else:
                 self.palette_rot_offset[z_key] = next_rot
-            self.recompose(zone_id=scope)
+            self._recompose_with_sync_locked(z_key)
             return True
 
         if mode.endswith("_var"):
@@ -498,7 +503,7 @@ class CyclersMixin(_MixinBase):
             self._set_zone_palette_locked(
                 z_key, self._palette_name(target_items[nxt_idx])
             )
-            self.recompose(zone_id=scope)
+            self._recompose_with_sync_locked(z_key)
             return True
 
         # Default: bpm_pal / audio_pal — step through color palette groups
@@ -515,7 +520,7 @@ class CyclersMixin(_MixinBase):
         if not isinstance(items, list) or not items:
             return False
         self._set_zone_palette_locked(z_key, self._palette_name(items[0]))
-        self.recompose(zone_id=scope)
+        self._recompose_with_sync_locked(z_key)
         return True
 
     def _effective_layout_scene_tag(self, z_key: str) -> str:

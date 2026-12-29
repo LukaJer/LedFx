@@ -280,6 +280,9 @@ class LayoutsEndpoint(RestEndpoint):
         self, layout_id: str, profile: LayoutProfile
     ) -> None:
         """Deactivate virtuals that belong exclusively to a newly disabled layout."""
+        live_state = getattr(self._ledfx, "live_state", None)
+        if live_state is not None and hasattr(live_state, "on_layout_disabled"):
+            live_state.on_layout_disabled(layout_id)
         other_enabled_virts: set[str] = set()
         for other_id, other_prof in self._ledfx.config.layout_profiles.items():
             if other_id != layout_id and other_prof.enabled:

@@ -13,6 +13,7 @@ from ledfx.live import (
     ComposerMixin,
     CyclersMixin,
     HoldsMixin,
+    SyncMixin,
     TriggersMixin,
     _norm_zone,
     _PREF_FIELDS,
@@ -33,7 +34,7 @@ __all__ = [
 
 
 class LivePerformanceManager(
-    ComposerMixin, HoldsMixin, TriggersMixin, CyclersMixin
+    ComposerMixin, HoldsMixin, TriggersMixin, CyclersMixin, SyncMixin
 ):
     """Backend source of truth for DJ live performance state, non-destructive
     effect modifiers, persistent overlays, atomic scene activation, momentary
@@ -110,6 +111,8 @@ class LivePerformanceManager(
         self.hit_scene_active: dict[str, bool] = {}  # zone_key -> active
         self.queued_scene: dict[str, str] | None = None  # {scene_id, zone_id}
         self.preview_raw_base: bool = False
+        self.zone_sync: dict[str, dict[str, object]] = {}
+        self._mirror_pairs: dict[str, list[tuple[str, str]]] = {}
 
         # Ordered momentary scene restore snapshots: tag -> bundle
         self._momentary_restores: dict[str, dict[str, object]] = {}
@@ -132,6 +135,7 @@ class LivePerformanceManager(
         task.add_done_callback(self._bg_tasks.discard)
 
     def stop(self) -> None:
+        self._teardown_all_mirrors()
         if self._cycler_task is not None:
             self._cycler_task.cancel()
             self._cycler_task = None
@@ -316,7 +320,11 @@ class LivePerformanceManager(
         if "keepPalette" in patch and isinstance(patch["keepPalette"], Mapping):
             for zk, val in patch["keepPalette"].items():
                 if isinstance(zk, str):
-                    self.keep_palette[_norm_zone(zk)] = bool(val)
+                    nz = _norm_zone(zk)
+                    self.keep_palette[nz] = bool(val)
+                    if nz != GLOBAL_ZONE:
+                        for fid in self._sync_followers_of(nz, mode="scene_link"):
+                            self.keep_palette[fid] = bool(val)
             prefs_dirty = True
 
         if "paletteCyclePool" in patch and isinstance(patch["paletteCyclePool"], list):
@@ -366,6 +374,7 @@ class LivePerformanceManager(
                     continue
                 norm_z = _norm_zone(zk)
                 self._set_zone_palette_locked(norm_z, str(pname) if pname else "")
+                self._propagate_scene_link_color_locked(norm_z)
             needs_recompose = True
 
         if "paramBaseHue" in patch and isinstance(patch["paramBaseHue"], Mapping):
@@ -376,6 +385,7 @@ class LivePerformanceManager(
                     if norm_z == GLOBAL_ZONE:
                         self.param_base_hue.clear()
                     self.param_base_hue[norm_z] = norm_hue_360(hv)
+                    self._propagate_scene_link_color_locked(norm_z)
             needs_recompose = True
 
         if "hueShift" in patch and isinstance(patch["hueShift"], Mapping):
@@ -390,6 +400,7 @@ class LivePerformanceManager(
                         self.hue_shift.pop(norm_z, None)
                     else:
                         self.hue_shift[norm_z] = val
+                    self._propagate_scene_link_color_locked(norm_z)
             needs_recompose = True
 
         if "previewRawBase" in patch:
@@ -415,11 +426,15 @@ class LivePerformanceManager(
                 self._sync_output_overlays()
             if needs_recompose:
                 zone_hint = patch.get("zoneId")
-                self.recompose(
-                    zone_id=str(zone_hint)
+                zh = (
+                    str(zone_hint)
                     if isinstance(zone_hint, str) and zone_hint
                     else None
                 )
+                self.recompose(zone_id=zh)
+                if zh is not None:
+                    for fid in self._sync_followers_of(zh, mode="scene_link"):
+                        self.recompose(zone_id=fid)
             if prefs_dirty:
                 self._persist_prefs()
             self._sync_audio_listener()
@@ -606,6 +621,7 @@ class LivePerformanceManager(
             "drop_flash": self._action_drop_flash,
             "recompose": self._action_recompose,
             "cycler_set": self._action_cycler_set,
+            "set_zone_sync": self._action_set_zone_sync,
         }
         handler = handlers.get(act)
         if handler is None:
@@ -666,6 +682,7 @@ class LivePerformanceManager(
             "hitSceneActive": dict(self.hit_scene_active),
             "queuedScene": dict(self.queued_scene) if self.queued_scene else None,
             "previewRawBase": self.preview_raw_base,
+            "zoneSync": self._serialize_zone_sync(),
             "hasActiveModifiers": self.has_active_modifiers(),
             "modifierSummary": self.modifier_summary(),
             "overlays": overlays_by_id,

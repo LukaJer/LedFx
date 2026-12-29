@@ -19,7 +19,8 @@ echo "==> [1/5] Fork Python unit tests"
   tests/test_cleanup_waves_1_2.py \
   tests/test_upstream_reconciliation.py \
   tests/test_device_health.py \
-  tests/test_portable_roles.py
+  tests/test_portable_roles.py \
+  tests/test_cross_layout_sync.py
 
 echo "==> [2/5] ClassVar audit"
 "$PYTHON" tools/classvar_audit.py
