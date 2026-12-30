@@ -396,3 +396,49 @@ async def test_sync_children_validation_and_is_template_flag() -> None:
     )
     assert ok_tpl["status"] == "success"
     assert cfg.layout_profiles["duo"].is_template is True
+
+
+@pytest.mark.asyncio
+async def test_virtual_sets_validation_sanitization_and_sync_remap() -> None:
+    ep, cfg, _ = _build_env()
+
+    bad_sets = _resp_json(
+        await ep.post(_make_request({"id": "duo", "virtual_sets": ["not-a-dict"]}))
+    )
+    assert bad_sets["status"] == "failed"
+
+    ok_sets = _resp_json(
+        await ep.post(
+            _make_request(
+                {
+                    "id": "duo",
+                    "snapshot": False,
+                    "virtual_sets": {
+                        "  Both Duo  ": ["duo-pillars", "duo-copy", "duo-pillars", "ghost-vid"],
+                        "   ": ["duo-pillars"],
+                    },
+                }
+            )
+        )
+    )
+    assert ok_sets["status"] == "success"
+    assert cfg.layout_profiles["duo"].virtual_sets == {
+        "Both Duo": ["duo-pillars", "duo-copy"]
+    }
+
+    sync_resp = _resp_json(
+        await ep.post(
+            _make_request(
+                {
+                    "action": "sync_children",
+                    "id": "duo",
+                    "snapshot_parent": False,
+                }
+            )
+        )
+    )
+    assert sync_resp["status"] == "success"
+    p2_role_map = cfg.layout_profiles["pair-ii"].role_map
+    assert cfg.layout_profiles["pair-ii"].virtual_sets == {
+        "Both Duo": [p2_role_map["duo-pillars"], p2_role_map["duo-copy"]]
+    }

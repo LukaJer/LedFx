@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LedFx Control</title>
-<link rel="stylesheet" href="ledfx_control/control.css?v=sd108">
+<link rel="stylesheet" href="ledfx_control/control.css?v=sd110">
 </head>
 <body>
 <div class="top-energy" title="Input Signal Amplitude (VU Meter — green: good, amber: hot, red: clipping)"><i id="eFill"></i></div>
@@ -1240,6 +1240,21 @@
           <div class="ggrid-palette" id="layoutVirtualsBox" style="margin:0"></div>
         </div>
       </div>
+      <div id="layoutVirtSetsWrap" style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:12px">
+        <div class="lvset-hdr">
+          <span class="status">Virtual Sets — combined virtual groups for Scene Designer</span>
+          <span class="status" id="layoutVirtSetsHint">One-click add/remove of virtuals always used together</span>
+        </div>
+        <div id="layoutVirtSetsList" class="lvset-list"></div>
+        <div class="lvset-builder">
+          <div class="lvset-builder-top">
+            <input id="layoutSetNameIn" type="text" placeholder="Set name (e.g. LI + RE)" autocomplete="off" spellcheck="false">
+            <button type="button" class="btn" id="layoutSetSaveBtn">+ Add Set</button>
+            <button type="button" class="btn" id="layoutSetCancelBtn" hidden>Cancel</button>
+          </div>
+          <div class="ggrid-palette lvset-members" id="layoutSetMembersBox" style="margin:0"></div>
+        </div>
+      </div>
       <div id="layoutCopySec" style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:12px">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
           <span class="status">Copy Scenes from Another Layout</span>
@@ -1748,19 +1763,19 @@
 </div>
 
 <script defer src="ledfx_control/color-utils.js?v=sd105"></script>
-<script defer src="ledfx_control/core.js?v=sd107"></script>
+<script defer src="ledfx_control/core.js?v=sd109"></script>
 <script defer src="ledfx_control/effect-layouts.js?v=sd105"></script>
 <script defer src="ledfx_control/scenes-virtuals.js?v=sd105"></script>
 <script defer src="ledfx_control/tubes-virtuals.js?v=sd106"></script>
 <script defer src="ledfx_control/palettes.js?v=sd105"></script>
 <script defer src="ledfx_control/energy-scaling.js?v=sd105"></script>
-<script defer src="ledfx_control/performance.js?v=sd105"></script>
+<script defer src="ledfx_control/performance.js?v=sd106"></script>
 <script defer src="ledfx_control/hits.js?v=sd107"></script>
 <script defer src="ledfx_control/palette-lab.js?v=sd105"></script>
-<script defer src="ledfx_control/audio-eq.js?v=sd107"></script>
-<script defer src="ledfx_control/previews.js?v=sd105"></script>
+<script defer src="ledfx_control/audio-eq.js?v=sd108"></script>
+<script defer src="ledfx_control/previews.js?v=sd106"></script>
 <script defer src="ledfx_control/hype-drop.js?v=sd106"></script>
-<script defer src="ledfx_control/scene-designer.js?v=sd107"></script>
+<script defer src="ledfx_control/scene-designer.js?v=sd108"></script>
 <script defer src="ledfx_control/dmx.js?v=sd105"></script>
 <script defer src="ledfx_control/command-palette.js?v=sd105"></script>
 </body>

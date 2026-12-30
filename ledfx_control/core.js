@@ -901,6 +901,9 @@ let layoutEditingId = '';
 let layoutEditorOpen = false;
 let layoutEditDevices = new Set();
 let layoutEditVirtuals = new Set();
+let layoutEditVirtualSets = {};
+let layoutEditingSetName = '';
+let layoutDraftSetMembers = new Set();
 let showAllScenes = false;
 
 function getLayoutRoleMap(lid){
@@ -1458,7 +1461,91 @@ function renderLayoutEditorBoxes(){
     }));
     if(typeof applyLayoutVirtFilter === 'function') applyLayoutVirtFilter();
   }
+  renderLayoutVirtualSetsEditor();
   if(typeof renderLayoutCopyScenes === 'function') renderLayoutCopyScenes();
+}
+
+function resetLayoutSetDraft(){
+  layoutEditingSetName = '';
+  layoutDraftSetMembers = new Set();
+  if($('#layoutSetNameIn')) $('#layoutSetNameIn').value = '';
+  if($('#layoutSetSaveBtn')) $('#layoutSetSaveBtn').textContent = '+ Add Set';
+  if($('#layoutSetCancelBtn')) $('#layoutSetCancelBtn').hidden = true;
+}
+
+function renderLayoutVirtualSetsEditor(){
+  const listEl = $('#layoutVirtSetsList');
+  const membersBox = $('#layoutSetMembersBox');
+  if(!listEl || !membersBox) return;
+
+  const entries = Object.entries(layoutEditVirtualSets || {});
+  if(!entries.length){
+    listEl.innerHTML = '<div class="status" style="opacity:.75">No virtual sets yet. Pick 2+ virtuals below and name the set.</div>';
+  }else{
+    listEl.innerHTML = entries.map(([setName, vids]) => {
+      const isEditing = layoutEditingSetName === setName;
+      const memberTags = (Array.isArray(vids) ? vids : []).map(vid => {
+        const vName = virtualsCache[vid]?.config?.name || vid;
+        const missing = layoutEditVirtuals.size > 0 && !layoutEditVirtuals.has(vid);
+        return `<span class="lvset-tag ${missing ? 'is-missing' : ''}" title="${escHtml(vid)}${missing ? ' (not selected in layout)' : ''}">${escHtml(vName)}</span>`;
+      }).join('');
+      return `<div class="lvset-row ${isEditing ? 'is-editing' : ''}">
+        <span class="lvset-name">${escHtml(setName)}</span>
+        <span class="lvset-tags">${memberTags}</span>
+        <span class="lvset-actions">
+          <button type="button" class="btn lvset-btn" data-lvset-edit="${escHtml(setName)}">Edit</button>
+          <button type="button" class="btn lvset-btn danger" data-lvset-del="${escHtml(setName)}" title="Delete set">&times;</button>
+        </span>
+      </div>`;
+    }).join('');
+    listEl.querySelectorAll('[data-lvset-edit]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const name = btn.dataset.lvsetEdit;
+        if(!name || !layoutEditVirtualSets[name]) return;
+        layoutEditingSetName = name;
+        layoutDraftSetMembers = new Set(layoutEditVirtualSets[name] || []);
+        if($('#layoutSetNameIn')){
+          $('#layoutSetNameIn').value = name;
+          $('#layoutSetNameIn').focus();
+        }
+        if($('#layoutSetSaveBtn')) $('#layoutSetSaveBtn').textContent = 'Save Set';
+        if($('#layoutSetCancelBtn')) $('#layoutSetCancelBtn').hidden = false;
+        renderLayoutVirtualSetsEditor();
+      });
+    });
+    listEl.querySelectorAll('[data-lvset-del]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const name = btn.dataset.lvsetDel;
+        if(!name) return;
+        delete layoutEditVirtualSets[name];
+        if(layoutEditingSetName === name) resetLayoutSetDraft();
+        renderLayoutVirtualSetsEditor();
+      });
+    });
+  }
+
+  const candidateIds = layoutEditVirtuals.size
+    ? [...layoutEditVirtuals]
+    : Object.keys(virtualsCache || {}).filter(id => !virtualsCache[id]?.is_device);
+  candidateIds.sort((a, b) => (virtualsCache[a]?.config?.name || a).localeCompare(virtualsCache[b]?.config?.name || b));
+  if(!candidateIds.length){
+    membersBox.innerHTML = '<span class="status">Select virtuals above to build a set.</span>';
+  }else{
+    membersBox.innerHTML = candidateIds.map(vid => {
+      const vName = virtualsCache[vid]?.config?.name || vid;
+      const on = layoutDraftSetMembers.has(vid);
+      return `<button type="button" class="gchip ${on ? 'sel' : ''}" data-lvset-mem="${escHtml(vid)}" title="${escHtml(vid)}">${escHtml(vName)}</button>`;
+    }).join('');
+    membersBox.querySelectorAll('[data-lvset-mem]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const vid = btn.dataset.lvsetMem;
+        if(!vid) return;
+        if(layoutDraftSetMembers.has(vid)) layoutDraftSetMembers.delete(vid);
+        else layoutDraftSetMembers.add(vid);
+        renderLayoutVirtualSetsEditor();
+      });
+    });
+  }
 }
 
 function syncLayoutParentSelect(selectedId){
@@ -1490,11 +1577,13 @@ function syncLayoutInheritUI(isExistingLayout){
   const copySec = $('#layoutCopySec');
   const chk = $('#layoutProvisionChk');
   const virtWrap = $('#layoutVirtualsWrap');
+  const setsWrap = $('#layoutVirtSetsWrap');
   if(inheritOpts) inheritOpts.hidden = !hasParent;
   if(standaloneOpts) standaloneOpts.hidden = hasParent;
   if(copySec) copySec.hidden = hasParent;
   if(chk && !isExistingLayout) chk.checked = hasParent;
   if(virtWrap) virtWrap.hidden = hasParent && !!chk?.checked;
+  if(setsWrap) setsWrap.hidden = hasParent && !!chk?.checked;
 }
 
 function openLayoutEditor(id){
@@ -1530,6 +1619,8 @@ function loadLayoutIntoEditor(id){
     syncLayoutInheritUI(false);
     layoutEditDevices = new Set();
     layoutEditVirtuals = new Set();
+    layoutEditVirtualSets = {};
+    resetLayoutSetDraft();
     if(typeof setLayoutVirtFilterMode === 'function') setLayoutVirtFilterMode('all', true);
     renderLayoutEditorBoxes();
     if(typeof gridCells !== 'undefined'){
@@ -1546,6 +1637,10 @@ function loadLayoutIntoEditor(id){
   syncLayoutInheritUI(true);
   layoutEditDevices = new Set(Array.isArray(p.devices) ? p.devices : []);
   layoutEditVirtuals = new Set(Object.keys(p.virtuals || {}));
+  layoutEditVirtualSets = (p.virtual_sets && typeof p.virtual_sets === 'object')
+    ? JSON.parse(JSON.stringify(p.virtual_sets))
+    : {};
+  resetLayoutSetDraft();
   if(typeof setLayoutVirtFilterMode === 'function'){
     const pvids = Object.keys(p.virtuals || {});
     const isDmxOnlyLayout = (id === 'dmx-rig') || (
@@ -1599,6 +1694,7 @@ async function loadLayouts(){
     if(layoutEditorOpen && layoutEditingId && layoutsCache[layoutEditingId]) loadLayoutIntoEditor(layoutEditingId);
     syncLayoutUI();
     renderScenes();
+    if(typeof refreshArranger === 'function') refreshArranger();
     if(typeof syncVisSubscription === 'function') syncVisSubscription();
     if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
     if(typeof refreshSceneDesignerIfVisible === 'function') refreshSceneDesignerIfVisible();
@@ -1613,6 +1709,35 @@ $('#newLayoutBtn')?.addEventListener('click', () => {
 
 $('#cancelLayoutBtn')?.addEventListener('click', () => {
   closeLayoutEditor();
+});
+
+function commitLayoutSetDraft(){
+  const nameIn = $('#layoutSetNameIn');
+  const name = (nameIn?.value || '').trim();
+  if(!name){ toast('Enter a name for the virtual set', true); nameIn?.focus(); return; }
+  const members = [...layoutDraftSetMembers];
+  if(members.length < 2){
+    toast('Select at least 2 virtuals for a virtual set', true);
+    return;
+  }
+  if(layoutEditingSetName && layoutEditingSetName !== name){
+    delete layoutEditVirtualSets[layoutEditingSetName];
+  }
+  layoutEditVirtualSets[name] = members;
+  resetLayoutSetDraft();
+  renderLayoutVirtualSetsEditor();
+}
+
+$('#layoutSetSaveBtn')?.addEventListener('click', commitLayoutSetDraft);
+$('#layoutSetCancelBtn')?.addEventListener('click', () => {
+  resetLayoutSetDraft();
+  renderLayoutVirtualSetsEditor();
+});
+$('#layoutSetNameIn')?.addEventListener('keydown', e => {
+  if(e.key === 'Enter'){
+    e.preventDefault();
+    commitLayoutSetDraft();
+  }
 });
 
 $('#deleteLayoutBtn')?.addEventListener('click', async () => {
@@ -1714,6 +1839,7 @@ $('#saveLayoutBtn').addEventListener('click', async ()=>{
   };
   if(layoutEditingId && layoutsCache[layoutEditingId]) payload.id = layoutEditingId;
   if(!provision_from_parent && layoutEditVirtuals.size) payload.virtual_ids = [...layoutEditVirtuals];
+  if(!provision_from_parent) payload.virtual_sets = layoutEditVirtualSets;
   try{
     const res = await api('/layouts', {method:'POST', body:JSON.stringify(payload)});
     if(res.layout){

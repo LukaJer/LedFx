@@ -51,6 +51,44 @@ def _remap_segments_for_devices(
     return remapped
 
 
+def _sanitize_virtual_sets(
+    raw_sets: dict[object, object],
+    valid_vids: set[str] | None = None,
+) -> dict[str, list[str]]:
+    """Normalize layout virtual sets: trim names, dedupe IDs, optionally filter to valid_vids."""
+    cleaned: dict[str, list[str]] = {}
+    for raw_name, raw_vids in raw_sets.items():
+        if not isinstance(raw_name, str) or not isinstance(raw_vids, list):
+            continue
+        name = raw_name.strip()
+        if not name:
+            continue
+        vids: list[str] = []
+        for vid in raw_vids:
+            if not isinstance(vid, str) or not vid:
+                continue
+            if valid_vids is not None and vid not in valid_vids:
+                continue
+            if vid not in vids:
+                vids.append(vid)
+        if vids:
+            cleaned[name] = vids
+    return cleaned
+
+
+def _remap_virtual_sets(
+    parent_sets: dict[str, list[str]],
+    role_map: dict[str, str],
+    valid_vids: set[str],
+) -> dict[str, list[str]]:
+    """Remap parent virtual sets through role_map onto a child layout's virtual IDs."""
+    mapped: dict[object, object] = {
+        name: [role_map.get(vid, vid) for vid in vids]
+        for name, vids in parent_sets.items()
+    }
+    return _sanitize_virtual_sets(mapped, valid_vids)
+
+
 class LayoutsEndpoint(RestEndpoint):
     """REST endpoint for managing and applying physical layout profiles."""
 
@@ -118,6 +156,17 @@ class LayoutsEndpoint(RestEndpoint):
             )
         ):
             return '"role_map" must be an object mapping strings to strings'
+        virtual_sets_payload = data.get("virtual_sets")
+        if virtual_sets_payload is not None and (
+            not isinstance(virtual_sets_payload, dict)
+            or not all(
+                isinstance(k, str)
+                and isinstance(v, list)
+                and all(isinstance(x, str) for x in v)
+                for k, v in virtual_sets_payload.items()
+            )
+        ):
+            return '"virtual_sets" must be an object mapping set names to lists of virtual IDs'
         if not isinstance(data.get("provision_from_parent", False), bool):
             return '"provision_from_parent" must be a boolean'
         if "snapshot" in data and not isinstance(data.get("snapshot"), bool):
@@ -272,6 +321,12 @@ class LayoutsEndpoint(RestEndpoint):
 
         profile_dict["role_map"] = new_role_map
         profile_dict["virtuals"] = new_virtuals
+        if parent_profile.virtual_sets:
+            profile_dict["virtual_sets"] = _remap_virtual_sets(
+                parent_profile.virtual_sets,
+                new_role_map,
+                set(new_virtuals.keys()),
+            )
         return None, created_vids, reused_rollback
 
     def _snapshot_parent_virtuals(
@@ -418,6 +473,16 @@ class LayoutsEndpoint(RestEndpoint):
             child_dict: dict[str, object] = child_profile.model_dump(mode="json")
             child_dict["role_map"] = new_role_map
             child_dict["virtuals"] = new_virtuals
+            if parent_profile.virtual_sets:
+                merged_sets = dict(child_profile.virtual_sets)
+                merged_sets.update(
+                    _remap_virtual_sets(
+                        parent_profile.virtual_sets,
+                        new_role_map,
+                        set(new_virtuals.keys()),
+                    )
+                )
+                child_dict["virtual_sets"] = merged_sets
             updated_child = LayoutProfile.model_validate(child_dict)
         except (ValueError, ValidationError, Invalid, NotFound) as err:
             self._rollback_virtual_changes(reused_rollback, created_vids)
@@ -568,6 +633,7 @@ class LayoutsEndpoint(RestEndpoint):
         devices = data.get("devices")
         virtual_ids = data.get("virtual_ids")
         virtuals_payload = data.get("virtuals")
+        virtual_sets_payload = data.get("virtual_sets")
         parent_layout_id = data.get("parent_layout_id")
         role_map_payload = data.get("role_map")
         provision_from_parent = bool(data.get("provision_from_parent", False))
@@ -611,6 +677,7 @@ class LayoutsEndpoint(RestEndpoint):
                 "grid_rows": 2,
                 "grid_cells": dict[str, object](),
                 "virtuals": dict[str, object](),
+                "virtual_sets": dict[str, list[str]](),
                 "parent_layout_id": "",
                 "role_map": dict[str, str](),
                 "orientation": "",
@@ -661,6 +728,24 @@ class LayoutsEndpoint(RestEndpoint):
             if not isinstance(virtuals_payload, dict):
                 return await self.invalid_request('"virtuals" must be an object')
             profile_dict["virtuals"] = virtuals_payload
+
+        if isinstance(virtual_sets_payload, dict):
+            raw_virts = profile_dict.get("virtuals")
+            valid_vids = (
+                set(raw_virts.keys())
+                if isinstance(raw_virts, dict) and raw_virts
+                else None
+            )
+            profile_dict["virtual_sets"] = _sanitize_virtual_sets(
+                virtual_sets_payload, valid_vids
+            )
+        elif not provision_from_parent:
+            existing_sets = profile_dict.get("virtual_sets")
+            raw_virts = profile_dict.get("virtuals")
+            if isinstance(existing_sets, dict) and isinstance(raw_virts, dict) and raw_virts:
+                profile_dict["virtual_sets"] = _sanitize_virtual_sets(
+                    existing_sets, set(raw_virts.keys())
+                )
 
         try:
             profile = LayoutProfile.model_validate(profile_dict)

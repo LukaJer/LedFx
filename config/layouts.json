@@ -11,6 +11,7 @@
         "parent_layout_id": "",
         "role_map": {},
         "scene_tag": "dmx",
+        "virtual_sets": {},
         "virtuals": {
             "dmx-pars": {
                 "grouping": 1,
@@ -130,6 +131,7 @@
         "parent_layout_id": "",
         "role_map": {},
         "scene_tag": "duo",
+        "virtual_sets": {},
         "virtuals": {
             "duo-copy": {
                 "grouping": 1,
@@ -662,6 +664,17 @@
         "parent_layout_id": "",
         "role_map": {},
         "scene_tag": "",
+        "virtual_sets": {
+            "LI + RE": [
+                "leri",
+                "re"
+            ],
+            "Top / Mid / Bottom": [
+                "libelle-top",
+                "libelle-mid",
+                "libelle-bottom"
+            ]
+        },
         "virtuals": {
             "dragonfly": {
                 "grouping": 1,
@@ -2525,6 +2538,7 @@
             "duo-pillars": "duo-pillars"
         },
         "scene_tag": "",
+        "virtual_sets": {},
         "virtuals": {
             "duo-copy": {
                 "grouping": 1,
@@ -3068,6 +3082,7 @@
             "duo-pillars": "pair-ii-pillars"
         },
         "scene_tag": "",
+        "virtual_sets": {},
         "virtuals": {
             "pair-ii-copy": {
                 "grouping": 1,
@@ -3564,6 +3579,7 @@
         "parent_layout_id": "",
         "role_map": {},
         "scene_tag": "",
+        "virtual_sets": {},
         "virtuals": {
             "single-matrix": {
                 "grouping": 1,

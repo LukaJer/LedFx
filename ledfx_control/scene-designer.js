@@ -1029,6 +1029,13 @@ function renderDesignerVirtChips(){
   const layout = layoutsCache[sdLayoutId];
   const layoutVids = Object.keys(layout?.virtuals || {});
   const layoutSet = new Set(layoutVids);
+  const rawVirtualSets = (layout?.virtual_sets && typeof layout.virtual_sets === 'object') ? layout.virtual_sets : {};
+  const validSets = Object.entries(rawVirtualSets)
+    .map(([name, vids]) => [
+      name,
+      (Array.isArray(vids) ? vids : []).filter(vid => typeof vid === 'string' && (vid in (virtualsCache || {}) || layoutSet.has(vid))),
+    ])
+    .filter(([, vids]) => vids.length >= 2);
   const showAll = !!$('#sdShowAllVirtChk')?.checked;
   const searchEl = $('#sdVirtSearch');
 
@@ -1081,6 +1088,15 @@ function renderDesignerVirtChips(){
   };
 
   const sections = [];
+  const matchingSets = validSets.filter(([setName, vids]) => {
+    if(!q) return true;
+    if(setName.toLowerCase().includes(q)) return true;
+    return vids.some(matchesQuery);
+  });
+  if(matchingSets.length){
+    sections.push({ label: `Virtual Sets (${matchingSets.length})`, sets: matchingSets });
+  }
+
   const inSceneVids = draftKeys.filter(matchesQuery);
   if(inSceneVids.length){
     sections.push({ label: `In Scene (${inSceneVids.length})`, vids: inSceneVids });
@@ -1121,19 +1137,72 @@ function renderDesignerVirtChips(){
     return;
   }
 
-  const useSections = sections.length > 1 || showAll;
+  const renderSetChip = ([setName, vids]) => {
+    const inCount = vids.filter(vid => vid in sdDraftVirtuals).length;
+    const allIn = inCount === vids.length;
+    const someIn = inCount > 0 && !allIn;
+    const uniqueTubes = new Set();
+    vids.forEach(vid => getVirtualTubeIds(vid).forEach(t => uniqueTubes.add(t)));
+    const tubeCount = uniqueTubes.size;
+    const memberNames = vids.map(vid => virtualsCache[vid]?.config?.name || vid).join(', ');
+    const dotsHtml = inCount > 0
+      ? `<span class="sd-vset-dots">${vids.filter(vid => vid in sdDraftVirtuals).map(vid => `<span class="sd-vdot" style="background:${sdColorAt(draftKeys.indexOf(vid))}"></span>`).join('')}</span>`
+      : '<span class="sd-vset-badge">SET</span>';
+    const countTxt = someIn ? `${inCount}/${vids.length}v · ${tubeCount}t` : `${vids.length}v · ${tubeCount}t`;
+    const actionHint = allIn ? 'click to remove all' : 'click to add all';
+    return `<button type="button" class="sd-vchip sd-vset-chip ${allIn ? 'on' : ''} ${someIn ? 'is-partial' : ''}" data-sd-vset="${escHtml(setName)}" title="${escHtml(`${setName}: ${memberNames} (${actionHint})`) }">
+      ${dotsHtml}<span>${escHtml(setName)}</span><span class="status">${escHtml(countTxt)}</span>
+    </button>`;
+  };
+
+  const useSections = sections.length > 1 || showAll || matchingSets.length > 0;
   if(!useSections){
     box.classList.remove('is-grouped');
     box.innerHTML = sections[0].vids.map(renderChip).join('');
   }else{
     box.classList.add('is-grouped');
     box.innerHTML = sections.map(sec =>
-      `<div class="sd-vchip-sec ${sec.isOther ? 'is-other' : ''}">
+      `<div class="sd-vchip-sec ${sec.isOther ? 'is-other' : ''} ${sec.sets ? 'is-sets' : ''}">
         <div class="sd-vchip-sec-lbl">${escHtml(sec.label)}</div>
-        <div class="sd-vchip-sec-row">${sec.vids.map(renderChip).join('')}</div>
+        <div class="sd-vchip-sec-row">${sec.sets ? sec.sets.map(renderSetChip).join('') : sec.vids.map(renderChip).join('')}</div>
       </div>`
     ).join('');
   }
+
+  box.querySelectorAll('[data-sd-vset]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const setName = btn.dataset.sdVset;
+      const found = validSets.find(([name]) => name === setName);
+      if(!found) return;
+      const members = found[1];
+      const allIn = members.every(vid => vid in sdDraftVirtuals);
+      if(allIn){
+        members.forEach(vid => { delete sdDraftVirtuals[vid]; });
+        renderDesignerVirtChips();
+        renderDesignerVirtualCards();
+        renderDesignerCoverage();
+        if(sdLiveAuto) await pushDesignerLive(true, members);
+      }else{
+        members.forEach(vid => {
+          if(vid in sdDraftVirtuals) return;
+          delete sdPreservedVirtuals[vid];
+          const liveEff = virtualsCache[vid]?.effect;
+          const type = (liveEff && liveEff.type) || effectTypes[0] || 'fade';
+          sdDraftVirtuals[vid] = {
+            action: 'activate',
+            type,
+            config: JSON.parse(JSON.stringify({ ...defaultEffectConfig(type), ...((liveEff && liveEff.config) || {}) })),
+            muted: false,
+          };
+        });
+        sdLastEditedVid = members[0];
+        renderDesignerVirtChips();
+        renderDesignerVirtualCards();
+        renderDesignerCoverage();
+        if(sdLiveAuto) await pushDesignerLive(true);
+      }
+    });
+  });
 
   box.querySelectorAll('[data-sd-add-copy]').forEach(btn => {
     btn.addEventListener('click', e => {
