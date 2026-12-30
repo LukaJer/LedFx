@@ -7,8 +7,13 @@ import json
 import os
 import tempfile
 import unittest
+from collections.abc import Iterable
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 
+from typing_extensions import override
+
+from ledfx.configuration.fields import VirtualIdStr
 from ledfx.configuration.models import (
     ColorPalette,
     LayoutProfile,
@@ -25,7 +30,15 @@ from ledfx.configuration.models import (
 from ledfx.configuration.store import ConfigStore
 from ledfx.live_state import RIG_ZONE, LivePerformanceManager
 from ledfx.scenes import Scenes
-from tests.fakes import FakeVirtual, make_events
+from tests.fakes import FakeEffect, FakeVirtual, make_events
+
+if TYPE_CHECKING:
+    from ledfx.core import LedFxCore
+
+
+def _dict_field(data: dict[str, object], key: str) -> dict[str, object]:
+    val = data.get(key)
+    return val if isinstance(val, dict) else {}
 
 
 class _SetupFakeVirtual(FakeVirtual):
@@ -43,6 +56,7 @@ class _SetupFakeVirtual(FakeVirtual):
         self.config = config or VirtualConfig(name=vid)
         self.segments = list(segments or [])
         self.auto_generated = auto_generated
+        self.base_effect_config: object = None
         self._mirror_targets: list[tuple[object, str]] = []
         self._mirror_source_id: str | None = None
 
@@ -75,10 +89,14 @@ class _SetupFakeVirtual(FakeVirtual):
     def exit_mirror_follower(self, *, flush_black: bool = True) -> None:
         self._mirror_source_id = None
 
-    def set_overlay(self, overlay: object) -> None:
-        oid = getattr(overlay, "overlay_id", "")
-        if oid:
-            self.overlays[oid] = overlay
+    @override
+    def set_overlay(self, overlay_id: str | object, overlay: object | None = None) -> None:
+        if overlay is None and not isinstance(overlay_id, str):
+            oid = str(getattr(overlay_id, "overlay_id", ""))
+            if oid:
+                self.overlays[oid] = overlay_id
+        elif isinstance(overlay_id, str) and overlay is not None:
+            self.overlays[overlay_id] = overlay
 
     def release_overlay(self, overlay_id: str, *, fade_ms: float = 0.0) -> None:
         self.overlays.pop(overlay_id, None)
@@ -124,7 +142,7 @@ class _FakeVirtualsManager:
 
     def set_segments(self, vid: str, segments: list[object]) -> _SetupFakeVirtual:
         v = self._virtuals[vid]
-        v.segments = [list(s) for s in segments]
+        v.segments = [list(s) if isinstance(s, Iterable) else [s] for s in segments]
         return v
 
     def set_effect(
@@ -136,8 +154,9 @@ class _FakeVirtualsManager:
             if hasattr(cfg, "as_dict")
             else (cfg.model_dump() if hasattr(cfg, "model_dump") else dict(cfg))  # type: ignore[arg-type]
         )
-        v.active_effect = SimpleNamespace(type=eff_type, config=cfg_dict)
-        v.base_effect_config = v.active_effect.config
+        eff = FakeEffect(eff_type, cfg_dict)
+        v.active_effect = eff
+        v.base_effect_config = eff.config
         v.active = True
 
     def clear_effect(self, vid: str, *, store: bool = True) -> None:
@@ -291,7 +310,7 @@ def _build_rig_harness() -> tuple[SimpleNamespace, LivePerformanceManager]:
         "dmx-pulse": Scene(
             name="DMX Pulse",
             virtuals={
-                "dmx-wash": SceneVirtual(
+                VirtualIdStr("dmx-wash"): SceneVirtual(
                     type="dmx_bass_pulse",
                     config={"speed": 0.5},
                 )
@@ -369,7 +388,7 @@ def _build_rig_harness() -> tuple[SimpleNamespace, LivePerformanceManager]:
     _ = orig_activate
     ledfx.scenes.activate = _fake_activate
 
-    lpm = LivePerformanceManager(ledfx)
+    lpm = LivePerformanceManager(cast("LedFxCore", ledfx))
     ledfx.live_state = lpm
     return ledfx, lpm
 
@@ -480,7 +499,7 @@ class TestSetupsAndCues(unittest.TestCase):
 
         snap = asyncio.run(lpm.activate_setup("full-club"))
         self.assertEqual(snap["activeSetupId"], "full-club")
-        self.assertTrue(snap["wholeRig"]["enabled"])
+        self.assertTrue(_dict_field(snap, "wholeRig")["enabled"])
         self.assertFalse(ledfx.config.layout_profiles["single"].enabled)
 
         # Verify 4 managed rig-* virtuals created in front -> main -> back order (8 tubes, no DMX)
@@ -524,7 +543,7 @@ class TestSetupsAndCues(unittest.TestCase):
         snap_rig = asyncio.run(
             lpm.activate_scene_atomic("portable-sweep", zone_id=RIG_ZONE)
         )
-        self.assertTrue(snap_rig["wholeRig"]["active"])
+        self.assertTrue(_dict_field(snap_rig, "wholeRig")["active"])
         self.assertIsNotNone(rig_all.active_effect)
         self.assertIsNone(ledfx.virtuals.get("pair-i-pillars").active_effect)
         self.assertFalse(ledfx.virtuals.get("pair-ii-pillars").is_mirror_follower)
@@ -534,7 +553,7 @@ class TestSetupsAndCues(unittest.TestCase):
         snap_member = asyncio.run(
             lpm.activate_scene_atomic("portable-sweep", zone_id="pair-i")
         )
-        self.assertFalse(snap_member["wholeRig"]["active"])
+        self.assertFalse(_dict_field(snap_member, "wholeRig")["active"])
         self.assertIsNone(rig_all.active_effect)
         self.assertIsNotNone(ledfx.virtuals.get("pair-i-pillars").active_effect)
         self.assertTrue(ledfx.virtuals.get("pair-ii-pillars").is_mirror_follower)
@@ -601,13 +620,13 @@ class TestSetupsAndCues(unittest.TestCase):
         snap = asyncio.run(lpm.activate_cue_atomic("warehouse-peak"))
 
         self.assertEqual(snap["activeCueId"], "warehouse-peak")
-        self.assertEqual(snap["activePalette"].get("pair-i"), "Neon Acid")
-        self.assertEqual(snap["hueShift"].get("pair-i"), 20)
+        self.assertEqual(_dict_field(snap, "activePalette").get("pair-i"), "Neon Acid")
+        self.assertEqual(_dict_field(snap, "hueShift").get("pair-i"), 20)
         self.assertIsNotNone(ledfx.virtuals.get("pair-i-pillars").active_effect)
         self.assertIsNotNone(ledfx.virtuals.get("dmx-wash").active_effect)
         # pair-ii stayed frame_mirror follower (was skipped instead of auto-unlinked!)
         self.assertTrue(ledfx.virtuals.get("pair-ii-pillars").is_mirror_follower)
-        self.assertEqual(snap["activeScenes"].get("pair-ii"), "portable-sweep")
+        self.assertEqual(_dict_field(snap, "activeScenes").get("pair-ii"), "portable-sweep")
 
     def test_post_a4_bugfix_regressions(self) -> None:
         from ledfx.api.genre_packs import apply_genre_pack_audio_tuning
@@ -639,7 +658,7 @@ class TestSetupsAndCues(unittest.TestCase):
         asyncio.run(lpm.activate_setup("full-club"))
 
         # H1: restore_active_setup restores _rig_virtual_ids and zone_sync after fresh manager boot
-        lpm2 = LivePerformanceManager(ledfx)
+        lpm2 = LivePerformanceManager(cast("LedFxCore", ledfx))
         ledfx.live_state = lpm2
         lpm2.restore_active_setup()
         self.assertEqual(len(lpm2._rig_virtual_ids), 4)
@@ -648,11 +667,36 @@ class TestSetupsAndCues(unittest.TestCase):
 
         # H3: Global Break trigger preserves active zone_sync links
         ledfx.config.live_settings = LiveSettingsConfig(
-            sceneTriggers={GLOBAL_ZONE: {"breakScene": "portable-sweep"}}
+            sceneTriggers={GLOBAL_ZONE: {"breakScene": "portable-sweep", "hitScene": "tier-depth"}}
         )
         asyncio.run(lpm2.set_break(True))
         self.assertIn("pair-ii", lpm2.zone_sync)
         asyncio.run(lpm2.set_break(False))
+
+        # Wave 2: Hit Scene preserves scene_link followers & manual scene clears stale Hit Scene snapshot
+        asyncio.run(lpm2.set_hold("hit-scene", True, zone_id="pair-i"))
+        self.assertIn("pair-ii", lpm2.zone_sync)
+        self.assertTrue(lpm2.hit_scene_active.get("pair-i"))
+        asyncio.run(lpm2.activate_scene_atomic("portable-sweep", zone_id="pair-i"))
+        self.assertFalse(lpm2.hit_scene_active.get("pair-i", False))
+        self.assertNotIn("hit:pair-i", lpm2._momentary_restores)
+
+        # Wave 2: Cue validation rejects mismatched setup_id and __rig__ + member zone conflict
+        ledfx.config.setup_cues["wrong-setup-cue"] = SetupCue(
+            name="Wrong Setup",
+            setup_id="other-setup",
+            zone_scenes={"front": "portable-sweep"},
+        )
+        with self.assertRaises(ValueError):
+            asyncio.run(lpm2.activate_cue_atomic("wrong-setup-cue"))
+
+        ledfx.config.setup_cues["conflict-cue"] = SetupCue(
+            name="Conflict Cue",
+            setup_id="full-club",
+            zone_scenes={RIG_ZONE: "portable-sweep", "front": "portable-sweep"},
+        )
+        with self.assertRaises(ValueError):
+            asyncio.run(lpm2.activate_cue_atomic("conflict-cue"))
         self.assertIn("pair-ii", lpm2.zone_sync)
 
         # H4: Whole-Rig (__rig__) _virtual_zones, _is_zone_enabled, and zone_out_mode

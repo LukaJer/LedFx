@@ -6,6 +6,8 @@ import logging
 import math
 from collections.abc import Mapping
 
+from typing_extensions import override
+
 from ledfx.live._base import GLOBAL_ZONE, _MixinBase
 from ledfx.roles import CANONICAL_ROLES, effective_semantic_roles
 from ledfx.utils import generate_id
@@ -21,6 +23,7 @@ MIRROR_TRANSFORMS: frozenset[str] = frozenset(
 class SyncMixin(_MixinBase):
     """Zone-level Scene Link and zero-drift Frame Mirror coordination."""
 
+    @override
     def _find_layout_id(self, layout_id: str) -> str | None:
         profiles = getattr(self._ledfx.config, "layout_profiles", None) or {}
         if layout_id in profiles:
@@ -30,20 +33,26 @@ class SyncMixin(_MixinBase):
             return gid
         return None
 
+    @override
     def _serialize_zone_sync(self) -> dict[str, dict[str, object]]:
-        return {
-            lid: {
+        out: dict[str, dict[str, object]] = {}
+        for lid, cfg in self.zone_sync.items():
+            raw_po = cfg.get("phase_offset")
+            po_val = (
+                float(raw_po) if isinstance(raw_po, (int, float, str)) else 0.0
+            )
+            out[lid] = {
                 "mode": str(cfg.get("mode") or "independent"),
                 "leader": str(cfg.get("leader") or ""),
                 "transform": str(cfg.get("transform") or "copy"),
                 "invertFlip": bool(cfg.get("invert_flip", False)),
                 "invertMirrorSides": bool(cfg.get("invert_mirror_sides", False)),
-                "phaseOffset": float(cfg.get("phase_offset") or 0.0),
+                "phaseOffset": po_val,
                 "pairedCount": len(self._mirror_pairs.get(lid, ())),
             }
-            for lid, cfg in self.zone_sync.items()
-        }
+        return out
 
+    @override
     def _sync_followers_of(
         self, leader_id: str, *, mode: str | None = None
     ) -> list[str]:
@@ -56,6 +65,7 @@ class SyncMixin(_MixinBase):
             out.append(follower_id)
         return out
 
+    @override
     def _is_scene_linked_to(self, zone_id: str, leader_id: str) -> bool:
         cfg = self.zone_sync.get(zone_id)
         return (
@@ -64,6 +74,7 @@ class SyncMixin(_MixinBase):
             and cfg.get("leader") == leader_id
         )
 
+    @override
     def _get_sync_follower_modifiers(
         self, zones: list[str]
     ) -> dict[str, object] | None:
@@ -73,6 +84,7 @@ class SyncMixin(_MixinBase):
                 return cfg
         return None
 
+    @override
     def _pair_layout_virtuals(
         self, leader_id: str, follower_id: str
     ) -> list[tuple[str, str]]:
@@ -134,6 +146,7 @@ class SyncMixin(_MixinBase):
 
         return pairs
 
+    @override
     def _detach_frame_mirror_locked(
         self, follower_id: str, *, flush_black: bool = True
     ) -> None:
@@ -146,6 +159,7 @@ class SyncMixin(_MixinBase):
             if fv is not None and hasattr(fv, "exit_mirror_follower"):
                 fv.exit_mirror_follower(flush_black=flush_black)
 
+    @override
     def _attach_frame_mirror_locked(
         self, leader_id: str, follower_id: str, transform: str
     ) -> list[tuple[str, str]]:
@@ -165,12 +179,22 @@ class SyncMixin(_MixinBase):
         self._mirror_pairs[follower_id] = attached
         return attached
 
+    @override
     def _teardown_all_mirrors(self) -> None:
         for follower_id in list(self._mirror_pairs.keys()):
             self._detach_frame_mirror_locked(follower_id, flush_black=False)
 
+    async def handle_layout_disabled(self, layout_id: str) -> None:
+        """Async locked entry point for detaching sync/mirror links on layout disable/delete."""
+        async with self._lock:
+            self._on_layout_disabled_locked(layout_id)
+
     def on_layout_disabled(self, layout_id: str) -> None:
         """Detach sync/mirror links involving a newly disabled or deleted layout."""
+        self._on_layout_disabled_locked(layout_id)
+
+    def _on_layout_disabled_locked(self, layout_id: str) -> None:
+        """Internal locked implementation for detaching links on layout disable/delete."""
         resolved = self._find_layout_id(layout_id) or layout_id
         changed = False
         recompose_zones: list[str] = []
@@ -191,6 +215,7 @@ class SyncMixin(_MixinBase):
         if changed:
             self.broadcast()
 
+    @override
     async def set_zone_sync(
         self,
         layout_id: str,
@@ -215,6 +240,7 @@ class SyncMixin(_MixinBase):
             self.broadcast()
             return self.snapshot()
 
+    @override
     def _set_zone_sync_locked(
         self,
         layout_id: str,
@@ -360,6 +386,7 @@ class SyncMixin(_MixinBase):
         if leader_id in self.keep_palette:
             self.keep_palette[follower_id] = self.keep_palette[leader_id]
 
+    @override
     def _propagate_scene_link_color_locked(self, leader_id: str) -> list[str]:
         if not leader_id or leader_id == GLOBAL_ZONE:
             return []
@@ -368,6 +395,7 @@ class SyncMixin(_MixinBase):
             self._copy_color_state_locked(leader_id, fid)
         return followers
 
+    @override
     def _propagate_scene_link_activation_locked(
         self,
         leader_id: str,
@@ -389,6 +417,7 @@ class SyncMixin(_MixinBase):
         for fid in self._sync_followers_of(leader_id, mode="frame_mirror"):
             self.active_scenes[fid] = scene_id
 
+    @override
     def _auto_unlink_on_manual_action_locked(self, zone_id: str | None) -> bool:
         if not zone_id or zone_id == GLOBAL_ZONE:
             return False
@@ -405,6 +434,7 @@ class SyncMixin(_MixinBase):
         )
         return True
 
+    @override
     async def _action_set_zone_sync(
         self,
         _act: str,

@@ -974,7 +974,7 @@ function wireMultiDeckCard(card, deckId){
 }
 
 function rebuildMultiDeckGrid(multiGrid, enabledLayouts){
-  if(typeof cancelActiveHits === 'function') cancelActiveHits();
+  if(typeof releaseMomentaryHits === 'function') releaseMomentaryHits();
   let deckCollapsed = {};
   try{ deckCollapsed = JSON.parse(localStorage.getItem('ledfx_deck_collapsed') || '{}'); }catch(e){}
   multiGrid.innerHTML = enabledLayouts.map(([id, p]) => buildMultiDeckCardHtml(id, p, enabledLayouts.length, deckCollapsed)).join('');
@@ -989,6 +989,9 @@ function rebuildMultiDeckGrid(multiGrid, enabledLayouts){
   });
   if(typeof syncVariantBars === 'function') syncVariantBars();
   if(typeof syncDropQueueUI === 'function') syncDropQueueUI();
+  if(typeof syncActiveHoldsFromServer === 'function' && window.serverLiveState?.activeHolds){
+    syncActiveHoldsFromServer(window.serverLiveState.activeHolds);
+  }
 }
 
 let _multiPreviewSceneCount = -1;
@@ -1681,10 +1684,22 @@ function getTubeLayoutCellsCached(canvas, devs, deckLayout, deckId, w, h){
   const gridRef = (deckLayout && deckLayout.grid_cells && Object.keys(deckLayout.grid_cells).length)
     ? deckLayout.grid_cells
     : (typeof gridCells !== 'undefined' && gridCells ? gridCells : null);
-  const gridCount = gridRef ? Object.keys(gridRef).length : 0;
+  let devsSig = '';
+  for(let i = 0; i < devs.length; i++) devsSig += (i ? ',' : '') + devs[i][0];
+  let gridSig = '';
+  if(gridRef){
+    const keys = Object.keys(gridRef).sort();
+    const parts = new Array(keys.length);
+    for(let i = 0; i < keys.length; i++){
+      const k = keys[i];
+      const c = gridRef[k];
+      parts[i] = c ? `${k}:${c.deviceId || ''}:${c.dir || ''}:${c.flipX ? 1 : 0}:${c.flipY ? 1 : 0}` : k;
+    }
+    gridSig = parts.join('|');
+  }
   const prev = canvas ? _tubeCellsCache.get(canvas) : null;
-  if(prev && prev.w === w && prev.h === h && prev.deckId === (deckId || '') && prev.devsLen === devs.length && prev.gridRef === gridRef && prev.gridCount === gridCount){
-    // Refresh dev refs in place in case online status updated without changing count
+  if(prev && prev.w === w && prev.h === h && prev.deckId === (deckId || '') && prev.devsSig === devsSig && prev.gridSig === gridSig){
+    // Refresh dev refs in place in case online status updated without changing geometry
     const byId = prev.byId;
     for(let i = 0; i < devs.length; i++){
       const cell = byId.get(devs[i][0]);
@@ -1696,7 +1711,7 @@ function getTubeLayoutCellsCached(canvas, devs, deckLayout, deckId, w, h){
   if(canvas){
     const byId = new Map();
     for(let i = 0; i < cells.length; i++) byId.set(cells[i].id, cells[i]);
-    _tubeCellsCache.set(canvas, { w, h, deckId: deckId || '', devsLen: devs.length, gridRef, gridCount, cells, byId });
+    _tubeCellsCache.set(canvas, { w, h, deckId: deckId || '', devsSig, gridSig, cells, byId });
   }
   return cells;
 }
@@ -1927,14 +1942,44 @@ function scheduleVirtualsPreview(){
   });
 }
 
-function drawVirtualsPreview(){
-  const canvas = $('#virtPreviewCanvas');
-  if(!canvas || !isVirtualsPreviewVisible()) return;
-  const meta = $('#virtPreviewMeta');
+let _virtPreviewPlan = null;
+let _virtPreviewPlanKey = '';
+
+function invalidateVirtualsPreviewCache(){
+  _virtPreviewPlan = null;
+  _virtPreviewPlanKey = '';
+}
+
+function _tubesSig(tubes){
+  if(!Array.isArray(tubes) || !tubes.length) return '';
+  let s = '';
+  for(let i = 0; i < tubes.length; i++){
+    const t = tubes[i];
+    if(!t) continue;
+    s += `${t.deviceId}:${t.included?1:0}:${t.invert?1:0}:${t.startPx??''}:${t.endPx??''}:${t.flipX?1:0}:${t.flipY?1:0}:${t.barShift??0}|`;
+  }
+  return s;
+}
+
+function _getVirtualsPreviewPlan(){
   if(typeof arrActiveSet !== 'undefined' && arrActiveSet && Array.isArray(arrActiveSet.members) && arrActiveSet.members.length){
     const members = arrActiveSet.members;
+    const draftSig = members.map(mvid => {
+      const d = (typeof arrSetMemberDrafts === 'object' && arrSetMemberDrafts) ? arrSetMemberDrafts[mvid] : null;
+      return d ? `${mvid}=${d.rows}/${d.grouping}/${d.mapping}/${_tubesSig(d.tubes)}` : mvid;
+    }).join(';');
     const lp = layoutsCache?.[arrActiveSet.layoutId]
       || Object.values(layoutsCache || {}).find(p => p?.virtuals && (members[0] in p.virtuals) && p.grid_cells && Object.keys(p.grid_cells).length);
+    const key = `set|${arrActiveSet.layoutId || ''}|${members.join(',')}|${draftSig}|${lp ? Object.keys(lp.grid_cells || {}).length : 0}`;
+    if(
+      _virtPreviewPlan
+      && _virtPreviewPlanKey === key
+      && _virtPreviewPlan.vCache === virtualsCache
+      && _virtPreviewPlan.lCache === layoutsCache
+    ){
+      return _virtPreviewPlan;
+    }
+
     const gridCellsSrc = lp?.grid_cells || {};
     const devIdSet = new Set();
     const virtualOverrides = {};
@@ -1971,16 +2016,33 @@ function drawVirtualsPreview(){
         filteredCells[k] = { deviceId: cell.deviceId, dir: cell.dir || 'V+', ...(fx ? { flipX: '1' } : {}), ...(fy ? { flipY: '1' } : {}) };
       }
     }
-    const previewLayout = {
-      devices: devIds,
-      grid_cells: filteredCells,
-      virtuals: previewVirts,
+    _virtPreviewPlanKey = key;
+    _virtPreviewPlan = {
+      vCache: virtualsCache,
+      lCache: layoutsCache,
+      previewLayout: { devices: devIds, grid_cells: filteredCells, virtuals: previewVirts },
+      ownerLayoutId: arrActiveSet.layoutId || '',
+      targetVids: members,
+      virtualOverrides: Object.keys(virtualOverrides).length ? virtualOverrides : null,
     };
-    renderTubeCanvas(canvas, meta, previewLayout, arrActiveSet.layoutId || '', members, Object.keys(virtualOverrides).length ? virtualOverrides : null);
-    return;
+    return _virtPreviewPlan;
   }
 
   const vid = $('#arrVirtSel')?.value || '';
+  const rowsVal = $('#arrRows')?.value || '';
+  const grpVal = $('#arrGrouping')?.value || '';
+  const mapVal = $('#arrMapping')?.value || '';
+  const arrSig = typeof arrState !== 'undefined' ? _tubesSig(arrState) : '';
+  const key = `single|${vid}|${rowsVal}|${grpVal}|${mapVal}|${arrSig}`;
+  if(
+    _virtPreviewPlan
+    && _virtPreviewPlanKey === key
+    && _virtPreviewPlan.vCache === virtualsCache
+    && _virtPreviewPlan.lCache === layoutsCache
+  ){
+    return _virtPreviewPlan;
+  }
+
   const devIds = typeof arrState !== 'undefined' && Array.isArray(arrState) && arrState.some(t => t.included)
     ? arrState.filter(t => t.included).map(t => t.deviceId)
     : [...new Set((virtualsCache[vid]?.segments || []).map(s => s[0]).filter(Boolean))];
@@ -2011,19 +2073,31 @@ function drawVirtualsPreview(){
         segments: pendingSegs,
         config: {
           ...(baseVirt.config || {}),
-          rows: Math.max(1, Number($('#arrRows')?.value) || baseVirt.config?.rows || 1),
-          grouping: Math.max(1, Number($('#arrGrouping')?.value) || baseVirt.config?.grouping || 1),
-          mapping: $('#arrMapping')?.value || baseVirt.config?.mapping || 'span',
+          rows: Math.max(1, Number(rowsVal) || baseVirt.config?.rows || 1),
+          grouping: Math.max(1, Number(grpVal) || baseVirt.config?.grouping || 1),
+          mapping: mapVal || baseVirt.config?.mapping || 'span',
         },
       },
     };
   }
-  const previewLayout = {
-    devices: devIds,
-    grid_cells: filteredCells,
-    virtuals: vid ? { [vid]: {} } : {},
+  _virtPreviewPlanKey = key;
+  _virtPreviewPlan = {
+    vCache: virtualsCache,
+    lCache: layoutsCache,
+    previewLayout: { devices: devIds, grid_cells: filteredCells, virtuals: vid ? { [vid]: {} } : {} },
+    ownerLayoutId: ownerEntry?.[0] || '',
+    targetVids: vid ? [vid] : null,
+    virtualOverrides,
   };
-  renderTubeCanvas(canvas, meta, previewLayout, ownerEntry?.[0] || '', vid ? [vid] : null, virtualOverrides);
+  return _virtPreviewPlan;
+}
+
+function drawVirtualsPreview(){
+  const canvas = $('#virtPreviewCanvas');
+  if(!canvas || !isVirtualsPreviewVisible()) return;
+  const meta = $('#virtPreviewMeta');
+  const plan = _getVirtualsPreviewPlan();
+  renderTubeCanvas(canvas, meta, plan.previewLayout, plan.ownerLayoutId, plan.targetVids, plan.virtualOverrides);
 }
 
 $('#arrVirtSel')?.addEventListener('change', () => {

@@ -6,6 +6,8 @@ import math
 from collections.abc import Callable, Coroutine, Mapping
 from typing import TYPE_CHECKING
 
+from typing_extensions import override
+
 from ledfx.configuration.models import LiveSettingsConfig
 from ledfx.events import Event, LiveStateUpdateEvent
 from ledfx.live import (
@@ -23,6 +25,7 @@ from ledfx.live import (
 from ledfx.palettes_engine import norm_hue_360
 
 if TYPE_CHECKING:
+    from ledfx.configuration.models import LayoutProfile
     from ledfx.core import LedFxCore
 
 _LOGGER = logging.getLogger(__name__)
@@ -119,6 +122,8 @@ class LivePerformanceManager(
         self.active_cue_id: str = ""
         self._rig_virtual_ids: list[str] = []
         self._rig_mode_active: bool = False
+        self._rig_profile_cache_key: tuple[object, ...] | None = None
+        self._rig_profile_cache: LayoutProfile | None = None
         self._suspended_mirrors: dict[str, dict[str, object]] = {}
 
         # Ordered momentary scene restore snapshots: tag -> bundle
@@ -136,6 +141,7 @@ class LivePerformanceManager(
         self._last_drop_at: float = 0.0
         self._sync_audio_listener()
 
+    @override
     def _spawn_bg(self, coro: Coroutine[object, object, None]) -> None:
         task: asyncio.Task[None] = asyncio.create_task(coro)
         self._bg_tasks.add(task)
@@ -156,12 +162,14 @@ class LivePerformanceManager(
                 _LOGGER.debug("LiveState stop graph unsubscribe failed: %s", exc)
             self._graph_unsub = None
 
+    @override
     def _live_settings(self) -> LiveSettingsConfig:
         cfg = getattr(self._ledfx.config, "live_settings", None)
         if isinstance(cfg, LiveSettingsConfig):
             return cfg
         return LiveSettingsConfig()
 
+    @override
     def _sync_audio_listener(self) -> None:
         needs_audio = (
             self.auto_breakdown
@@ -646,6 +654,7 @@ class LivePerformanceManager(
 
     # ---- Snapshot & Broadcast ----------------------------------------------
 
+    @override
     def snapshot(self) -> dict[str, object]:
         overlays_by_id: dict[str, dict[str, object]] = {}
         for vid, v in self._ledfx.virtuals.items():
@@ -709,6 +718,7 @@ class LivePerformanceManager(
             "overlays": overlays_by_id,
         }
 
+    @override
     def broadcast(self) -> None:
         events = getattr(self._ledfx, "events", None)
         if events is not None:

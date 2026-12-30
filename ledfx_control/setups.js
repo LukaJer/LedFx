@@ -485,7 +485,8 @@ function closeSetupEditor(){
 function renderSetupZonesEditor(){
   const list = $('#setupZonesList');
   if(!list || !editingSetupDraft) return;
-  const allLayouts = Object.entries(layoutsCache || {}).filter(([id, p]) => id !== 'duo' || p?.enabled !== false);
+  const parentTplIds = typeof getParentTemplateLayoutIds === 'function' ? getParentTemplateLayoutIds() : new Set();
+  const allLayouts = Object.entries(layoutsCache || {}).filter(([id, p]) => !parentTplIds.has(id) || p?.enabled !== false);
   const zones = editingSetupDraft.zones;
   if(!zones.length){
     list.innerHTML = '<div class="status">No zones added yet. Click <b>+ Add Zone</b> below.</div>';
@@ -611,7 +612,8 @@ async function saveSetupEditor(){
   $('#addSetupZoneBtn')?.addEventListener('click', () => {
     if(!editingSetupDraft) return;
     const used = new Set(editingSetupDraft.zones.map(z => z.layout_id));
-    const nextEntry = Object.entries(layoutsCache || {}).find(([lid]) => !used.has(lid) && lid !== 'duo');
+    const parentTplIds = typeof getParentTemplateLayoutIds === 'function' ? getParentTemplateLayoutIds() : new Set();
+    const nextEntry = Object.entries(layoutsCache || {}).find(([lid, p]) => !used.has(lid) && (!parentTplIds.has(lid) || p?.enabled !== false));
     if(!nextEntry){
       toast('All layouts are already in this setup', true);
       return;

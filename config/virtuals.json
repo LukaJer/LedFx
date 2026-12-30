@@ -4352,26 +4352,6 @@
             "transition_mode": "Add",
             "transition_time": 0.4
         },
-        "effect": {
-            "config": {
-                "background_brightness": 1.0,
-                "background_color": "#06081f",
-                "beat_flash": 0.0,
-                "blur": 0.0,
-                "brightness": 1.0,
-                "color_by_intensity": false,
-                "decay": 0.78,
-                "diag": false,
-                "flip": false,
-                "gradient": "linear-gradient(90deg, rgb(34, 211, 238) 0.00%, rgb(37, 99, 235) 33.33%, rgb(37, 99, 235) 66.67%, rgb(37, 99, 235) 100.00%)",
-                "gradient_roll": 0.0,
-                "mirror": true,
-                "reactivity": 0.7,
-                "speed": 0.547,
-                "twist": 0.888
-            },
-            "type": "tube_strobe_helix"
-        },
         "effects": {
             "bar": {
                 "config": {
@@ -9019,6 +8999,36 @@
             "transition_mode": "Add",
             "transition_time": 0.4
         },
+        "effect": {
+            "config": {
+                "accent_attack": 0.18,
+                "accent_band": "highs",
+                "accent_brightness": 0.75,
+                "accent_color": "#67e8f9",
+                "accent_decay": 0.88,
+                "accent_element": "ring",
+                "accent_enabled": false,
+                "accent_sensitivity": 1.0,
+                "audio_band": "bass",
+                "background_brightness": 1.0,
+                "background_color": "#000000",
+                "base_brightness": 0.28,
+                "base_color": "#041f24",
+                "blur": 0.0,
+                "brightness": 0.85,
+                "diag": false,
+                "flip": false,
+                "mirror": true,
+                "reactivity": 0.75,
+                "speed": 0.5,
+                "tide_brightness": 0.95,
+                "tide_color": "#0d9488",
+                "tide_mode": "center_breathe",
+                "tide_width": 0.65,
+                "tube_spread": 0.25
+            },
+            "type": "tube_tide"
+        },
         "effects": {
             "tube_band_play": {
                 "config": {
@@ -9260,7 +9270,7 @@
         },
         "id": "libelle-bottom",
         "is_device": false,
-        "last_effect": "tube_interference",
+        "last_effect": "tube_tide",
         "segments": [
             [
                 "wled-bb05",
@@ -9294,6 +9304,39 @@
             "rows": 1,
             "transition_mode": "Add",
             "transition_time": 0.4
+        },
+        "effect": {
+            "config": {
+                "background_brightness": 1.0,
+                "background_color": "#000000",
+                "base_color": "#1e1b4b",
+                "blur": 0.0,
+                "brightness": 0.8,
+                "curtain_amount": 0.55,
+                "curtain_band": "low_mids",
+                "curtain_enabled": true,
+                "curtain_mode": "center_glow",
+                "diag": false,
+                "flip": false,
+                "halo_band": "high_mids",
+                "halo_brightness": 0.9,
+                "halo_color": "#f472b6",
+                "halo_mid_color": "#2dd4bf",
+                "halo_mode": "orbit",
+                "halo_softness": 1.0,
+                "mirror": true,
+                "reactivity": 0.65,
+                "shadow_floor": 0.14,
+                "shimmer_band": "highs",
+                "shimmer_brightness": 0.35,
+                "shimmer_color": "#a7f3d0",
+                "shimmer_decay": 0.88,
+                "shimmer_element": "ring",
+                "shimmer_enabled": false,
+                "speed": 0.45,
+                "tube_spread": 0.25
+            },
+            "type": "tube_halo"
         },
         "effects": {
             "scan_multi": {
@@ -9591,7 +9634,7 @@
         },
         "id": "libelle-mid",
         "is_device": false,
-        "last_effect": "tube_fluorescent",
+        "last_effect": "tube_halo",
         "segments": [
             [
                 "wledbb04",
@@ -9625,6 +9668,42 @@
             "rows": 1,
             "transition_mode": "Add",
             "transition_time": 0.4
+        },
+        "effect": {
+            "config": {
+                "alt_ripple_color": true,
+                "background_brightness": 1.0,
+                "background_color": "#000000",
+                "base_brightness": 0.18,
+                "base_color": "#082f49",
+                "base_pulse": 0.25,
+                "base_pulse_source": "highs",
+                "bloom_attack": 0.3,
+                "bloom_brightness": 0.75,
+                "bloom_color": "#fbbf24",
+                "bloom_count": 2,
+                "bloom_decay": 0.92,
+                "bloom_element": "bar",
+                "bloom_enabled": false,
+                "bloom_sensitivity": 1.0,
+                "bloom_trigger": "mids",
+                "blur": 0.0,
+                "brightness": 0.82,
+                "diag": false,
+                "flip": false,
+                "mirror": false,
+                "ripple_alt_color": "#a7f3d0",
+                "ripple_brightness": 0.9,
+                "ripple_color": "#38bdf8",
+                "ripple_min_gap": 0.28,
+                "ripple_mode": "head_to_tip",
+                "ripple_scope": "pairs",
+                "ripple_trigger": "highs",
+                "ripple_width": 1.5,
+                "sensitivity": 1.15,
+                "speed": 0.75
+            },
+            "type": "tube_echo"
         },
         "effects": {
             "tube_band_play": {
@@ -9813,7 +9892,7 @@
         },
         "id": "libelle-top",
         "is_device": false,
-        "last_effect": "tube_interference",
+        "last_effect": "tube_echo",
         "segments": [
             [
                 "wled-bb03",

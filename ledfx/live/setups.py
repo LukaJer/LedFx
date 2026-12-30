@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from typing import Literal
+
+from typing_extensions import override
 
 from ledfx.configuration.fields import VirtualIdStr
 from ledfx.configuration.models import (
@@ -16,38 +19,23 @@ from ledfx.configuration.models import (
 )
 from ledfx.errors import LedFxError
 from ledfx.live._base import RIG_ZONE, _MixinBase
-from ledfx.roles import effective_semantic_roles, is_dmx_layout
+from ledfx.roles import (
+    effective_semantic_roles,
+    is_dmx_layout,
+    ordered_profile_devices,
+)
 from ledfx.utils import generate_id
 from ledfx.virtuals import MAX_ID_LENGTH
 
 _LOGGER = logging.getLogger(__name__)
 
-_RIG_VIRTUAL_SPECS: tuple[tuple[str, str, str, int], ...] = (
+_RIG_VIRTUAL_SPECS: tuple[tuple[str, str, Literal["copy", "span"], int], ...] = (
     # (suffix, label, mapping, grouping)
     ("all", "All", "span", 1),
     ("copy", "Copy", "copy", 1),
     ("depth", "Depth", "span", 1),
     ("rings", "Rings", "span", 4),
 )
-
-
-def _ordered_profile_devices(profile: LayoutProfile) -> list[str]:
-    if profile.devices:
-        return list(profile.devices)
-    seen: list[str] = []
-    for mapping in profile.virtuals.values():
-        for seg in mapping.segments:
-            if not seg:
-                continue
-            dev_id = seg[0]
-            if (
-                isinstance(dev_id, str)
-                and dev_id
-                and not dev_id.startswith("gap-")
-                and dev_id not in seen
-            ):
-                seen.append(dev_id)
-    return seen
 
 
 def _segments_from_list(raw_segments: list[list[object]]) -> list[Segment]:
@@ -107,7 +95,7 @@ class SetupsMixin(_MixinBase):
 
         # Fallback: construct full-device segments from ordered devices
         raw_segs: list[list[object]] = []
-        for dev_id in _ordered_profile_devices(prof):
+        for dev_id in ordered_profile_devices(prof):
             dev = self._ledfx.devices.get(dev_id)
             px_count = int(getattr(dev, "pixel_count", 0) or 0) if dev is not None else 0
             if px_count <= 0:
@@ -200,8 +188,14 @@ class SetupsMixin(_MixinBase):
                 )
 
         self._rig_virtual_ids = provisioned
+        self._invalidate_rig_profile_cache()
         return provisioned
 
+    def _invalidate_rig_profile_cache(self) -> None:
+        self._rig_profile_cache_key = None
+        self._rig_profile_cache = None
+
+    @override
     def _cleanup_rig_virtuals_for_setup(self, setup_id: str) -> list[str]:
         """Clear and remove any managed ``rig-<setup_id>-*`` virtuals."""
         removed: list[str] = []
@@ -225,6 +219,7 @@ class SetupsMixin(_MixinBase):
             self._rig_virtual_ids = [
                 v for v in self._rig_virtual_ids if v not in removed
             ]
+        self._invalidate_rig_profile_cache()
         return removed
 
     def _sync_rig_virtual_ids_from_existing(self) -> list[str]:
@@ -296,17 +291,42 @@ class SetupsMixin(_MixinBase):
             len(self.zone_sync),
         )
 
+    @override
     def _get_rig_synthetic_profile(self) -> LayoutProfile | None:
-        """Build an in-memory LayoutProfile for synthetic zone ``__rig__``."""
+        """Build an in-memory LayoutProfile for synthetic zone ``__rig__`` (cached)."""
         sid, setup = self._active_setup()
         if not sid or setup is None or not setup.whole_rig.enabled:
+            self._invalidate_rig_profile_cache()
             return None
 
         rig_vids = self._rig_virtual_ids or self._sync_rig_virtual_ids_from_existing()
         if not rig_vids:
+            self._invalidate_rig_profile_cache()
             return None
 
         profiles = getattr(self._ledfx.config, "layout_profiles", None) or {}
+        cache_key: tuple[object, ...] = (
+            sid,
+            id(setup),
+            setup.name,
+            setup.whole_rig.include_dmx,
+            tuple(rig_vids),
+            tuple((z.layout_id, z.order) for z in setup.zones),
+            tuple(
+                (vid, id(self._ledfx.virtuals.get(vid)))
+                for vid in rig_vids
+            ),
+            tuple(
+                (z.layout_id, id(profiles.get(z.layout_id)))
+                for z in setup.zones
+            ),
+        )
+        if (
+            self._rig_profile_cache is not None
+            and self._rig_profile_cache_key == cache_key
+        ):
+            return self._rig_profile_cache
+
         virtual_map: dict[str, LayoutVirtualMapping] = {}
         sem_roles: dict[str, str] = {}
 
@@ -354,13 +374,17 @@ class SetupsMixin(_MixinBase):
             sem_roles["mid"] = zone_all_vids[1]
             sem_roles["bottom"] = zone_all_vids[-1]
 
-        return LayoutProfile(
+        profile = LayoutProfile(
             name=f"{setup.name} (All Rig)",
             enabled=True,
             virtuals=virtual_map,
             semantic_roles=sem_roles,
         )
+        self._rig_profile_cache_key = cache_key
+        self._rig_profile_cache = profile
+        return profile
 
+    @override
     def _serialize_whole_rig(self) -> dict[str, object]:
         sid, setup = self._active_setup()
         if not sid or setup is None or not setup.whole_rig.enabled:
@@ -382,12 +406,14 @@ class SetupsMixin(_MixinBase):
 
     # ---- DDP Conflict Arbitration ------------------------------------------
 
+    @override
     def _active_setup_tube_zone_ids(self) -> set[str]:
         _, setup = self._active_setup()
         if setup is None:
             return set()
         return {z.layout_id for z in self._setup_tube_zones(setup)}
 
+    @override
     def _arbitrate_for_rig_locked(
         self, keep_vids: set[str] | None = None
     ) -> None:
@@ -428,6 +454,7 @@ class SetupsMixin(_MixinBase):
 
         self._rig_mode_active = True
 
+    @override
     def _arbitrate_for_member_zone_locked(self, zone_id: str) -> None:
         """Hand physical WLED devices back from ``__rig__`` to individual member zones."""
         member_zone_ids = self._active_setup_tube_zone_ids()
@@ -472,6 +499,7 @@ class SetupsMixin(_MixinBase):
 
     # ---- Setup Validation & Activation -------------------------------------
 
+    @override
     def validate_rig_setup(self, setup: RigSetup) -> list[str]:
         """Validate a RigSetup; return a list of human-readable error strings."""
         errors: list[str] = []
@@ -495,7 +523,7 @@ class SetupsMixin(_MixinBase):
             if prof is None:
                 errors.append(f"Unknown layout '{lid}' in setup")
                 continue
-            for dev_id in _ordered_profile_devices(prof):
+            for dev_id in ordered_profile_devices(prof):
                 prev_owner = device_owner.get(dev_id)
                 if prev_owner is not None and prev_owner != lid:
                     errors.append(
@@ -537,6 +565,7 @@ class SetupsMixin(_MixinBase):
 
         return errors
 
+    @override
     async def activate_setup(self, setup_id: str) -> dict[str, object]:
         async with self._lock:
             self._activate_setup_locked(setup_id)
@@ -584,9 +613,28 @@ class SetupsMixin(_MixinBase):
         if errs:
             raise ValueError("; ".join(errs))
 
+        # Pre-validate frame_mirror pairing before mutating any live state
+        for z in setup.zones:
+            if z.sync_mode == "frame_mirror" and not self._pair_layout_virtuals(
+                z.sync_leader, z.layout_id
+            ):
+                raise ValueError(
+                    f"Cannot frame-mirror '{z.layout_id}' from "
+                    f"'{z.sync_leader}': no matching virtuals to pair"
+                )
+
         prev_setup_id = str(
             getattr(self._ledfx.config, "active_setup_id", "") or ""
         ).strip()
+        prev_active_layout_id = str(
+            getattr(self._ledfx.config, "active_layout_id", "") or ""
+        )
+        profiles = getattr(self._ledfx.config, "layout_profiles", None) or {}
+        prev_enabled = {
+            lid: bool(getattr(prof, "enabled", True))
+            for lid, prof in profiles.items()
+        }
+        prev_zone_sync = {fid: dict(cfg) for fid, cfg in self.zone_sync.items()}
 
         prev_scene_links = [
             fid
@@ -615,31 +663,60 @@ class SetupsMixin(_MixinBase):
         self._rig_mode_active = False
         self.active_scenes.pop(RIG_ZONE, None)
 
-        if prev_setup_id and prev_setup_id != norm_id:
-            self._cleanup_rig_virtuals_for_setup(prev_setup_id)
-
         member_ids = {z.layout_id for z in setup.zones}
-        self._deactivate_non_member_layouts_locked(member_ids)
+        try:
+            self._deactivate_non_member_layouts_locked(member_ids)
 
-        # Apply configured sync links (leaders are independent, followers attach)
-        for z in setup.zones:
-            if z.sync_mode == "independent":
-                continue
-            self._set_zone_sync_locked(
-                z.layout_id,
-                mode=z.sync_mode,
-                leader=z.sync_leader,
-                transform=z.mirror_transform,
-                invert_flip=z.invert_flip,
-                invert_mirror_sides=z.invert_mirror_sides,
-                phase_offset=z.phase_offset,
-            )
+            # Apply configured sync links (leaders are independent, followers attach)
+            for z in setup.zones:
+                if z.sync_mode == "independent":
+                    continue
+                self._set_zone_sync_locked(
+                    z.layout_id,
+                    mode=z.sync_mode,
+                    leader=z.sync_leader,
+                    transform=z.mirror_transform,
+                    invert_flip=z.invert_flip,
+                    invert_mirror_sides=z.invert_mirror_sides,
+                    phase_offset=z.phase_offset,
+                )
 
-        # Provision or clean up whole-rig virtuals
-        self._ledfx.config.active_setup_id = norm_id
-        if setup.zones:
-            self._ledfx.config.active_layout_id = setup.zones[0].layout_id
-        self._provision_whole_rig_virtuals(norm_id, setup)
+            if prev_setup_id and prev_setup_id != norm_id:
+                self._cleanup_rig_virtuals_for_setup(prev_setup_id)
+
+            # Provision or clean up whole-rig virtuals
+            self._ledfx.config.active_setup_id = norm_id
+            if setup.zones:
+                self._ledfx.config.active_layout_id = setup.zones[0].layout_id
+            self._provision_whole_rig_virtuals(norm_id, setup)
+        except Exception:
+            # Roll back partially applied sync/layout state
+            self._teardown_all_mirrors()
+            self.zone_sync.clear()
+            for lid, was_enabled in prev_enabled.items():
+                prof = profiles.get(lid)
+                if prof is not None:
+                    prof.enabled = was_enabled
+            self._ledfx.config.active_setup_id = prev_setup_id
+            self._ledfx.config.active_layout_id = prev_active_layout_id
+            self._invalidate_rig_profile_cache()
+            for fid, saved_cfg in prev_zone_sync.items():
+                self.zone_sync[fid] = dict(saved_cfg)
+                if saved_cfg.get("mode") == "frame_mirror" and saved_cfg.get("leader"):
+                    try:
+                        self._attach_frame_mirror_locked(
+                            str(saved_cfg["leader"]),
+                            fid,
+                            str(saved_cfg.get("transform") or "copy"),
+                        )
+                    except (LedFxError, ValueError, RuntimeError) as rb_exc:
+                        _LOGGER.debug(
+                            "Setup rollback failed re-attaching mirror %s: %s",
+                            fid,
+                            rb_exc,
+                        )
+            raise
+
         for fid in prev_scene_links:
             if fid in member_ids and fid not in self.zone_sync:
                 self.recompose(zone_id=fid)
@@ -647,6 +724,7 @@ class SetupsMixin(_MixinBase):
         self._ledfx.config_store.request_save()
         _LOGGER.info("Activated Rig Setup '%s' (%s)", norm_id, setup.name)
 
+    @override
     async def deactivate_setup(self) -> dict[str, object]:
         async with self._lock:
             self._deactivate_setup_locked()
@@ -709,11 +787,52 @@ class SetupsMixin(_MixinBase):
                 return lid
         return ""
 
+    @override
     async def activate_cue_atomic(self, cue_id: str) -> dict[str, object]:
         async with self._lock:
             self._activate_cue_locked(cue_id)
             self.broadcast()
             return self.snapshot()
+
+    async def on_cue_deleted(self, cue_id: str) -> None:
+        """Clear active_cue_id under the live lock if the deleted cue was active."""
+        async with self._lock:
+            if self.active_cue_id == cue_id:
+                self.active_cue_id = ""
+                self.broadcast()
+
+    async def handle_layouts_synced(self, synced_layout_ids: list[str]) -> None:
+        """Refresh active frame mirrors and Whole-Rig virtuals after child layout sync."""
+        if not synced_layout_ids:
+            return
+        async with self._lock:
+            synced_set = set(synced_layout_ids)
+            changed = False
+
+            # Re-attach any active frame_mirror involving a synced layout
+            for fid, cfg in list(self.zone_sync.items()):
+                if cfg.get("mode") != "frame_mirror":
+                    continue
+                leader = str(cfg.get("leader") or "")
+                if leader and (fid in synced_set or leader in synced_set):
+                    self._attach_frame_mirror_locked(
+                        leader,
+                        fid,
+                        str(cfg.get("transform") or "copy"),
+                    )
+                    changed = True
+
+            # Re-provision Whole-Rig virtuals if the active setup includes any synced layout
+            self._invalidate_rig_profile_cache()
+            active_setup_id, setup = self._active_setup()
+            if setup is not None and active_setup_id:
+                member_ids = {z.layout_id for z in setup.zones}
+                if member_ids & synced_set:
+                    self._provision_whole_rig_virtuals(active_setup_id, setup)
+                    changed = True
+
+            if changed:
+                self.broadcast()
 
     def _activate_cue_locked(self, cue_id: str) -> None:
         cues = getattr(self._ledfx.config, "setup_cues", None) or {}
@@ -722,7 +841,39 @@ class SetupsMixin(_MixinBase):
         if cue is None:
             raise ValueError(f"Unknown cue_id: {cue_id!r}")
 
-        # 1. Apply sync_overrides before scene activation
+        # 0. Verify cue.setup_id matches the currently active setup when bound
+        if cue.setup_id:
+            active_setup_id = str(
+                getattr(self._ledfx.config, "active_setup_id", "") or ""
+            ).strip()
+            if active_setup_id != cue.setup_id:
+                raise ValueError(
+                    f"Cue '{cue.name}' requires setup '{cue.setup_id}', "
+                    f"but active setup is '{active_setup_id or '(none)'}'"
+                )
+
+        # 1. Resolve zone_scenes keys -> (target_zone, scene_id) and validate conflicts
+        resolved_targets: list[tuple[str, str]] = []
+        seen_targets: set[str] = set()
+        for raw_key, scene_id in cue.zone_scenes.items():
+            if not scene_id or self._ledfx.scenes.get(scene_id) is None:
+                continue
+            target_zone = self._resolve_cue_target_zone(raw_key)
+            if not target_zone or target_zone in seen_targets:
+                continue
+            seen_targets.add(target_zone)
+            resolved_targets.append((target_zone, scene_id))
+
+        if RIG_ZONE in seen_targets:
+            member_zones = self._active_setup_tube_zone_ids()
+            conflicting = sorted(z for z in seen_targets if z in member_zones)
+            if conflicting:
+                raise ValueError(
+                    f"Cue '{cue.name}' cannot target both Whole Rig "
+                    f"('{RIG_ZONE}') and member zone(s) {conflicting} simultaneously"
+                )
+
+        # 2. Apply sync_overrides before scene activation
         for raw_target, mode in cue.sync_overrides.items():
             target_lid = self._resolve_cue_target_zone(raw_target)
             if not target_lid or target_lid == RIG_ZONE:
@@ -737,6 +888,12 @@ class SetupsMixin(_MixinBase):
                 )
                 transform = str(existing.get("transform") or "copy")
                 if leader:
+                    raw_po = existing.get("phase_offset")
+                    po_val = (
+                        float(raw_po)
+                        if isinstance(raw_po, (int, float, str))
+                        else 0.0
+                    )
                     self._set_zone_sync_locked(
                         target_lid,
                         mode=mode,
@@ -746,20 +903,8 @@ class SetupsMixin(_MixinBase):
                         invert_mirror_sides=bool(
                             existing.get("invert_mirror_sides", False)
                         ),
-                        phase_offset=float(existing.get("phase_offset") or 0.0),
+                        phase_offset=po_val,
                     )
-
-        # 2. Resolve zone_scenes keys -> (target_zone, scene_id)
-        resolved_targets: list[tuple[str, str]] = []
-        seen_targets: set[str] = set()
-        for raw_key, scene_id in cue.zone_scenes.items():
-            if not scene_id or self._ledfx.scenes.get(scene_id) is None:
-                continue
-            target_zone = self._resolve_cue_target_zone(raw_key)
-            if not target_zone or target_zone in seen_targets:
-                continue
-            seen_targets.add(target_zone)
-            resolved_targets.append((target_zone, scene_id))
 
         # 3. Pre-apply cue palette / hue_shift BEFORE activating scenes (zero Frame-0 flash)
         has_palette = bool(cue.palette and self._find_palette(cue.palette))
@@ -794,6 +939,7 @@ class SetupsMixin(_MixinBase):
                 keep_palette=True if (has_palette or cue.hue_shift is not None) else None,
                 persist=True,
                 _from_sync=False,
+                _allow_auto_unlink=False,
             )
 
         self.active_cue_id = norm_id
@@ -801,23 +947,27 @@ class SetupsMixin(_MixinBase):
 
     # ---- Live State Action Handlers ----------------------------------------
 
+    @override
     async def _action_activate_cue(
         self,
         _act: str,
         payload: Mapping[str, object],
-        _zone_id: str | None,
+        zone_id: str | None,
     ) -> dict[str, object]:
+        _ = zone_id
         cid = str(payload.get("cue_id") or payload.get("cueId") or "").strip()
         if not cid:
             raise ValueError("cue_id is required")
         return await self.activate_cue_atomic(cid)
 
+    @override
     async def _action_activate_setup(
         self,
         _act: str,
         payload: Mapping[str, object],
-        _zone_id: str | None,
+        zone_id: str | None,
     ) -> dict[str, object]:
+        _ = zone_id
         sid = str(payload.get("setup_id") or payload.get("setupId") or "").strip()
         if not sid:
             return await self.deactivate_setup()

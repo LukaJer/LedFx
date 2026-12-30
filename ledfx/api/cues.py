@@ -151,9 +151,8 @@ class CuesEndpoint(RestEndpoint):
 
         del self._ledfx.config.setup_cues[cue_id]
         live_state = getattr(self._ledfx, "live_state", None)
-        if live_state is not None and live_state.active_cue_id == cue_id:
-            live_state.active_cue_id = ""
-            live_state.broadcast()
+        if live_state is not None:
+            await live_state.on_cue_deleted(cue_id)
         self._ledfx.config_store.request_save()
         return await self.bare_request_success(
             {

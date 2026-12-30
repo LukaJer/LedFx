@@ -957,7 +957,8 @@ class BaseRegistry(ABC):
         """Clear registration entity based on special declarator"""
 
         name = cls.__module__.split(".")[-1]
-        del cls._registry[name]
+        if cls._registry.get(name) is cls:
+            del cls._registry[name]
         return cls
 
     @classmethod

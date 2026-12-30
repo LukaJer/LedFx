@@ -584,85 +584,7 @@ function getEnergyTargetZone(){
     : ((typeof mainTargetZone !== 'undefined' && mainTargetZone) ? mainTargetZone : undefined);
 }
 
-function buildBreakPatch(effType, curCfg, baseCfg){
-  const props = effectsSchema[effType]?.schema?.properties || {};
-  const has = k => Object.prototype.hasOwnProperty.call(props, k);
-  const patch = {};
-  if(typeof buildSpeedPatch === 'function') Object.assign(patch, buildSpeedPatch(effType, 0.25, baseCfg));
-  if(typeof buildDecayPatch === 'function') Object.assign(patch, buildDecayPatch(effType, 0.20, baseCfg));
-  if(typeof buildSensPatch === 'function') Object.assign(patch, buildSensPatch(effType, 0.30, baseCfg));
-  const curBri = typeof curCfg?.brightness === 'number' ? curCfg.brightness : 1.0;
-  patch.brightness = Number(Math.max(0.15, curBri * 0.55).toFixed(4));
-  if(has('flash_count')) patch.flash_count = 1;
-  if(has('flash_2_enabled')) patch.flash_2_enabled = false;
-  return patch;
-}
-
-function buildDropBoostPatch(effType, curCfg, baseCfg){
-  const props = effectsSchema[effType]?.schema?.properties || {};
-  const has = k => Object.prototype.hasOwnProperty.call(props, k);
-  const patch = {};
-  if(typeof buildSpeedPatch === 'function') Object.assign(patch, buildSpeedPatch(effType, 1.0, baseCfg));
-  if(typeof buildDecayPatch === 'function') Object.assign(patch, buildDecayPatch(effType, 1.0, baseCfg));
-  if(typeof buildSensPatch === 'function') Object.assign(patch, buildSensPatch(effType, 1.0, baseCfg));
-  if(typeof buildElementsPatch === 'function') Object.assign(patch, buildElementsPatch(effType, 1.0, baseCfg));
-  patch.brightness = 1.0;
-  if(has('flash_brightness')) patch.flash_brightness = 1.0;
-  if(has('flash_2_enabled')) patch.flash_2_enabled = true;
-  if(has('flash_2_brightness')) patch.flash_2_brightness = 1.0;
-  if(has('flash_count') && typeof props.flash_count.maximum === 'number'){
-    patch.flash_count = Math.min(props.flash_count.maximum, Math.max(patch.flash_count || 2, 4));
-  }
-  if(has('flash_2_count') && typeof props.flash_2_count.maximum === 'number'){
-    patch.flash_2_count = Math.min(props.flash_2_count.maximum, Math.max(patch.flash_2_count || 2, 4));
-  }
-  return patch;
-}
-
-function snapshotVirtualRestore(z, patchBuilder){
-  const restore = {};
-  const updates = [];
-  for(const id of targets(z)){
-    const v = virtualsCache[id];
-    if(!v?.effect?.type) continue;
-    const props = effectsSchema[v.effect.type]?.schema?.properties || {};
-    const curCfg = v.effect.config || {};
-    const baseCfg = typeof ensureBaseCfgForVirtual === 'function' ? ensureBaseCfgForVirtual(id, v) : curCfg;
-    const patch = patchBuilder(v.effect.type, curCfg, baseCfg);
-    if(!Object.keys(patch).length) continue;
-    const saved = {};
-    for(const k of Object.keys(patch)){
-      if(k in curCfg) saved[k] = curCfg[k];
-      else if(baseCfg && k in baseCfg) saved[k] = baseCfg[k];
-      else if(props[k] && 'default' in props[k]) saved[k] = props[k].default;
-    }
-    restore[id] = saved;
-    updates.push({ id, patch });
-  }
-  return { restore, updates };
-}
-
-async function sendVirtualUpdates(updates){
-  const jobs = updates.map(({ id, patch }) =>
-    api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:patch})})
-      .then(()=>{ if(typeof patchVirtualConfigCache === 'function') patchVirtualConfigCache(id, patch); })
-      .catch(()=>{})
-  );
-  await Promise.all(jobs);
-}
-
-async function restoreVirtualSnapshot(restoreMap){
-  if(!restoreMap) return;
-  const updates = Object.entries(restoreMap)
-    .filter(([, saved]) => saved && Object.keys(saved).length)
-    .map(([id, saved]) => ({ id, patch: saved }));
-  await sendVirtualUpdates(updates);
-  if(typeof loadVirtuals === 'function') await loadVirtuals().catch(() => {});
-  if(typeof syncMainCtlSliders === 'function') syncMainCtlSliders();
-  if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
-}
-
-// ---- Full Virtual Effect Snapshot & Per-Layout Break/Drop/Hit Scene Mapping ----
+// ---- Per-Layout Break/Drop/Hit Scene Mapping ----
 const SCENE_TRIG_KEY = 'ledfx_scene_triggers_v1';
 let sceneTriggerMap = (() => {
   try{
@@ -761,96 +683,6 @@ function getSceneTriggerEntry(zoneId){
   const key = zoneId || '__all__';
   return sceneTriggerMap[key] || sceneTriggerMap['__all__'] || { breakScene: '', dropScene: '', hitScene: '' };
 }
-function snapshotFullVirtualEffects(z, zoneIds){
-  const snap = {};
-  const idList = Array.isArray(zoneIds) && zoneIds.length
-    ? [...new Set(zoneIds.flatMap(zid => targets(zid || undefined)))]
-    : targets(z);
-  for(const id of idList){
-    const v = virtualsCache[id];
-    if(!v) continue;
-    snap[id] = {
-      type: v.effect?.type || null,
-      config: v.effect?.config ? JSON.parse(JSON.stringify(v.effect.config)) : null,
-      active: !!v.active,
-    };
-  }
-  return snap;
-}
-async function restoreFullVirtualEffects(snap){
-  if(!snap) return;
-  const jobs = Object.entries(snap).map(([id, s]) => {
-    if(s.active && s.type){
-      const rawCfg = s.config || {};
-      const props = effectsSchema[s.type]?.schema?.properties;
-      const cleanCfg = {};
-      for(const [k, v] of Object.entries(rawCfg)){
-        if(v === undefined || v === null) continue;
-        if(props && k !== 'palette_slots' && !Object.prototype.hasOwnProperty.call(props, k)) continue;
-        cleanCfg[k] = v;
-      }
-      return api(`/virtuals/${id}/effects`, {
-        method: 'POST',
-        body: JSON.stringify({ type: s.type, config: cleanCfg }),
-      }).then(() => {
-        if(virtualsCache[id]){
-          virtualsCache[id].active = true;
-          virtualsCache[id].effect = { type: s.type, config: cleanCfg };
-        }
-      }).catch(err => {
-        console.warn('restoreFullVirtualEffects failed for', id, err);
-      });
-    }
-    // Stop any virtual that wasn't active before the momentary scene fired
-    return api(`/virtuals/${id}/effects`, { method: 'DELETE' }).then(() => {
-      if(virtualsCache[id]){
-        virtualsCache[id].active = false;
-        virtualsCache[id].effect = {};
-      }
-    }).catch(() => {});
-  });
-  await Promise.all(jobs);
-  if(typeof loadVirtuals === 'function') await loadVirtuals().catch(() => {});
-  if(typeof syncMainCtlSliders === 'function') syncMainCtlSliders();
-  if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
-}
-async function activateMomentaryScene(sceneId, zoneId){
-  const sc = sceneId ? scenesCache[sceneId] : null;
-  if(!sc) return false;
-  const rm = (zoneId && typeof getLayoutRoleMap === 'function') ? getLayoutRoleMap(zoneId) : null;
-  const resolved = typeof resolveSceneVirtualsForLayout === 'function'
-    ? resolveSceneVirtualsForLayout(sc, zoneId || '')
-    : Object.entries(sc.virtuals || {}).map(([vid, eff]) => ({ sourceVid: vid, targetVid: vid, eff }));
-
-  // Optimistically mark target virtuals active so Sim View renders on the very first frame
-  const activeSet = new Set();
-  for(const { targetVid, eff } of resolved){
-    if(targetVid && eff && eff.type && eff.action !== 'stop' && eff.action !== 'ignore'){
-      activeSet.add(targetVid);
-      if(virtualsCache[targetVid]){
-        virtualsCache[targetVid].active = true;
-        virtualsCache[targetVid].effect = { type: eff.type, config: eff.config ? JSON.parse(JSON.stringify(eff.config)) : {} };
-      }
-    }
-  }
-  // Stop stale overlapping virtuals in this zone so they don't fight the Drop/Break scene
-  const staleStopJobs = [];
-  for(const id of targets(zoneId || undefined)){
-    if(!activeSet.has(id) && virtualsCache[id]?.active){
-      virtualsCache[id].active = false;
-      staleStopJobs.push(api(`/virtuals/${id}/effects`, { method: 'DELETE' }).catch(() => {}));
-    }
-  }
-  const activateBody = { id: sceneId, action: 'activate' };
-  if(rm && zoneId) activateBody.layout_id = zoneId;
-  await Promise.all([
-    ...staleStopJobs,
-    api('/scenes', { method: 'PUT', body: JSON.stringify(activateBody) }),
-  ]);
-  if(typeof loadVirtuals === 'function') await loadVirtuals().catch(() => {});
-  if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
-  return true;
-}
 function collectMomentarySceneJobs(z, field){
   if(Array.isArray(z)){
     const jobs = [];
@@ -889,20 +721,8 @@ function collectMomentarySceneJobs(z, field){
   return jobs;
 }
 
-let breakInFlight = null;
-let dropInFlight = null;
-let breakDropRestoreInFlight = null;
-let breakFullRestore = null;
-let dropFullRestore = null;
-const hitSceneStates = {}; // scopeKey -> { active, restore, inFlight }
 let autoBreakEngaged = false;
 let lastBreakdownActive = false;
-let lastBreakdownHandledAt = 0;
-
-function hitSceneScopeKey(zoneId){
-  if(Array.isArray(zoneId)) return '__master__';
-  return String(zoneId || '__default__');
-}
 
 async function startHitSceneHold(zoneId, latched){
   if(typeof guardLock === 'function' && guardLock()) return false;
@@ -911,9 +731,16 @@ async function startHitSceneHold(zoneId, latched){
     if(typeof toast === 'function') toast('No Hit Scene assigned — configure in Live Settings', true);
     return false;
   }
-  const z = Array.isArray(zoneId) ? '' : (zoneId || '');
   try{
-    await runLiveAction('hit_scene_set', { active: true, zone_id: z || undefined, latched: !!latched });
+    if(Array.isArray(zoneId)){
+      const targetZones = [...new Set(hitJobs.map(j => j.zoneId || ''))];
+      await Promise.all(targetZones.map(z =>
+        runLiveAction('hit_scene_set', { active: true, zone_id: z || undefined, latched: !!latched })
+      ));
+    }else{
+      const z = zoneId || '';
+      await runLiveAction('hit_scene_set', { active: true, zone_id: z || undefined, latched: !!latched });
+    }
     return true;
   }catch(e){
     if(typeof toast === 'function') toast('Hit Scene failed: ' + e.message, true);
@@ -922,7 +749,14 @@ async function startHitSceneHold(zoneId, latched){
 }
 
 async function endHitSceneHold(zoneId){
-  const z = Array.isArray(zoneId) ? '' : (zoneId || '');
+  if(Array.isArray(zoneId)){
+    const targetZones = [...new Set(zoneId.map(z => (z && z !== '__master__') ? z : ''))];
+    await Promise.all(targetZones.map(z =>
+      runLiveAction('hit_scene_set', { active: false, zone_id: z || undefined }).catch(()=>{})
+    ));
+    return;
+  }
+  const z = (zoneId && zoneId !== '__master__') ? zoneId : '';
   await runLiveAction('hit_scene_set', { active: false, zone_id: z || undefined }).catch(()=>{});
 }
 
@@ -989,18 +823,26 @@ async function endDrop(){
 const breakBtnEl = $('#energyBreakBtn');
 if(breakBtnEl){
   breakBtnEl.addEventListener('pointerdown', e => {
+    if(e.button !== undefined && e.button !== 0) return;
     e.preventDefault();
     if(hypeState.breakLatch){
       if(breakActive) endBreak();
       else startBreak();
     }else{
+      try{ breakBtnEl.setPointerCapture(e.pointerId); }catch(_){}
       startBreak();
     }
   });
   const releaseBreak = () => { if(!hypeState.breakLatch && breakActive) endBreak(); };
-  breakBtnEl.addEventListener('pointerup', releaseBreak);
+  breakBtnEl.addEventListener('pointerup', e => {
+    try{ if(breakBtnEl.hasPointerCapture?.(e.pointerId)) breakBtnEl.releasePointerCapture(e.pointerId); }catch(_){}
+    releaseBreak();
+  });
   breakBtnEl.addEventListener('pointercancel', releaseBreak);
-  breakBtnEl.addEventListener('pointerleave', releaseBreak);
+  breakBtnEl.addEventListener('lostpointercapture', releaseBreak);
+  breakBtnEl.addEventListener('pointerleave', e => {
+    if(!breakBtnEl.hasPointerCapture?.(e.pointerId)) releaseBreak();
+  });
   window.addEventListener('pointerup', releaseBreak);
   window.addEventListener('blur', releaseBreak);
 }
@@ -1008,13 +850,21 @@ if(breakBtnEl){
 const dropBtnEl = $('#energyDropBtn');
 if(dropBtnEl){
   dropBtnEl.addEventListener('pointerdown', e => {
+    if(e.button !== undefined && e.button !== 0) return;
     e.preventDefault();
+    try{ dropBtnEl.setPointerCapture(e.pointerId); }catch(_){}
     startDrop();
   });
   const releaseDrop = () => { if(dropBoostActive || dropBtnEl.classList.contains('on')) endDrop(); };
-  dropBtnEl.addEventListener('pointerup', releaseDrop);
+  dropBtnEl.addEventListener('pointerup', e => {
+    try{ if(dropBtnEl.hasPointerCapture?.(e.pointerId)) dropBtnEl.releasePointerCapture(e.pointerId); }catch(_){}
+    releaseDrop();
+  });
   dropBtnEl.addEventListener('pointercancel', releaseDrop);
-  dropBtnEl.addEventListener('pointerleave', releaseDrop);
+  dropBtnEl.addEventListener('lostpointercapture', releaseDrop);
+  dropBtnEl.addEventListener('pointerleave', e => {
+    if(!dropBtnEl.hasPointerCapture?.(e.pointerId)) releaseDrop();
+  });
   window.addEventListener('pointerup', releaseDrop);
   window.addEventListener('blur', releaseDrop);
 }
@@ -1424,6 +1274,9 @@ function renderLiveSceneTriggerSelects(){
   const layEntries = Object.entries(layoutsCache || {})
     .filter(([, p]) => p && p.enabled !== false)
     .sort((a, b) => (a[1].name || a[0]).localeCompare(b[1].name || b[0]));
+  if(window.wholeRigState?.enabled){
+    layEntries.push(['__rig__', { name: '🌐 Whole Rig' }]);
+  }
   const allKeys = layEntries.length ? layEntries.map(([id]) => id) : ['__all__'];
 
   // Initialize checked set to all active layouts if empty or stale

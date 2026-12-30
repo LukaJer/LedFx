@@ -1485,6 +1485,19 @@ function getChildLayoutsForParent(parentId){
   return getOrderedLayoutEntries(false).filter(([, lp]) => lp && lp.parent_layout_id === parentId);
 }
 
+function getSegmentStructureSig(segs){
+  if(!Array.isArray(segs) || !segs.length) return '';
+  // Map device IDs to ordinal indices so remapped child devices compare structurally against parent
+  const devOrder = new Map();
+  let nextIdx = 0;
+  return segs.map(s => {
+    if(!Array.isArray(s) || !s[0]) return '';
+    const did = String(s[0]);
+    if(!devOrder.has(did)) devOrder.set(did, nextIdx++);
+    return `${devOrder.get(did)}:${Number(s[1]) || 0}-${Number(s[2]) || 0}:${s[3] ? 1 : 0}`;
+  }).join('|');
+}
+
 function getVirtualDriftVsParent(childVid, parentVid, childLayoutId){
   const pv = virtualsCache[parentVid];
   const cv = virtualsCache[childVid];
@@ -1493,28 +1506,34 @@ function getVirtualDriftVsParent(childVid, parentVid, childLayoutId){
   const pRows = Number(pv.config?.rows) || 1;
   const pGrp = Number(pv.config?.grouping) || 1;
   const pMap = pv.config?.mapping || 'span';
-  const pSegs = Array.isArray(pv.segments) ? pv.segments.length : 0;
+  const pSegArr = Array.isArray(pv.segments) ? pv.segments : [];
+  const pSegs = pSegArr.length;
+  const pSig = getSegmentStructureSig(pSegArr);
 
   if(childVid === parentVid){
     const snap = childLayoutId ? layoutsCache[childLayoutId]?.virtuals?.[childVid] : null;
     if(!snap) return { drifted: false, reasons };
     const sRows = Number(snap.rows) || 1;
     const sGrp = Number(snap.grouping) || 1;
-    const sSegs = Array.isArray(snap.segments) ? snap.segments.length : 0;
+    const sSegArr = Array.isArray(snap.segments) ? snap.segments : [];
+    const sSegs = sSegArr.length;
     if(sRows !== pRows) reasons.push(`rows ${sRows} vs ${pRows}`);
     if(sGrp !== pGrp) reasons.push(`grouping ${sGrp} vs ${pGrp}`);
     if(sSegs !== pSegs) reasons.push(`${sSegs} segs vs ${pSegs}`);
+    else if(getSegmentStructureSig(sSegArr) !== pSig) reasons.push('segment order/invert');
     return { drifted: reasons.length > 0, reasons };
   }
   if(!cv) return { drifted: true, reasons: ['missing virtual'] };
   const cRows = Number(cv.config?.rows) || 1;
   const cGrp = Number(cv.config?.grouping) || 1;
   const cMap = cv.config?.mapping || 'span';
-  const cSegs = Array.isArray(cv.segments) ? cv.segments.length : 0;
+  const cSegArr = Array.isArray(cv.segments) ? cv.segments : [];
+  const cSegs = cSegArr.length;
   if(cRows !== pRows) reasons.push(`rows ${cRows} vs ${pRows}`);
   if(cGrp !== pGrp) reasons.push(`grouping ${cGrp} vs ${pGrp}`);
   if(cMap !== pMap) reasons.push(`mapping ${cMap} vs ${pMap}`);
   if(cSegs !== pSegs) reasons.push(`${cSegs} segs vs ${pSegs}`);
+  else if(getSegmentStructureSig(cSegArr) !== pSig) reasons.push('segment order/invert');
   return { drifted: reasons.length > 0, reasons };
 }
 
@@ -1583,40 +1602,100 @@ function openNewChildLayoutEditor(parentId){
   $('#layoutNameIn')?.focus();
 }
 
-function getVirtualMeta(vid){
-  const v = (virtualsCache || {})[vid] || null;
-  const parentTplIds = getParentTemplateLayoutIds();
-  const layouts = [];
-  let isTemplate = false;
-  let parentLayoutId = null;
-  let parentVid = null;
-  const childVidSet = new Set();
+let _virtMetaCache = null;
+let _virtMetaRefs = { v: null, l: null, s: null, vLen: -1, lLen: -1, sLen: -1 };
 
-  for(const [lid, lp] of Object.entries(layoutsCache || {})){
+function invalidateVirtualMetaCache(){
+  _virtMetaCache = null;
+}
+
+function getVirtualMetaIndex(){
+  const vCache = virtualsCache || {};
+  const lCache = layoutsCache || {};
+  const sCache = scenesCache || {};
+  const vLen = Object.keys(vCache).length;
+  const lLen = Object.keys(lCache).length;
+  const sLen = Object.keys(sCache).length;
+  if(
+    _virtMetaCache
+    && _virtMetaRefs.v === vCache
+    && _virtMetaRefs.l === lCache
+    && _virtMetaRefs.s === sCache
+    && _virtMetaRefs.vLen === vLen
+    && _virtMetaRefs.lLen === lLen
+    && _virtMetaRefs.sLen === sLen
+  ){
+    return _virtMetaCache;
+  }
+
+  const parentTplIds = getParentTemplateLayoutIds();
+  const layoutsByVid = new Map();
+  const isTemplateByVid = new Set();
+  const parentInfoByVid = new Map();
+  const childVidsByVid = new Map();
+
+  for(const [lid, lp] of Object.entries(lCache)){
     if(!lp) continue;
     const lpIsTpl = parentTplIds.has(lid);
-    if(lp.virtuals && Object.prototype.hasOwnProperty.call(lp.virtuals, vid)){
-      layouts.push({
+    if(lp.virtuals && typeof lp.virtuals === 'object'){
+      const layoutEntry = {
         id: lid,
         name: lp.name || lid,
         enabled: lp.enabled !== false,
         isTemplate: lpIsTpl,
         parentLayoutId: lp.parent_layout_id || null,
-      });
-      if(lpIsTpl) isTemplate = true;
+      };
+      for(const vid of Object.keys(lp.virtuals)){
+        let list = layoutsByVid.get(vid);
+        if(!list){ list = []; layoutsByVid.set(vid, list); }
+        list.push(layoutEntry);
+        if(lpIsTpl) isTemplateByVid.add(vid);
+      }
     }
     if(lp.parent_layout_id && lp.role_map && typeof lp.role_map === 'object'){
       for(const [pvid, cvid] of Object.entries(lp.role_map)){
-        if(cvid === vid && pvid !== vid){
-          parentLayoutId = lp.parent_layout_id;
-          parentVid = pvid;
-        }
-        if(pvid === vid && cvid && cvid !== vid){
-          childVidSet.add(cvid);
+        if(cvid && pvid !== cvid){
+          parentInfoByVid.set(cvid, { parentLayoutId: lp.parent_layout_id, parentVid: pvid });
+          let cset = childVidsByVid.get(pvid);
+          if(!cset){ cset = new Set(); childVidsByVid.set(pvid, cset); }
+          cset.add(cvid);
         }
       }
     }
   }
+
+  const sceneCountByVid = new Map();
+  for(const sc of Object.values(sCache)){
+    if(!sc?.virtuals || typeof sc.virtuals !== 'object') continue;
+    for(const [vid, eff] of Object.entries(sc.virtuals)){
+      if(eff && (eff.type || eff.action === 'activate')){
+        sceneCountByVid.set(vid, (sceneCountByVid.get(vid) || 0) + 1);
+      }
+    }
+  }
+
+  _virtMetaRefs = { v: vCache, l: lCache, s: sCache, vLen, lLen, sLen };
+  _virtMetaCache = {
+    layoutsByVid,
+    isTemplateByVid,
+    parentInfoByVid,
+    childVidsByVid,
+    sceneCountByVid,
+    byVid: new Map(),
+  };
+  return _virtMetaCache;
+}
+
+function getVirtualMeta(vid){
+  const idx = getVirtualMetaIndex();
+  const cached = idx.byVid.get(vid);
+  if(cached) return cached;
+
+  const v = (virtualsCache || {})[vid] || null;
+  const layouts = idx.layoutsByVid.get(vid) || [];
+  const isTemplate = idx.isTemplateByVid.has(vid);
+  const pInfo = idx.parentInfoByVid.get(vid);
+  const childVidSet = idx.childVidsByVid.get(vid);
 
   let segs = Array.isArray(v?.segments) && v.segments.length ? v.segments : null;
   if(!segs){
@@ -1629,16 +1708,10 @@ function getVirtualMeta(vid){
   const seenTubes = new Set();
   for(const seg of (segs || [])){
     const did = Array.isArray(seg) ? seg[0] : null;
-    if(did && !seenTubes.has(did)){
+    if(did && !String(did).startsWith('gap-') && !seenTubes.has(did)){
       seenTubes.add(did);
       tubeIds.push(did);
     }
-  }
-
-  let sceneCount = 0;
-  for(const sc of Object.values(scenesCache || {})){
-    const eff = sc?.virtuals?.[vid];
-    if(eff && (eff.type || eff.action === 'activate')) sceneCount++;
   }
 
   const isDmx = typeof isDmxVirtualId === 'function'
@@ -1646,20 +1719,63 @@ function getVirtualMeta(vid){
     : String(vid || '').toLowerCase().startsWith('dmx-');
 
   const cfg = v?.config || {};
-  return {
+  const meta = {
     layouts,
     isTemplate,
-    parentLayoutId,
-    parentVid,
-    childVids: [...childVidSet],
+    parentLayoutId: pInfo ? pInfo.parentLayoutId : null,
+    parentVid: pInfo ? pInfo.parentVid : null,
+    childVids: childVidSet ? [...childVidSet] : [],
     tubeIds,
     tubeCount: tubeIds.length,
     rows: Number(cfg.rows) || 1,
     grouping: Number(cfg.grouping) || 1,
     mapping: cfg.mapping || 'span',
-    sceneCount,
+    sceneCount: idx.sceneCountByVid.get(vid) || 0,
     isDmx,
   };
+  idx.byVid.set(vid, meta);
+  return meta;
+}
+
+function virtualMatchesQuery(vid, query){
+  const q = String(query || '').trim().toLowerCase();
+  if(!q) return true;
+  const vName = String((virtualsCache || {})[vid]?.config?.name || vid).toLowerCase();
+  if(vName.includes(q) || String(vid || '').toLowerCase().includes(q)) return true;
+  const meta = getVirtualMeta(vid);
+  return meta.layouts.some(l => String(l.name || '').toLowerCase().includes(q));
+}
+
+function getVirtualLayoutBucket(vid, excludeLayoutId = ''){
+  const meta = getVirtualMeta(vid);
+  const candLayouts = excludeLayoutId
+    ? meta.layouts.filter(l => l.id !== excludeLayoutId)
+    : meta.layouts;
+  const tpl = candLayouts.find(l => l.isTemplate);
+  if(tpl) return { key: `tpl:${tpl.id}`, label: `TPL · ${tpl.name}`, rank: 0 };
+  const act = candLayouts.find(l => l.enabled && !l.isTemplate);
+  if(act) return { key: `act:${act.id}`, label: act.name, rank: 1 };
+  const inact = candLayouts.find(l => !l.enabled && !l.isTemplate);
+  if(inact) return { key: `inact:${inact.id}`, label: `${inact.name} (inactive)`, rank: 2 };
+  return { key: 'unassigned', label: 'Unassigned', rank: 3 };
+}
+
+function getLayoutValidVirtualSets(layoutId){
+  const lp = (layoutsCache || {})[layoutId];
+  const raw = lp?.virtual_sets;
+  if(!raw || typeof raw !== 'object') return [];
+  const out = [];
+  for(const [setName, rawVids] of Object.entries(raw)){
+    if(!Array.isArray(rawVids)) continue;
+    const members = rawVids.filter(v => typeof v === 'string' && virtualsCache[v] && !virtualsCache[v].is_device);
+    if(members.length < 2) continue;
+    const uniqueTubes = new Set();
+    for(const m of members){
+      for(const t of getVirtualMeta(m).tubeIds) uniqueTubes.add(t);
+    }
+    out.push({ name: setName, members, tubeCount: uniqueTubes.size });
+  }
+  return out;
 }
 
 function getUsedActiveDevices(excludeLayoutId){
@@ -1910,6 +2026,7 @@ function renderLayoutsOverview(){
 }
 
 function renderLayoutEditorBoxes(){
+  if(!layoutEditorOpen) return;
   const devBox = $('#layoutDevicesBox'), virtBox = $('#layoutVirtualsBox');
   const parentId = $('#layoutParentSel')?.value || layoutsCache[layoutEditingId]?.parent_layout_id || '';
   const reqCount = parentId && layoutsCache[parentId] ? getLayoutDevices(layoutsCache[parentId]).length : 0;
@@ -2455,13 +2572,13 @@ $('#saveLayoutBtn').addEventListener('click', async ()=>{
     parent_layout_id,
     orientation,
     provision_from_parent,
-    semantic_roles: cleanedRoles,
     grid_cols: typeof gridCols === 'number' ? gridCols : 5,
     grid_rows: typeof gridRows === 'number' ? gridRows : 2,
     grid_cells: typeof sanitizeGridCells === 'function' ? sanitizeGridCells(gridCells) : {},
     snapshot: !provision_from_parent,
   };
   if(layoutEditingId && layoutsCache[layoutEditingId]) payload.id = layoutEditingId;
+  if(!provision_from_parent) payload.semantic_roles = cleanedRoles;
   if(!provision_from_parent && layoutEditVirtuals.size) payload.virtual_ids = [...layoutEditVirtuals];
   if(!provision_from_parent) payload.virtual_sets = layoutEditVirtualSets;
   try{

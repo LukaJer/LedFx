@@ -9,7 +9,10 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
 Remaining upstream-sync polish items are tracked in [docs/fork/UPSTREAM_SYNC.md](docs/fork/UPSTREAM_SYNC.md).
 
 ### Low
-- **Pyrefly strict baseline drift in fork modules** — `tools/pyrefly_check.py --error-stale-baseline` — `pyrefly_errors.json` still has stale upstream suppressions and strict typing diagnostics in fork modules (`ledfx/api/dmx.py`, `ledfx/live/*.py`, tests); Ruff check (`ledfx/` and `tests/`) and `ledfx/__main__.py` Linux `psutil.HIGH_PRIORITY_CLASS` guard are clean.
+- **Pyrefly stale upstream baseline suppressions** — `tools/pyrefly_check.py --error-stale-baseline` — 115 unused upstream suppressions in `pyrefly_errors.json` (plus pre-existing fork typing errors in older modules outside Wave 2).
+- **Missing `.layout-card-pills` CSS rule** — `ledfx_control/control.css:525` (used at `ledfx_control/setups.js:338`).
+- **Stale easter-egg IDs `#blackoutBtn`/`#dropBtn`** — `ledfx_control/core.js:515-526`.
+- **Unescaped color interpolation in inline `style`** — `ledfx_control/performance.js:807`, `ledfx_control/hype-drop.js:542,1458,1849`.
 
 ## Open (Upstream / Core Codebase)
 

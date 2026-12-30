@@ -170,6 +170,26 @@ def _effective_semantic_roles_inner(
     return roles
 
 
+def ordered_profile_devices(profile: LayoutProfile) -> list[str]:
+    """Return a layout profile's ordered device IDs, falling back to segment scan."""
+    if profile.devices:
+        return list(profile.devices)
+    seen: list[str] = []
+    for mapping in profile.virtuals.values():
+        for seg in mapping.segments:
+            if not seg:
+                continue
+            dev_id = seg[0]
+            if (
+                isinstance(dev_id, str)
+                and dev_id
+                and not dev_id.startswith("gap-")
+                and dev_id not in seen
+            ):
+                seen.append(dev_id)
+    return seen
+
+
 def _device_is_dmx(dev_id: str, devices: Mapping[str, object] | None) -> bool:
     if not dev_id:
         return False

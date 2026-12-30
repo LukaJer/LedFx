@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 import time
 
+from typing_extensions import override
+
 from ledfx.configuration.fields import VirtualIdStr
 from ledfx.configuration.models import OneshotParams
 from ledfx.effects import DummyEffect
@@ -18,6 +20,7 @@ _LOGGER = logging.getLogger(__name__)
 class TriggersMixin(_MixinBase):
     """Scene activation, momentary Break/Drop/Hit restores, and Auto Breakdown/Drop."""
 
+    @override
     def _resolve_scene_target_vids(
         self,
         scene_id: str,
@@ -77,6 +80,7 @@ class TriggersMixin(_MixinBase):
             self.broadcast()
             return self.snapshot()
 
+    @override
     def _activate_scene_locked(
         self,
         scene_id: str,
@@ -127,7 +131,9 @@ class TriggersMixin(_MixinBase):
             # incompatible with the zone — do not blank the zone or record active_scenes.
             resolve_fn = getattr(self._ledfx.scenes, "resolve_targets", None)
             all_targets = (
-                resolve_fn(sc, layout_id=zone_id) if callable(resolve_fn) else []
+                resolve_fn(sc, layout_id=zone_id)
+                if callable(resolve_fn)
+                else list[object]()
             )
             if not all_targets:
                 return False
@@ -164,6 +170,8 @@ class TriggersMixin(_MixinBase):
         )
         if ok:
             self.active_scenes[z_key] = scene_id
+            if persist:
+                self._clear_hit_scene_for_zone_locked(z_key)
             if zone_id and not _from_sync:
                 self._propagate_scene_link_activation_locked(
                     zone_id,
@@ -172,6 +180,28 @@ class TriggersMixin(_MixinBase):
                     persist=persist,
                 )
         return ok
+
+    def _clear_hit_scene_for_zone_locked(self, z_key: str) -> None:
+        """Drop stale Hit Scene restore snapshots when a manual scene/cue overrides the zone."""
+        if not self.hit_scene_active:
+            return
+        if z_key == GLOBAL_ZONE:
+            keys_to_clear = list(self.hit_scene_active.keys())
+        else:
+            keys_to_clear = [z_key]
+            if GLOBAL_ZONE in self.hit_scene_active:
+                keys_to_clear.append(GLOBAL_ZONE)
+            member_zones = self._active_setup_tube_zone_ids()
+            if z_key == RIG_ZONE:
+                keys_to_clear.extend(
+                    k for k in self.hit_scene_active if k in member_zones
+                )
+            elif z_key in member_zones and RIG_ZONE in self.hit_scene_active:
+                keys_to_clear.append(RIG_ZONE)
+        for k in keys_to_clear:
+            self.hit_scene_active.pop(k, None)
+            self._momentary_restores.pop(f"hit:{k}", None)
+            self.active_holds.pop(f"hit-scene:{k}", None)
 
     def _snapshot_virtuals(self, vids: list[str]) -> dict[str, dict[str, object]]:
         snap: dict[str, dict[str, object]] = {}
@@ -198,7 +228,9 @@ class TriggersMixin(_MixinBase):
             if item.get("active") and isinstance(item.get("type"), str):
                 eff_type = str(item["type"])
                 cfg_raw = item.get("config")
-                cfg_dict = cfg_raw if isinstance(cfg_raw, dict) else {}
+                cfg_dict: dict[str, object] = (
+                    cfg_raw if isinstance(cfg_raw, dict) else {}
+                )
                 try:
                     cfg_model = (
                         self._ledfx.effects.get_class(eff_type)
@@ -533,6 +565,7 @@ class TriggersMixin(_MixinBase):
                     for fid in self._sync_followers_of(prev_zone, mode="scene_link"):
                         self.recompose(zone_id=fid)
 
+    @override
     async def _set_hit_scene_locked(
         self, active: bool, *, zone_id: str | None = None
     ) -> bool:
@@ -552,7 +585,9 @@ class TriggersMixin(_MixinBase):
             )
             self.hit_scene_active[z_key] = True
             for zid, sid in jobs:
-                self._activate_scene_locked(sid, zone_id=zid, persist=False)
+                self._activate_scene_locked(
+                    sid, zone_id=zid, persist=False, _allow_auto_unlink=False
+                )
             return True
         if not self.hit_scene_active.get(z_key):
             return False
@@ -562,6 +597,7 @@ class TriggersMixin(_MixinBase):
             self._restore_momentary(snap)
         return True
 
+    @override
     def _trigger_drop_flash_locked(
         self, *, zone_id: str | None = None, guard: bool = False
     ) -> None:
@@ -600,6 +636,7 @@ class TriggersMixin(_MixinBase):
                     exc,
                 )
 
+    @override
     def _on_graph_update(self, event: Event) -> None:
         graph_id = str(getattr(event, "graph_id", "") or "")
         if graph_id.startswith("melbank_") and graph_id != "melbank_0":
@@ -652,7 +689,12 @@ class TriggersMixin(_MixinBase):
                             continue
                         if not str(st.get("mode") or "").startswith("audio_"):
                             continue
-                        last_pk = float(st.get("last_peak_mono", 0.0) or 0.0)
+                        raw_pk = st.get("last_peak_mono", 0.0)
+                        last_pk = (
+                            float(raw_pk)
+                            if isinstance(raw_pk, (int, float, str))
+                            else 0.0
+                        )
                         if now - last_pk > 0.36:
                             st["last_peak_mono"] = now
                             audio_pal_zones.append(zk)

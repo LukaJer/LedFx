@@ -5,34 +5,19 @@ from aiohttp import web
 from pydantic import ValidationError
 
 from ledfx.api import RestEndpoint
+from ledfx.api.v1_compat import repaired_virtual_config
 from ledfx.api.virtual import _v1_segments
 from ledfx.configuration.fields import VirtualIdStr
-from ledfx.configuration.models import LayoutProfile, VirtualConfig
+from ledfx.configuration.models import (
+    LayoutProfile,
+    LayoutVirtualMapping,
+    VirtualConfig,
+)
 from ledfx.errors import Invalid, NotFound, ensure_writable
-from ledfx.roles import CANONICAL_ROLES_SET
+from ledfx.roles import CANONICAL_ROLES_SET, ordered_profile_devices
 from ledfx.utils import generate_id
 
 _LOGGER = logging.getLogger(__name__)
-
-
-def _ordered_layout_devices(profile: LayoutProfile) -> list[str]:
-    """Return a layout's ordered device IDs, falling back to segment scan."""
-    if profile.devices:
-        return list(profile.devices)
-    seen: list[str] = []
-    for mapping in profile.virtuals.values():
-        for seg in mapping.segments:
-            if not seg:
-                continue
-            dev_id = seg[0]
-            if (
-                isinstance(dev_id, str)
-                and dev_id
-                and not dev_id.startswith("gap-")
-                and dev_id not in seen
-            ):
-                seen.append(dev_id)
-    return seen
 
 
 def _remap_segments_for_devices(
@@ -72,7 +57,7 @@ def _sanitize_virtual_sets(
                 continue
             if vid not in vids:
                 vids.append(vid)
-        if vids:
+        if len(vids) >= 2:
             cleaned[name] = vids
     return cleaned
 
@@ -88,6 +73,21 @@ def _remap_virtual_sets(
         for name, vids in parent_sets.items()
     }
     return _sanitize_virtual_sets(mapped, valid_vids)
+
+
+def _remap_semantic_roles(
+    parent_roles: dict[str, str],
+    role_map: dict[str, str],
+    valid_vids: set[str],
+) -> dict[str, str]:
+    """Remap parent semantic_roles through role_map onto a child layout's virtual IDs."""
+    remapped: dict[str, str] = {}
+    for role_key, parent_vid in parent_roles.items():
+        rk = role_key.strip()
+        mapped_vid = role_map.get(parent_vid, parent_vid)
+        if rk and mapped_vid in valid_vids:
+            remapped[rk] = mapped_vid
+    return remapped
 
 
 class LayoutsEndpoint(RestEndpoint):
@@ -181,6 +181,12 @@ class LayoutsEndpoint(RestEndpoint):
             return '"provision_from_parent" must be a boolean'
         if "snapshot" in data and not isinstance(data.get("snapshot"), bool):
             return '"snapshot" must be a boolean'
+        if (
+            "activate" in data
+            and data.get("activate") is not None
+            and not isinstance(data.get("activate"), bool)
+        ):
+            return '"activate" must be a boolean'
         return None
 
     def _rollback_virtual_changes(
@@ -237,7 +243,7 @@ class LayoutsEndpoint(RestEndpoint):
                 created_vids,
                 reused_rollback,
             )
-        source_devices = _ordered_layout_devices(parent_profile)
+        source_devices = ordered_profile_devices(parent_profile)
         raw_child_devices = profile_dict.get("devices")
         child_devices = (
             [d for d in raw_child_devices if isinstance(d, str)]
@@ -267,46 +273,22 @@ class LayoutsEndpoint(RestEndpoint):
                 existing_child_vid = (
                     existing.role_map.get(parent_vid) if existing is not None else None
                 )
+                # Guard against mutating shared parent virtuals in place
                 existing_child = (
                     self._ledfx.virtuals.get(existing_child_vid)
-                    if existing_child_vid
+                    if existing_child_vid and existing_child_vid != parent_vid
                     else None
                 )
-                role_suffix = parent_vid.removeprefix(parent_prefix)
-                child_name = f"{profile_name} {role_suffix}"
-                parent_virtual = self._ledfx.virtuals.get(parent_vid)
-                base_cfg: dict[str, object] = (
-                    dict(parent_virtual.config.model_dump())
-                    if parent_virtual is not None
-                    else {"name": child_name}
+                child_id, _ = self._upsert_child_virtual(
+                    parent_vid=parent_vid,
+                    parent_mapping=parent_mapping,
+                    parent_prefix=parent_prefix,
+                    child_profile_name=profile_name,
+                    remapped_raw=remapped_raw,
+                    existing_child=existing_child,
+                    created_vids=created_vids,
+                    reused_rollback=reused_rollback,
                 )
-                base_cfg["name"] = (
-                    existing_child.config.name
-                    if existing_child is not None
-                    else child_name
-                )
-                base_cfg["rows"] = parent_mapping.rows
-                base_cfg["grouping"] = parent_mapping.grouping
-                if parent_mapping.rows <= 1:
-                    base_cfg["rotate"] = 0
-
-                child_cfg = VirtualConfig.model_validate(base_cfg)
-                if existing_child is not None:
-                    vid = VirtualIdStr(existing_child.id)
-                    reused_rollback.append(
-                        (vid, existing_child.config, list(existing_child.segments))
-                    )
-                    self._ledfx.virtuals.set_config(vid, child_cfg)
-                    segments = _v1_segments(existing_child, remapped_raw)
-                    self._ledfx.virtuals.set_segments(vid, segments)
-                    child_id = existing_child.id
-                else:
-                    child_virtual = self._ledfx.virtuals.add(child_cfg)
-                    vid = VirtualIdStr(child_virtual.id)
-                    created_vids.append(vid)
-                    segments = _v1_segments(child_virtual, remapped_raw)
-                    self._ledfx.virtuals.set_segments(vid, segments)
-                    child_id = child_virtual.id
 
                 new_role_map[parent_vid] = child_id
                 new_virtuals[child_id] = {
@@ -331,13 +313,81 @@ class LayoutsEndpoint(RestEndpoint):
 
         profile_dict["role_map"] = new_role_map
         profile_dict["virtuals"] = new_virtuals
-        if parent_profile.virtual_sets:
-            profile_dict["virtual_sets"] = _remap_virtual_sets(
+        valid_new_vids = set(new_virtuals.keys())
+        profile_dict["virtual_sets"] = (
+            _remap_virtual_sets(
                 parent_profile.virtual_sets,
                 new_role_map,
-                set(new_virtuals.keys()),
+                valid_new_vids,
             )
+            if parent_profile.virtual_sets
+            else dict[str, list[str]]()
+        )
+        profile_dict["semantic_roles"] = (
+            _remap_semantic_roles(
+                parent_profile.semantic_roles,
+                new_role_map,
+                valid_new_vids,
+            )
+            if parent_profile.semantic_roles
+            else dict[str, str]()
+        )
         return None, created_vids, reused_rollback
+
+    def _upsert_child_virtual(
+        self,
+        *,
+        parent_vid: str,
+        parent_mapping: LayoutVirtualMapping,
+        parent_prefix: str,
+        child_profile_name: str,
+        remapped_raw: list[list[object]],
+        existing_child: object | None,
+        created_vids: list[VirtualIdStr],
+        reused_rollback: list[tuple[VirtualIdStr, VirtualConfig, list[object]]],
+    ) -> tuple[str, bool]:
+        """Create or update a child layout's virtual from a parent virtual mapping.
+
+        Returns ``(child_id, was_updated)``.
+        """
+        role_suffix = parent_vid.removeprefix(parent_prefix)
+        child_name = f"{child_profile_name} {role_suffix}"
+        parent_virtual = self._ledfx.virtuals.get(parent_vid)
+        base_cfg: dict[str, object] = (
+            dict(parent_virtual.config.model_dump())
+            if parent_virtual is not None
+            else {"name": child_name}
+        )
+        existing_live = (
+            self._ledfx.virtuals.get(getattr(existing_child, "id", ""))
+            if existing_child is not None
+            else None
+        )
+        base_cfg["name"] = (
+            existing_live.config.name if existing_live is not None else child_name
+        )
+        base_cfg["rows"] = parent_mapping.rows
+        base_cfg["grouping"] = parent_mapping.grouping
+        if parent_mapping.rows <= 1:
+            base_cfg["rotate"] = 0
+
+        child_cfg = repaired_virtual_config(VirtualConfig.model_validate(base_cfg))
+        if existing_live is not None:
+            vid = VirtualIdStr(existing_live.id)
+            reused_rollback.append(
+                (vid, existing_live.config, list(existing_live.segments))
+            )
+            self._ledfx.virtuals.set_config(vid, child_cfg)
+            segments = _v1_segments(existing_live, remapped_raw)
+            self._ledfx.virtuals.set_segments(vid, segments)
+            return existing_live.id, True
+
+        child_virtual = self._ledfx.virtuals.add(child_cfg)
+        vid = VirtualIdStr(child_virtual.id)
+        created_vids.append(vid)
+        segments = _v1_segments(child_virtual, remapped_raw)
+        self._ledfx.virtuals.set_segments(vid, segments)
+        return child_virtual.id, False
 
     def _snapshot_parent_virtuals(
         self, parent_profile: LayoutProfile
@@ -372,7 +422,7 @@ class LayoutsEndpoint(RestEndpoint):
         Returns (updated_profile_or_None, created_vids, updated_vids, warnings).
         """
         warnings: list[str] = []
-        child_devices = _ordered_layout_devices(child_profile)
+        child_devices = ordered_profile_devices(child_profile)
         if not source_devices or len(child_devices) != len(source_devices):
             warnings.append(
                 f"Skipped '{child_profile.name}' ({child_id}): expected "
@@ -424,42 +474,18 @@ class LayoutsEndpoint(RestEndpoint):
                     if mapped_vid and not is_shared
                     else None
                 )
-                role_suffix = parent_vid.removeprefix(parent_prefix)
-                child_name = f"{child_profile.name} {role_suffix}"
-                parent_virtual = self._ledfx.virtuals.get(parent_vid)
-                base_cfg: dict[str, object] = (
-                    dict(parent_virtual.config.model_dump())
-                    if parent_virtual is not None
-                    else {"name": child_name}
+                target_cid, was_updated = self._upsert_child_virtual(
+                    parent_vid=parent_vid,
+                    parent_mapping=parent_mapping,
+                    parent_prefix=parent_prefix,
+                    child_profile_name=child_profile.name,
+                    remapped_raw=remapped_raw,
+                    existing_child=existing_child,
+                    created_vids=created_vids,
+                    reused_rollback=reused_rollback,
                 )
-                base_cfg["name"] = (
-                    existing_child.config.name
-                    if existing_child is not None
-                    else child_name
-                )
-                base_cfg["rows"] = parent_mapping.rows
-                base_cfg["grouping"] = parent_mapping.grouping
-                if parent_mapping.rows <= 1:
-                    base_cfg["rotate"] = 0
-
-                child_cfg = VirtualConfig.model_validate(base_cfg)
-                if existing_child is not None:
-                    vid = VirtualIdStr(existing_child.id)
-                    reused_rollback.append(
-                        (vid, existing_child.config, list(existing_child.segments))
-                    )
-                    self._ledfx.virtuals.set_config(vid, child_cfg)
-                    segments = _v1_segments(existing_child, remapped_raw)
-                    self._ledfx.virtuals.set_segments(vid, segments)
-                    target_cid = existing_child.id
+                if was_updated:
                     updated_vids.append(target_cid)
-                else:
-                    child_virtual = self._ledfx.virtuals.add(child_cfg)
-                    vid = VirtualIdStr(child_virtual.id)
-                    created_vids.append(vid)
-                    segments = _v1_segments(child_virtual, remapped_raw)
-                    self._ledfx.virtuals.set_segments(vid, segments)
-                    target_cid = child_virtual.id
 
                 new_role_map[parent_vid] = target_cid
                 new_virtuals[target_cid] = {
@@ -483,16 +509,47 @@ class LayoutsEndpoint(RestEndpoint):
             child_dict: dict[str, object] = child_profile.model_dump(mode="json")
             child_dict["role_map"] = new_role_map
             child_dict["virtuals"] = new_virtuals
+            valid_child_vids = set(new_virtuals.keys())
+
+            # Remap semantic_roles: preserve child-only roles (remapped if isolated),
+            # and apply parent's semantic_roles mapped through new_role_map.
+            merged_roles: dict[str, str] = {}
+            for rk, old_vid in child_profile.semantic_roles.items():
+                mapped_old = new_role_map.get(old_vid, old_vid)
+                if mapped_old in valid_child_vids:
+                    merged_roles[rk] = mapped_old
+            merged_roles.update(
+                _remap_semantic_roles(
+                    parent_profile.semantic_roles, new_role_map, valid_child_vids
+                )
+            )
+            child_dict["semantic_roles"] = merged_roles
+
+            # Sync virtual_sets: drop stale parent-derived sets when deleted/renamed
+            # on parent, remap child-only sets through new_role_map, and apply remapped parent sets.
+            old_parent_derived = set(child_profile.role_map.values())
+            preserved_child_sets: dict[object, object] = {}
+            for set_name, member_vids in child_profile.virtual_sets.items():
+                if not member_vids:
+                    continue
+                is_parent_managed = all(v in old_parent_derived for v in member_vids)
+                if is_parent_managed:
+                    continue
+                preserved_child_sets[set_name] = [
+                    new_role_map.get(v, v) for v in member_vids
+                ]
+            merged_sets = _sanitize_virtual_sets(
+                preserved_child_sets, valid_child_vids
+            )
             if parent_profile.virtual_sets:
-                merged_sets = dict(child_profile.virtual_sets)
                 merged_sets.update(
                     _remap_virtual_sets(
                         parent_profile.virtual_sets,
                         new_role_map,
-                        set(new_virtuals.keys()),
+                        valid_child_vids,
                     )
                 )
-                child_dict["virtual_sets"] = merged_sets
+            child_dict["virtual_sets"] = merged_sets
             updated_child = LayoutProfile.model_validate(child_dict)
         except (ValueError, ValidationError, Invalid, NotFound) as err:
             self._rollback_virtual_changes(reused_rollback, created_vids)
@@ -530,7 +587,7 @@ class LayoutsEndpoint(RestEndpoint):
                 f"Parent layout '{parent_id}' has no virtuals to sync"
             )
 
-        source_devices = _ordered_layout_devices(parent_profile)
+        source_devices = ordered_profile_devices(parent_profile)
         children = [
             (cid, prof)
             for cid, prof in self._ledfx.config.layout_profiles.items()
@@ -559,6 +616,11 @@ class LayoutsEndpoint(RestEndpoint):
                 updated_layouts.append(child_id)
                 created_virtuals.extend(child_created)
                 updated_virtuals.extend(child_updated)
+
+        if updated_layouts:
+            live_state = getattr(self._ledfx, "live_state", None)
+            if live_state is not None and hasattr(live_state, "handle_layouts_synced"):
+                await live_state.handle_layouts_synced(updated_layouts)
 
         self._ledfx.config_store.request_save()
         _LOGGER.info(
@@ -601,13 +663,16 @@ class LayoutsEndpoint(RestEndpoint):
             if selected_vids is None or v.id in selected_vids
         }
 
-    def _deactivate_exclusive_virtuals(
+    async def _deactivate_exclusive_virtuals(
         self, layout_id: str, profile: LayoutProfile
     ) -> None:
         """Deactivate virtuals that belong exclusively to a newly disabled layout."""
         live_state = getattr(self._ledfx, "live_state", None)
-        if live_state is not None and hasattr(live_state, "on_layout_disabled"):
-            live_state.on_layout_disabled(layout_id)
+        if live_state is not None:
+            if hasattr(live_state, "handle_layout_disabled"):
+                await live_state.handle_layout_disabled(layout_id)
+            elif hasattr(live_state, "on_layout_disabled"):
+                live_state.on_layout_disabled(layout_id)
         other_enabled_virts: set[str] = set()
         for other_id, other_prof in self._ledfx.config.layout_profiles.items():
             if other_id != layout_id and other_prof.enabled:
@@ -656,7 +721,10 @@ class LayoutsEndpoint(RestEndpoint):
 
         existing: LayoutProfile | None = None
         if isinstance(raw_id, str) and raw_id:
-            layout_id = generate_id(raw_id)
+            stripped_id = raw_id.strip()
+            if not stripped_id:
+                return await self.invalid_request("'id' cannot be empty")
+            layout_id = generate_id(stripped_id)
             existing = self._ledfx.config.layout_profiles.get(layout_id)
             if existing is None:
                 return await self.invalid_request(
@@ -669,13 +737,17 @@ class LayoutsEndpoint(RestEndpoint):
                     return await self.invalid_request("'name' cannot be empty")
                 profile_dict["name"] = stripped_name
             if isinstance(scene_tag, str):
-                profile_dict["scene_tag"] = scene_tag
+                profile_dict["scene_tag"] = scene_tag.strip()
         else:
             if not isinstance(raw_name, str) or not raw_name.strip():
                 return await self.invalid_request(
                     "Required attribute 'name' was not provided"
                 )
             base_id = generate_id(raw_name)
+            if not base_id:
+                return await self.invalid_request(
+                    "Layout name produced an empty ID"
+                )
             layout_id = base_id
             idx = 1
             while layout_id in self._ledfx.config.layout_profiles:
@@ -724,6 +796,17 @@ class LayoutsEndpoint(RestEndpoint):
                     return await self.invalid_request(
                         f"Parent layout '{parent_layout_id}' does not exist"
                     )
+                # Reject multi-hop parent_layout_id cycles
+                cursor = normalized_parent_id
+                visited: set[str] = {layout_id}
+                while cursor:
+                    if cursor in visited:
+                        return await self.invalid_request(
+                            f"Parent layout '{parent_layout_id}' would create a cycle"
+                        )
+                    visited.add(cursor)
+                    anc = self._ledfx.config.layout_profiles.get(cursor)
+                    cursor = anc.parent_layout_id if anc is not None else ""
                 profile_dict["parent_layout_id"] = normalized_parent_id
             else:
                 profile_dict["parent_layout_id"] = ""
@@ -744,14 +827,16 @@ class LayoutsEndpoint(RestEndpoint):
                 return await self.invalid_request('"virtuals" must be an object')
             profile_dict["virtuals"] = virtuals_payload
 
-        if isinstance(semantic_roles_payload, dict):
+        profile_vids_raw = profile_dict.get("virtuals")
+        known_vids = (
+            set(profile_vids_raw.keys())
+            if isinstance(profile_vids_raw, dict)
+            else set()
+        )
+        if isinstance(semantic_roles_payload, dict) and (
+            not provision_from_parent or semantic_roles_payload
+        ):
             cleaned_sem_roles: dict[str, str] = {}
-            profile_vids_raw = profile_dict.get("virtuals")
-            known_vids = (
-                set(profile_vids_raw.keys())
-                if isinstance(profile_vids_raw, dict)
-                else set()
-            )
             for role_key, vid_val in semantic_roles_payload.items():
                 rk = role_key.strip()
                 vv = vid_val.strip()
@@ -764,8 +849,7 @@ class LayoutsEndpoint(RestEndpoint):
                         rk,
                     )
                 if (
-                    known_vids
-                    and vv not in known_vids
+                    vv not in known_vids
                     and self._ledfx.virtuals.get(vv) is None
                 ):
                     self._rollback_virtual_changes(reused_rollback, created_vids)
@@ -774,13 +858,23 @@ class LayoutsEndpoint(RestEndpoint):
                     )
                 cleaned_sem_roles[rk] = vv
             profile_dict["semantic_roles"] = cleaned_sem_roles
+        elif not provision_from_parent:
+            existing_sem_roles = profile_dict.get("semantic_roles")
+            if isinstance(existing_sem_roles, dict):
+                profile_dict["semantic_roles"] = {
+                    rk: vv
+                    for rk, vv in existing_sem_roles.items()
+                    if isinstance(rk, str)
+                    and isinstance(vv, str)
+                    and vv in known_vids
+                }
 
-        if isinstance(virtual_sets_payload, dict):
+        if isinstance(virtual_sets_payload, dict) and (
+            not provision_from_parent or virtual_sets_payload
+        ):
             raw_virts = profile_dict.get("virtuals")
             valid_vids = (
-                set(raw_virts.keys())
-                if isinstance(raw_virts, dict) and raw_virts
-                else None
+                set(raw_virts.keys()) if isinstance(raw_virts, dict) else None
             )
             profile_dict["virtual_sets"] = _sanitize_virtual_sets(
                 virtual_sets_payload, valid_vids
@@ -788,7 +882,7 @@ class LayoutsEndpoint(RestEndpoint):
         elif not provision_from_parent:
             existing_sets = profile_dict.get("virtual_sets")
             raw_virts = profile_dict.get("virtuals")
-            if isinstance(existing_sets, dict) and isinstance(raw_virts, dict) and raw_virts:
+            if isinstance(existing_sets, dict) and isinstance(raw_virts, dict):
                 profile_dict["virtual_sets"] = _sanitize_virtual_sets(
                     existing_sets, set(raw_virts.keys())
                 )
@@ -801,8 +895,11 @@ class LayoutsEndpoint(RestEndpoint):
 
         self._ledfx.config.layout_profiles[layout_id] = profile
         if enabled is False:
-            self._deactivate_exclusive_virtuals(layout_id, profile)
-        if existing is None or bool(data.get("activate")):
+            await self._deactivate_exclusive_virtuals(layout_id, profile)
+        if not profile.enabled:
+            if self._ledfx.config.active_layout_id == layout_id:
+                self._ledfx.config.active_layout_id = ""
+        elif existing is None or data.get("activate") is True:
             self._ledfx.config.active_layout_id = layout_id
         self._ledfx.config_store.request_save()
         _LOGGER.info("Saved layout profile %s (%s)", layout_id, profile.name)
@@ -855,7 +952,9 @@ class LayoutsEndpoint(RestEndpoint):
                     }
                     if mapping.rows <= 1:
                         cfg_dict["rotate"] = 0
-                    new_cfg = VirtualConfig.model_validate(cfg_dict)
+                    new_cfg = repaired_virtual_config(
+                        VirtualConfig.model_validate(cfg_dict)
+                    )
                     self._ledfx.virtuals.set_config(vid, new_cfg)
                 segments = _v1_segments(virtual, mapping.segments)
                 self._ledfx.virtuals.set_segments(vid, segments)
@@ -878,6 +977,8 @@ class LayoutsEndpoint(RestEndpoint):
                     f"Failed applying layout to virtual '{virtual_id}': {detail}"
                 )
 
+        if not profile.enabled:
+            profile.enabled = True
         self._ledfx.config.active_layout_id = layout_id
         self._ledfx.config_store.request_save()
         _LOGGER.info(
@@ -913,9 +1014,25 @@ class LayoutsEndpoint(RestEndpoint):
         if layout_id not in self._ledfx.config.layout_profiles:
             return await self.invalid_request(f"Layout '{raw_id}' not found")
 
+        active_setup_id = str(
+            getattr(self._ledfx.config, "active_setup_id", "") or ""
+        ).strip()
+        if active_setup_id:
+            active_setup = self._ledfx.config.setups.get(active_setup_id)
+            if active_setup is not None and any(
+                z.layout_id == layout_id for z in active_setup.zones
+            ):
+                return await self.invalid_request(
+                    f"Cannot delete layout '{layout_id}' while it is used by "
+                    f"active setup '{active_setup.name}'"
+                )
+
         live_state = getattr(self._ledfx, "live_state", None)
-        if live_state is not None and hasattr(live_state, "on_layout_disabled"):
-            live_state.on_layout_disabled(layout_id)
+        if live_state is not None:
+            if hasattr(live_state, "handle_layout_disabled"):
+                await live_state.handle_layout_disabled(layout_id)
+            elif hasattr(live_state, "on_layout_disabled"):
+                live_state.on_layout_disabled(layout_id)
 
         del self._ledfx.config.layout_profiles[layout_id]
         if self._ledfx.config.active_layout_id == layout_id:

@@ -93,7 +93,13 @@ def audit_config(
     )
 
     other_strings: dict[str, set[str]] = {}
-    for fname in ("live_settings.json", "genre_packs.json", "config.json"):
+    for fname in (
+        "live_settings.json",
+        "genre_packs.json",
+        "setups.json",
+        "dmx.json",
+        "config.json",
+    ):
         raw = _load_json(config_dir / fname)
         found: set[str] = set()
         if raw is not None:
@@ -168,6 +174,13 @@ def audit_config(
         role_map = ldata.get("role_map")
         if isinstance(role_map, dict):
             for pvid, cvid in role_map.items():
+                if isinstance(pvid, str):
+                    if pvid in reports:
+                        reports[pvid].role_map_refs.append(f"{lid}:parent")
+                    else:
+                        broken.append(
+                            f"layout '{lid}' role_map parent '{pvid}' references missing virtual"
+                        )
                 if isinstance(cvid, str):
                     if cvid in reports:
                         reports[cvid].role_map_refs.append(f"{lid}:{pvid}")
@@ -175,23 +188,55 @@ def audit_config(
                         broken.append(
                             f"layout '{lid}' role_map '{pvid}' -> missing virtual '{cvid}'"
                         )
+        sem_roles = ldata.get("semantic_roles")
+        if isinstance(sem_roles, dict):
+            for rkey, rvid in sem_roles.items():
+                if isinstance(rvid, str) and rvid not in reports:
+                    broken.append(
+                        f"layout '{lid}' semantic_roles['{rkey}'] references missing virtual '{rvid}'"
+                    )
+        vsets = ldata.get("virtual_sets")
+        if isinstance(vsets, dict):
+            for sname, svids in vsets.items():
+                if isinstance(svids, list):
+                    for svid in svids:
+                        if isinstance(svid, str) and svid not in reports:
+                            broken.append(
+                                f"layout '{lid}' virtual_sets['{sname}'] references missing virtual '{svid}'"
+                            )
 
-    # 3. Check scenes.json references
+    # 3. Check scenes.json references (concrete virtuals + portable Scene.roles)
+    used_scene_roles: dict[str, int] = {}
     for sid, sdata in scenes.items():
         if not isinstance(sdata, dict):
             continue
         svirts = sdata.get("virtuals")
-        if not isinstance(svirts, dict):
-            continue
-        for vid, scfg in svirts.items():
-            is_empty = isinstance(scfg, dict) and len(scfg) == 0
-            if vid in reports:
-                if is_empty:
-                    reports[vid].empty_scenes += 1
-                else:
-                    reports[vid].real_scenes += 1
-            elif not is_empty:
-                broken.append(f"scene '{sid}' references missing virtual '{vid}'")
+        if isinstance(svirts, dict):
+            for vid, scfg in svirts.items():
+                is_empty = isinstance(scfg, dict) and len(scfg) == 0
+                if vid in reports:
+                    if is_empty:
+                        reports[vid].empty_scenes += 1
+                    else:
+                        reports[vid].real_scenes += 1
+                elif not is_empty:
+                    broken.append(f"scene '{sid}' references missing virtual '{vid}'")
+        sroles = sdata.get("roles")
+        if isinstance(sroles, dict):
+            for rkey, rcfg in sroles.items():
+                if isinstance(rkey, str) and isinstance(rcfg, dict) and len(rcfg) > 0:
+                    used_scene_roles[rkey] = used_scene_roles.get(rkey, 0) + 1
+
+    if used_scene_roles:
+        for ldata in layouts.values():
+            if not isinstance(ldata, dict):
+                continue
+            sem_roles = ldata.get("semantic_roles")
+            if not isinstance(sem_roles, dict):
+                continue
+            for rkey, rvid in sem_roles.items():
+                if isinstance(rvid, str) and rvid in reports and rkey in used_scene_roles:
+                    reports[rvid].real_scenes += used_scene_roles[rkey]
 
     # 4. Check other config files
     for vid, rep in reports.items():
@@ -283,6 +328,24 @@ def prune_virtuals(
                 if len(filtered) != len(ldevs):
                     ldata["devices"] = filtered
                     changed_layouts = True
+            sem_roles = ldata.get("semantic_roles")
+            if isinstance(sem_roles, dict):
+                for rkey in list(sem_roles.keys()):
+                    if sem_roles[rkey] in target_set:
+                        del sem_roles[rkey]
+                        changed_layouts = True
+            vsets = ldata.get("virtual_sets")
+            if isinstance(vsets, dict):
+                for sname in list(vsets.keys()):
+                    svids = vsets[sname]
+                    if isinstance(svids, list):
+                        filtered_vids = [v for v in svids if v not in target_set]
+                        if len(filtered_vids) != len(svids):
+                            if len(filtered_vids) >= 2:
+                                vsets[sname] = filtered_vids
+                            else:
+                                del vsets[sname]
+                            changed_layouts = True
         if changed_layouts:
             _write_json(lpath, lraw)
 

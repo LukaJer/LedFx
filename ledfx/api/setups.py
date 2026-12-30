@@ -31,15 +31,20 @@ class SetupsEndpoint(RestEndpoint):
             for cid, cue in self._ledfx.config.setup_cues.items()
         }
         live_state = getattr(self._ledfx, "live_state", None)
-        runtime_sync = (
+        runtime_sync: dict[str, dict[str, object]] = (
             live_state._serialize_zone_sync()
             if live_state is not None
             else {}
         )
-        whole_rig = (
+        whole_rig: dict[str, object] = (
             live_state._serialize_whole_rig()
             if live_state is not None
-            else {"enabled": False, "active": False, "virtualIds": [], "semanticRoles": {}}
+            else {
+                "enabled": False,
+                "active": False,
+                "virtualIds": list[str](),
+                "semanticRoles": dict[str, str](),
+            }
         )
         return await self.bare_request_success(
             {
@@ -100,13 +105,20 @@ class SetupsEndpoint(RestEndpoint):
             if errs:
                 return await self.invalid_request("; ".join(errs))
 
+        raw_activate = data.get("activate", False)
+        if raw_activate is not None and not isinstance(raw_activate, bool):
+            return await self.invalid_request(
+                'Attribute "activate" must be a boolean'
+            )
+        activate = bool(raw_activate)
+
         prev_setup = self._ledfx.config.setups.get(setup_id)
         self._ledfx.config.setups[setup_id] = setup
 
         # If this setup is currently active, re-apply so updated sync/whole_rig takes effect
         if (
             self._ledfx.config.active_setup_id == setup_id
-            or bool(data.get("activate"))
+            or activate
         ) and live_state is not None:
             try:
                 await live_state.activate_setup(setup_id)

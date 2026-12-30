@@ -112,6 +112,8 @@ if TYPE_CHECKING:
         active_cue_id: str
         _rig_virtual_ids: list[str]
         _rig_mode_active: bool
+        _rig_profile_cache_key: tuple[object, ...] | None
+        _rig_profile_cache: LayoutProfile | None
         _suspended_mirrors: dict[str, dict[str, object]]
 
         _momentary_restores: dict[str, dict[str, object]]
@@ -157,6 +159,7 @@ if TYPE_CHECKING:
             keep_palette: bool | None = None,
             persist: bool = True,
             _from_sync: bool = False,
+            _allow_auto_unlink: bool = True,
         ) -> bool: ...
         async def _set_hit_scene_locked(
             self, active: bool, *, zone_id: str | None = None
@@ -240,6 +243,9 @@ if TYPE_CHECKING:
         def _attach_frame_mirror_locked(
             self, leader_id: str, follower_id: str, transform: str
         ) -> list[tuple[str, str]]: ...
+        def _pair_layout_virtuals(
+            self, leader_id: str, follower_id: str
+        ) -> list[tuple[str, str]]: ...
         def _find_layout_id(self, layout_id: str) -> str | None: ...
         async def _action_set_zone_sync(
             self,
@@ -249,6 +255,7 @@ if TYPE_CHECKING:
         ) -> dict[str, object]: ...
 
         # SetupsMixin methods
+        def _active_setup_tube_zone_ids(self) -> set[str]: ...
         def _get_rig_synthetic_profile(self) -> LayoutProfile | None: ...
         def _serialize_whole_rig(self) -> dict[str, object]: ...
         def _arbitrate_for_rig_locked(

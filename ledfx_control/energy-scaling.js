@@ -495,70 +495,6 @@ async function setSpeed(val, zoneOverride, _skipRecord){
   }
   await Promise.all(jobs);
 }
-async function setDecay(val, zoneOverride){
-  const jobs = [];
-  for(const id of targets(zoneOverride)){
-    const v = virtualsCache[id];
-    if(!v?.effect?.type) continue;
-    const baseCfg = ensureBaseCfgForVirtual(id, v);
-    const patch = buildDecayPatch(v.effect.type, val, baseCfg);
-    if(!Object.keys(patch).length) continue;
-    jobs.push(
-      api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:patch})})
-        .then(()=>{ patchVirtualConfigCache(id, patch); })
-        .catch(()=>{})
-    );
-  }
-  await Promise.all(jobs);
-}
-async function setElements(val, zoneOverride){
-  const jobs = [];
-  for(const id of targets(zoneOverride)){
-    const v = virtualsCache[id];
-    if(!v?.effect?.type) continue;
-    const baseCfg = ensureBaseCfgForVirtual(id, v);
-    const patch = buildElementsPatch(v.effect.type, val, baseCfg);
-    if(!Object.keys(patch).length) continue;
-    jobs.push(
-      api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:patch})})
-        .then(()=>{ patchVirtualConfigCache(id, patch); })
-        .catch(()=>{})
-    );
-  }
-  await Promise.all(jobs);
-}
-async function setBeatSkip(energy, zoneOverride, restore){
-  const jobs = [];
-  for(const id of targets(zoneOverride)){
-    const v = virtualsCache[id];
-    if(!v?.effect?.type) continue;
-    const baseCfg = ensureBaseCfgForVirtual(id, v);
-    const patch = buildBeatSkipPatch(v.effect.type, energy, baseCfg, restore);
-    if(!Object.keys(patch).length) continue;
-    jobs.push(
-      api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:patch})})
-        .then(()=>{ patchVirtualConfigCache(id, patch); })
-        .catch(()=>{})
-    );
-  }
-  await Promise.all(jobs);
-}
-async function setAmbience(energy, opts, zoneOverride, restore){
-  const jobs = [];
-  for(const id of targets(zoneOverride)){
-    const v = virtualsCache[id];
-    if(!v?.effect?.type) continue;
-    const baseCfg = ensureBaseCfgForVirtual(id, v);
-    const patch = buildAmbiencePatch(v.effect.type, energy, baseCfg, opts, restore);
-    if(!Object.keys(patch).length) continue;
-    jobs.push(
-      api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:patch})})
-        .then(()=>{ patchVirtualConfigCache(id, patch); })
-        .catch(()=>{})
-    );
-  }
-  await Promise.all(jobs);
-}
 async function setZoneBrightness(val, zoneOverride){
   const z = zoneOverride || activeDeckId || '';
   const briPct = Math.round(val * 100);
@@ -599,47 +535,6 @@ async function setSensitivity(val, zoneOverride, _skipRecord){
     }
   }
   await Promise.all(jobs);
-}
-async function applyHypeBatch(opts){
-  if(!opts || typeof opts !== 'object') return;
-  const { zoneOverride, virtualIds, bri, spd, sns, dec, elem, beatSkipEnergy, ambienceEnergy, ambienceOpts } = opts;
-  const z = zoneOverride || activeDeckId || '';
-  if(z){
-    const dc = getDeckCardCtl(z);
-    if(typeof bri === 'number') dc.bri = Math.round(bri * 100);
-    if(typeof spd === 'number') dc.spd = Math.round(spd * 100);
-    if(typeof sns === 'number') dc.sns = Math.round(sns * 100);
-  }
-  const vids = (Array.isArray(virtualIds) && virtualIds.length) ? virtualIds : targets(zoneOverride);
-  const outBlockedVids = new Set();
-  if(!zoneOverride && typeof deckOutMode !== 'undefined' && typeof layoutsCache !== 'undefined'){
-    for(const [did, mode] of Object.entries(deckOutMode)){
-      if(mode === 'black' || mode === 'white'){
-        for(const vid of Object.keys(layoutsCache[did]?.virtuals || {})) outBlockedVids.add(vid);
-      }
-    }
-  }
-  const jobs = [];
-  for(const id of vids){
-    const v = virtualsCache[id];
-    if(!v?.effect?.type) continue;
-    const baseCfg = ensureBaseCfgForVirtual(id, v);
-    const merged = {};
-    if(typeof bri === 'number' && !outBlockedVids.has(id)) merged.brightness = bri;
-    if(typeof spd === 'number') Object.assign(merged, buildSpeedPatch(v.effect.type, spd, baseCfg));
-    if(typeof sns === 'number') Object.assign(merged, buildSensPatch(v.effect.type, sns, baseCfg));
-    if(typeof dec === 'number') Object.assign(merged, buildDecayPatch(v.effect.type, dec, baseCfg));
-    if(typeof elem === 'number') Object.assign(merged, buildElementsPatch(v.effect.type, elem, baseCfg));
-    if(typeof beatSkipEnergy === 'number') Object.assign(merged, buildBeatSkipPatch(v.effect.type, beatSkipEnergy, baseCfg));
-    if(typeof ambienceEnergy === 'number') Object.assign(merged, buildAmbiencePatch(v.effect.type, ambienceEnergy, baseCfg, ambienceOpts));
-    if(!Object.keys(merged).length) continue;
-    jobs.push(
-      api(`/virtuals/${id}/effects`, {method:'PUT', body: JSON.stringify({config:merged})})
-        .then(()=>{ patchVirtualConfigCache(id, merged); })
-        .catch(()=>{})
-    );
-  }
-  if(jobs.length) await Promise.all(jobs);
 }
 
 if(typeof module !== 'undefined' && module.exports){

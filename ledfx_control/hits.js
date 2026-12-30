@@ -132,9 +132,13 @@ function getSyncedHitZones(){
   const enabled = Object.entries(layoutsCache || {})
     .filter(([, p]) => p && p.enabled !== false)
     .map(([id]) => id);
-  if(!enabled.length) return [''];
-  if(enabled.length === 1) return enabled;
-  return enabled.filter(id => isLayoutHitSynced(id));
+  const zones = !enabled.length
+    ? ['']
+    : (enabled.length === 1 ? [...enabled] : enabled.filter(id => isLayoutHitSynced(id)));
+  if(window.wholeRigState?.active && isLayoutHitSynced('__rig__') && !zones.includes('__rig__')){
+    zones.push('__rig__');
+  }
+  return zones;
 }
 function isHitVisibleForZone(hitId, zoneId){
   const s = getFxPadSettings(zoneId || '__default__');
@@ -170,7 +174,7 @@ function applyLiveHitSettings(srv){
     hitSyncMap = { ...srvSync };
     saveHitSyncMap(true);
   }
-  cancelActiveHits();
+  releaseMomentaryHits();
   renderMasterHits();
   renderHits();
   if(typeof renderLiveHitSettingsUI === 'function') renderLiveHitSettingsUI();
@@ -382,7 +386,11 @@ function bindHitPadEvents(btn, h, zoneOverride){
         latchedHits[key] = true;
         btn.classList.add('latched');
         latchEl.classList.add('on');
-        if(!btn.classList.contains('active')) hitDown(h, btn, zoneOverride);
+        if(!btn.classList.contains('active')){
+          hitDown(h, btn, zoneOverride);
+        }else{
+          persistLatchedHitToServer(h, key, zoneOverride);
+        }
       }
     };
     latchEl.addEventListener('pointerdown', toggleLatch);
@@ -396,6 +404,7 @@ function bindHitPadEvents(btn, h, zoneOverride){
     });
   }
   btn.addEventListener('pointerdown', e => {
+    if(e.button !== undefined && e.button !== 0) return;
     if(e.target.closest('.hit-latch-btn') || e.target.closest('.hit-inline-color')) return;
     e.stopPropagation();
     if(latchedHits[key]){
@@ -462,6 +471,7 @@ async function runHoldLiveAction(action, payload){
 }
 
 function cancelActiveHits(){
+  const hadActiveHitScene = !!document.querySelector('.hit-btn[data-hit-id="hit-scene"].active');
   for(const k of Object.keys(latchedHits)) delete latchedHits[k];
   for(const btn of document.querySelectorAll('.hit-btn.active, .hit-btn.latched')){
     btn.classList.remove('latched');
@@ -503,7 +513,7 @@ function cancelActiveHits(){
       }
     }
   }
-  if(typeof endHitSceneHold === 'function') endHitSceneHold().catch(()=>{});
+  if(hadActiveHitScene && typeof endHitSceneHold === 'function') endHitSceneHold().catch(()=>{});
   for(const k of Object.keys(buildUpState)) delete buildUpState[k];
   for(const k of Object.keys(masterActiveZones)) delete masterActiveZones[k];
 }
@@ -516,6 +526,7 @@ function renderMasterHits(){
     bindHitPadEvents(btn, h, '__master__');
   });
   bindHitStripBurstPicker(box, '__master__');
+  if(window.serverLiveState?.activeHolds) syncActiveHoldsFromServer(window.serverLiveState.activeHolds);
 }
 window.renderMasterHits = renderMasterHits;
 
@@ -524,13 +535,15 @@ function renderHits(){
   if(!el) return;
   const enabledCount = typeof getOrderedLayoutEntries === 'function' ? getOrderedLayoutEntries(true).length : 0;
   el.hidden = enabledCount <= 1;
-  const z = activeDeckId || '__default__';
+  const deckZone = activeDeckId || '';
+  const z = deckZone || '__default__';
   el.innerHTML = renderHitStripHtml(z, { compact: false, showKbd: true, dataAttr: 'data-i' });
   el.querySelectorAll('.hit-btn').forEach(btn => {
     const h = HITS[Number(btn.dataset.i)];
-    bindHitPadEvents(btn, h);
+    bindHitPadEvents(btn, h, deckZone);
   });
   bindHitStripBurstPicker(el, z);
+  if(window.serverLiveState?.activeHolds) syncActiveHoldsFromServer(window.serverLiveState.activeHolds);
 }
 function activeHitVirtualIds(zoneOverride){
   return targets(zoneOverride).filter(id => virtualsCache[id]?.active);
@@ -585,17 +598,53 @@ function syncHitSliders(spd01, bri01, btn, zoneOverride){
   }
 }
 
+function isHitLatched(key){
+  if(!key) return false;
+  if(latchedHits[key]) return true;
+  const base = key.split('::')[0];
+  return base !== key && !!latchedHits[base];
+}
+
 async function dispatchHoldStartAction(key, padId, meta, params){
   if(typeof window.runLiveAction !== 'function') return;
   const p = runHoldLiveAction('hold_start', {
     pad_id: padId,
     zone_id: meta.effZone || undefined,
-    latched: !!latchedHits[key],
+    latched: isHitLatched(key),
     params,
   });
   hitHoldPending[key] = p;
   await p;
   if(hitHoldPending[key] === p) delete hitHoldPending[key];
+}
+
+async function persistLatchedHitToServer(h, key, zoneOverride){
+  if(!h || !h.holdable) return;
+  if(h.kind === 'hit-scene'){
+    if(typeof startHitSceneHold !== 'function') return;
+    if(zoneOverride === '__master__'){
+      const zones = masterActiveZones[key] || getSyncedHitZones();
+      const p = startHitSceneHold(zones, true);
+      hitHoldPending[key] = p;
+      await p;
+      if(hitHoldPending[key] === p) delete hitHoldPending[key];
+    }else{
+      const effZone = resolveHitZone(zoneOverride);
+      const p = startHitSceneHold(effZone, true);
+      hitHoldPending[key] = p;
+      await p;
+      if(hitHoldPending[key] === p) delete hitHoldPending[key];
+    }
+    return;
+  }
+  const zones = zoneOverride === '__master__'
+    ? (masterActiveZones[key] || getSyncedHitZones())
+    : [resolveHitZone(zoneOverride)];
+  await Promise.all(zones.map(zid => {
+    const subKey = zoneOverride === '__master__' ? `${key}::${zid || 'all'}` : key;
+    const meta = activeHoldMeta[subKey] || { effZone: zid };
+    return dispatchHoldStartAction(subKey, h.id, meta, {});
+  }));
 }
 
 function buildOverlayFxHoldParams(h, fxs, meta){
@@ -680,7 +729,9 @@ async function hitDownSingleZone(h, key, tok, btn, effZone, isPrimaryProgress, b
     meta.overlayPadId = h.id;
     meta.blinderColor = col;
     meta.blinderBri = bri;
-    meta.blinderFadeMs = isBlinder ? Math.max(0, Number(fxs.blinderFadeMs) || 160) : 80;
+    const rawFade = fxs.blinderFadeMs;
+    const parsedFade = (rawFade !== undefined && rawFade !== '' && Number.isFinite(Number(rawFade))) ? Math.max(0, Number(rawFade)) : 160;
+    meta.blinderFadeMs = isBlinder ? parsedFade : 80;
     activeHoldMeta[key] = meta;
     zoneHoldSet(meta.holdKey).add(key);
     if(isBlinder && fxs.blinderLinkDmx){
@@ -785,7 +836,10 @@ async function hitUpSingleZone(h, key, btn, effZone, isPrimaryProgress, sharedFi
   })();
   delete activeHoldMeta[key];
   if(meta.linkedDmxStrobe){
-    api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'trigger', kind: 'strobe', value: 0 }) }).catch(()=>{});
+    const otherDmxStrobe = Object.values(activeHoldMeta).some(m => m && m.linkedDmxStrobe);
+    if(!otherDmxStrobe){
+      api('/dmx', { method: 'POST', body: JSON.stringify({ action: 'trigger', kind: 'strobe', value: 0 }) }).catch(()=>{});
+    }
   }
   if(h.kind !== 'oneshot' && h.kind !== 'punch'){
     hitPressTokens[key] = (hitPressTokens[key] || 0) + 1;
@@ -890,11 +944,14 @@ async function hitDown(h, btn, zoneOverride){
       }
       if(h.kind === 'hit-scene'){
         if(typeof startHitSceneHold === 'function'){
+          masterActiveZones[key] = zones;
           const p = startHitSceneHold(zones, !!latchedHits[key]);
           hitHoldPending[key] = p;
           const ok = await p;
           if(hitHoldPending[key] === p) delete hitHoldPending[key];
+          if(hitPressTokens[key] !== tok) return;
           if(!ok){
+            delete masterActiveZones[key];
             btn.classList.remove('active');
             delete latchedHits[key];
             btn.classList.remove('latched');
@@ -919,6 +976,7 @@ async function hitDown(h, btn, zoneOverride){
         hitHoldPending[key] = p;
         const ok = await p;
         if(hitHoldPending[key] === p) delete hitHoldPending[key];
+        if(hitPressTokens[key] !== tok) return;
         if(!ok){
           btn.classList.remove('active');
           delete latchedHits[key];
@@ -946,7 +1004,17 @@ async function hitUp(h, btn, zoneOverride, forceRelease){
 
   if(zoneOverride === '__master__'){
     if(h.kind === 'hit-scene'){
-      if(typeof endHitSceneHold === 'function') await endHitSceneHold(['__master__']);
+      hitPressTokens[key] = (hitPressTokens[key] || 0) + 1;
+      const releaseTok = hitPressTokens[key];
+      const zones = masterActiveZones[key] || getSyncedHitZones();
+      delete masterActiveZones[key];
+      if(hitHoldPending[key]){
+        try{ await hitHoldPending[key]; }catch(_){}
+        delete hitHoldPending[key];
+      }
+      if(hitPressTokens[key] === releaseTok && typeof endHitSceneHold === 'function'){
+        await endHitSceneHold(zones);
+      }
       return;
     }
     const zones = masterActiveZones[key] || getSyncedHitZones();
@@ -959,415 +1027,22 @@ async function hitUp(h, btn, zoneOverride, forceRelease){
   }
   const effZone = resolveHitZone(zoneOverride);
   if(h.kind === 'hit-scene'){
-    if(typeof endHitSceneHold === 'function') await endHitSceneHold(effZone);
+    hitPressTokens[key] = (hitPressTokens[key] || 0) + 1;
+    const releaseTok = hitPressTokens[key];
+    if(hitHoldPending[key]){
+      try{ await hitHoldPending[key]; }catch(_){}
+      delete hitHoldPending[key];
+    }
+    if(hitPressTokens[key] === releaseTok && typeof endHitSceneHold === 'function'){
+      await endHitSceneHold(effZone);
+    }
     return;
   }
   await hitUpSingleZone(h, key, btn, effZone, true);
 }
 
 // ---- Live Settings: Per-Layout Hits & Hold-to-FX Configuration ----
-function renderHitScopeBarHtml(scope, layouts, s, isCustomLayout){
-  const scopePills = [
-    `<button type="button" class="live-hit-scope-pill ${scope==='__default__'?'on':''}" data-hit-scope="__default__">Default (Master)</button>`,
-    ...layouts.map(([id, p]) => {
-      const hasOverride = fxPadSettingsMap[id] && Object.keys(fxPadSettingsMap[id]).length > 0;
-      const synced = isLayoutHitSynced(id);
-      return `<button type="button" class="live-hit-scope-pill ${scope===id?'on':''}" data-hit-scope="${escHtml(id)}">${escHtml(p.name || id)}${hasOverride?'<span class="hit-ovr-dot" title="Has custom overrides"></span>':''}<span class="hit-sync-badge ${synced?'on':''}">${synced?'Sync':'Indep'}</span></button>`;
-    }),
-  ].join('');
-
-  const visList = Array.isArray(s.visiblePads) ? s.visiblePads : DEFAULT_VISIBLE_PADS;
-  const visChips = HITS.map(h => {
-    const on = visList.includes(h.id);
-    return `<button type="button" class="tgl ${on?'on':''}" data-hit-vis="${escHtml(h.id)}" style="padding:5px 10px;font-size:11px">${escHtml(h.name)}</button>`;
-  }).join('');
-
-  const resetBtnHtml = scope !== '__default__'
-    ? `<button type="button" class="btn sm" id="liveHitResetScopeBtn" ${isCustomLayout?'':'disabled'} title="Clear per-layout overrides and inherit Default (Master) settings">Reset to Default</button>`
-    : '';
-  const syncBtnHtml = scope !== '__default__'
-    ? `<button type="button" class="tgl ${isLayoutHitSynced(scope)?'on':''}" id="liveHitSyncScopeBtn" style="padding:5px 11px;font-size:11px" title="Include this layout when firing Master Hits">${isLayoutHitSynced(scope)?'Master Sync ON':'Master Sync OFF'}</button>`
-    : '';
-
-  return `
-    <div class="live-trig-scope-bar" style="justify-content:space-between">
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <span class="live-trig-scope-lbl">Configure</span>
-        <div style="display:flex;flex-wrap:wrap;gap:6px">${scopePills}</div>
-      </div>
-      <div style="display:flex;align-items:center;gap:6px">${syncBtnHtml}${resetBtnHtml}</div>
-    </div>
-    <div class="live-hit-vis-bar">
-      <span class="live-trig-scope-lbl">Visible Pads</span>
-      <div style="display:flex;flex-wrap:wrap;gap:6px">${visChips}</div>
-    </div>`;
-}
-
-function renderHitSliderRowHtml(opts){
-  const { label, attr, field, min, max, step, value, unit, leftHint, rightHint, title } = opts;
-  const titleAttr = title ? ` title="${escHtml(title)}"` : '';
-  return `
-          <label class="live-hit-slider"${titleAttr}>
-            <span class="live-hit-slider-top">
-              <span class="live-set-lbl">${label}</span>
-              <span class="live-set-val" data-hs-val="${field}">${value}${unit}</span>
-            </span>
-            <input type="range" ${attr}="${field}" min="${min}" max="${max}" step="${step}" value="${value}">
-            <span class="se-slider-hints"><span>${leftHint}</span><span>${rightHint}</span></span>
-          </label>`;
-}
-
-function renderHitCardHdrHtml(title, dotColor, isAllHidden){
-  const hiddenBadge = isAllHidden ? '<span class="live-hit-hidden-pill" title="Hidden in Visible Pads for this scope">Hidden</span>' : '';
-  return `
-        <div class="live-hit-box-hdr">
-          <span class="live-hit-box-title"><span class="live-hit-dot" style="--hit-dot:${dotColor}"></span>${title}</span>
-          ${hiddenBadge}
-        </div>`;
-}
-
-function renderHitSubHdrHtml(title, dotColor, isHidden){
-  const dot = dotColor ? `<span class="live-hit-dot" style="--hit-dot:${dotColor};width:6px;height:6px"></span>` : '';
-  const hiddenBadge = isHidden ? '<span class="live-hit-hidden-pill" title="Hidden in Visible Pads for this scope">Hidden</span>' : '';
-  return `
-          <div class="live-hit-sub-hdr">
-            <span class="live-hit-box-title">${dot}${title}</span>
-            ${hiddenBadge}
-          </div>`;
-}
-
-function renderHitPadSettingsCardHtml(s, visSet){
-  const strobeHidden = !visSet.has('hold-strobe');
-  const blinderHidden = !visSet.has('hold-blinder');
-  const dimHidden = !visSet.has('hold-dim');
-  const blinderCardHidden = blinderHidden && dimHidden;
-  const strobeBri = Number(s.strobeBri) || 100;
-  const blinderBri = Number(s.blinderBri) || 100;
-  const blinderFadeMs = Number.isFinite(Number(s.blinderFadeMs)) ? Number(s.blinderFadeMs) : 220;
-  const dimLevel = Number(s.dimLevel) || 15;
-  return `
-      <div class="live-hit-box${strobeHidden ? ' is-hidden' : ''}">
-        ${renderHitCardHdrHtml('Hold Strobe', '#38bdf8', strobeHidden)}
-        <div class="live-set-rows">
-          <div class="live-set-row is-controls">
-            <span class="live-set-lbl">Color</span>
-            <div class="live-set-row-ctrl">
-              <input type="color" data-hs="strobeColor" class="fx-color-in" value="${escHtml(s.strobeColor || '#ffffff')}" style="${s.strobeUsePalette ? 'opacity:.45' : ''}" title="Custom strobe color (picking turns off Use Palette)">
-              <button type="button" class="tgl ${s.strobeUsePalette?'on':''}" data-hs-tgl="strobeUsePalette">${s.strobeUsePalette?'Use Palette ON':'Use Palette'}</button>
-              <button type="button" class="tgl ${s.linkDmxStrobe?'on':''}" data-hs-tgl="linkDmxStrobe">${s.linkDmxStrobe?'Link DMX ON':'Link DMX'}</button>
-            </div>
-          </div>
-          <div class="live-set-row is-controls">
-            <span class="live-set-lbl">Rate &amp; Feel</span>
-            <div class="live-set-row-ctrl">
-              <select data-hs="strobeRate">
-                <option value="1/2b" ${s.strobeRate==='1/2b'?'selected':''}>1/2 Beat</option>
-                <option value="1/4b" ${s.strobeRate==='1/4b'?'selected':''}>1/4 Beat</option>
-                <option value="1/8b" ${s.strobeRate==='1/8b'?'selected':''}>1/8 Beat</option>
-                <option value="3hz" ${s.strobeRate==='3hz'?'selected':''}>3 Hz</option>
-                <option value="6hz" ${s.strobeRate==='6hz'?'selected':''}>6 Hz</option>
-                <option value="10hz" ${s.strobeRate==='10hz'?'selected':''}>10 Hz</option>
-                <option value="14hz" ${s.strobeRate==='14hz'?'selected':''}>14 Hz</option>
-              </select>
-              <select data-hs="strobeFeel">
-                <option value="sharp" ${s.strobeFeel==='sharp'?'selected':''}>Sharp 16ms</option>
-                <option value="punch" ${s.strobeFeel==='punch'?'selected':''}>Punch 32ms</option>
-                <option value="wash" ${s.strobeFeel==='wash'?'selected':''}>Wash 95ms</option>
-              </select>
-            </div>
-          </div>
-          ${renderHitSliderRowHtml({ label:'Brightness', attr:'data-hs-num', field:'strobeBri', min:20, max:100, step:5, value:strobeBri, unit:'%', leftHint:'Less bright', rightHint:'More bright' })}
-        </div>
-      </div>
-
-      <div class="live-hit-box${blinderCardHidden ? ' is-hidden' : ''}">
-        ${renderHitCardHdrHtml('Hold Blinder &amp; Dim', '#fff5e4', blinderCardHidden)}
-        <div class="live-set-rows">
-          <div class="live-hit-sub${!blinderCardHidden && blinderHidden ? ' is-hidden' : ''}">
-            ${!blinderCardHidden && blinderHidden ? renderHitSubHdrHtml('Hold Blinder', '#fff5e4', true) : ''}
-            <div class="live-set-row is-controls">
-              <span class="live-set-lbl">Blinder Color</span>
-              <div class="live-set-row-ctrl">
-                <input type="color" data-hs="blinderColor" class="fx-color-in" value="${escHtml(s.blinderColor || '#fff5e4')}">
-                <button type="button" class="tgl ${s.blinderLinkDmx?'on':''}" data-hs-tgl="blinderLinkDmx">${s.blinderLinkDmx?'Link DMX ON':'Link DMX'}</button>
-              </div>
-            </div>
-            ${renderHitSliderRowHtml({ label:'Blinder Bri', attr:'data-hs-num', field:'blinderBri', min:20, max:100, step:5, value:blinderBri, unit:'%', leftHint:'Less bright', rightHint:'More bright' })}
-            ${renderHitSliderRowHtml({ label:'Release Fade', attr:'data-hs-ms', field:'blinderFadeMs', min:0, max:800, step:20, value:blinderFadeMs, unit:'ms', leftHint:'Hard cut', rightHint:'Smooth tail' })}
-          </div>
-          <div class="live-hit-sub${!blinderCardHidden && dimHidden ? ' is-hidden' : ''}">
-            ${renderHitSubHdrHtml('Hold Dim', '#94a3b8', !blinderCardHidden && dimHidden)}
-            ${renderHitSliderRowHtml({ label:'Hold Dim Level', attr:'data-hs-num', field:'dimLevel', min:5, max:50, step:5, value:dimLevel, unit:'%', leftHint:'Near black', rightHint:'Half level' })}
-          </div>
-        </div>
-      </div>`;
-}
-
-function renderCreativeOverlayCardsHtml(s, visSet){
-  const sparklesHidden = !visSet.has('hold-sparkles');
-  const carveHidden = !visSet.has('hold-carve-strobe');
-  const tintHidden = !visSet.has('hold-tint');
-  const carveWashCardHidden = carveHidden && tintHidden;
-  const bloomHidden = !visSet.has('bloom');
-  const punchHidden = !visSet.has('punch');
-  const bloomPunchCardHidden = bloomHidden && punchHidden;
-  const buildHidden = !visSet.has('buildup');
-
-  const sparkleDensity = Number(s.sparkleDensity) || 35;
-  const carveDuty = Number(s.carveDuty) || 35;
-  const tintOpacity = Number(s.tintOpacity) || 45;
-  const punchFadeMs = Number(s.punchFadeMs) || 250;
-  const bloomFadeMs = Number(s.bloomFadeMs) || 1200;
-
-  return `
-      <div class="live-hit-box${sparklesHidden ? ' is-hidden' : ''}">
-        ${renderHitCardHdrHtml('Sparkles', '#c084fc', sparklesHidden)}
-        <div class="live-set-rows">
-          <div class="live-set-row is-controls">
-            <span class="live-set-lbl">Color</span>
-            <div class="live-set-row-ctrl">
-              <input type="color" data-hs="sparkleColor" class="fx-color-in" value="${escHtml(s.sparkleColor || '#ffffff')}" style="${s.sparkleUsePalette ? 'opacity:.45' : ''}" title="Custom sparkle color (picking turns off Use Palette)">
-              <button type="button" class="tgl ${s.sparkleUsePalette?'on':''}" data-hs-tgl="sparkleUsePalette">${s.sparkleUsePalette?'Use Palette ON':'Use Palette'}</button>
-              <button type="button" class="tgl ${s.sparkleCarve?'on':''}" data-hs-tgl="sparkleCarve">${s.sparkleCarve?'Dark Carve ON':'Dark Carve'}</button>
-            </div>
-          </div>
-          <div class="live-set-row is-controls">
-            <span class="live-set-lbl">Source</span>
-            <div class="live-set-row-ctrl">
-              <select data-hs="sparkleSource">
-                <option value="highs" ${s.sparkleSource==='highs'?'selected':''}>Highs</option>
-                <option value="high_mids" ${s.sparkleSource==='high_mids'?'selected':''}>High-Mids</option>
-                <option value="beat" ${s.sparkleSource==='beat'?'selected':''}>On Beat</option>
-                <option value="auto" ${s.sparkleSource==='auto'?'selected':''}>Autonomous</option>
-              </select>
-              <select data-hs="sparkleGranularity">
-                <option value="pixel" ${s.sparkleGranularity==='pixel'?'selected':''}>Pixels</option>
-                <option value="ring" ${s.sparkleGranularity==='ring'?'selected':''}>Tube Rings</option>
-              </select>
-            </div>
-          </div>
-          ${renderHitSliderRowHtml({ label:'Density', attr:'data-hs-num', field:'sparkleDensity', min:10, max:100, step:5, value:sparkleDensity, unit:'%', leftHint:'Sparse', rightHint:'Dense' })}
-        </div>
-      </div>
-
-      <div class="live-hit-box${carveWashCardHidden ? ' is-hidden' : ''}">
-        ${renderHitCardHdrHtml('Carve Strobe &amp; Color Wash', '#fb7185', carveWashCardHidden)}
-        <div class="live-set-rows">
-          <div class="live-hit-sub${!carveWashCardHidden && carveHidden ? ' is-hidden' : ''}">
-            ${!carveWashCardHidden && carveHidden ? renderHitSubHdrHtml('Carve Strobe', '#fb7185', true) : ''}
-            <div class="live-set-row is-controls">
-              <span class="live-set-lbl">Carve Rate</span>
-              <div class="live-set-row-ctrl">
-                <select data-hs="carveRate">
-                  <option value="1/2b" ${s.carveRate==='1/2b'?'selected':''}>1/2 Beat</option>
-                  <option value="1/4b" ${s.carveRate==='1/4b'?'selected':''}>1/4 Beat</option>
-                  <option value="1/8b" ${s.carveRate==='1/8b'?'selected':''}>1/8 Beat</option>
-                  <option value="3hz" ${s.carveRate==='3hz'?'selected':''}>3 Hz</option>
-                  <option value="6hz" ${s.carveRate==='6hz'?'selected':''}>6 Hz</option>
-                  <option value="10hz" ${s.carveRate==='10hz'?'selected':''}>10 Hz</option>
-                  <option value="14hz" ${s.carveRate==='14hz'?'selected':''}>14 Hz</option>
-                </select>
-              </div>
-            </div>
-            ${renderHitSliderRowHtml({ label:'Carve Duty', attr:'data-hs-num', field:'carveDuty', min:15, max:75, step:5, value:carveDuty, unit:'%', leftHint:'Brief cuts', rightHint:'Heavy chop', title:'Blackout carve duty cycle' })}
-          </div>
-          <div class="live-hit-sub${!carveWashCardHidden && tintHidden ? ' is-hidden' : ''}">
-            ${renderHitSubHdrHtml('Color Wash', '#2dd4bf', !carveWashCardHidden && tintHidden)}
-            <div class="live-set-row is-controls">
-              <span class="live-set-lbl">Wash Color</span>
-              <div class="live-set-row-ctrl">
-                <input type="color" data-hs="tintColor" class="fx-color-in" value="${escHtml(s.tintColor || '#ff6600')}" style="${s.tintUsePalette!==false ? 'opacity:.45' : ''}" title="Custom wash color (picking turns off Use Palette)">
-                <button type="button" class="tgl ${s.tintUsePalette!==false?'on':''}" data-hs-tgl="tintUsePalette">${s.tintUsePalette!==false?'Use Palette ON':'Use Palette'}</button>
-              </div>
-            </div>
-            ${renderHitSliderRowHtml({ label:'Wash Opacity', attr:'data-hs-num', field:'tintOpacity', min:15, max:90, step:5, value:tintOpacity, unit:'%', leftHint:'Subtle tint', rightHint:'Full wash', title:'Wash opacity' })}
-          </div>
-        </div>
-      </div>
-
-      <div class="live-hit-box${bloomPunchCardHidden ? ' is-hidden' : ''}">
-        ${renderHitCardHdrHtml('Bloom &amp; Punch', '#e84a0c', bloomPunchCardHidden)}
-        <div class="live-set-rows">
-          <div class="live-set-row is-controls">
-            <span class="live-set-lbl">Shared Color</span>
-            <div class="live-set-row-ctrl">
-              <select data-hs="punchSlot">
-                <option value="low" ${s.punchSlot==='low'?'selected':''}>Palette Low</option>
-                <option value="low_mid" ${s.punchSlot==='low_mid'?'selected':''}>Palette Low-Mid</option>
-                <option value="high_mid" ${s.punchSlot==='high_mid'?'selected':''}>Palette High-Mid</option>
-                <option value="high" ${s.punchSlot==='high'?'selected':''}>Palette High</option>
-                <option value="custom" ${s.punchSlot==='custom'?'selected':''}>Custom Color</option>
-              </select>
-              <input type="color" data-hs="punchColor" class="fx-color-in" value="${escHtml(s.punchColor || '#e84a0c')}" ${s.punchSlot==='custom'?'':'style="opacity:.45"'}>
-            </div>
-          </div>
-          <div class="live-hit-sub${!bloomPunchCardHidden && punchHidden ? ' is-hidden' : ''}">
-            ${!bloomPunchCardHidden && punchHidden ? renderHitSubHdrHtml('Palette Punch', '#e84a0c', true) : ''}
-            ${renderHitSliderRowHtml({ label:'Punch Fade', attr:'data-hs-ms', field:'punchFadeMs', min:80, max:800, step:20, value:punchFadeMs, unit:'ms', leftHint:'Snappy hit', rightHint:'Long tail' })}
-          </div>
-          <div class="live-hit-sub${!bloomPunchCardHidden && bloomHidden ? ' is-hidden' : ''}">
-            ${!bloomPunchCardHidden && bloomHidden ? renderHitSubHdrHtml('Bloom', '#e84a0c', true) : ''}
-            ${renderHitSliderRowHtml({ label:'Bloom Fade', attr:'data-hs-ms', field:'bloomFadeMs', min:300, max:2500, step:50, value:bloomFadeMs, unit:'ms', leftHint:'Quick bloom', rightHint:'Slow swell' })}
-          </div>
-        </div>
-      </div>
-
-      <div class="live-hit-box${buildHidden ? ' is-hidden' : ''}">
-        ${renderHitCardHdrHtml('Build Up', '#f0a336', buildHidden)}
-        <div class="live-set-rows">
-          <div class="live-set-row is-controls">
-            <span class="live-set-lbl">Duration</span>
-            <div class="live-set-row-ctrl">
-              <select data-hs-int="buildBars">
-                <option value="2" ${Number(s.buildBars)===2?'selected':''}>2 Bars</option>
-                <option value="4" ${Number(s.buildBars)===4?'selected':''}>4 Bars</option>
-                <option value="8" ${Number(s.buildBars)===8?'selected':''}>8 Bars</option>
-              </select>
-            </div>
-          </div>
-          <div class="live-set-row is-controls">
-            <span class="live-set-lbl">Extras</span>
-            <div class="live-set-row-ctrl">
-              <button type="button" class="tgl ${s.buildPulses!==false?'on':''}" data-hs-tgl="buildPulses">Pre-Drop Pulses</button>
-              <button type="button" class="tgl ${s.buildDropFlash!==false?'on':''}" data-hs-tgl="buildDropFlash">Drop Flash</button>
-              <button type="button" class="tgl ${s.buildFireQueue?'on':''}" data-hs-tgl="buildFireQueue" title="Trigger queued scene when Build Up finishes or releases">Fire Queue</button>
-            </div>
-          </div>
-        </div>
-      </div>`;
-}
-
-function wireLiveHitSettingsEvents(root, scope){
-  root.querySelectorAll('[data-hit-scope]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      liveHitSettingsScope = btn.dataset.hitScope || '__default__';
-      renderLiveHitSettingsUI();
-    });
-  });
-  root.querySelector('#liveHitResetScopeBtn')?.addEventListener('click', () => {
-    if(scope === '__default__') return;
-    delete fxPadSettingsMap[scope];
-    saveFxPadSettings();
-    renderLiveHitSettingsUI();
-    renderMasterHits();
-    renderHits();
-    multiPreviewKey = '';
-    if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
-    toast('Reset layout hit settings to Default');
-  });
-  root.querySelector('#liveHitSyncScopeBtn')?.addEventListener('click', () => {
-    if(scope === '__default__') return;
-    setLayoutHitSynced(scope, !isLayoutHitSynced(scope));
-    renderLiveHitSettingsUI();
-    multiPreviewKey = '';
-    if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
-  });
-  root.querySelectorAll('[data-hit-vis]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const hid = btn.dataset.hitVis;
-      const cur = new Set(Array.isArray(getFxPadSettings(scope).visiblePads) ? getFxPadSettings(scope).visiblePads : DEFAULT_VISIBLE_PADS);
-      if(cur.has(hid)) cur.delete(hid); else cur.add(hid);
-      setFxPadSetting(scope, 'visiblePads', [...cur]);
-      renderLiveHitSettingsUI();
-      renderMasterHits();
-      renderHits();
-      multiPreviewKey = '';
-      if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
-    });
-  });
-  const paletteToggleByColorField = {
-    strobeColor: 'strobeUsePalette',
-    sparkleColor: 'sparkleUsePalette',
-    tintColor: 'tintUsePalette',
-  };
-  root.querySelectorAll('[data-hs]').forEach(el => {
-    const field = el.dataset.hs;
-    const isColor = el.tagName === 'INPUT' && el.type === 'color';
-    const ev = el.tagName === 'SELECT' ? 'change' : 'input';
-    el.addEventListener(ev, () => {
-      setFxPadSetting(scope, field, el.value);
-      const palToggleField = paletteToggleByColorField[field];
-      if(palToggleField){
-        setFxPadSetting(scope, palToggleField, false);
-        el.style.opacity = '';
-        const tgl = root.querySelector(`[data-hs-tgl="${palToggleField}"]`);
-        if(tgl){ tgl.classList.remove('on'); tgl.textContent = 'Use Palette'; }
-      }
-      if(field === 'punchColor'){
-        setFxPadSetting(scope, 'punchSlot', 'custom');
-        el.style.opacity = '';
-        const sel = root.querySelector('select[data-hs="punchSlot"]');
-        if(sel) sel.value = 'custom';
-      }
-      if(field === 'punchSlot' || field === 'punchColor'){
-        renderMasterHits();
-        renderHits();
-        multiPreviewKey = '';
-        if(typeof scheduleTubePreview === 'function') scheduleTubePreview();
-      }
-      if(!isColor && ev === 'change'){
-        renderLiveHitSettingsUI();
-      }
-    });
-    if(isColor){
-      el.addEventListener('change', () => renderLiveHitSettingsUI());
-    }
-  });
-  root.querySelectorAll('[data-hs-int]').forEach(el => {
-    el.addEventListener('change', () => {
-      setFxPadSetting(scope, el.dataset.hsInt, Number(el.value) || 4);
-    });
-  });
-  root.querySelectorAll('[data-hs-tgl]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const field = btn.dataset.hsTgl;
-      const cur = !!getFxPadSettings(scope)[field];
-      setFxPadSetting(scope, field, !cur);
-      renderLiveHitSettingsUI();
-    });
-  });
-  root.querySelectorAll('[data-hs-num]').forEach(el => {
-    const field = el.dataset.hsNum;
-    el.addEventListener('input', () => {
-      const v = Number(el.value);
-      setFxPadSetting(scope, field, v);
-      const valEl = root.querySelector(`[data-hs-val="${field}"]`);
-      if(valEl) valEl.textContent = v + '%';
-    });
-  });
-  root.querySelectorAll('[data-hs-ms]').forEach(el => {
-    const field = el.dataset.hsMs;
-    el.addEventListener('input', () => {
-      const v = Number(el.value);
-      setFxPadSetting(scope, field, v);
-      const valEl = root.querySelector(`[data-hs-val="${field}"]`);
-      if(valEl) valEl.textContent = v + 'ms';
-    });
-  });
-}
-
-function renderLiveHitSettingsUI(){
-  const root = $('#liveHitSettingsRoot');
-  if(!root) return;
-  const layouts = Object.entries(layoutsCache || {}).filter(([, p]) => p && p.enabled !== false);
-  if(liveHitSettingsScope !== '__default__' && !layouts.some(([id]) => id === liveHitSettingsScope)){
-    liveHitSettingsScope = '__default__';
-  }
-  const scope = liveHitSettingsScope;
-  const s = getFxPadSettings(scope);
-  const visSet = new Set(Array.isArray(s.visiblePads) ? s.visiblePads : getDefaultVisiblePads(scope));
-  const isCustomLayout = scope !== '__default__' && fxPadSettingsMap[scope] && Object.keys(fxPadSettingsMap[scope]).length > 0;
-
-  root.innerHTML = `
-    ${renderHitScopeBarHtml(scope, layouts, s, isCustomLayout)}
-    <div class="live-hit-grid">
-      ${renderHitPadSettingsCardHtml(s, visSet)}
-      ${renderCreativeOverlayCardsHtml(s, visSet)}
-    </div>
-  `;
-  wireLiveHitSettingsEvents(root, scope);
-}
-window.renderLiveHitSettingsUI = renderLiveHitSettingsUI;
+// Live Hit Settings UI moved to hit-settings.js
 
 function syncActiveHoldsFromServer(activeHolds){
   if(!activeHolds || typeof activeHolds !== 'object') return;
@@ -1392,14 +1067,21 @@ function syncActiveHoldsFromServer(activeHolds){
       let isLatched = false;
       if(zoneOverride === '__master__'){
         const syncedNonEmpty = syncedZones.filter(Boolean);
-        const allSyncedMatch = syncedNonEmpty.length > 0 && syncedNonEmpty.every(sz => activeByZone.has(`${sz}:${pid}`));
+        let targetZones = syncedNonEmpty;
+        if(pid === 'hit-scene' && typeof getSceneTriggerEntry === 'function'){
+          const configured = syncedNonEmpty.filter(sz => !!getSceneTriggerEntry(sz)?.hitScene);
+          if(configured.length) targetZones = configured;
+        }
+        const allSyncedMatch = targetZones.length > 0 && targetZones.every(sz => activeByZone.has(`${sz}:${pid}`));
         matched = isGlobalMatch || allSyncedMatch;
         if(matched){
-          isLatched = !!activeByZone.get(`:${pid}`) || (allSyncedMatch && syncedNonEmpty.some(sz => activeByZone.get(`${sz}:${pid}`)));
+          isLatched = !!activeByZone.get(`:${pid}`) || (allSyncedMatch && targetZones.some(sz => activeByZone.get(`${sz}:${pid}`)));
         }
       }else if(z){
-        matched = activeByZone.has(`${z}:${pid}`);
-        isLatched = matched && !!activeByZone.get(`${z}:${pid}`);
+        const zoneDirect = activeByZone.has(`${z}:${pid}`);
+        const zoneGlobal = isGlobalMatch && isLayoutHitSynced(z);
+        matched = zoneDirect || zoneGlobal;
+        isLatched = (zoneDirect && !!activeByZone.get(`${z}:${pid}`)) || (zoneGlobal && !!activeByZone.get(`:${pid}`));
       }else{
         matched = isGlobalMatch;
         isLatched = matched && !!activeByZone.get(`:${pid}`);
@@ -1424,8 +1106,8 @@ function syncActiveHoldsFromServer(activeHolds){
     });
   };
   syncStrip($('#masterHitsBar'), '__master__', '');
-  // #hits binds events with zoneOverride = undefined (key "main:<id>"), matching activeDeckId || ''
-  syncStrip($('#hits'), undefined, (typeof activeDeckId === 'string' && activeDeckId) ? activeDeckId : '');
+  const deckZone = (typeof activeDeckId === 'string' && activeDeckId) ? activeDeckId : '';
+  syncStrip($('#hits'), deckZone, deckZone);
   document.querySelectorAll('.lprev-card[data-deck]').forEach(card => {
     const dk = card.dataset.deck || '';
     syncStrip(card.querySelector('.lprev-hits'), dk, dk);
@@ -1454,7 +1136,7 @@ document.addEventListener('keydown', e => {
   }
   if($('#deckGridMain')?.hidden || $('#hits')?.hidden) return;
   const btn = document.querySelector(`#hits .hit-btn[data-hit-id="${h.id}"]`);
-  if(btn) hitDown(h, btn);
+  if(btn) hitDown(h, btn, activeDeckId || '');
 });
 document.addEventListener('keyup', e => {
   const k = (e.key || '').toLowerCase();
@@ -1464,7 +1146,7 @@ document.addEventListener('keyup', e => {
   const mBtn = document.querySelector(`#masterHitsBar .hit-btn[data-hit-id="${h.id}"]`);
   if(mBtn && mBtn.classList.contains('active')) hitUp(h, mBtn, '__master__');
   const btn = document.querySelector(`#hits .hit-btn[data-hit-id="${h.id}"]`);
-  if(btn && btn.classList.contains('active')) hitUp(h, btn);
+  if(btn && btn.classList.contains('active')) hitUp(h, btn, activeDeckId || '');
 });
 
 // Initial hit UI render deferred until after curPalette/deckCycleState initialize

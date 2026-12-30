@@ -2,17 +2,22 @@
 
 import json
 from types import SimpleNamespace
+from typing import Literal
 from unittest.mock import MagicMock
 
 import pytest
 
 from ledfx.api.layouts import LayoutsEndpoint
+from ledfx.configuration.fields import VirtualIdStr
 from ledfx.configuration.models import (
     LayoutProfile,
     LayoutVirtualMapping,
     LedFxConfig,
+    RigSetup,
     Scene,
+    SceneVirtual,
     Segment,
+    SetupZone,
     VirtualConfig,
 )
 from ledfx.errors import Invalid
@@ -33,6 +38,11 @@ def _resp_json(resp: object) -> dict[str, object]:
     text = getattr(resp, "text", None) or "{}"
     parsed = json.loads(str(text))
     return parsed if isinstance(parsed, dict) else {}
+
+
+def _list_field(body: dict[str, object], key: str) -> list[object]:
+    val = body.get(key)
+    return val if isinstance(val, list) else []
 
 
 def _validate_segment(seg: object) -> tuple[object, ...]:
@@ -97,7 +107,7 @@ def _make_virt(
     *,
     rows: int = 1,
     grouping: int = 4,
-    mapping: str = "span",
+    mapping: Literal["copy", "span"] = "span",
 ) -> SimpleNamespace:
     return SimpleNamespace(
         id=vid,
@@ -209,7 +219,11 @@ def _build_env(
         scenes={
             "duo-glow": Scene(
                 name="Duo Glow",
-                virtuals={"duo-pillars": {"type": "bars", "config": {}}},
+                virtuals={
+                    VirtualIdStr("duo-pillars"): SceneVirtual(
+                        type="bars", config={}
+                    )
+                },
             )
         },
     )
@@ -238,7 +252,7 @@ async def test_sync_children_snapshots_parent_and_updates_derived_and_shared() -
     )
     body = _resp_json(resp)
     assert body["status"] == "success"
-    assert set(body["updated_layouts"]) == {"pair-i", "pair-ii"}
+    assert set(_list_field(body, "updated_layouts")) == {"pair-i", "pair-ii"}
 
     # Parent snapshot was refreshed from live virtuals
     assert cfg.layout_profiles["duo"].virtuals["duo-pillars"].rows == 2
@@ -267,7 +281,7 @@ async def test_sync_children_snapshots_parent_and_updates_derived_and_shared() -
 
     p2_copy_vid = cfg.layout_profiles["pair-ii"].role_map["duo-copy"]
     assert p2_copy_vid != "duo-copy"
-    assert p2_copy_vid in body["created_virtuals"]
+    assert p2_copy_vid in _list_field(body, "created_virtuals")
     p2_copy = virtuals.get(p2_copy_vid)
     assert p2_copy is not None
     assert p2_copy.segments == [
@@ -279,7 +293,7 @@ async def test_sync_children_snapshots_parent_and_updates_derived_and_shared() -
     # Extra child virtual is preserved and reported in warnings
     assert virtuals.get("pair-ii-extra") is not None
     assert "pair-ii-extra" in cfg.layout_profiles["pair-ii"].virtuals
-    assert any("pair-ii-extra" in str(w) for w in body["warnings"])
+    assert any("pair-ii-extra" in str(w) for w in _list_field(body, "warnings"))
 
     # Existing scenes remain untouched
     assert "duo-glow" in cfg.scenes
@@ -307,7 +321,7 @@ async def test_sync_children_shared_guard_warns_when_devices_differ() -> None:
     duo_pillars = virtuals.get("duo-pillars")
     assert duo_pillars is not None
     assert duo_pillars.segments[0][0] == "dev-6"
-    assert any("isolate_shared=true" in str(w) for w in body["warnings"])
+    assert any("isolate_shared=true" in str(w) for w in _list_field(body, "warnings"))
 
 
 @pytest.mark.asyncio
@@ -365,8 +379,8 @@ async def test_sync_children_per_child_isolation_and_rollback() -> None:
 
     # pair-i still succeeded even though pair-ii failed and pair-bad was skipped
     assert body["updated_layouts"] == ["pair-i"]
-    assert any("Pair Bad" in str(w) for w in body["warnings"])
-    assert any("Pair II" in str(w) for w in body["warnings"])
+    assert any("Pair Bad" in str(w) for w in _list_field(body, "warnings"))
+    assert any("Pair II" in str(w) for w in _list_field(body, "warnings"))
 
     # pair-ii-pillars was rolled back to its original config/segments
     p2_pillars = virtuals.get("pair-ii-pillars")
@@ -442,3 +456,110 @@ async def test_virtual_sets_validation_sanitization_and_sync_remap() -> None:
     assert cfg.layout_profiles["pair-ii"].virtual_sets == {
         "Both Duo": [p2_role_map["duo-pillars"], p2_role_map["duo-copy"]]
     }
+
+    # Deleting/renaming parent set removes stale parent-managed set from child
+    cfg.layout_profiles["duo"].virtual_sets = {}
+    sync_resp2 = _resp_json(
+        await ep.post(
+            _make_request(
+                {
+                    "action": "sync_children",
+                    "id": "duo",
+                    "snapshot_parent": False,
+                }
+            )
+        )
+    )
+    assert sync_resp2["status"] == "success"
+    assert cfg.layout_profiles["pair-ii"].virtual_sets == {}
+
+
+@pytest.mark.asyncio
+async def test_provision_from_parent_shared_id_guard_and_semantic_roles_remap() -> None:
+    ep, cfg, virtuals = _build_env(pair_i_devices=["dev-0", "dev-1"])
+    cfg.layout_profiles["duo"].semantic_roles = {
+        "primary": "duo-pillars",
+        "accent": "duo-copy",
+    }
+    cfg.layout_profiles["duo"].virtual_sets = {
+        "Both Duo": ["duo-pillars", "duo-copy"]
+    }
+
+    # Re-provisioning shared-ID child (pair-i) with new devices must NOT mutate parent duo-*
+    resp = _resp_json(
+        await ep.post(
+            _make_request(
+                {
+                    "id": "pair-i",
+                    "name": "Pair I",
+                    "parent_layout_id": "duo",
+                    "devices": ["dev-0", "dev-1"],
+                    "provision_from_parent": True,
+                    "semantic_roles": {},
+                    "virtual_sets": {},
+                }
+            )
+        )
+    )
+    assert resp["status"] == "success"
+
+    # Parent virtuals remained untouched on dev-6/dev-7
+    duo_pillars = virtuals.get("duo-pillars")
+    assert duo_pillars is not None
+    assert duo_pillars.segments[0][0] == "dev-6"
+
+    # Child received dedicated virtuals and remapped semantic_roles + virtual_sets
+    p1 = cfg.layout_profiles["pair-i"]
+    assert p1.role_map["duo-pillars"] != "duo-pillars"
+    assert p1.role_map["duo-copy"] != "duo-copy"
+    assert p1.semantic_roles == {
+        "primary": p1.role_map["duo-pillars"],
+        "accent": p1.role_map["duo-copy"],
+    }
+    assert p1.virtual_sets == {
+        "Both Duo": [p1.role_map["duo-pillars"], p1.role_map["duo-copy"]]
+    }
+
+
+@pytest.mark.asyncio
+async def test_layout_validation_cycles_empty_virtuals_and_active_setup_delete_guard() -> None:
+    ep, cfg, _ = _build_env()
+
+    # Multi-hop parent_layout_id cycle rejected (duo -> pair-i -> duo)
+    cyc = _resp_json(
+        await ep.post(
+            _make_request({"id": "duo", "parent_layout_id": "pair-i", "snapshot": False})
+        )
+    )
+    assert cyc["status"] == "failed"
+
+    # 1-member virtual set dropped, empty virtuals prunes virtual_sets & semantic_roles
+    cfg.layout_profiles["pair-ii"].semantic_roles = {"primary": "pair-ii-pillars"}
+    cfg.layout_profiles["pair-ii"].virtual_sets = {
+        "Pair": ["pair-ii-pillars", "pair-ii-extra"]
+    }
+    emptied = _resp_json(
+        await ep.post(
+            _make_request(
+                {
+                    "id": "pair-ii",
+                    "virtuals": {},
+                    "virtual_sets": {"Single": ["pair-ii-pillars"]},
+                    "snapshot": False,
+                }
+            )
+        )
+    )
+    assert emptied["status"] == "success"
+    assert cfg.layout_profiles["pair-ii"].virtual_sets == {}
+    assert cfg.layout_profiles["pair-ii"].semantic_roles == {}
+
+    # DELETE /api/layouts rejects deleting layout in active_setup_id
+    cfg.setups["club"] = RigSetup(
+        name="Club",
+        zones=[SetupZone(layout_id="pair-i", zone_role="front", order=0)],
+    )
+    cfg.active_setup_id = "club"
+    del_resp = _resp_json(await ep.delete(_make_request({"id": "pair-i"})))
+    assert del_resp["status"] == "failed"
+    assert "pair-i" in cfg.layout_profiles
