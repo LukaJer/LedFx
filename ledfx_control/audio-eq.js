@@ -1696,24 +1696,163 @@ function setTubeInvRot(devId, val){
 }
 
 let arrState = [];
+let arrLayoutFilter = 'all';
+let arrVirtSearch = '';
+
+function getArrangerBaseVirtuals(){
+  const isDmx = vid => typeof isDmxVirtualId === 'function' && isDmxVirtualId(vid);
+  const entries = Object.entries(virtualsCache || {})
+    .filter(([id, v]) => v && !v.is_device && !isDmx(id))
+    .sort((a, b) => (a[1]?.config?.name || a[0]).localeCompare(b[1]?.config?.name || b[0]));
+  return entries.length
+    ? entries
+    : Object.entries(virtualsCache || {}).filter(([id, v]) => v && !isDmx(id));
+}
+
+function renderArrVirtFilterStrip(baseEntries){
+  const strip = $('#arrVirtFilterStrip');
+  if(!strip) return;
+  const metaById = new Map();
+  let tplCount = 0;
+  let unassignedCount = 0;
+  const layoutCounts = new Map();
+
+  for(const [id] of baseEntries){
+    const m = typeof getVirtualMeta === 'function' ? getVirtualMeta(id) : { layouts: [], isTemplate: false };
+    metaById.set(id, m);
+    if(m.isTemplate) tplCount++;
+    if(!m.layouts.length) unassignedCount++;
+    for(const l of m.layouts){
+      layoutCounts.set(l.id, (layoutCounts.get(l.id) || 0) + 1);
+    }
+  }
+
+  const orderedLayouts = typeof getOrderedLayoutEntries === 'function'
+    ? getOrderedLayoutEntries(false)
+    : Object.entries(layoutsCache || {});
+  const parentTplIds = typeof getParentTemplateLayoutIds === 'function'
+    ? getParentTemplateLayoutIds()
+    : new Set();
+
+  const pills = [{ key: 'all', label: `All (${baseEntries.length})` }];
+  if(tplCount > 0) pills.push({ key: '__tpl__', label: `Templates (${tplCount})` });
+  for(const [lid, lp] of orderedLayouts){
+    const cnt = layoutCounts.get(lid) || 0;
+    if(!cnt || parentTplIds.has(lid)) continue;
+    pills.push({ key: lid, label: `${lp.name || lid} (${cnt})`, inactive: lp.enabled === false });
+  }
+  if(unassignedCount > 0) pills.push({ key: '__unassigned__', label: `Unassigned (${unassignedCount})` });
+
+  if(!pills.some(p => p.key === arrLayoutFilter)) arrLayoutFilter = 'all';
+
+  strip.innerHTML = pills.map(p =>
+    `<button type="button" class="gchip ${arrLayoutFilter === p.key ? 'sel' : ''} ${p.inactive ? 'is-inactive' : ''}" data-arr-lfilt="${escHtml(p.key)}">${escHtml(p.label)}</button>`
+  ).join('');
+  strip.querySelectorAll('[data-arr-lfilt]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      arrLayoutFilter = btn.dataset.arrLfilt || 'all';
+      refreshArranger();
+    });
+  });
+}
+
+function selectArrangerVirtual(vid){
+  if(!vid) return;
+  const sel = $('#arrVirtSel');
+  if(!sel) return;
+  let hasOpt = [...sel.options].some(o => o.value === vid);
+  if(!hasOpt){
+    arrLayoutFilter = 'all';
+    arrVirtSearch = '';
+    const searchEl = $('#arrVirtSearchIn');
+    if(searchEl) searchEl.value = '';
+    refreshArranger();
+    hasOpt = [...sel.options].some(o => o.value === vid);
+  }
+  if(hasOpt){
+    sel.value = vid;
+    sel.dispatchEvent(new Event('change'));
+  }
+}
+
 function refreshArranger(){
   const sel = $('#arrVirtSel');
   if(!sel) return;
   const prev = sel.value;
-  const isDmx = vid => typeof isDmxVirtualId === 'function' && isDmxVirtualId(vid);
-  const entries = Object.entries(virtualsCache)
-    .filter(([id, v]) => v && !v.is_device && !isDmx(id))
-    .sort((a,b) => (a[1]?.config?.name||a[0]).localeCompare(b[1]?.config?.name||b[0]));
-  const list = entries.length
-    ? entries
-    : Object.entries(virtualsCache).filter(([id, v]) => v && !isDmx(id));
-  if(!list.length){
+  const baseList = getArrangerBaseVirtuals();
+  renderArrVirtFilterStrip(baseList);
+
+  if(!baseList.length){
     sel.innerHTML = '<option value="">No tube virtuals loaded</option>';
     renderVirtOrderStrip('');
+    renderArrangerTemplateBanner('');
     return;
   }
-  sel.innerHTML = list.map(([id, v]) => `<option value="${escHtml(id)}">${escHtml(v.config?.name || id)} (${escHtml(id)})</option>`).join('');
-  sel.value = (prev && list.some(([id]) => id === prev)) ? prev : list[0][0];
+
+  const q = arrVirtSearch.trim().toLowerCase();
+  const filtered = baseList.filter(([id, v]) => {
+    const meta = typeof getVirtualMeta === 'function' ? getVirtualMeta(id) : { layouts: [], isTemplate: false };
+    if(arrLayoutFilter === '__tpl__' && !meta.isTemplate) return false;
+    else if(arrLayoutFilter === '__unassigned__' && meta.layouts.length > 0) return false;
+    else if(arrLayoutFilter !== 'all' && arrLayoutFilter !== '__tpl__' && arrLayoutFilter !== '__unassigned__'){
+      if(!meta.layouts.some(l => l.id === arrLayoutFilter)) return false;
+    }
+    if(q){
+      const name = String(v?.config?.name || id).toLowerCase();
+      const layoutNames = meta.layouts.map(l => l.name.toLowerCase()).join(' ');
+      if(!name.includes(q) && !id.toLowerCase().includes(q) && !layoutNames.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if(!filtered.length){
+    sel.innerHTML = '<option value="">No matching virtuals</option>';
+    renderVirtOrderStrip('');
+    renderArrangerTemplateBanner('');
+    return;
+  }
+
+  // Group into <optgroup> by owning layout: Templates -> Active Layouts -> Inactive Layouts -> Unassigned
+  const groupsMap = new Map();
+  const addToGroup = (key, label, rank, item) => {
+    if(!groupsMap.has(key)) groupsMap.set(key, { label, rank, items: [] });
+    groupsMap.get(key).items.push(item);
+  };
+
+  for(const [id, v] of filtered){
+    const meta = typeof getVirtualMeta === 'function'
+      ? getVirtualMeta(id)
+      : { layouts: [], isTemplate: false, tubeCount: 0, sceneCount: 0, parentVid: null };
+    const vName = v?.config?.name || id;
+    const scLabel = meta.sceneCount > 0
+      ? `${meta.sceneCount} scene${meta.sceneCount === 1 ? '' : 's'}`
+      : (meta.parentVid ? 'inherited' : '0 scenes');
+    const optLabel = `${vName} (${meta.tubeCount}t · ${scLabel})`;
+
+    const tplLayout = meta.layouts.find(l => l.isTemplate);
+    const activeLayout = meta.layouts.find(l => l.enabled && !l.isTemplate);
+    const inactiveLayout = meta.layouts.find(l => !l.enabled && !l.isTemplate);
+
+    if(tplLayout){
+      addToGroup(`tpl:${tplLayout.id}`, `TPL · ${tplLayout.name}`, 0, { id, optLabel });
+    }else if(activeLayout){
+      addToGroup(`act:${activeLayout.id}`, activeLayout.name, 1, { id, optLabel });
+    }else if(inactiveLayout){
+      addToGroup(`inact:${inactiveLayout.id}`, `${inactiveLayout.name} (inactive)`, 2, { id, optLabel });
+    }else{
+      addToGroup('unassigned', 'Unassigned', 3, { id, optLabel });
+    }
+  }
+
+  const orderedGroups = [...groupsMap.values()].sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label));
+  sel.innerHTML = orderedGroups.map(g =>
+    `<optgroup label="${escHtml(g.label)}">${g.items.map(it =>
+      `<option value="${escHtml(it.id)}">${escHtml(it.optLabel)}</option>`
+    ).join('')}</optgroup>`
+  ).join('');
+
+  const flatIds = filtered.map(([id]) => id);
+  sel.value = (prev && flatIds.includes(prev)) ? prev : flatIds[0];
   loadArrangerFromVirtual(sel.value);
   if(typeof renderStageGrid === 'function') renderStageGrid();
 }
@@ -1776,9 +1915,99 @@ function renderVirtOrderStrip(vid){
   }
 }
 
+function renderArrangerTemplateBanner(vid){
+  const banner = $('#arrTplBanner');
+  const syncBtn = $('#arrApplySyncBtn');
+  if(!banner && !syncBtn) return;
+  const meta = (vid && typeof getVirtualMeta === 'function') ? getVirtualMeta(vid) : null;
+  if(!meta){
+    if(banner){ banner.hidden = true; banner.innerHTML = ''; }
+    if(syncBtn) syncBtn.hidden = true;
+    return;
+  }
+
+  if(meta.isTemplate){
+    const tplLayout = meta.layouts.find(l => l.isTemplate);
+    const children = (tplLayout && typeof getChildLayoutsForParent === 'function')
+      ? getChildLayoutsForParent(tplLayout.id)
+      : [];
+    const childNames = children.map(([cid, cp]) => cp.name || cid);
+    const drifted = children.filter(([cid]) => typeof getChildLayoutDrift === 'function' && getChildLayoutDrift(tplLayout.id, cid).drifted);
+    if(syncBtn){
+      syncBtn.hidden = !tplLayout || children.length === 0;
+      syncBtn.dataset.tplId = tplLayout ? tplLayout.id : '';
+      syncBtn.textContent = `Apply & Sync to ${children.length} Child${children.length === 1 ? '' : 'ren'}`;
+    }
+    if(banner){
+      banner.hidden = false;
+      const driftTag = children.length
+        ? (drifted.length
+            ? `<span class="tpl-drift-badge is-warn">⚠ Drift on ${escHtml(drifted.map(([, cp]) => cp.name).join(', '))}</span>`
+            : '<span class="tpl-drift-badge is-ok">✓ Children in sync</span>')
+        : '';
+      banner.innerHTML = `
+        <div class="arr-tpl-left">
+          <span class="sd-lp-tpl">TPL</span>
+          <span>Template for <b>${childNames.length ? escHtml(childNames.join(', ')) : 'no child layouts yet'}</b></span>
+          ${driftTag}
+        </div>
+        ${tplLayout && children.length ? `<div class="arr-tpl-actions"><button type="button" class="btn sm" id="arrBannerSyncNowBtn">Sync Now</button></div>` : ''}`;
+      banner.querySelector('#arrBannerSyncNowBtn')?.addEventListener('click', async () => {
+        if(typeof syncParentLayoutToChildren === 'function'){
+          await syncParentLayoutToChildren(tplLayout.id);
+          loadArrangerFromVirtual(vid);
+        }
+      });
+    }
+    return;
+  }
+
+  if(syncBtn) syncBtn.hidden = true;
+
+  if(meta.parentVid && meta.parentLayoutId){
+    const parentLayoutName = layoutsCache[meta.parentLayoutId]?.name || meta.parentLayoutId;
+    const parentVirtName = virtualsCache[meta.parentVid]?.config?.name || meta.parentVid;
+    const drift = typeof getVirtualDriftVsParent === 'function'
+      ? getVirtualDriftVsParent(vid, meta.parentVid)
+      : { drifted: false, reasons: [] };
+    if(banner){
+      banner.hidden = false;
+      const driftTag = drift.drifted
+        ? `<span class="tpl-drift-badge is-warn" title="${escHtml(drift.reasons.join(', '))}">⚠ Drift: ${escHtml(drift.reasons.join(', '))}</span>`
+        : '<span class="tpl-drift-badge is-ok">✓ Matches parent</span>';
+      banner.innerHTML = `
+        <div class="arr-tpl-left">
+          <span class="arr-derived-pill">DERIVED</span>
+          <span>Derived from <b>${escHtml(parentLayoutName)}</b> &rarr; <b>${escHtml(parentVirtName)}</b></span>
+          ${driftTag}
+        </div>
+        <div class="arr-tpl-actions">
+          <button type="button" class="btn sm" id="arrJumpParentBtn">Jump to Parent</button>
+          <button type="button" class="btn sm primary" id="arrSyncFromParentBtn">Sync from Parent</button>
+        </div>`;
+      banner.querySelector('#arrJumpParentBtn')?.addEventListener('click', () => {
+        selectArrangerVirtual(meta.parentVid);
+      });
+      banner.querySelector('#arrSyncFromParentBtn')?.addEventListener('click', async () => {
+        if(typeof syncParentLayoutToChildren === 'function'){
+          await syncParentLayoutToChildren(meta.parentLayoutId);
+          loadArrangerFromVirtual(vid);
+        }
+      });
+    }
+    return;
+  }
+
+  if(banner){ banner.hidden = true; banner.innerHTML = ''; }
+}
+
 function loadArrangerFromVirtual(vid){
   const v = virtualsCache[vid];
-  if(!v) return;
+  if(!v){
+    renderArrangerTemplateBanner('');
+    return;
+  }
+  renderArrangerTemplateBanner(vid);
   if($('#arrRows')) $('#arrRows').value = v.config?.rows || 1;
   const grp = String(v.config?.grouping || 1);
   const gSel = $('#arrGrouping');
@@ -1973,6 +2202,22 @@ $('#virtStageGrid')?.addEventListener('click', e => {
 });
 
 $('#arrVirtSel')?.addEventListener('change', e => loadArrangerFromVirtual(e.target.value));
+$('#arrVirtSearchIn')?.addEventListener('input', e => {
+  arrVirtSearch = e.target.value || '';
+  refreshArranger();
+});
+function stepArrangerVirtual(delta){
+  const sel = $('#arrVirtSel');
+  if(!sel) return;
+  const vals = [...sel.options].map(o => o.value).filter(Boolean);
+  if(vals.length < 2) return;
+  const idx = vals.indexOf(sel.value);
+  const next = vals[((idx < 0 ? 0 : idx) + delta + vals.length) % vals.length];
+  sel.value = next;
+  sel.dispatchEvent(new Event('change'));
+}
+$('#arrVirtPrevBtn')?.addEventListener('click', () => stepArrangerVirtual(-1));
+$('#arrVirtNextBtn')?.addEventListener('click', () => stepArrangerVirtual(1));
 ['#arrMapping', '#arrRows', '#arrGrouping'].forEach(sel => {
   $(sel)?.addEventListener('change', () => {
     if(typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview();
@@ -2028,9 +2273,8 @@ $('#newVirtBtn')?.addEventListener('click', async () => {
     const res = await api('/virtuals', {method:'POST', body: JSON.stringify({config:{name}})});
     const newId = res.virtual?.id || '';
     await loadVirtuals();
-    if(newId && $('#arrVirtSel')){
-      $('#arrVirtSel').value = newId;
-      loadArrangerFromVirtual(newId);
+    if(newId){
+      selectArrangerVirtual(newId);
     }
     toast(`Created virtual "${name}"`);
   }catch(e){ toast('Create virtual failed: ' + e.message, true); }
@@ -2048,11 +2292,11 @@ $('#delVirtBtn')?.addEventListener('click', async () => {
   }catch(e){ toast('Delete virtual failed: ' + e.message, true); }
 });
 
-$('#arrApplyBtn')?.addEventListener('click', async ()=>{
+async function applyArrangerVirtual(){
   const vid = $('#arrVirtSel')?.value;
-  if(!vid) return;
+  if(!vid) return false;
   const chosen = arrState.filter(t => t.included);
-  if(!chosen.length){ toast('Select at least one tube', true); return; }
+  if(!chosen.length){ toast('Select at least one tube', true); return false; }
   const rows = Math.max(1, Number($('#arrRows')?.value) || 1);
   const grouping = Math.max(1, Number($('#arrGrouping')?.value) || 1);
   const mapping = $('#arrMapping')?.value || 'span';
@@ -2062,8 +2306,30 @@ $('#arrApplyBtn')?.addEventListener('click', async ()=>{
     await api(`/virtuals/${vid}`, {method:'POST', body:JSON.stringify({segments})});
     toast(`Updated "${vid}" (${chosen.length} tubes, ${segments.length} segs, rows=${rows}, grouping=${grouping})`);
     await loadVirtuals();
+    if(typeof renderLayoutsOverview === 'function') renderLayoutsOverview();
+    return true;
   }catch(e){
     toast('Apply arrangement failed: '+e.message, true);
+    return false;
+  }
+}
+
+$('#arrApplyBtn')?.addEventListener('click', () => { applyArrangerVirtual(); });
+
+$('#arrApplySyncBtn')?.addEventListener('click', async () => {
+  const btn = $('#arrApplySyncBtn');
+  const tplId = btn?.dataset.tplId || '';
+  if(!tplId) return;
+  btn.disabled = true;
+  try{
+    const ok = await applyArrangerVirtual();
+    if(ok && typeof syncParentLayoutToChildren === 'function'){
+      await syncParentLayoutToChildren(tplId);
+      const vid = $('#arrVirtSel')?.value || '';
+      if(vid) renderArrangerTemplateBanner(vid);
+    }
+  }finally{
+    btn.disabled = false;
   }
 });
 

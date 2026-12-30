@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LedFx Control</title>
-<link rel="stylesheet" href="ledfx_control/control.css?v=sd105">
+<link rel="stylesheet" href="ledfx_control/control.css?v=sd108">
 </head>
 <body>
 <div class="top-energy" title="Input Signal Amplitude (VU Meter — green: good, amber: hot, red: clipping)"><i id="eFill"></i></div>
@@ -346,9 +346,17 @@
     </div>
 
     <div id="virtSubVirtuals">
+      <div class="arr-virt-toolbar">
+        <div class="arr-virt-filter-strip" id="arrVirtFilterStrip" role="group" aria-label="Filter virtuals by layout"></div>
+        <input type="search" class="arr-virt-search" id="arrVirtSearchIn" placeholder="Filter virtuals…" aria-label="Filter virtuals by name or ID" autocomplete="off" spellcheck="false">
+      </div>
       <div class="arr-grid" style="margin-bottom:10px">
         <label>Virtual
-          <select id="arrVirtSel" style="min-width:190px"><option value="">Connect to load virtuals…</option></select>
+          <div class="arr-virt-nav">
+            <button type="button" class="btn arr-virt-step" id="arrVirtPrevBtn" title="Previous virtual">◀</button>
+            <select id="arrVirtSel" style="min-width:220px"><option value="">Connect to load virtuals…</option></select>
+            <button type="button" class="btn arr-virt-step" id="arrVirtNextBtn" title="Next virtual">▶</button>
+          </div>
         </label>
         <button type="button" class="btn" id="newVirtBtn">+ New Virtual</button>
         <button type="button" class="btn" id="delVirtBtn" style="color:var(--bad)">Delete</button>
@@ -375,7 +383,9 @@
           </select>
         </label>
         <button type="button" class="btn primary" id="arrApplyBtn">Apply to Virtual</button>
+        <button type="button" class="btn arr-sync-btn" id="arrApplySyncBtn" hidden title="Save this template virtual and sync geometry to all child layouts">Apply &amp; Sync to Children</button>
       </div>
+      <div class="arr-tpl-banner" id="arrTplBanner" hidden></div>
 
       <div class="preview-wrap" style="margin-bottom:10px">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
@@ -532,6 +542,7 @@
       <div class="sd-toolbar">
         <div class="sd-btn-grp">
           <div class="sd-layout-pills" id="sdLayoutPills" role="group" aria-label="Target layout"></div>
+          <span class="sd-tpl-child-badge" id="sdTplChildBadge" hidden></span>
           <button type="button" class="btn" id="sdNewBtn">+ New Scene</button>
         </div>
         <div class="sd-btn-grp">
@@ -590,7 +601,10 @@
       <div class="section live-set-card accent-indigo">
         <div class="sd-subhead" style="margin-bottom:10px">
           <h2 style="margin:0">Layout Virtuals</h2>
-          <label class="sd-chk"><input type="checkbox" id="sdShowAllVirtChk"> Show All Virtuals</label>
+          <div class="sd-virt-head-ctrls">
+            <input type="search" id="sdVirtSearch" class="sd-virt-search" placeholder="Filter virtuals…" aria-label="Filter virtuals" autocomplete="off" spellcheck="false" hidden>
+            <label class="sd-chk"><input type="checkbox" id="sdShowAllVirtChk"> Show All Virtuals</label>
+          </div>
         </div>
         <div class="sd-virt-chips" id="sdVirtChips"><div class="empty">Select a layout to view virtuals.</div></div>
       </div>
@@ -1175,6 +1189,12 @@
     </div>
     <div class="layout-cards" id="layoutsOverview"><div class="empty">Connect to LedFx to load layouts.</div></div>
   </div>
+  <div class="section live-set-card accent-amber" id="templatesOverviewSec" hidden>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+      <h2 style="margin:0">Parent Templates <span class="sd-lp-tpl" style="vertical-align:middle;margin-left:4px">TPL</span> <span style="text-transform:none;font-weight:400">— shared scene &amp; virtual templates inherited by child layouts</span></h2>
+    </div>
+    <div class="layout-cards" id="templatesOverview"></div>
+  </div>
   <div id="layoutEditorWrap" hidden>
     <div class="section live-set-card accent-emerald">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
@@ -1206,9 +1226,16 @@
           <div class="ggrid-palette" id="layoutDevicesBox" style="margin:0"></div>
         </div>
         <div id="layoutVirtualsWrap" style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+          <div class="lvirt-hdr">
             <span class="status">Virtuals in this Layout (empty = all virtuals)</span>
-            <button type="button" class="tgl on" id="layoutVirtDmxOnlyBtn" style="padding:3px 9px;font-size:11px" title="Show only DMX-compatible virtuals">DMX Only</button>
+            <div class="lvirt-ctrls">
+              <input type="search" id="layoutVirtSearchIn" class="lvirt-search" placeholder="Filter virtuals…" aria-label="Filter layout virtuals" autocomplete="off" spellcheck="false">
+              <div class="seg lvirt-seg" id="layoutVirtFilterSeg" role="group" aria-label="Filter layout virtuals">
+                <button type="button" data-lvf="all" class="on">All</button>
+                <button type="button" data-lvf="matching" title="Show virtuals whose tubes match this layout's selected tubes">Matching Tubes</button>
+                <button type="button" data-lvf="dmx" title="Show only DMX-compatible virtuals">DMX Only</button>
+              </div>
+            </div>
           </div>
           <div class="ggrid-palette" id="layoutVirtualsBox" style="margin:0"></div>
         </div>
@@ -1721,19 +1748,19 @@
 </div>
 
 <script defer src="ledfx_control/color-utils.js?v=sd105"></script>
-<script defer src="ledfx_control/core.js?v=sd105"></script>
+<script defer src="ledfx_control/core.js?v=sd107"></script>
 <script defer src="ledfx_control/effect-layouts.js?v=sd105"></script>
 <script defer src="ledfx_control/scenes-virtuals.js?v=sd105"></script>
-<script defer src="ledfx_control/tubes-virtuals.js?v=sd105"></script>
+<script defer src="ledfx_control/tubes-virtuals.js?v=sd106"></script>
 <script defer src="ledfx_control/palettes.js?v=sd105"></script>
 <script defer src="ledfx_control/energy-scaling.js?v=sd105"></script>
 <script defer src="ledfx_control/performance.js?v=sd105"></script>
-<script defer src="ledfx_control/hits.js?v=sd106"></script>
+<script defer src="ledfx_control/hits.js?v=sd107"></script>
 <script defer src="ledfx_control/palette-lab.js?v=sd105"></script>
-<script defer src="ledfx_control/audio-eq.js?v=sd105"></script>
+<script defer src="ledfx_control/audio-eq.js?v=sd107"></script>
 <script defer src="ledfx_control/previews.js?v=sd105"></script>
 <script defer src="ledfx_control/hype-drop.js?v=sd106"></script>
-<script defer src="ledfx_control/scene-designer.js?v=sd105"></script>
+<script defer src="ledfx_control/scene-designer.js?v=sd107"></script>
 <script defer src="ledfx_control/dmx.js?v=sd105"></script>
 <script defer src="ledfx_control/command-palette.js?v=sd105"></script>
 </body>

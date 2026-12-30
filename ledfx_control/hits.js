@@ -1003,10 +1003,51 @@ function renderHitScopeBarHtml(scope, layouts, s, isCustomLayout){
     </div>`;
 }
 
-function renderHitPadSettingsCardHtml(s){
+function renderHitSliderRowHtml(opts){
+  const { label, attr, field, min, max, step, value, unit, leftHint, rightHint, title } = opts;
+  const titleAttr = title ? ` title="${escHtml(title)}"` : '';
   return `
-      <div class="live-hit-box">
-        <div class="live-hit-box-hdr">Hold Strobe</div>
+          <label class="live-hit-slider"${titleAttr}>
+            <span class="live-hit-slider-top">
+              <span class="live-set-lbl">${label}</span>
+              <span class="live-set-val" data-hs-val="${field}">${value}${unit}</span>
+            </span>
+            <input type="range" ${attr}="${field}" min="${min}" max="${max}" step="${step}" value="${value}">
+            <span class="se-slider-hints"><span>${leftHint}</span><span>${rightHint}</span></span>
+          </label>`;
+}
+
+function renderHitCardHdrHtml(title, dotColor, isAllHidden){
+  const hiddenBadge = isAllHidden ? '<span class="live-hit-hidden-pill" title="Hidden in Visible Pads for this scope">Hidden</span>' : '';
+  return `
+        <div class="live-hit-box-hdr">
+          <span class="live-hit-box-title"><span class="live-hit-dot" style="--hit-dot:${dotColor}"></span>${title}</span>
+          ${hiddenBadge}
+        </div>`;
+}
+
+function renderHitSubHdrHtml(title, dotColor, isHidden){
+  const dot = dotColor ? `<span class="live-hit-dot" style="--hit-dot:${dotColor};width:6px;height:6px"></span>` : '';
+  const hiddenBadge = isHidden ? '<span class="live-hit-hidden-pill" title="Hidden in Visible Pads for this scope">Hidden</span>' : '';
+  return `
+          <div class="live-hit-sub-hdr">
+            <span class="live-hit-box-title">${dot}${title}</span>
+            ${hiddenBadge}
+          </div>`;
+}
+
+function renderHitPadSettingsCardHtml(s, visSet){
+  const strobeHidden = !visSet.has('hold-strobe');
+  const blinderHidden = !visSet.has('hold-blinder');
+  const dimHidden = !visSet.has('hold-dim');
+  const blinderCardHidden = blinderHidden && dimHidden;
+  const strobeBri = Number(s.strobeBri) || 100;
+  const blinderBri = Number(s.blinderBri) || 100;
+  const blinderFadeMs = Number.isFinite(Number(s.blinderFadeMs)) ? Number(s.blinderFadeMs) : 220;
+  const dimLevel = Number(s.dimLevel) || 15;
+  return `
+      <div class="live-hit-box${strobeHidden ? ' is-hidden' : ''}">
+        ${renderHitCardHdrHtml('Hold Strobe', '#38bdf8', strobeHidden)}
         <div class="live-set-rows">
           <div class="live-set-row is-controls">
             <span class="live-set-lbl">Color</span>
@@ -1035,83 +1076,64 @@ function renderHitPadSettingsCardHtml(s){
               </select>
             </div>
           </div>
-          <label class="live-set-row">
-            <span class="live-set-lbl">Brightness</span>
-            <input type="range" data-hs-num="strobeBri" min="20" max="100" step="5" value="${Number(s.strobeBri)||100}">
-            <span class="live-set-val" data-hs-val="strobeBri">${Number(s.strobeBri)||100}%</span>
-          </label>
+          ${renderHitSliderRowHtml({ label:'Brightness', attr:'data-hs-num', field:'strobeBri', min:20, max:100, step:5, value:strobeBri, unit:'%', leftHint:'Less bright', rightHint:'More bright' })}
         </div>
       </div>
 
-      <div class="live-hit-box">
-        <div class="live-hit-box-hdr">Hold Blinder &amp; Hold Dim</div>
+      <div class="live-hit-box${blinderCardHidden ? ' is-hidden' : ''}">
+        ${renderHitCardHdrHtml('Hold Blinder &amp; Dim', '#fff5e4', blinderCardHidden)}
         <div class="live-set-rows">
-          <div class="live-set-row is-controls">
-            <span class="live-set-lbl">Blinder Color</span>
-            <div class="live-set-row-ctrl">
-              <input type="color" data-hs="blinderColor" class="fx-color-in" value="${escHtml(s.blinderColor || '#fff5e4')}">
-              <button type="button" class="tgl ${s.blinderLinkDmx?'on':''}" data-hs-tgl="blinderLinkDmx">${s.blinderLinkDmx?'Link DMX ON':'Link DMX'}</button>
+          <div class="live-hit-sub${!blinderCardHidden && blinderHidden ? ' is-hidden' : ''}">
+            ${!blinderCardHidden && blinderHidden ? renderHitSubHdrHtml('Hold Blinder', '#fff5e4', true) : ''}
+            <div class="live-set-row is-controls">
+              <span class="live-set-lbl">Blinder Color</span>
+              <div class="live-set-row-ctrl">
+                <input type="color" data-hs="blinderColor" class="fx-color-in" value="${escHtml(s.blinderColor || '#fff5e4')}">
+                <button type="button" class="tgl ${s.blinderLinkDmx?'on':''}" data-hs-tgl="blinderLinkDmx">${s.blinderLinkDmx?'Link DMX ON':'Link DMX'}</button>
+              </div>
             </div>
+            ${renderHitSliderRowHtml({ label:'Blinder Bri', attr:'data-hs-num', field:'blinderBri', min:20, max:100, step:5, value:blinderBri, unit:'%', leftHint:'Less bright', rightHint:'More bright' })}
+            ${renderHitSliderRowHtml({ label:'Release Fade', attr:'data-hs-ms', field:'blinderFadeMs', min:0, max:800, step:20, value:blinderFadeMs, unit:'ms', leftHint:'Hard cut', rightHint:'Smooth tail' })}
           </div>
-          <label class="live-set-row">
-            <span class="live-set-lbl">Blinder Bri</span>
-            <input type="range" data-hs-num="blinderBri" min="20" max="100" step="5" value="${Number(s.blinderBri)||100}">
-            <span class="live-set-val" data-hs-val="blinderBri">${Number(s.blinderBri)||100}%</span>
-          </label>
-          <label class="live-set-row">
-            <span class="live-set-lbl">Release Fade</span>
-            <input type="range" data-hs-ms="blinderFadeMs" min="0" max="800" step="20" value="${Number.isFinite(Number(s.blinderFadeMs)) ? Number(s.blinderFadeMs) : 220}">
-            <span class="live-set-val" data-hs-val="blinderFadeMs">${Number.isFinite(Number(s.blinderFadeMs)) ? Number(s.blinderFadeMs) : 220}ms</span>
-          </label>
-          <label class="live-set-row">
-            <span class="live-set-lbl">Hold Dim Level</span>
-            <input type="range" data-hs-num="dimLevel" min="5" max="50" step="5" value="${Number(s.dimLevel)||15}">
-            <span class="live-set-val" data-hs-val="dimLevel">${Number(s.dimLevel)||15}%</span>
-          </label>
+          <div class="live-hit-sub${!blinderCardHidden && dimHidden ? ' is-hidden' : ''}">
+            ${renderHitSubHdrHtml('Hold Dim', '#94a3b8', !blinderCardHidden && dimHidden)}
+            ${renderHitSliderRowHtml({ label:'Hold Dim Level', attr:'data-hs-num', field:'dimLevel', min:5, max:50, step:5, value:dimLevel, unit:'%', leftHint:'Near black', rightHint:'Half level' })}
+          </div>
         </div>
       </div>`;
 }
 
-function renderCreativeOverlayCardsHtml(s){
-  return `
-      <div class="live-hit-box">
-        <div class="live-hit-box-hdr">Build Up</div>
-        <div class="live-set-rows">
-          <div class="live-set-row is-controls">
-            <span class="live-set-lbl">Duration</span>
-            <div class="live-set-row-ctrl">
-              <select data-hs-int="buildBars">
-                <option value="2" ${Number(s.buildBars)===2?'selected':''}>2 Bars</option>
-                <option value="4" ${Number(s.buildBars)===4?'selected':''}>4 Bars</option>
-                <option value="8" ${Number(s.buildBars)===8?'selected':''}>8 Bars</option>
-              </select>
-            </div>
-          </div>
-          <div class="live-set-row is-controls">
-            <span class="live-set-lbl">Extras</span>
-            <div class="live-set-row-ctrl" style="flex-wrap:wrap">
-              <button type="button" class="tgl ${s.buildPulses!==false?'on':''}" data-hs-tgl="buildPulses">Pre-Drop Pulses</button>
-              <button type="button" class="tgl ${s.buildDropFlash!==false?'on':''}" data-hs-tgl="buildDropFlash">Drop Flash</button>
-              <button type="button" class="tgl ${s.buildFireQueue?'on':''}" data-hs-tgl="buildFireQueue" title="Trigger queued scene when Build Up finishes or releases">Fire Queue</button>
-            </div>
-          </div>
-        </div>
-      </div>
+function renderCreativeOverlayCardsHtml(s, visSet){
+  const sparklesHidden = !visSet.has('hold-sparkles');
+  const carveHidden = !visSet.has('hold-carve-strobe');
+  const tintHidden = !visSet.has('hold-tint');
+  const carveWashCardHidden = carveHidden && tintHidden;
+  const bloomHidden = !visSet.has('bloom');
+  const punchHidden = !visSet.has('punch');
+  const bloomPunchCardHidden = bloomHidden && punchHidden;
+  const buildHidden = !visSet.has('buildup');
 
-      <div class="live-hit-box">
-        <div class="live-hit-box-hdr">Creative Overlays (Sparkles, Carve Strobe, Wash)</div>
+  const sparkleDensity = Number(s.sparkleDensity) || 35;
+  const carveDuty = Number(s.carveDuty) || 35;
+  const tintOpacity = Number(s.tintOpacity) || 45;
+  const punchFadeMs = Number(s.punchFadeMs) || 250;
+  const bloomFadeMs = Number(s.bloomFadeMs) || 1200;
+
+  return `
+      <div class="live-hit-box${sparklesHidden ? ' is-hidden' : ''}">
+        ${renderHitCardHdrHtml('Sparkles', '#c084fc', sparklesHidden)}
         <div class="live-set-rows">
           <div class="live-set-row is-controls">
-            <span class="live-set-lbl">Sparkles Color</span>
-            <div class="live-set-row-ctrl" style="flex-wrap:wrap">
+            <span class="live-set-lbl">Color</span>
+            <div class="live-set-row-ctrl">
               <input type="color" data-hs="sparkleColor" class="fx-color-in" value="${escHtml(s.sparkleColor || '#ffffff')}" style="${s.sparkleUsePalette ? 'opacity:.45' : ''}" title="Custom sparkle color (picking turns off Use Palette)">
               <button type="button" class="tgl ${s.sparkleUsePalette?'on':''}" data-hs-tgl="sparkleUsePalette">${s.sparkleUsePalette?'Use Palette ON':'Use Palette'}</button>
               <button type="button" class="tgl ${s.sparkleCarve?'on':''}" data-hs-tgl="sparkleCarve">${s.sparkleCarve?'Dark Carve ON':'Dark Carve'}</button>
             </div>
           </div>
           <div class="live-set-row is-controls">
-            <span class="live-set-lbl">Sparkle Mode</span>
-            <div class="live-set-row-ctrl" style="flex-wrap:wrap">
+            <span class="live-set-lbl">Source</span>
+            <div class="live-set-row-ctrl">
               <select data-hs="sparkleSource">
                 <option value="highs" ${s.sparkleSource==='highs'?'selected':''}>Highs</option>
                 <option value="high_mids" ${s.sparkleSource==='high_mids'?'selected':''}>High-Mids</option>
@@ -1124,47 +1146,47 @@ function renderCreativeOverlayCardsHtml(s){
               </select>
             </div>
           </div>
-          <label class="live-set-row">
-            <span class="live-set-lbl">Sparkle Density</span>
-            <input type="range" data-hs-num="sparkleDensity" min="10" max="100" step="5" value="${Number(s.sparkleDensity)||35}">
-            <span class="live-set-val" data-hs-val="sparkleDensity">${Number(s.sparkleDensity)||35}%</span>
-          </label>
-          <div class="live-set-row is-controls">
-            <span class="live-set-lbl">Carve Rate</span>
-            <div class="live-set-row-ctrl">
-              <select data-hs="carveRate">
-                <option value="1/2b" ${s.carveRate==='1/2b'?'selected':''}>1/2 Beat</option>
-                <option value="1/4b" ${s.carveRate==='1/4b'?'selected':''}>1/4 Beat</option>
-                <option value="1/8b" ${s.carveRate==='1/8b'?'selected':''}>1/8 Beat</option>
-                <option value="3hz" ${s.carveRate==='3hz'?'selected':''}>3 Hz</option>
-                <option value="6hz" ${s.carveRate==='6hz'?'selected':''}>6 Hz</option>
-                <option value="10hz" ${s.carveRate==='10hz'?'selected':''}>10 Hz</option>
-                <option value="14hz" ${s.carveRate==='14hz'?'selected':''}>14 Hz</option>
-              </select>
-            </div>
-          </div>
-          <label class="live-set-row">
-            <span class="live-set-lbl">Carve Duty</span>
-            <input type="range" data-hs-num="carveDuty" min="15" max="75" step="5" value="${Number(s.carveDuty)||35}" title="Blackout carve duty cycle">
-            <span class="live-set-val" data-hs-val="carveDuty">${Number(s.carveDuty)||35}%</span>
-          </label>
-          <div class="live-set-row is-controls">
-            <span class="live-set-lbl">Color Wash</span>
-            <div class="live-set-row-ctrl">
-              <input type="color" data-hs="tintColor" class="fx-color-in" value="${escHtml(s.tintColor || '#ff6600')}" style="${s.tintUsePalette!==false ? 'opacity:.45' : ''}" title="Custom wash color (picking turns off Use Palette)">
-              <button type="button" class="tgl ${s.tintUsePalette!==false?'on':''}" data-hs-tgl="tintUsePalette">${s.tintUsePalette!==false?'Use Palette ON':'Use Palette'}</button>
-            </div>
-          </div>
-          <label class="live-set-row">
-            <span class="live-set-lbl">Wash Opacity</span>
-            <input type="range" data-hs-num="tintOpacity" min="15" max="90" step="5" value="${Number(s.tintOpacity)||45}" title="Wash opacity">
-            <span class="live-set-val" data-hs-val="tintOpacity">${Number(s.tintOpacity)||45}%</span>
-          </label>
+          ${renderHitSliderRowHtml({ label:'Density', attr:'data-hs-num', field:'sparkleDensity', min:10, max:100, step:5, value:sparkleDensity, unit:'%', leftHint:'Sparse', rightHint:'Dense' })}
         </div>
       </div>
 
-      <div class="live-hit-box">
-        <div class="live-hit-box-hdr">Bloom &amp; Punch (Shared Color)</div>
+      <div class="live-hit-box${carveWashCardHidden ? ' is-hidden' : ''}">
+        ${renderHitCardHdrHtml('Carve Strobe &amp; Color Wash', '#fb7185', carveWashCardHidden)}
+        <div class="live-set-rows">
+          <div class="live-hit-sub${!carveWashCardHidden && carveHidden ? ' is-hidden' : ''}">
+            ${!carveWashCardHidden && carveHidden ? renderHitSubHdrHtml('Carve Strobe', '#fb7185', true) : ''}
+            <div class="live-set-row is-controls">
+              <span class="live-set-lbl">Carve Rate</span>
+              <div class="live-set-row-ctrl">
+                <select data-hs="carveRate">
+                  <option value="1/2b" ${s.carveRate==='1/2b'?'selected':''}>1/2 Beat</option>
+                  <option value="1/4b" ${s.carveRate==='1/4b'?'selected':''}>1/4 Beat</option>
+                  <option value="1/8b" ${s.carveRate==='1/8b'?'selected':''}>1/8 Beat</option>
+                  <option value="3hz" ${s.carveRate==='3hz'?'selected':''}>3 Hz</option>
+                  <option value="6hz" ${s.carveRate==='6hz'?'selected':''}>6 Hz</option>
+                  <option value="10hz" ${s.carveRate==='10hz'?'selected':''}>10 Hz</option>
+                  <option value="14hz" ${s.carveRate==='14hz'?'selected':''}>14 Hz</option>
+                </select>
+              </div>
+            </div>
+            ${renderHitSliderRowHtml({ label:'Carve Duty', attr:'data-hs-num', field:'carveDuty', min:15, max:75, step:5, value:carveDuty, unit:'%', leftHint:'Brief cuts', rightHint:'Heavy chop', title:'Blackout carve duty cycle' })}
+          </div>
+          <div class="live-hit-sub${!carveWashCardHidden && tintHidden ? ' is-hidden' : ''}">
+            ${renderHitSubHdrHtml('Color Wash', '#2dd4bf', !carveWashCardHidden && tintHidden)}
+            <div class="live-set-row is-controls">
+              <span class="live-set-lbl">Wash Color</span>
+              <div class="live-set-row-ctrl">
+                <input type="color" data-hs="tintColor" class="fx-color-in" value="${escHtml(s.tintColor || '#ff6600')}" style="${s.tintUsePalette!==false ? 'opacity:.45' : ''}" title="Custom wash color (picking turns off Use Palette)">
+                <button type="button" class="tgl ${s.tintUsePalette!==false?'on':''}" data-hs-tgl="tintUsePalette">${s.tintUsePalette!==false?'Use Palette ON':'Use Palette'}</button>
+              </div>
+            </div>
+            ${renderHitSliderRowHtml({ label:'Wash Opacity', attr:'data-hs-num', field:'tintOpacity', min:15, max:90, step:5, value:tintOpacity, unit:'%', leftHint:'Subtle tint', rightHint:'Full wash', title:'Wash opacity' })}
+          </div>
+        </div>
+      </div>
+
+      <div class="live-hit-box${bloomPunchCardHidden ? ' is-hidden' : ''}">
+        ${renderHitCardHdrHtml('Bloom &amp; Punch', '#e84a0c', bloomPunchCardHidden)}
         <div class="live-set-rows">
           <div class="live-set-row is-controls">
             <span class="live-set-lbl">Shared Color</span>
@@ -1179,16 +1201,38 @@ function renderCreativeOverlayCardsHtml(s){
               <input type="color" data-hs="punchColor" class="fx-color-in" value="${escHtml(s.punchColor || '#e84a0c')}" ${s.punchSlot==='custom'?'':'style="opacity:.45"'}>
             </div>
           </div>
-          <label class="live-set-row">
-            <span class="live-set-lbl">Punch Fade</span>
-            <input type="range" data-hs-ms="punchFadeMs" min="80" max="800" step="20" value="${Number(s.punchFadeMs)||250}">
-            <span class="live-set-val" data-hs-val="punchFadeMs">${Number(s.punchFadeMs)||250}ms</span>
-          </label>
-          <label class="live-set-row">
-            <span class="live-set-lbl">Bloom Fade</span>
-            <input type="range" data-hs-ms="bloomFadeMs" min="300" max="2500" step="50" value="${Number(s.bloomFadeMs)||1200}">
-            <span class="live-set-val" data-hs-val="bloomFadeMs">${Number(s.bloomFadeMs)||1200}ms</span>
-          </label>
+          <div class="live-hit-sub${!bloomPunchCardHidden && punchHidden ? ' is-hidden' : ''}">
+            ${!bloomPunchCardHidden && punchHidden ? renderHitSubHdrHtml('Palette Punch', '#e84a0c', true) : ''}
+            ${renderHitSliderRowHtml({ label:'Punch Fade', attr:'data-hs-ms', field:'punchFadeMs', min:80, max:800, step:20, value:punchFadeMs, unit:'ms', leftHint:'Snappy hit', rightHint:'Long tail' })}
+          </div>
+          <div class="live-hit-sub${!bloomPunchCardHidden && bloomHidden ? ' is-hidden' : ''}">
+            ${!bloomPunchCardHidden && bloomHidden ? renderHitSubHdrHtml('Bloom', '#e84a0c', true) : ''}
+            ${renderHitSliderRowHtml({ label:'Bloom Fade', attr:'data-hs-ms', field:'bloomFadeMs', min:300, max:2500, step:50, value:bloomFadeMs, unit:'ms', leftHint:'Quick bloom', rightHint:'Slow swell' })}
+          </div>
+        </div>
+      </div>
+
+      <div class="live-hit-box${buildHidden ? ' is-hidden' : ''}">
+        ${renderHitCardHdrHtml('Build Up', '#f0a336', buildHidden)}
+        <div class="live-set-rows">
+          <div class="live-set-row is-controls">
+            <span class="live-set-lbl">Duration</span>
+            <div class="live-set-row-ctrl">
+              <select data-hs-int="buildBars">
+                <option value="2" ${Number(s.buildBars)===2?'selected':''}>2 Bars</option>
+                <option value="4" ${Number(s.buildBars)===4?'selected':''}>4 Bars</option>
+                <option value="8" ${Number(s.buildBars)===8?'selected':''}>8 Bars</option>
+              </select>
+            </div>
+          </div>
+          <div class="live-set-row is-controls">
+            <span class="live-set-lbl">Extras</span>
+            <div class="live-set-row-ctrl">
+              <button type="button" class="tgl ${s.buildPulses!==false?'on':''}" data-hs-tgl="buildPulses">Pre-Drop Pulses</button>
+              <button type="button" class="tgl ${s.buildDropFlash!==false?'on':''}" data-hs-tgl="buildDropFlash">Drop Flash</button>
+              <button type="button" class="tgl ${s.buildFireQueue?'on':''}" data-hs-tgl="buildFireQueue" title="Trigger queued scene when Build Up finishes or releases">Fire Queue</button>
+            </div>
+          </div>
         </div>
       </div>`;
 }
@@ -1311,13 +1355,14 @@ function renderLiveHitSettingsUI(){
   }
   const scope = liveHitSettingsScope;
   const s = getFxPadSettings(scope);
+  const visSet = new Set(Array.isArray(s.visiblePads) ? s.visiblePads : getDefaultVisiblePads(scope));
   const isCustomLayout = scope !== '__default__' && fxPadSettingsMap[scope] && Object.keys(fxPadSettingsMap[scope]).length > 0;
 
   root.innerHTML = `
     ${renderHitScopeBarHtml(scope, layouts, s, isCustomLayout)}
     <div class="live-hit-grid">
-      ${renderHitPadSettingsCardHtml(s)}
-      ${renderCreativeOverlayCardsHtml(s)}
+      ${renderHitPadSettingsCardHtml(s, visSet)}
+      ${renderCreativeOverlayCardsHtml(s, visSet)}
     </div>
   `;
   wireLiveHitSettingsEvents(root, scope);

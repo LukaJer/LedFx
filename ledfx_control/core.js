@@ -970,6 +970,198 @@ function getLayoutDevices(p){
   return [];
 }
 
+function getParentTemplateLayoutIds(){
+  const ids = new Set();
+  for(const [lid, lp] of Object.entries(layoutsCache || {})){
+    if(!lp) continue;
+    if(lp.parent_layout_id) ids.add(lp.parent_layout_id);
+    if(lp.is_template === true) ids.add(lid);
+  }
+  return ids;
+}
+
+function getChildLayoutsForParent(parentId){
+  if(!parentId) return [];
+  return getOrderedLayoutEntries(false).filter(([, lp]) => lp && lp.parent_layout_id === parentId);
+}
+
+function getVirtualDriftVsParent(childVid, parentVid, childLayoutId){
+  const pv = virtualsCache[parentVid];
+  const cv = virtualsCache[childVid];
+  const reasons = [];
+  if(!pv) return { drifted: false, reasons };
+  const pRows = Number(pv.config?.rows) || 1;
+  const pGrp = Number(pv.config?.grouping) || 1;
+  const pMap = pv.config?.mapping || 'span';
+  const pSegs = Array.isArray(pv.segments) ? pv.segments.length : 0;
+
+  if(childVid === parentVid){
+    const snap = childLayoutId ? layoutsCache[childLayoutId]?.virtuals?.[childVid] : null;
+    if(!snap) return { drifted: false, reasons };
+    const sRows = Number(snap.rows) || 1;
+    const sGrp = Number(snap.grouping) || 1;
+    const sSegs = Array.isArray(snap.segments) ? snap.segments.length : 0;
+    if(sRows !== pRows) reasons.push(`rows ${sRows} vs ${pRows}`);
+    if(sGrp !== pGrp) reasons.push(`grouping ${sGrp} vs ${pGrp}`);
+    if(sSegs !== pSegs) reasons.push(`${sSegs} segs vs ${pSegs}`);
+    return { drifted: reasons.length > 0, reasons };
+  }
+  if(!cv) return { drifted: true, reasons: ['missing virtual'] };
+  const cRows = Number(cv.config?.rows) || 1;
+  const cGrp = Number(cv.config?.grouping) || 1;
+  const cMap = cv.config?.mapping || 'span';
+  const cSegs = Array.isArray(cv.segments) ? cv.segments.length : 0;
+  if(cRows !== pRows) reasons.push(`rows ${cRows} vs ${pRows}`);
+  if(cGrp !== pGrp) reasons.push(`grouping ${cGrp} vs ${pGrp}`);
+  if(cMap !== pMap) reasons.push(`mapping ${cMap} vs ${pMap}`);
+  if(cSegs !== pSegs) reasons.push(`${cSegs} segs vs ${pSegs}`);
+  return { drifted: reasons.length > 0, reasons };
+}
+
+function getChildLayoutDrift(parentId, childId){
+  const parent = layoutsCache[parentId];
+  const child = layoutsCache[childId];
+  if(!parent || !child) return { drifted: false, details: [] };
+  const details = [];
+  const roleMap = child.role_map || {};
+  for(const pvid of Object.keys(parent.virtuals || {})){
+    const cvid = roleMap[pvid];
+    if(!cvid){
+      details.push(`${pvid}: missing`);
+      continue;
+    }
+    const d = getVirtualDriftVsParent(cvid, pvid, childId);
+    if(d.drifted) details.push(`${cvid}: ${d.reasons.join(', ')}`);
+  }
+  return { drifted: details.length > 0, details };
+}
+
+async function syncParentLayoutToChildren(parentId, { snapshotParent = true, isolateShared = false } = {}){
+  if(!parentId || !layoutsCache[parentId]) return null;
+  const parentName = layoutsCache[parentId].name || parentId;
+  try{
+    const res = await api('/layouts', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'sync_children',
+        id: parentId,
+        snapshot_parent: snapshotParent,
+        isolate_shared: isolateShared,
+      }),
+    });
+    if(res.layouts && typeof res.layouts === 'object') layoutsCache = res.layouts;
+    if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';
+    if(typeof loadVirtuals === 'function') await loadVirtuals();
+    await loadLayouts();
+    const updL = (res.updated_layouts || []).length;
+    const crV = (res.created_virtuals || []).length;
+    const updV = (res.updated_virtuals || []).length;
+    const warns = res.warnings || [];
+    const parts = [`Synced "${parentName}" → ${updL} child layout(s)`];
+    if(crV || updV) parts.push(`${updV} updated, ${crV} created`);
+    if(warns.length) parts.push(`${warns.length} warning(s)`);
+    toast(parts.join(' · '), warns.length > 0 && updL === 0);
+    if(warns.length) logCall('sync_children warnings: ' + warns.join(' | '), 'POST', 'warn', 0);
+    return res;
+  }catch(e){
+    toast(`Sync "${parentName}" failed: ` + e.message, true);
+    return null;
+  }
+}
+
+function openNewChildLayoutEditor(parentId){
+  openLayoutEditor('');
+  const psel = $('#layoutParentSel');
+  if(psel && parentId){
+    psel.value = parentId;
+    psel.dispatchEvent(new Event('change'));
+  }
+  const chk = $('#layoutProvisionChk');
+  if(chk) chk.checked = true;
+  syncLayoutInheritUI(false);
+  renderLayoutEditorBoxes();
+  $('#layoutNameIn')?.focus();
+}
+
+function getVirtualMeta(vid){
+  const v = (virtualsCache || {})[vid] || null;
+  const parentTplIds = getParentTemplateLayoutIds();
+  const layouts = [];
+  let isTemplate = false;
+  let parentLayoutId = null;
+  let parentVid = null;
+  const childVidSet = new Set();
+
+  for(const [lid, lp] of Object.entries(layoutsCache || {})){
+    if(!lp) continue;
+    const lpIsTpl = parentTplIds.has(lid);
+    if(lp.virtuals && Object.prototype.hasOwnProperty.call(lp.virtuals, vid)){
+      layouts.push({
+        id: lid,
+        name: lp.name || lid,
+        enabled: lp.enabled !== false,
+        isTemplate: lpIsTpl,
+        parentLayoutId: lp.parent_layout_id || null,
+      });
+      if(lpIsTpl) isTemplate = true;
+    }
+    if(lp.parent_layout_id && lp.role_map && typeof lp.role_map === 'object'){
+      for(const [pvid, cvid] of Object.entries(lp.role_map)){
+        if(cvid === vid && pvid !== vid){
+          parentLayoutId = lp.parent_layout_id;
+          parentVid = pvid;
+        }
+        if(pvid === vid && cvid && cvid !== vid){
+          childVidSet.add(cvid);
+        }
+      }
+    }
+  }
+
+  let segs = Array.isArray(v?.segments) && v.segments.length ? v.segments : null;
+  if(!segs){
+    for(const l of layouts){
+      const lSegs = layoutsCache[l.id]?.virtuals?.[vid]?.segments;
+      if(Array.isArray(lSegs) && lSegs.length){ segs = lSegs; break; }
+    }
+  }
+  const tubeIds = [];
+  const seenTubes = new Set();
+  for(const seg of (segs || [])){
+    const did = Array.isArray(seg) ? seg[0] : null;
+    if(did && !seenTubes.has(did)){
+      seenTubes.add(did);
+      tubeIds.push(did);
+    }
+  }
+
+  let sceneCount = 0;
+  for(const sc of Object.values(scenesCache || {})){
+    const eff = sc?.virtuals?.[vid];
+    if(eff && (eff.type || eff.action === 'activate')) sceneCount++;
+  }
+
+  const isDmx = typeof isDmxVirtualId === 'function'
+    ? isDmxVirtualId(vid)
+    : String(vid || '').toLowerCase().startsWith('dmx-');
+
+  const cfg = v?.config || {};
+  return {
+    layouts,
+    isTemplate,
+    parentLayoutId,
+    parentVid,
+    childVids: [...childVidSet],
+    tubeIds,
+    tubeCount: tubeIds.length,
+    rows: Number(cfg.rows) || 1,
+    grouping: Number(cfg.grouping) || 1,
+    mapping: cfg.mapping || 'span',
+    sceneCount,
+    isDmx,
+  };
+}
+
 function getUsedActiveDevices(excludeLayoutId){
   const used = new Map();
   for(const [id, p] of Object.entries(layoutsCache)){
@@ -1007,12 +1199,10 @@ function getOrderedLayoutEntries(onlyEnabled){
 }
 
 function moveLayoutOrder(id, delta){
-  const parentTemplateIds = new Set(
-    Object.values(layoutsCache || {}).map(lp => lp?.parent_layout_id).filter(Boolean)
-  );
-  const visible = getOrderedLayoutEntries(false).filter(([lid, p]) => !(
-    lid === 'duo' || (!p?.parent_layout_id && p?.enabled === false && parentTemplateIds.has(lid))
-  )).map(([lid]) => lid);
+  const parentTemplateIds = getParentTemplateLayoutIds();
+  const visible = getOrderedLayoutEntries(false)
+    .filter(([lid]) => !parentTemplateIds.has(lid))
+    .map(([lid]) => lid);
   const idx = visible.indexOf(id);
   const next = idx + delta;
   if(idx < 0 || next < 0 || next >= visible.length) return;
@@ -1065,15 +1255,73 @@ function renderDeckTabs(){
   if(typeof syncHypeUI === 'function') syncHypeUI(false);
 }
 
+function renderTemplatesOverview(parentTemplateIds){
+  const sec = $('#templatesOverviewSec');
+  const box = $('#templatesOverview');
+  if(!sec || !box) return;
+  const tplEntries = getOrderedLayoutEntries(false).filter(([id]) => parentTemplateIds.has(id));
+  sec.hidden = !tplEntries.length;
+  if(!tplEntries.length){
+    box.innerHTML = '';
+    return;
+  }
+  box.innerHTML = tplEntries.map(([tid, p]) => {
+    const devs = getLayoutDevices(p);
+    const vCount = Object.keys(p.virtuals || {}).length;
+    const children = getChildLayoutsForParent(tid);
+    const driftedChildren = [];
+    const childPills = children.length
+      ? children.map(([cid, cp]) => {
+          const drift = getChildLayoutDrift(tid, cid);
+          if(drift.drifted) driftedChildren.push({ name: cp.name || cid, details: drift.details });
+          const actTxt = cp.enabled !== false ? ' · Active' : '';
+          const driftCls = drift.drifted ? ' is-drifted' : '';
+          const driftTitle = drift.drifted ? `Drift: ${drift.details.join('; ')}` : 'In sync with template';
+          return `<span class="layout-pill tpl-child-pill${driftCls}" title="${escHtml(driftTitle)}">${escHtml(cp.name || cid)}${actTxt}${drift.drifted ? ' ⚠' : ''}</span>`;
+        }).join('')
+      : '<span class="layout-pill">no child layouts yet</span>';
+    const driftHtml = children.length
+      ? (driftedChildren.length
+          ? `<div class="tpl-drift-badge is-warn" title="${escHtml(driftedChildren.map(d => `${d.name}: ${d.details.join('; ')}`).join(' | '))}">⚠ Drift on ${escHtml(driftedChildren.map(d => d.name).join(', '))}</div>`
+          : '<div class="tpl-drift-badge is-ok">✓ Children in sync</div>')
+      : '';
+    return `
+      <div class="layout-card tpl-card">
+        <div class="layout-card-head">
+          <div>
+            <div class="layout-card-title"><span class="sd-lp-tpl" style="margin-right:6px;vertical-align:1px">TPL</span>${escHtml(p.name || tid)}</div>
+            <div class="status">${p.scene_tag ? `tag: ${escHtml(p.scene_tag)} · ` : ''}${devs.length} tube(s) · ${vCount} virtual(s) · ${children.length} child${children.length === 1 ? '' : 'ren'}</div>
+          </div>
+          ${driftHtml}
+        </div>
+        <div class="layout-card-tubes">${childPills}</div>
+        <div class="row2" style="margin:2px 0 0">
+          <button type="button" class="btn" data-tpledit="${escHtml(tid)}" style="padding:5px 10px;font-size:12px">Edit Template</button>
+          <button type="button" class="btn" data-tplchild="${escHtml(tid)}" style="padding:5px 10px;font-size:12px">+ New Child</button>
+          <button type="button" class="btn primary" data-tplsync="${escHtml(tid)}" ${children.length ? '' : 'disabled'} style="padding:5px 10px;font-size:12px" title="Snapshot parent virtuals and sync geometry to all child layouts">Sync to Children</button>
+        </div>
+      </div>`;
+  }).join('');
+  box.querySelectorAll('[data-tpledit]').forEach(b => b.addEventListener('click', () => {
+    openLayoutEditor(b.dataset.tpledit);
+    toast(`Editing template "${layoutsCache[b.dataset.tpledit]?.name || b.dataset.tpledit}"`);
+  }));
+  box.querySelectorAll('[data-tplchild]').forEach(b => b.addEventListener('click', () => {
+    openNewChildLayoutEditor(b.dataset.tplchild);
+  }));
+  box.querySelectorAll('[data-tplsync]').forEach(b => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try{ await syncParentLayoutToChildren(b.dataset.tplsync); }
+    finally{ b.disabled = false; }
+  }));
+}
+
 function renderLayoutsOverview(){
   const box = $('#layoutsOverview');
   if(!box) return;
-  const parentTemplateIds = new Set(
-    Object.values(layoutsCache || {}).map(lp => lp?.parent_layout_id).filter(Boolean)
-  );
-  const entries = getOrderedLayoutEntries(false).filter(([id, p]) => !(
-    id === 'duo' || (!p?.parent_layout_id && p?.enabled === false && parentTemplateIds.has(id))
-  ));
+  const parentTemplateIds = getParentTemplateLayoutIds();
+  renderTemplatesOverview(parentTemplateIds);
+  const entries = getOrderedLayoutEntries(false).filter(([id]) => !parentTemplateIds.has(id));
   if(!entries.length){
     box.innerHTML = '<div class="empty">No saved layouts yet. Configure one below and click Save Layout.</div>';
     return;
@@ -1186,9 +1434,21 @@ function renderLayoutEditorBoxes(){
     }));
   }
   if(virtBox){
-    const virts = Object.entries(virtualsCache).filter(([, v]) => v && !v.is_device);
+    const virts = Object.entries(virtualsCache)
+      .filter(([, v]) => v && !v.is_device)
+      .sort((a, b) => (a[1]?.config?.name || a[0]).localeCompare(b[1]?.config?.name || b[0]));
     virtBox.innerHTML = virts.length
-      ? virts.map(([id, v]) => `<button type="button" class="gchip ${layoutEditVirtuals.has(id)?'sel':''}" data-lvirt="${escHtml(id)}">${escHtml(v.config?.name || id)}</button>`).join('')
+      ? virts.map(([id, v]) => {
+          const meta = getVirtualMeta(id);
+          const vName = v.config?.name || id;
+          const tubeTxt = meta.isDmx ? 'DMX' : `${meta.tubeCount}t`;
+          const otherOwners = meta.layouts.filter(l => l.id !== layoutEditingId).map(l => l.name);
+          const ownerBadge = otherOwners.length
+            ? `<span class="lvirt-owner">${escHtml(otherOwners[0])}${otherOwners.length > 1 ? ` +${otherOwners.length - 1}` : ''}</span>`
+            : '';
+          const title = `${vName} (${id}) · ${tubeTxt}${otherOwners.length ? ' · in ' + otherOwners.join(', ') : ''}`;
+          return `<button type="button" class="gchip lvirt-chip ${layoutEditVirtuals.has(id)?'sel':''}" data-lvirt="${escHtml(id)}" title="${escHtml(title)}"><span>${escHtml(vName)}</span><span class="lvirt-meta">· ${escHtml(tubeTxt)}</span>${ownerBadge}</button>`;
+        }).join('')
       : '<span class="status">No virtuals loaded</span>';
     virtBox.querySelectorAll('[data-lvirt]').forEach(b => b.addEventListener('click', () => {
       const id = b.dataset.lvirt;
@@ -1196,7 +1456,7 @@ function renderLayoutEditorBoxes(){
       else layoutEditVirtuals.add(id);
       renderLayoutEditorBoxes();
     }));
-    if(typeof applyLayoutVirtDmxFilter === 'function') applyLayoutVirtDmxFilter();
+    if(typeof applyLayoutVirtFilter === 'function') applyLayoutVirtFilter();
   }
   if(typeof renderLayoutCopyScenes === 'function') renderLayoutCopyScenes();
 }
@@ -1205,9 +1465,14 @@ function syncLayoutParentSelect(selectedId){
   const psel = $('#layoutParentSel');
   if(!psel) return;
   const curVal = selectedId !== undefined ? selectedId : psel.value;
+  const parentTplIds = getParentTemplateLayoutIds();
   const candidates = Object.entries(layoutsCache)
     .filter(([lid, p]) => lid !== layoutEditingId && p && !p.parent_layout_id && getLayoutDevices(p).length > 0)
-    .sort((a, b) => (a[0] === 'duo' ? -1 : b[0] === 'duo' ? 1 : (a[1].name || a[0]).localeCompare(b[1].name || b[0])));
+    .sort((a, b) => {
+      const aTpl = parentTplIds.has(a[0]) ? 0 : 1;
+      const bTpl = parentTplIds.has(b[0]) ? 0 : 1;
+      return aTpl - bTpl || (a[1].name || a[0]).localeCompare(b[1].name || b[0]);
+    });
   const opts = candidates
     .map(([lid, p]) => {
       const cnt = getLayoutDevices(p).length;
@@ -1265,6 +1530,7 @@ function loadLayoutIntoEditor(id){
     syncLayoutInheritUI(false);
     layoutEditDevices = new Set();
     layoutEditVirtuals = new Set();
+    if(typeof setLayoutVirtFilterMode === 'function') setLayoutVirtFilterMode('all', true);
     renderLayoutEditorBoxes();
     if(typeof gridCells !== 'undefined'){
       gridCells = {};
@@ -1280,6 +1546,16 @@ function loadLayoutIntoEditor(id){
   syncLayoutInheritUI(true);
   layoutEditDevices = new Set(Array.isArray(p.devices) ? p.devices : []);
   layoutEditVirtuals = new Set(Object.keys(p.virtuals || {}));
+  if(typeof setLayoutVirtFilterMode === 'function'){
+    const pvids = Object.keys(p.virtuals || {});
+    const isDmxOnlyLayout = (id === 'dmx-rig') || (
+      layoutEditDevices.size === 0 &&
+      pvids.length > 0 &&
+      typeof isDmxVirtualId === 'function' &&
+      pvids.every(vid => isDmxVirtualId(vid))
+    );
+    setLayoutVirtFilterMode(isDmxOnlyLayout ? 'dmx' : 'all', true);
+  }
   renderLayoutEditorBoxes();
   if(p.grid_cols && p.grid_rows && typeof renderStageGrid === 'function'){
     gridCols = p.grid_cols;

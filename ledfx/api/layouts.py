@@ -73,6 +73,25 @@ class LayoutsEndpoint(RestEndpoint):
     @staticmethod
     def _validate_post_payload(data: dict[str, object]) -> str | None:
         """Validate primitive types on POST /api/layouts payload; return error message or None."""
+        action = data.get("action")
+        if action is not None:
+            if not isinstance(action, str):
+                return '"action" must be a string'
+            if action == "sync_children":
+                raw_id = data.get("id")
+                if not isinstance(raw_id, str) or not raw_id.strip():
+                    return 'Required attribute "id" was not provided'
+                if "snapshot_parent" in data and not isinstance(
+                    data.get("snapshot_parent"), bool
+                ):
+                    return '"snapshot_parent" must be a boolean'
+                if "isolate_shared" in data and not isinstance(
+                    data.get("isolate_shared"), bool
+                ):
+                    return '"isolate_shared" must be a boolean'
+                return None
+            return f'Unsupported action "{action}"'
+
         str_fields = ("id", "name", "scene_tag", "parent_layout_id", "orientation")
         for key in str_fields:
             val = data.get(key)
@@ -80,6 +99,10 @@ class LayoutsEndpoint(RestEndpoint):
                 return f'"{key}" must be a string'
         if data.get("enabled") is not None and not isinstance(data.get("enabled"), bool):
             return '"enabled" must be a boolean'
+        if data.get("is_template") is not None and not isinstance(
+            data.get("is_template"), bool
+        ):
+            return '"is_template" must be a boolean'
         for list_key in ("devices", "virtual_ids"):
             val = data.get(list_key)
             if val is not None and (
@@ -164,8 +187,10 @@ class LayoutsEndpoint(RestEndpoint):
         )
         if not source_devices or len(child_devices) != len(source_devices):
             return (
-                f"Expected {len(source_devices)} device(s) to match parent layout "
-                f"'{resolved_parent_id}', got {len(child_devices)}",
+                (
+                    f"Expected {len(source_devices)} device(s) to match parent layout "
+                    f"'{resolved_parent_id}', got {len(child_devices)}"
+                ),
                 created_vids,
                 reused_rollback,
             )
@@ -249,6 +274,241 @@ class LayoutsEndpoint(RestEndpoint):
         profile_dict["virtuals"] = new_virtuals
         return None, created_vids, reused_rollback
 
+    def _snapshot_parent_virtuals(
+        self, parent_profile: LayoutProfile
+    ) -> LayoutProfile:
+        """Refresh a parent layout's virtual mappings from live virtual configs/segments."""
+        parent_dict: dict[str, object] = parent_profile.model_dump(mode="json")
+        refreshed_virtuals: dict[str, object] = {}
+        for pvid, existing_mapping in parent_profile.virtuals.items():
+            live_v = self._ledfx.virtuals.get(pvid)
+            if live_v is not None:
+                refreshed_virtuals[pvid] = {
+                    "rows": live_v.config.rows,
+                    "grouping": live_v.config.grouping,
+                    "segments": [list(seg) for seg in live_v.segments],
+                }
+            else:
+                refreshed_virtuals[pvid] = existing_mapping.model_dump(mode="json")
+        parent_dict["virtuals"] = refreshed_virtuals
+        return LayoutProfile.model_validate(parent_dict)
+
+    def _sync_single_child(
+        self,
+        parent_id: str,
+        parent_profile: LayoutProfile,
+        source_devices: list[str],
+        child_id: str,
+        child_profile: LayoutProfile,
+        isolate_shared: bool,
+    ) -> tuple[LayoutProfile | None, list[str], list[str], list[str]]:
+        """Sync one child layout from parent_profile with per-child rollback.
+
+        Returns (updated_profile_or_None, created_vids, updated_vids, warnings).
+        """
+        warnings: list[str] = []
+        child_devices = _ordered_layout_devices(child_profile)
+        if not source_devices or len(child_devices) != len(source_devices):
+            warnings.append(
+                f"Skipped '{child_profile.name}' ({child_id}): expected "
+                f"{len(source_devices)} device(s) to match '{parent_id}', "
+                f"got {len(child_devices)}"
+            )
+            return None, [], [], warnings
+
+        parent_prefix = f"{parent_id}-"
+        created_vids: list[VirtualIdStr] = []
+        updated_vids: list[str] = []
+        reused_rollback: list[tuple[VirtualIdStr, VirtualConfig, list[object]]] = []
+        new_role_map: dict[str, str] = {}
+        new_virtuals: dict[str, object] = {}
+
+        try:
+            for parent_vid, parent_mapping in parent_profile.virtuals.items():
+                mapped_vid = child_profile.role_map.get(parent_vid)
+                is_shared = mapped_vid == parent_vid
+
+                if is_shared and not isolate_shared:
+                    new_role_map[parent_vid] = parent_vid
+                    if child_devices == source_devices:
+                        new_virtuals[parent_vid] = {
+                            "rows": parent_mapping.rows,
+                            "grouping": parent_mapping.grouping,
+                            "segments": [list(seg) for seg in parent_mapping.segments],
+                        }
+                        updated_vids.append(parent_vid)
+                    else:
+                        existing_snap = child_profile.virtuals.get(parent_vid)
+                        if existing_snap is not None:
+                            new_virtuals[parent_vid] = existing_snap.model_dump(
+                                mode="json"
+                            )
+                        warnings.append(
+                            f"Child '{child_profile.name}' ({child_id}) shares virtual "
+                            f"'{parent_vid}' with parent '{parent_id}' but uses different "
+                            f"devices; re-run with isolate_shared=true to create dedicated "
+                            f"child virtuals"
+                        )
+                    continue
+
+                remapped_raw = _remap_segments_for_devices(
+                    parent_mapping.segments, source_devices, child_devices
+                )
+                existing_child = (
+                    self._ledfx.virtuals.get(mapped_vid)
+                    if mapped_vid and not is_shared
+                    else None
+                )
+                role_suffix = parent_vid.removeprefix(parent_prefix)
+                child_name = f"{child_profile.name} {role_suffix}"
+                parent_virtual = self._ledfx.virtuals.get(parent_vid)
+                base_cfg: dict[str, object] = (
+                    dict(parent_virtual.config.model_dump())
+                    if parent_virtual is not None
+                    else {"name": child_name}
+                )
+                base_cfg["name"] = (
+                    existing_child.config.name
+                    if existing_child is not None
+                    else child_name
+                )
+                base_cfg["rows"] = parent_mapping.rows
+                base_cfg["grouping"] = parent_mapping.grouping
+                if parent_mapping.rows <= 1:
+                    base_cfg["rotate"] = 0
+
+                child_cfg = VirtualConfig.model_validate(base_cfg)
+                if existing_child is not None:
+                    vid = VirtualIdStr(existing_child.id)
+                    reused_rollback.append(
+                        (vid, existing_child.config, list(existing_child.segments))
+                    )
+                    self._ledfx.virtuals.set_config(vid, child_cfg)
+                    segments = _v1_segments(existing_child, remapped_raw)
+                    self._ledfx.virtuals.set_segments(vid, segments)
+                    target_cid = existing_child.id
+                    updated_vids.append(target_cid)
+                else:
+                    child_virtual = self._ledfx.virtuals.add(child_cfg)
+                    vid = VirtualIdStr(child_virtual.id)
+                    created_vids.append(vid)
+                    segments = _v1_segments(child_virtual, remapped_raw)
+                    self._ledfx.virtuals.set_segments(vid, segments)
+                    target_cid = child_virtual.id
+
+                new_role_map[parent_vid] = target_cid
+                new_virtuals[target_cid] = {
+                    "rows": parent_mapping.rows,
+                    "grouping": parent_mapping.grouping,
+                    "segments": remapped_raw,
+                }
+
+            # Preserve extra child virtuals that are not mapped from parent; warn instead of deleting.
+            extra_vids: list[str] = []
+            for old_cvid, old_mapping in child_profile.virtuals.items():
+                if old_cvid not in new_virtuals:
+                    new_virtuals[old_cvid] = old_mapping.model_dump(mode="json")
+                    extra_vids.append(old_cvid)
+            if extra_vids:
+                warnings.append(
+                    f"Child '{child_profile.name}' ({child_id}) has extra virtual(s) not "
+                    f"in parent '{parent_id}': {', '.join(extra_vids)} (kept untouched)"
+                )
+
+            child_dict: dict[str, object] = child_profile.model_dump(mode="json")
+            child_dict["role_map"] = new_role_map
+            child_dict["virtuals"] = new_virtuals
+            updated_child = LayoutProfile.model_validate(child_dict)
+        except (ValueError, ValidationError, Invalid, NotFound) as err:
+            self._rollback_virtual_changes(reused_rollback, created_vids)
+            detail = err.detail if isinstance(err, Invalid) else str(err)
+            _LOGGER.warning(
+                "Sync from parent %s failed for child %s: %s",
+                parent_id,
+                child_id,
+                detail,
+            )
+            warnings.append(
+                f"Failed syncing child '{child_profile.name}' ({child_id}): {detail}"
+            )
+            return None, [], [], warnings
+
+        return updated_child, [str(v) for v in created_vids], updated_vids, warnings
+
+    async def _handle_sync_children(self, data: dict[str, object]) -> web.Response:
+        """Snapshot parent virtuals (optional) and propagate geometry to all child layouts."""
+        raw_id = str(data.get("id") or "")
+        parent_id = generate_id(raw_id)
+        parent_profile = self._ledfx.config.layout_profiles.get(parent_id)
+        if parent_profile is None:
+            return await self.invalid_request(f"Layout '{raw_id}' does not exist")
+
+        snapshot_parent = bool(data.get("snapshot_parent", True))
+        isolate_shared = bool(data.get("isolate_shared", False))
+
+        if snapshot_parent:
+            parent_profile = self._snapshot_parent_virtuals(parent_profile)
+            self._ledfx.config.layout_profiles[parent_id] = parent_profile
+
+        if not parent_profile.virtuals:
+            return await self.invalid_request(
+                f"Parent layout '{parent_id}' has no virtuals to sync"
+            )
+
+        source_devices = _ordered_layout_devices(parent_profile)
+        children = [
+            (cid, prof)
+            for cid, prof in self._ledfx.config.layout_profiles.items()
+            if prof.parent_layout_id == parent_id
+        ]
+
+        updated_layouts: list[str] = []
+        created_virtuals: list[str] = []
+        updated_virtuals: list[str] = []
+        warnings: list[str] = []
+
+        for child_id, child_profile in children:
+            updated_child, child_created, child_updated, child_warnings = (
+                self._sync_single_child(
+                    parent_id,
+                    parent_profile,
+                    source_devices,
+                    child_id,
+                    child_profile,
+                    isolate_shared,
+                )
+            )
+            warnings.extend(child_warnings)
+            if updated_child is not None:
+                self._ledfx.config.layout_profiles[child_id] = updated_child
+                updated_layouts.append(child_id)
+                created_virtuals.extend(child_created)
+                updated_virtuals.extend(child_updated)
+
+        self._ledfx.config_store.request_save()
+        _LOGGER.info(
+            "Synced parent layout %s to %d child layout(s) (created=%d, updated=%d, warnings=%d)",
+            parent_id,
+            len(updated_layouts),
+            len(created_virtuals),
+            len(updated_virtuals),
+            len(warnings),
+        )
+        layouts_dump = {
+            lid: prof.model_dump(mode="json")
+            for lid, prof in self._ledfx.config.layout_profiles.items()
+        }
+        return await self.bare_request_success(
+            {
+                "status": "success",
+                "updated_layouts": updated_layouts,
+                "created_virtuals": created_virtuals,
+                "updated_virtuals": updated_virtuals,
+                "warnings": warnings,
+                "layouts": layouts_dump,
+            }
+        )
+
     def _snapshot_virtuals(
         self, virtual_ids: list[str] | None
     ) -> dict[str, object]:
@@ -298,6 +558,9 @@ class LayoutsEndpoint(RestEndpoint):
         if err_msg is not None:
             return await self.invalid_request(err_msg)
 
+        if data.get("action") == "sync_children":
+            return await self._handle_sync_children(data)
+
         raw_id = data.get("id")
         raw_name = data.get("name")
         scene_tag = data.get("scene_tag")
@@ -342,6 +605,7 @@ class LayoutsEndpoint(RestEndpoint):
                 "name": raw_name.strip(),
                 "scene_tag": (scene_tag or "").strip() if isinstance(scene_tag, str) else "",
                 "enabled": True if enabled is None else enabled,
+                "is_template": False,
                 "devices": list(devices) if isinstance(devices, list) else list[str](),
                 "grid_cols": 5,
                 "grid_rows": 2,
@@ -359,7 +623,7 @@ class LayoutsEndpoint(RestEndpoint):
                 and not provision_from_parent
             )
 
-        for key in ("enabled", "grid_cols", "grid_rows", "grid_cells", "orientation"):
+        for key in ("enabled", "is_template", "grid_cols", "grid_rows", "grid_cells", "orientation"):
             if data.get(key) is not None:
                 profile_dict[key] = data[key]
         if isinstance(devices, list):
