@@ -351,8 +351,9 @@ function computeDesiredVisTargets(){
   };
 
   if(typeof isVirtualsPreviewVisible === 'function' && isVirtualsPreviewVisible()){
-    const vid = $('#arrVirtSel')?.value || '';
-    if(vid){
+    const setVids = typeof getArrActiveSetVirtualIds === 'function' ? getArrActiveSetVirtualIds() : [];
+    const targetVids = setVids.length ? setVids : (($('#arrVirtSel')?.value || '') ? [$('#arrVirtSel').value] : []);
+    for(const vid of targetVids){
       add(vid, false);
       if(!isSim){
         const segs = virtualsCache[vid]?.segments || [];

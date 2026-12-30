@@ -729,11 +729,13 @@ class LayoutProfile(LedFxModel):
     name: str
     scene_tag: str = ""
     enabled: bool = True
+    is_template: bool = False
     devices: list[str] = Field(default_factory=list)
     grid_cols: int = Field(5, ge=1, le=12)
     grid_rows: int = Field(2, ge=1, le=12)
     grid_cells: dict[str, dict[str, str]] = Field(default_factory=dict)
     virtuals: dict[str, LayoutVirtualMapping] = Field(default_factory=dict)
+    virtual_sets: dict[str, list[str]] = Field(default_factory=dict)
     parent_layout_id: str = ""
     role_map: dict[str, str] = Field(default_factory=dict)
     semantic_roles: dict[str, str] = Field(default_factory=dict)

@@ -1931,6 +1931,55 @@ function drawVirtualsPreview(){
   const canvas = $('#virtPreviewCanvas');
   if(!canvas || !isVirtualsPreviewVisible()) return;
   const meta = $('#virtPreviewMeta');
+  if(typeof arrActiveSet !== 'undefined' && arrActiveSet && Array.isArray(arrActiveSet.members) && arrActiveSet.members.length){
+    const members = arrActiveSet.members;
+    const lp = layoutsCache?.[arrActiveSet.layoutId]
+      || Object.values(layoutsCache || {}).find(p => p?.virtuals && (members[0] in p.virtuals) && p.grid_cells && Object.keys(p.grid_cells).length);
+    const gridCellsSrc = lp?.grid_cells || {};
+    const devIdSet = new Set();
+    const virtualOverrides = {};
+    const previewVirts = {};
+    members.forEach(mvid => {
+      previewVirts[mvid] = {};
+      const draft = (typeof arrSetMemberDrafts === 'object' && arrSetMemberDrafts) ? arrSetMemberDrafts[mvid] : null;
+      const baseVirt = virtualsCache[mvid];
+      if(draft && baseVirt && typeof buildSegmentsFromTubes === 'function'){
+        const incTubes = draft.tubes.filter(t => t.included);
+        incTubes.forEach(t => devIdSet.add(t.deviceId));
+        if(incTubes.length){
+          virtualOverrides[mvid] = {
+            ...baseVirt,
+            segments: buildSegmentsFromTubes(draft.tubes),
+            config: {
+              ...(baseVirt.config || {}),
+              rows: draft.rows || baseVirt.config?.rows || 1,
+              grouping: draft.grouping || baseVirt.config?.grouping || 1,
+              mapping: draft.mapping || baseVirt.config?.mapping || 'span',
+            },
+          };
+        }
+      }else if(baseVirt){
+        (baseVirt.segments || []).forEach(s => { if(s?.[0]) devIdSet.add(s[0]); });
+      }
+    });
+    const devIds = [...devIdSet];
+    const filteredCells = {};
+    for(const [k, cell] of Object.entries(gridCellsSrc)){
+      if(cell && devIdSet.has(cell.deviceId)){
+        const fx = isFlipped(cell.flipX);
+        const fy = isFlipped(cell.flipY);
+        filteredCells[k] = { deviceId: cell.deviceId, dir: cell.dir || 'V+', ...(fx ? { flipX: '1' } : {}), ...(fy ? { flipY: '1' } : {}) };
+      }
+    }
+    const previewLayout = {
+      devices: devIds,
+      grid_cells: filteredCells,
+      virtuals: previewVirts,
+    };
+    renderTubeCanvas(canvas, meta, previewLayout, arrActiveSet.layoutId || '', members, Object.keys(virtualOverrides).length ? virtualOverrides : null);
+    return;
+  }
+
   const vid = $('#arrVirtSel')?.value || '';
   const devIds = typeof arrState !== 'undefined' && Array.isArray(arrState) && arrState.some(t => t.included)
     ? arrState.filter(t => t.included).map(t => t.deviceId)

@@ -40,15 +40,8 @@
                 },
                 "type": "strobe"
             },
-            "gap-dragonfly": {},
-            "gap-matrixcamtest": {},
-            "gap-remap": {},
             "matrixcamtest": {},
-            "matrixcamtest-background": {},
-            "matrixcamtest-foreground": {},
-            "matrixcamtest-mask": {},
             "remap": {},
-            "roworw": {},
             "wled-bb03": {},
             "wled-bb05": {},
             "wledbb00": {},
@@ -84,15 +77,8 @@
                 },
                 "type": "real_strobe"
             },
-            "gap-dragonfly": {},
-            "gap-matrixcamtest": {},
-            "gap-remap": {},
             "matrixcamtest": {},
-            "matrixcamtest-background": {},
-            "matrixcamtest-foreground": {},
-            "matrixcamtest-mask": {},
             "remap": {},
-            "roworw": {},
             "wled-bb03": {},
             "wled-bb05": {},
             "wledbb00": {},
@@ -318,13 +304,7 @@
         "scene_tags": "trippy",
         "virtuals": {
             "dragonfly": {},
-            "gap-dragonfly": {},
-            "gap-matrixcamtest": {},
-            "gap-remap": {},
             "matrixcamtest": {},
-            "matrixcamtest-background": {},
-            "matrixcamtest-foreground": {},
-            "matrixcamtest-mask": {},
             "remap": {
                 "action": "activate",
                 "config": {
@@ -345,10 +325,6 @@
                 },
                 "type": "pixels"
             },
-            "remap-background": {},
-            "remap-foreground": {},
-            "remap-mask": {},
-            "roworw": {},
             "wled-bb03": {},
             "wled-bb05": {},
             "wledbb00": {},
@@ -364,13 +340,7 @@
         "scene_tags": "trippy",
         "virtuals": {
             "dragonfly": {},
-            "gap-dragonfly": {},
-            "gap-matrixcamtest": {},
-            "gap-remap": {},
             "matrixcamtest": {},
-            "matrixcamtest-background": {},
-            "matrixcamtest-foreground": {},
-            "matrixcamtest-mask": {},
             "remap": {
                 "action": "activate",
                 "config": {
@@ -391,10 +361,6 @@
                 },
                 "type": "pixels"
             },
-            "remap-background": {},
-            "remap-foreground": {},
-            "remap-mask": {},
-            "roworw": {},
             "wled-bb03": {},
             "wled-bb05": {},
             "wledbb00": {},
@@ -410,17 +376,8 @@
         "scene_tags": "trippy",
         "virtuals": {
             "dragonfly": {},
-            "gap-dragonfly": {},
-            "gap-matrixcamtest": {},
-            "gap-remap": {},
             "matrixcamtest": {},
-            "matrixcamtest-background": {},
-            "matrixcamtest-foreground": {},
-            "matrixcamtest-mask": {},
             "remap": {},
-            "remap-background": {},
-            "remap-foreground": {},
-            "remap-mask": {},
             "rotator3000": {},
             "rotator6000": {
                 "action": "activate",
@@ -443,7 +400,6 @@
                 },
                 "type": "rain"
             },
-            "roworw": {},
             "wled-bb03": {},
             "wled-bb05": {},
             "wledbb00": {},
@@ -458,13 +414,7 @@
         "scene_notes": "",
         "scene_tags": "dynamic",
         "virtuals": {
-            "gap-dragonfly": {},
-            "gap-matrixcamtest": {},
-            "gap-remap": {},
             "matrixcamtest": {},
-            "matrixcamtest-background": {},
-            "matrixcamtest-foreground": {},
-            "matrixcamtest-mask": {},
             "remap": {
                 "action": "activate",
                 "config": {
@@ -507,10 +457,6 @@
                 },
                 "type": "scan_multi"
             },
-            "remap-background": {},
-            "remap-foreground": {},
-            "remap-mask": {},
-            "roworw": {},
             "wled-bb03": {},
             "wled-bb05": {},
             "wledbb00": {},
@@ -1412,17 +1358,8 @@
         "scene_tags": "dynamic",
         "virtuals": {
             "dragonfly": {},
-            "gap-dragonfly": {},
-            "gap-matrixcamtest": {},
-            "gap-remap": {},
             "matrixcamtest": {},
-            "matrixcamtest-background": {},
-            "matrixcamtest-foreground": {},
-            "matrixcamtest-mask": {},
             "remap": {},
-            "remap-background": {},
-            "remap-foreground": {},
-            "remap-mask": {},
             "rotator3000": {
                 "action": "activate",
                 "config": {
@@ -1458,7 +1395,6 @@
                 }
             },
             "rotator6000": {},
-            "roworw": {},
             "wled-bb03": {},
             "wled-bb05": {},
             "wledbb00": {},
@@ -2291,9 +2227,6 @@
         "scene_tags": "dynamic",
         "virtuals": {
             "dragonfly": {},
-            "gap-dragonfly": {},
-            "gap-matrixcamtest": {},
-            "gap-remap": {},
             "leri": {
                 "action": "activate",
                 "config": {
@@ -2314,9 +2247,6 @@
                 "type": "strobe"
             },
             "matrixcamtest": {},
-            "matrixcamtest-background": {},
-            "matrixcamtest-foreground": {},
-            "matrixcamtest-mask": {},
             "re": {
                 "action": "activate",
                 "config": {
@@ -2337,13 +2267,9 @@
                 "type": "strobe"
             },
             "remap": {},
-            "remap-background": {},
-            "remap-foreground": {},
-            "remap-mask": {},
             "rotator3000": {},
             "rotator6000": {},
             "rotyator": {},
-            "roworw": {},
             "wled-bb03": {},
             "wled-bb05": {},
             "wledbb00": {},
@@ -5293,13 +5219,7 @@
         "scene_tags": "trippy",
         "virtuals": {
             "dragonfly": {},
-            "gap-dragonfly": {},
-            "gap-matrixcamtest": {},
-            "gap-remap": {},
             "matrixcamtest": {},
-            "matrixcamtest-background": {},
-            "matrixcamtest-foreground": {},
-            "matrixcamtest-mask": {},
             "remap": {
                 "action": "activate",
                 "config": {
@@ -5328,10 +5248,6 @@
                 },
                 "type": "plasmawled"
             },
-            "remap-background": {},
-            "remap-foreground": {},
-            "remap-mask": {},
-            "roworw": {},
             "wled-bb03": {},
             "wled-bb05": {},
             "wledbb00": {},
@@ -5426,17 +5342,8 @@
         "scene_tags": "dynamic",
         "virtuals": {
             "dragonfly": {},
-            "gap-dragonfly": {},
-            "gap-matrixcamtest": {},
-            "gap-remap": {},
             "matrixcamtest": {},
-            "matrixcamtest-background": {},
-            "matrixcamtest-foreground": {},
-            "matrixcamtest-mask": {},
             "remap": {},
-            "remap-background": {},
-            "remap-foreground": {},
-            "remap-mask": {},
             "rotator3000": {},
             "rotator6000": {},
             "rotyator": {
@@ -5467,7 +5374,6 @@
                 },
                 "type": "scan_multi"
             },
-            "roworw": {},
             "wled-bb03": {},
             "wled-bb05": {},
             "wledbb00": {},
@@ -5500,8 +5406,6 @@
         "scene_image": "Wallpaper",
         "scene_tags": "trippy",
         "virtuals": {
-            "gap-dragonfly": {},
-            "gap-matrixcamtest": {},
             "matrixcamtest": {
                 "action": "activate",
                 "config": {
@@ -5537,10 +5441,6 @@
                     "rows": 3
                 }
             },
-            "matrixcamtest-background": {},
-            "matrixcamtest-foreground": {},
-            "matrixcamtest-mask": {},
-            "roworw": {},
             "wled-bb03": {},
             "wled-bb05": {},
             "wledbb00": {},
@@ -5800,17 +5700,8 @@
         "scene_tags": "trippy",
         "virtuals": {
             "dragonfly": {},
-            "gap-dragonfly": {},
-            "gap-matrixcamtest": {},
-            "gap-remap": {},
             "matrixcamtest": {},
-            "matrixcamtest-background": {},
-            "matrixcamtest-foreground": {},
-            "matrixcamtest-mask": {},
             "remap": {},
-            "remap-background": {},
-            "remap-foreground": {},
-            "remap-mask": {},
             "rotator3000": {},
             "rotator6000": {},
             "rotyator": {
@@ -5842,7 +5733,6 @@
                 },
                 "type": "scan"
             },
-            "roworw": {},
             "wled-bb03": {},
             "wled-bb05": {},
             "wledbb00": {},
@@ -5929,13 +5819,7 @@
         "scene_tags": "chill",
         "virtuals": {
             "dragonfly": {},
-            "gap-dragonfly": {},
-            "gap-matrixcamtest": {},
-            "gap-remap": {},
             "matrixcamtest": {},
-            "matrixcamtest-background": {},
-            "matrixcamtest-foreground": {},
-            "matrixcamtest-mask": {},
             "remap": {
                 "action": "activate",
                 "config": {
@@ -5966,7 +5850,6 @@
                 },
                 "type": "bleep"
             },
-            "roworw": {},
             "wled-bb03": {},
             "wled-bb05": {},
             "wledbb00": {},
@@ -5982,17 +5865,8 @@
         "scene_tags": "trippy",
         "virtuals": {
             "dragonfly": {},
-            "gap-dragonfly": {},
-            "gap-matrixcamtest": {},
-            "gap-remap": {},
             "matrixcamtest": {},
-            "matrixcamtest-background": {},
-            "matrixcamtest-foreground": {},
-            "matrixcamtest-mask": {},
             "remap": {},
-            "remap-background": {},
-            "remap-foreground": {},
-            "remap-mask": {},
             "rotator3000": {},
             "rotator6000": {
                 "action": "activate",
@@ -6019,7 +5893,6 @@
                     "rows": 1
                 }
             },
-            "roworw": {},
             "wled-bb03": {},
             "wled-bb05": {},
             "wledbb00": {},
@@ -6034,17 +5907,8 @@
         "scene_tags": "trippy",
         "virtuals": {
             "dragonfly": {},
-            "gap-dragonfly": {},
-            "gap-matrixcamtest": {},
-            "gap-remap": {},
             "matrixcamtest": {},
-            "matrixcamtest-background": {},
-            "matrixcamtest-foreground": {},
-            "matrixcamtest-mask": {},
             "remap": {},
-            "remap-background": {},
-            "remap-foreground": {},
-            "remap-mask": {},
             "rotator3000": {},
             "rotator6000": {
                 "action": "activate",
@@ -6071,7 +5935,6 @@
                     "rows": 1
                 }
             },
-            "roworw": {},
             "wled-bb03": {},
             "wled-bb05": {},
             "wledbb00": {},
@@ -6141,12 +6004,7 @@
                 },
                 "type": "rain"
             },
-            "gap-dragonfly": {},
-            "gap-matrixcamtest": {},
             "matrixcamtest": {},
-            "matrixcamtest-background": {},
-            "matrixcamtest-foreground": {},
-            "matrixcamtest-mask": {},
             "wled-bb03": {},
             "wled-bb05": {},
             "wledbb00": {},
@@ -7299,16 +7157,7 @@
         "scene_image": "Wallpaper",
         "scene_tags": "dynamic,trippy",
         "virtuals": {
-            "gap-dragonfly": {},
-            "gap-matrixcamtest": {},
-            "gap-remap": {},
-            "matrixcamtest-background": {},
-            "matrixcamtest-foreground": {},
-            "matrixcamtest-mask": {},
             "remap": {},
-            "remap-background": {},
-            "remap-foreground": {},
-            "remap-mask": {},
             "rotator6000": {
                 "action": "activate",
                 "config": {
@@ -7336,7 +7185,6 @@
                     "rows": 1
                 }
             },
-            "roworw": {},
             "wled-bb03": {},
             "wled-bb05": {},
             "wledbb00": {},
@@ -7350,16 +7198,7 @@
         "scene_image": "Wallpaper",
         "scene_tags": "dynamic,trippy",
         "virtuals": {
-            "gap-dragonfly": {},
-            "gap-matrixcamtest": {},
-            "gap-remap": {},
-            "matrixcamtest-background": {},
-            "matrixcamtest-foreground": {},
-            "matrixcamtest-mask": {},
             "remap": {},
-            "remap-background": {},
-            "remap-foreground": {},
-            "remap-mask": {},
             "rotator6000": {
                 "action": "activate",
                 "config": {
@@ -7388,7 +7227,6 @@
                 },
                 "type": "tube_kick_strobe"
             },
-            "roworw": {},
             "wled-bb03": {},
             "wled-bb05": {},
             "wledbb00": {},
@@ -7957,17 +7795,8 @@
         "scene_tags": "dynamic,trippy",
         "virtuals": {
             "dragonfly": {},
-            "gap-dragonfly": {},
-            "gap-matrixcamtest": {},
-            "gap-remap": {},
             "matrixcamtest": {},
-            "matrixcamtest-background": {},
-            "matrixcamtest-foreground": {},
-            "matrixcamtest-mask": {},
             "remap": {},
-            "remap-background": {},
-            "remap-foreground": {},
-            "remap-mask": {},
             "rotator3000": {},
             "rotator6000": {
                 "action": "activate",
@@ -7997,7 +7826,6 @@
                 },
                 "type": "scan"
             },
-            "roworw": {},
             "wled-bb03": {},
             "wled-bb05": {},
             "wledbb00": {},
@@ -8012,17 +7840,8 @@
         "scene_tags": "dynamic,trippy",
         "virtuals": {
             "dragonfly": {},
-            "gap-dragonfly": {},
-            "gap-matrixcamtest": {},
-            "gap-remap": {},
             "matrixcamtest": {},
-            "matrixcamtest-background": {},
-            "matrixcamtest-foreground": {},
-            "matrixcamtest-mask": {},
             "remap": {},
-            "remap-background": {},
-            "remap-foreground": {},
-            "remap-mask": {},
             "rotator3000": {},
             "rotator6000": {
                 "action": "activate",
@@ -8052,7 +7871,6 @@
                 },
                 "type": "scan"
             },
-            "roworw": {},
             "wled-bb03": {},
             "wled-bb05": {},
             "wledbb00": {},
@@ -8067,9 +7885,6 @@
         "scene_notes": "",
         "scene_tags": "trippy",
         "virtuals": {
-            "gap-dragonfly": {},
-            "gap-matrixcamtest": {},
-            "gap-remap": {},
             "matrixcamtest": {
                 "action": "activate",
                 "config": {
@@ -8098,11 +7913,7 @@
                     "rows": 1
                 }
             },
-            "matrixcamtest-background": {},
-            "matrixcamtest-foreground": {},
-            "matrixcamtest-mask": {},
             "remap": {},
-            "roworw": {},
             "wled-bb03": {},
             "wled-bb05": {},
             "wledbb00": {},

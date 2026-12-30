@@ -5,12 +5,14 @@
         "grid_cells": {},
         "grid_cols": 5,
         "grid_rows": 2,
+        "is_template": false,
         "name": "DMX Rig",
         "orientation": "",
         "parent_layout_id": "",
         "role_map": {},
         "scene_tag": "dmx",
         "semantic_roles": {},
+        "virtual_sets": {},
         "virtuals": {
             "dmx-pars": {
                 "grouping": 1,
@@ -124,6 +126,7 @@
         },
         "grid_cols": 2,
         "grid_rows": 1,
+        "is_template": false,
         "name": "Pair",
         "orientation": "",
         "parent_layout_id": "",
@@ -134,6 +137,7 @@
             "copy": "duo-copy",
             "matrix": "duo-matrix"
         },
+        "virtual_sets": {},
         "virtuals": {
             "duo-copy": {
                 "grouping": 1,
@@ -660,6 +664,7 @@
         },
         "grid_cols": 2,
         "grid_rows": 3,
+        "is_template": false,
         "name": "Libelle",
         "orientation": "",
         "parent_layout_id": "",
@@ -674,6 +679,17 @@
             "mid": "libelle-mid",
             "right": "re",
             "top": "libelle-top"
+        },
+        "virtual_sets": {
+            "LI + RE": [
+                "leri",
+                "re"
+            ],
+            "Top / Mid / Bottom": [
+                "libelle-top",
+                "libelle-mid",
+                "libelle-bottom"
+            ]
         },
         "virtuals": {
             "dragonfly": {
@@ -850,30 +866,6 @@
                     ]
                 ]
             },
-            "li-2": {
-                "grouping": 1,
-                "rows": 2,
-                "segments": [
-                    [
-                        "wledbb00",
-                        0,
-                        35,
-                        false
-                    ],
-                    [
-                        "wledbb04",
-                        0,
-                        35,
-                        false
-                    ],
-                    [
-                        "wledbb02",
-                        0,
-                        35,
-                        false
-                    ]
-                ]
-            },
             "libelle-bottom": {
                 "grouping": 1,
                 "rows": 1,
@@ -930,156 +922,6 @@
             },
             "matrixcamtest": {
                 "grouping": 18,
-                "rows": 3,
-                "segments": [
-                    [
-                        "wledbb02",
-                        27,
-                        35,
-                        true
-                    ],
-                    [
-                        "wled-bb05",
-                        27,
-                        35,
-                        false
-                    ],
-                    [
-                        "wledbb02",
-                        18,
-                        26,
-                        true
-                    ],
-                    [
-                        "wled-bb05",
-                        18,
-                        26,
-                        false
-                    ],
-                    [
-                        "wledbb02",
-                        9,
-                        17,
-                        true
-                    ],
-                    [
-                        "wled-bb05",
-                        9,
-                        17,
-                        false
-                    ],
-                    [
-                        "wledbb02",
-                        0,
-                        8,
-                        true
-                    ],
-                    [
-                        "wled-bb05",
-                        0,
-                        8,
-                        false
-                    ],
-                    [
-                        "wledbb01",
-                        27,
-                        35,
-                        true
-                    ],
-                    [
-                        "wledbb04",
-                        27,
-                        35,
-                        false
-                    ],
-                    [
-                        "wledbb01",
-                        18,
-                        26,
-                        true
-                    ],
-                    [
-                        "wledbb04",
-                        18,
-                        26,
-                        false
-                    ],
-                    [
-                        "wledbb01",
-                        9,
-                        17,
-                        true
-                    ],
-                    [
-                        "wledbb04",
-                        9,
-                        17,
-                        false
-                    ],
-                    [
-                        "wledbb01",
-                        0,
-                        8,
-                        true
-                    ],
-                    [
-                        "wledbb04",
-                        0,
-                        8,
-                        false
-                    ],
-                    [
-                        "wledbb00",
-                        27,
-                        35,
-                        true
-                    ],
-                    [
-                        "wled-bb03",
-                        27,
-                        35,
-                        false
-                    ],
-                    [
-                        "wledbb00",
-                        18,
-                        26,
-                        true
-                    ],
-                    [
-                        "wled-bb03",
-                        18,
-                        26,
-                        false
-                    ],
-                    [
-                        "wledbb00",
-                        9,
-                        17,
-                        true
-                    ],
-                    [
-                        "wled-bb03",
-                        9,
-                        17,
-                        false
-                    ],
-                    [
-                        "wledbb00",
-                        0,
-                        8,
-                        true
-                    ],
-                    [
-                        "wled-bb03",
-                        0,
-                        8,
-                        false
-                    ]
-                ]
-            },
-            "matrixcamtest-restalkohol": {
-                "grouping": 1,
                 "rows": 3,
                 "segments": [
                     [
@@ -2596,48 +2438,6 @@
                     ]
                 ]
             },
-            "rotator3000-2": {
-                "grouping": 1,
-                "rows": 1,
-                "segments": [
-                    [
-                        "wledbb00",
-                        0,
-                        35,
-                        false
-                    ],
-                    [
-                        "wledbb01",
-                        0,
-                        35,
-                        false
-                    ],
-                    [
-                        "wledbb02",
-                        0,
-                        35,
-                        false
-                    ],
-                    [
-                        "wled-bb03",
-                        0,
-                        35,
-                        false
-                    ],
-                    [
-                        "wledbb04",
-                        0,
-                        35,
-                        false
-                    ],
-                    [
-                        "wled-bb05",
-                        0,
-                        35,
-                        false
-                    ]
-                ]
-            },
             "rotator6000": {
                 "grouping": 1,
                 "rows": 1,
@@ -2721,60 +2521,6 @@
                         false
                     ]
                 ]
-            },
-            "roworw": {
-                "grouping": 1,
-                "rows": 4,
-                "segments": [
-                    [
-                        "wledbb00",
-                        0,
-                        8,
-                        false
-                    ],
-                    [
-                        "wledbb00",
-                        9,
-                        17,
-                        false
-                    ],
-                    [
-                        "wledbb00",
-                        18,
-                        26,
-                        false
-                    ],
-                    [
-                        "wledbb00",
-                        27,
-                        35,
-                        false
-                    ],
-                    [
-                        "wledbb01",
-                        0,
-                        8,
-                        false
-                    ],
-                    [
-                        "wledbb01",
-                        9,
-                        17,
-                        false
-                    ],
-                    [
-                        "wledbb01",
-                        18,
-                        26,
-                        false
-                    ],
-                    [
-                        "wledbb01",
-                        27,
-                        35,
-                        false
-                    ]
-                ]
             }
         }
     },
@@ -2792,12 +2538,13 @@
             },
             "0,1": {
                 "deviceId": "wledbb06",
-                "dir": "H+",
+                "dir": "H-",
                 "flipX": "1"
             }
         },
         "grid_cols": 2,
         "grid_rows": 1,
+        "is_template": false,
         "name": "Pair I",
         "orientation": "",
         "parent_layout_id": "duo",
@@ -2808,6 +2555,7 @@
         },
         "scene_tag": "",
         "semantic_roles": {},
+        "virtual_sets": {},
         "virtuals": {
             "duo-copy": {
                 "grouping": 1,
@@ -3296,8 +3044,26 @@
                     [
                         "wledbb06",
                         0,
+                        8,
+                        true
+                    ],
+                    [
+                        "wledbb06",
+                        9,
+                        17,
+                        true
+                    ],
+                    [
+                        "wledbb06",
+                        18,
+                        26,
+                        true
+                    ],
+                    [
+                        "wledbb06",
+                        27,
                         35,
-                        false
+                        true
                     ]
                 ]
             }
@@ -3323,6 +3089,7 @@
         },
         "grid_cols": 2,
         "grid_rows": 1,
+        "is_template": false,
         "name": "Pair II",
         "orientation": "",
         "parent_layout_id": "duo",
@@ -3333,6 +3100,7 @@
         },
         "scene_tag": "",
         "semantic_roles": {},
+        "virtual_sets": {},
         "virtuals": {
             "pair-ii-copy": {
                 "grouping": 1,
@@ -3823,6 +3591,7 @@
         },
         "grid_cols": 1,
         "grid_rows": 1,
+        "is_template": false,
         "name": "Single",
         "orientation": "",
         "parent_layout_id": "",
@@ -3832,6 +3601,7 @@
             "all": "single-tube",
             "matrix": "single-matrix"
         },
+        "virtual_sets": {},
         "virtuals": {
             "single-matrix": {
                 "grouping": 1,

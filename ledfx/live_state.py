@@ -493,6 +493,7 @@ class LivePerformanceManager(
             "hit-scene",
             bool(payload.get("active", False)),
             zone_id=zone_id,
+            latched=bool(payload.get("latched", False)),
         )
 
     async def _action_queue_scene(

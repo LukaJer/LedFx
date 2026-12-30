@@ -2,7 +2,8 @@
 // Extracted from scenes-virtuals.js for maintainability.
 
 let virtViewMode = 'virtuals';
-let layoutVirtDmxOnly = true;
+let layoutVirtFilterMode = 'all'; // 'all' | 'matching' | 'dmx'
+let layoutVirtSearch = '';
 const wledDiagCache = {};
 let bulkCalInitialized = false;
 let activeTubeAdv = { id: null, tab: null };
@@ -38,17 +39,55 @@ function isDmxVirtualId(vid){
   }
   return false;
 }
-function applyLayoutVirtDmxFilter(){
+function setLayoutVirtFilterMode(mode, clearSearch){
+  layoutVirtFilterMode = (mode === 'matching' || mode === 'dmx') ? mode : 'all';
+  if(clearSearch){
+    layoutVirtSearch = '';
+    const inp = $('#layoutVirtSearchIn');
+    if(inp) inp.value = '';
+  }
+  document.querySelectorAll('#layoutVirtFilterSeg [data-lvf]').forEach(btn => {
+    btn.classList.toggle('on', btn.dataset.lvf === layoutVirtFilterMode);
+  });
+  applyLayoutVirtFilter();
+}
+
+function applyLayoutVirtFilter(){
+  const q = layoutVirtSearch.trim().toLowerCase();
+  const selDevs = typeof layoutEditDevices !== 'undefined' ? layoutEditDevices : new Set();
   document.querySelectorAll('#layoutVirtualsBox [data-lvirt]').forEach(btn => {
     const vid = btn.dataset.lvirt || '';
     if(!vid) return;
-    btn.hidden = layoutVirtDmxOnly && !isDmxVirtualId(vid);
+    const isDmx = isDmxVirtualId(vid);
+    let visible = true;
+    if(layoutVirtFilterMode === 'dmx'){
+      visible = isDmx;
+    }else if(layoutVirtFilterMode === 'matching'){
+      if(isDmx){
+        visible = false;
+      }else if(selDevs.size > 0){
+        const meta = typeof getVirtualMeta === 'function' ? getVirtualMeta(vid) : { tubeIds: [] };
+        visible = meta.tubeIds.length > 0 && meta.tubeIds.every(did => selDevs.has(did));
+      }
+    }
+    if(visible && q){
+      const vName = String((virtualsCache || {})[vid]?.config?.name || vid).toLowerCase();
+      const meta = typeof getVirtualMeta === 'function' ? getVirtualMeta(vid) : { layouts: [] };
+      const lNames = meta.layouts.map(l => l.name.toLowerCase()).join(' ');
+      visible = vName.includes(q) || vid.toLowerCase().includes(q) || lNames.includes(q);
+    }
+    btn.hidden = !visible;
   });
 }
-$('#layoutVirtDmxOnlyBtn')?.addEventListener('click', () => {
-  layoutVirtDmxOnly = !layoutVirtDmxOnly;
-  $('#layoutVirtDmxOnlyBtn').classList.toggle('on', layoutVirtDmxOnly);
-  applyLayoutVirtDmxFilter();
+
+$('#layoutVirtFilterSeg')?.addEventListener('click', e => {
+  const btn = e.target.closest('[data-lvf]');
+  if(!btn) return;
+  setLayoutVirtFilterMode(btn.dataset.lvf, false);
+});
+$('#layoutVirtSearchIn')?.addEventListener('input', e => {
+  layoutVirtSearch = e.target.value || '';
+  applyLayoutVirtFilter();
 });
 function syncVirtSubtabs(){
   const subV = $('#virtSubVirtuals'), subT = $('#virtSubTubes');

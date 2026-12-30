@@ -1696,30 +1696,227 @@ function setTubeInvRot(devId, val){
 }
 
 let arrState = [];
+let arrLayoutFilter = 'all';
+let arrVirtSearch = '';
+const ARR_SET_PREFIX = '__vset__:';
+const ARR_SET_COLORS = ['#f0a336', '#38bdf8', '#4ade80', '#f472b6', '#a78bfa', '#fb923c'];
+let arrActiveSet = null;
+let arrSetFocusVid = '';
+let arrSetMemberDrafts = {};
+
+function parseArrSetValue(val){
+  if(typeof val !== 'string' || !val.startsWith(ARR_SET_PREFIX)) return null;
+  const rest = val.slice(ARR_SET_PREFIX.length);
+  const sep = rest.indexOf(':');
+  if(sep < 1) return null;
+  const layoutId = rest.slice(0, sep);
+  const setName = rest.slice(sep + 1);
+  const lp = layoutsCache?.[layoutId];
+  const rawVids = lp?.virtual_sets?.[setName];
+  if(!Array.isArray(rawVids)) return null;
+  const members = rawVids.filter(v => typeof v === 'string' && virtualsCache[v] && !virtualsCache[v].is_device);
+  if(members.length < 2) return null;
+  return { layoutId, setName, members };
+}
+
+function getArrActiveSetVirtualIds(){
+  return arrActiveSet ? [...arrActiveSet.members] : [];
+}
+
+function getArrangerBaseVirtuals(){
+  const isDmx = vid => typeof isDmxVirtualId === 'function' && isDmxVirtualId(vid);
+  const entries = Object.entries(virtualsCache || {})
+    .filter(([id, v]) => v && !v.is_device && !isDmx(id))
+    .sort((a, b) => (a[1]?.config?.name || a[0]).localeCompare(b[1]?.config?.name || b[0]));
+  return entries.length
+    ? entries
+    : Object.entries(virtualsCache || {}).filter(([id, v]) => v && !isDmx(id));
+}
+
+function renderArrVirtFilterStrip(baseEntries){
+  const strip = $('#arrVirtFilterStrip');
+  if(!strip) return;
+  const metaById = new Map();
+  let tplCount = 0;
+  let unassignedCount = 0;
+  const layoutCounts = new Map();
+
+  for(const [id] of baseEntries){
+    const m = typeof getVirtualMeta === 'function' ? getVirtualMeta(id) : { layouts: [], isTemplate: false };
+    metaById.set(id, m);
+    if(m.isTemplate) tplCount++;
+    if(!m.layouts.length) unassignedCount++;
+    for(const l of m.layouts){
+      layoutCounts.set(l.id, (layoutCounts.get(l.id) || 0) + 1);
+    }
+  }
+
+  const orderedLayouts = typeof getOrderedLayoutEntries === 'function'
+    ? getOrderedLayoutEntries(false)
+    : Object.entries(layoutsCache || {});
+  const parentTplIds = typeof getParentTemplateLayoutIds === 'function'
+    ? getParentTemplateLayoutIds()
+    : new Set();
+
+  const pills = [{ key: 'all', label: `All (${baseEntries.length})` }];
+  if(tplCount > 0) pills.push({ key: '__tpl__', label: `Templates (${tplCount})` });
+  for(const [lid, lp] of orderedLayouts){
+    const cnt = layoutCounts.get(lid) || 0;
+    if(!cnt || parentTplIds.has(lid)) continue;
+    pills.push({ key: lid, label: `${lp.name || lid} (${cnt})`, inactive: lp.enabled === false });
+  }
+  if(unassignedCount > 0) pills.push({ key: '__unassigned__', label: `Unassigned (${unassignedCount})` });
+
+  if(!pills.some(p => p.key === arrLayoutFilter)) arrLayoutFilter = 'all';
+
+  strip.innerHTML = pills.map(p =>
+    `<button type="button" class="gchip ${arrLayoutFilter === p.key ? 'sel' : ''} ${p.inactive ? 'is-inactive' : ''}" data-arr-lfilt="${escHtml(p.key)}">${escHtml(p.label)}</button>`
+  ).join('');
+  strip.querySelectorAll('[data-arr-lfilt]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      arrLayoutFilter = btn.dataset.arrLfilt || 'all';
+      refreshArranger();
+    });
+  });
+}
+
+function selectArrangerVirtual(vid){
+  if(!vid) return;
+  const sel = $('#arrVirtSel');
+  if(!sel) return;
+  let hasOpt = [...sel.options].some(o => o.value === vid);
+  if(!hasOpt){
+    arrLayoutFilter = 'all';
+    arrVirtSearch = '';
+    const searchEl = $('#arrVirtSearchIn');
+    if(searchEl) searchEl.value = '';
+    refreshArranger();
+    hasOpt = [...sel.options].some(o => o.value === vid);
+  }
+  if(hasOpt){
+    sel.value = vid;
+    sel.dispatchEvent(new Event('change'));
+  }
+}
+
 function refreshArranger(){
   const sel = $('#arrVirtSel');
   if(!sel) return;
   const prev = sel.value;
-  const isDmx = vid => typeof isDmxVirtualId === 'function' && isDmxVirtualId(vid);
-  const entries = Object.entries(virtualsCache)
-    .filter(([id, v]) => v && !v.is_device && !isDmx(id))
-    .sort((a,b) => (a[1]?.config?.name||a[0]).localeCompare(b[1]?.config?.name||b[0]));
-  const list = entries.length
-    ? entries
-    : Object.entries(virtualsCache).filter(([id, v]) => v && !isDmx(id));
-  if(!list.length){
+  const baseList = getArrangerBaseVirtuals();
+  renderArrVirtFilterStrip(baseList);
+
+  if(!baseList.length){
     sel.innerHTML = '<option value="">No tube virtuals loaded</option>';
     renderVirtOrderStrip('');
+    renderArrangerTemplateBanner('');
     return;
   }
-  sel.innerHTML = list.map(([id, v]) => `<option value="${escHtml(id)}">${escHtml(v.config?.name || id)} (${escHtml(id)})</option>`).join('');
-  sel.value = (prev && list.some(([id]) => id === prev)) ? prev : list[0][0];
+
+  const q = arrVirtSearch.trim().toLowerCase();
+  const filtered = baseList.filter(([id, v]) => {
+    const meta = typeof getVirtualMeta === 'function' ? getVirtualMeta(id) : { layouts: [], isTemplate: false };
+    if(arrLayoutFilter === '__tpl__' && !meta.isTemplate) return false;
+    else if(arrLayoutFilter === '__unassigned__' && meta.layouts.length > 0) return false;
+    else if(arrLayoutFilter !== 'all' && arrLayoutFilter !== '__tpl__' && arrLayoutFilter !== '__unassigned__'){
+      if(!meta.layouts.some(l => l.id === arrLayoutFilter)) return false;
+    }
+    if(q){
+      const name = String(v?.config?.name || id).toLowerCase();
+      const layoutNames = meta.layouts.map(l => l.name.toLowerCase()).join(' ');
+      if(!name.includes(q) && !id.toLowerCase().includes(q) && !layoutNames.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if(!filtered.length){
+    sel.innerHTML = '<option value="">No matching virtuals</option>';
+    renderVirtOrderStrip('');
+    renderArrangerTemplateBanner('');
+    return;
+  }
+
+  // Group into <optgroup> by owning layout: Templates -> Active Layouts -> Inactive Layouts -> Unassigned
+  const groupsMap = new Map();
+  const addToGroup = (key, label, rank, item) => {
+    if(!groupsMap.has(key)) groupsMap.set(key, { label, rank, items: [] });
+    groupsMap.get(key).items.push(item);
+  };
+
+  const validOptionIds = [];
+  const tplIds = typeof getParentTemplateLayoutIds === 'function' ? getParentTemplateLayoutIds() : new Set();
+  for(const [lid, lp] of Object.entries(layoutsCache || {})){
+    const vsets = lp?.virtual_sets;
+    if(!vsets || typeof vsets !== 'object') continue;
+    if(arrLayoutFilter === '__unassigned__') continue;
+    if(arrLayoutFilter === '__tpl__' && !tplIds.has(lid)) continue;
+    if(arrLayoutFilter !== 'all' && arrLayoutFilter !== '__tpl__' && arrLayoutFilter !== lid) continue;
+    for(const [setName, rawVids] of Object.entries(vsets)){
+      if(!Array.isArray(rawVids)) continue;
+      const members = rawVids.filter(v => typeof v === 'string' && virtualsCache[v] && !virtualsCache[v].is_device);
+      if(members.length < 2) continue;
+      if(q){
+        const lName = String(lp.name || lid).toLowerCase();
+        const hit = setName.toLowerCase().includes(q)
+          || lName.includes(q)
+          || members.some(m => m.toLowerCase().includes(q) || String(virtualsCache[m]?.config?.name || '').toLowerCase().includes(q));
+        if(!hit) continue;
+      }
+      const uniqueTubes = new Set();
+      members.forEach(m => {
+        (virtualsCache[m]?.segments || []).forEach(s => { if(s?.[0]) uniqueTubes.add(s[0]); });
+      });
+      const optId = `${ARR_SET_PREFIX}${lid}:${setName}`;
+      validOptionIds.push(optId);
+      addToGroup(
+        `vset:${lid}`,
+        `Sets · ${lp.name || lid}`,
+        -1,
+        { id: optId, optLabel: `SET · ${setName} (${members.length}v · ${uniqueTubes.size}t)` }
+      );
+    }
+  }
+
+  for(const [id, v] of filtered){
+    const meta = typeof getVirtualMeta === 'function'
+      ? getVirtualMeta(id)
+      : { layouts: [], isTemplate: false, tubeCount: 0, sceneCount: 0, parentVid: null };
+    const vName = v?.config?.name || id;
+    const scLabel = meta.sceneCount > 0
+      ? `${meta.sceneCount} scene${meta.sceneCount === 1 ? '' : 's'}`
+      : (meta.parentVid ? 'inherited' : '0 scenes');
+    const optLabel = `${vName} (${meta.tubeCount}t · ${scLabel})`;
+
+    const tplLayout = meta.layouts.find(l => l.isTemplate);
+    const activeLayout = meta.layouts.find(l => l.enabled && !l.isTemplate);
+    const inactiveLayout = meta.layouts.find(l => !l.enabled && !l.isTemplate);
+
+    if(tplLayout){
+      addToGroup(`tpl:${tplLayout.id}`, `TPL · ${tplLayout.name}`, 0, { id, optLabel });
+    }else if(activeLayout){
+      addToGroup(`act:${activeLayout.id}`, activeLayout.name, 1, { id, optLabel });
+    }else if(inactiveLayout){
+      addToGroup(`inact:${inactiveLayout.id}`, `${inactiveLayout.name} (inactive)`, 2, { id, optLabel });
+    }else{
+      addToGroup('unassigned', 'Unassigned', 3, { id, optLabel });
+    }
+  }
+
+  const orderedGroups = [...groupsMap.values()].sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label));
+  sel.innerHTML = orderedGroups.map(g =>
+    `<optgroup label="${escHtml(g.label)}">${g.items.map(it =>
+      `<option value="${escHtml(it.id)}">${escHtml(it.optLabel)}</option>`
+    ).join('')}</optgroup>`
+  ).join('');
+
+  const flatIds = [...validOptionIds, ...filtered.map(([id]) => id)];
+  sel.value = (prev && flatIds.includes(prev)) ? prev : flatIds[0];
   loadArrangerFromVirtual(sel.value);
   if(typeof renderStageGrid === 'function') renderStageGrid();
 }
 
-function buildArrangerSegments(){
-  const chosen = arrState.filter(t => t.included);
+function buildSegmentsFromTubes(tubes){
+  const chosen = (tubes || []).filter(t => t.included);
   const segs = [];
   for(const t of chosen){
     const px = Math.max(1, t.pixelCount || 36);
@@ -1741,10 +1938,15 @@ function buildArrangerSegments(){
   return segs;
 }
 
+function buildArrangerSegments(){
+  return buildSegmentsFromTubes(arrState);
+}
+
 function renderVirtOrderStrip(vid){
   const strip = $('#virtOrderStrip'), sum = $('#virtOrderSummary'), rawEl = $('#virtRawSegs');
   if(!strip) return;
-  const v = vid ? virtualsCache[vid] : null;
+  const effectiveVid = arrActiveSet ? arrSetFocusVid : vid;
+  const v = effectiveVid ? virtualsCache[effectiveVid] : null;
   const chosen = arrState.filter(t => t.included);
   if(!v || !chosen.length){
     strip.innerHTML = '<span class="status">No tubes included in this virtual.</span>';
@@ -1755,7 +1957,8 @@ function renderVirtOrderStrip(vid){
   const previewSegs = buildArrangerSegments();
   const savedSegs = Array.isArray(v.segments) ? v.segments : [];
   if(sum){
-    sum.textContent = `${chosen.length} tube(s) · ${previewSegs.length} pending seg(s) (${savedSegs.length} saved)`;
+    const prefix = arrActiveSet ? `${v.config?.name || effectiveVid}: ` : '';
+    sum.textContent = `${prefix}${chosen.length} tube(s) · ${previewSegs.length} pending seg(s) (${savedSegs.length} saved)`;
   }
   let pxOffset = 0;
   strip.innerHTML = chosen.map((t, idx) => {
@@ -1776,29 +1979,95 @@ function renderVirtOrderStrip(vid){
   }
 }
 
-function loadArrangerFromVirtual(vid){
-  const v = virtualsCache[vid];
-  if(!v) return;
-  if($('#arrRows')) $('#arrRows').value = v.config?.rows || 1;
-  const grp = String(v.config?.grouping || 1);
-  const gSel = $('#arrGrouping');
-  if(gSel){
-    if(![...gSel.options].some(o => o.value === grp)){
-      gSel.insertAdjacentHTML('beforeend', `<option value="${escHtml(grp)}">Custom (grouping=${escHtml(grp)})</option>`);
-    }
-    gSel.value = grp;
-  }
-  if($('#arrMapping')) $('#arrMapping').value = v.config?.mapping || 'span';
-  if($('#virtActiveBtn')){
-    const act = !!v.active;
-    $('#virtActiveBtn').classList.toggle('on', act);
-    $('#virtActiveBtn').textContent = act ? 'Active' : 'Paused';
-  }
-  if($('#virtGroupSel') && typeof groups !== 'undefined'){
-    $('#virtGroupSel').value = groups[vid] || 'All';
+function renderArrangerTemplateBanner(vid){
+  const banner = $('#arrTplBanner');
+  const syncBtn = $('#arrApplySyncBtn');
+  if(!banner && !syncBtn) return;
+  const meta = (vid && typeof getVirtualMeta === 'function') ? getVirtualMeta(vid) : null;
+  if(!meta){
+    if(banner){ banner.hidden = true; banner.innerHTML = ''; }
+    if(syncBtn) syncBtn.hidden = true;
+    return;
   }
 
-  const segs = Array.isArray(v.segments) ? v.segments : [];
+  if(meta.isTemplate){
+    const tplLayout = meta.layouts.find(l => l.isTemplate);
+    const children = (tplLayout && typeof getChildLayoutsForParent === 'function')
+      ? getChildLayoutsForParent(tplLayout.id)
+      : [];
+    const childNames = children.map(([cid, cp]) => cp.name || cid);
+    const drifted = children.filter(([cid]) => typeof getChildLayoutDrift === 'function' && getChildLayoutDrift(tplLayout.id, cid).drifted);
+    if(syncBtn){
+      syncBtn.hidden = !tplLayout || children.length === 0;
+      syncBtn.dataset.tplId = tplLayout ? tplLayout.id : '';
+      syncBtn.textContent = `Apply & Sync to ${children.length} Child${children.length === 1 ? '' : 'ren'}`;
+    }
+    if(banner){
+      banner.hidden = false;
+      const driftTag = children.length
+        ? (drifted.length
+            ? `<span class="tpl-drift-badge is-warn">⚠ Drift on ${escHtml(drifted.map(([, cp]) => cp.name).join(', '))}</span>`
+            : '<span class="tpl-drift-badge is-ok">✓ Children in sync</span>')
+        : '';
+      banner.innerHTML = `
+        <div class="arr-tpl-left">
+          <span class="sd-lp-tpl">TPL</span>
+          <span>Template for <b>${childNames.length ? escHtml(childNames.join(', ')) : 'no child layouts yet'}</b></span>
+          ${driftTag}
+        </div>
+        ${tplLayout && children.length ? `<div class="arr-tpl-actions"><button type="button" class="btn sm" id="arrBannerSyncNowBtn">Sync Now</button></div>` : ''}`;
+      banner.querySelector('#arrBannerSyncNowBtn')?.addEventListener('click', async () => {
+        if(typeof syncParentLayoutToChildren === 'function'){
+          await syncParentLayoutToChildren(tplLayout.id);
+          loadArrangerFromVirtual(vid);
+        }
+      });
+    }
+    return;
+  }
+
+  if(syncBtn) syncBtn.hidden = true;
+
+  if(meta.parentVid && meta.parentLayoutId){
+    const parentLayoutName = layoutsCache[meta.parentLayoutId]?.name || meta.parentLayoutId;
+    const parentVirtName = virtualsCache[meta.parentVid]?.config?.name || meta.parentVid;
+    const drift = typeof getVirtualDriftVsParent === 'function'
+      ? getVirtualDriftVsParent(vid, meta.parentVid)
+      : { drifted: false, reasons: [] };
+    if(banner){
+      banner.hidden = false;
+      const driftTag = drift.drifted
+        ? `<span class="tpl-drift-badge is-warn" title="${escHtml(drift.reasons.join(', '))}">⚠ Drift: ${escHtml(drift.reasons.join(', '))}</span>`
+        : '<span class="tpl-drift-badge is-ok">✓ Matches parent</span>';
+      banner.innerHTML = `
+        <div class="arr-tpl-left">
+          <span class="arr-derived-pill">DERIVED</span>
+          <span>Derived from <b>${escHtml(parentLayoutName)}</b> &rarr; <b>${escHtml(parentVirtName)}</b></span>
+          ${driftTag}
+        </div>
+        <div class="arr-tpl-actions">
+          <button type="button" class="btn sm" id="arrJumpParentBtn">Jump to Parent</button>
+          <button type="button" class="btn sm primary" id="arrSyncFromParentBtn">Sync from Parent</button>
+        </div>`;
+      banner.querySelector('#arrJumpParentBtn')?.addEventListener('click', () => {
+        selectArrangerVirtual(meta.parentVid);
+      });
+      banner.querySelector('#arrSyncFromParentBtn')?.addEventListener('click', async () => {
+        if(typeof syncParentLayoutToChildren === 'function'){
+          await syncParentLayoutToChildren(meta.parentLayoutId);
+          loadArrangerFromVirtual(vid);
+        }
+      });
+    }
+    return;
+  }
+
+  if(banner){ banner.hidden = true; banner.innerHTML = ''; }
+}
+
+function buildTubeListFromVirtual(vid){
+  const v = virtualsCache[vid];
+  const segs = Array.isArray(v?.segments) ? v.segments : [];
   const devSegs = new Map();
   segs.forEach(s => {
     const devId = s[0];
@@ -1839,7 +2108,125 @@ function loadArrangerFromVirtual(vid){
       savedFlipRot: false,
     });
   });
-  arrState = next;
+  return {
+    rows: Math.max(1, Number(v?.config?.rows) || 1),
+    grouping: Math.max(1, Number(v?.config?.grouping) || 1),
+    mapping: v?.config?.mapping || 'span',
+    tubes: next,
+  };
+}
+
+function syncActiveSetDraftFromControls(){
+  if(!arrActiveSet || !arrSetFocusVid) return;
+  const draft = arrSetMemberDrafts[arrSetFocusVid];
+  if(!draft) return;
+  draft.rows = Math.max(1, Number($('#arrRows')?.value) || draft.rows || 1);
+  draft.grouping = Math.max(1, Number($('#arrGrouping')?.value) || draft.grouping || 1);
+  draft.mapping = $('#arrMapping')?.value || draft.mapping || 'span';
+  draft.tubes = arrState;
+}
+
+function applyControlsFromDraft(vid, draft){
+  const v = virtualsCache[vid];
+  if($('#arrRows')) $('#arrRows').value = draft.rows || 1;
+  const grp = String(draft.grouping || 1);
+  const gSel = $('#arrGrouping');
+  if(gSel){
+    if(![...gSel.options].some(o => o.value === grp)){
+      gSel.insertAdjacentHTML('beforeend', `<option value="${escHtml(grp)}">Custom (grouping=${escHtml(grp)})</option>`);
+    }
+    gSel.value = grp;
+  }
+  if($('#arrMapping')) $('#arrMapping').value = draft.mapping || 'span';
+  if($('#virtActiveBtn') && v){
+    const act = !!v.active;
+    $('#virtActiveBtn').classList.toggle('on', act);
+    $('#virtActiveBtn').textContent = act ? 'Active' : 'Paused';
+  }
+  if($('#virtGroupSel') && typeof groups !== 'undefined'){
+    $('#virtGroupSel').value = groups[vid] || 'All';
+  }
+  arrState = draft.tubes;
+}
+
+function renderArrangerSetBanner(){
+  const banner = $('#arrTplBanner');
+  const syncBtn = $('#arrApplySyncBtn');
+  if(syncBtn) syncBtn.hidden = true;
+  if(!banner || !arrActiveSet) return;
+  banner.hidden = false;
+  const pillsHtml = arrActiveSet.members.map((mvid, idx) => {
+    const color = ARR_SET_COLORS[idx % ARR_SET_COLORS.length];
+    const vName = virtualsCache[mvid]?.config?.name || mvid;
+    const draft = arrSetMemberDrafts[mvid];
+    const cnt = draft ? draft.tubes.filter(t => t.included).length : 0;
+    const isFocus = mvid === arrSetFocusVid;
+    return `<button type="button" class="gchip arr-set-pill ${isFocus ? 'sel' : ''}" data-arr-set-focus="${escHtml(mvid)}" style="--set-clr:${color}" title="Edit ${escHtml(vName)} (${escHtml(mvid)}) controls &amp; tube order">
+      <span class="arr-set-dot" style="background:${color}"></span><span>${escHtml(vName)}</span><span class="status">${cnt}t</span>
+    </button>`;
+  }).join('');
+  banner.innerHTML = `
+    <div class="arr-tpl-left arr-set-bar">
+      <span class="sd-vset-badge">SET</span>
+      <b>${escHtml(arrActiveSet.setName)}</b>
+      <span class="status">Editing member:</span>
+      <div class="arr-set-pills">${pillsHtml}</div>
+    </div>
+    <div class="arr-tpl-actions">
+      <button type="button" class="btn sm" id="arrSetOpenSingleBtn" title="Switch to single-virtual view for the focused member">Open Single &nearr;</button>
+    </div>`;
+  banner.querySelectorAll('[data-arr-set-focus]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.arrSetFocus;
+      if(!target || !arrSetMemberDrafts[target]) return;
+      syncActiveSetDraftFromControls();
+      arrSetFocusVid = target;
+      applyControlsFromDraft(target, arrSetMemberDrafts[target]);
+      renderArrangerSetBanner();
+      renderArrangerTubes();
+    });
+  });
+  banner.querySelector('#arrSetOpenSingleBtn')?.addEventListener('click', () => {
+    if(arrSetFocusVid) selectArrangerVirtual(arrSetFocusVid);
+  });
+}
+
+function loadArrangerFromVirtual(vid){
+  const parsedSet = parseArrSetValue(vid);
+  const delBtn = $('#delVirtBtn');
+  const applyBtn = $('#arrApplyBtn');
+  if(parsedSet){
+    const prevFocus = arrActiveSet && arrActiveSet.layoutId === parsedSet.layoutId && arrActiveSet.setName === parsedSet.setName
+      ? arrSetFocusVid
+      : '';
+    arrActiveSet = parsedSet;
+    arrSetMemberDrafts = {};
+    for(const mvid of parsedSet.members){
+      arrSetMemberDrafts[mvid] = buildTubeListFromVirtual(mvid);
+    }
+    arrSetFocusVid = (prevFocus && parsedSet.members.includes(prevFocus)) ? prevFocus : parsedSet.members[0];
+    if(delBtn) delBtn.hidden = true;
+    if(applyBtn) applyBtn.textContent = `Apply Set (${parsedSet.members.length}v)`;
+    applyControlsFromDraft(arrSetFocusVid, arrSetMemberDrafts[arrSetFocusVid]);
+    renderArrangerSetBanner();
+    renderArrangerTubes();
+    return;
+  }
+
+  arrActiveSet = null;
+  arrSetFocusVid = '';
+  arrSetMemberDrafts = {};
+  if(delBtn) delBtn.hidden = false;
+  if(applyBtn) applyBtn.textContent = 'Apply to Virtual';
+
+  const v = virtualsCache[vid];
+  if(!v){
+    renderArrangerTemplateBanner('');
+    return;
+  }
+  renderArrangerTemplateBanner(vid);
+  const draft = buildTubeListFromVirtual(vid);
+  applyControlsFromDraft(vid, draft);
   renderArrangerTubes();
 }
 
@@ -1870,6 +2257,7 @@ function renderArrangerTubes(){
       </div>
     </div>`;
   }).join('');
+  if(arrActiveSet) renderArrangerSetBanner();
   renderVirtOrderStrip($('#arrVirtSel')?.value || '');
   renderVirtualStageGrid();
   if(typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview();
@@ -1918,6 +2306,90 @@ function getVirtualGridLayoutItems(vid){
 function renderVirtualStageGrid(){
   const grid = $('#virtStageGrid');
   if(!grid) return;
+  if(arrActiveSet){
+    const lp = layoutsCache?.[arrActiveSet.layoutId]
+      || Object.values(layoutsCache || {}).find(p => p?.virtuals && (arrActiveSet.members[0] in p.virtuals) && p.grid_cells && Object.keys(p.grid_cells).length);
+    const srcCells = lp?.grid_cells || {};
+    const entryByDev = new Map();
+    arrActiveSet.members.forEach((mvid, mIdx) => {
+      const draft = arrSetMemberDrafts[mvid];
+      if(!draft) return;
+      const color = ARR_SET_COLORS[mIdx % ARR_SET_COLORS.length];
+      const mName = virtualsCache[mvid]?.config?.name || mvid;
+      const chosen = draft.tubes.filter(t => t.included);
+      chosen.forEach((t, idx) => {
+        if(!entryByDev.has(t.deviceId)){
+          entryByDev.set(t.deviceId, { tube: t, memberVid: mvid, memberName: mName, color, order: idx + 1 });
+        }
+      });
+    });
+    if(!entryByDev.size){
+      grid.innerHTML = '<div class="empty">Include tubes below to see their stage grid.</div>';
+      return;
+    }
+    const items = [];
+    const placed = new Set();
+    for(const [key, cell] of Object.entries(srcCells)){
+      if(!cell || !entryByDev.has(cell.deviceId)) continue;
+      const [r, c] = key.split(',').map(Number);
+      const dir = GRID_DIRS.find(x => x.id === cell.dir) || GRID_DIRS[2];
+      items.push({ r, c, deviceId: cell.deviceId, dir, meta: entryByDev.get(cell.deviceId) });
+      placed.add(cell.deviceId);
+    }
+    if(items.length){
+      const minR = Math.min(...items.map(x => x.r));
+      const minC = Math.min(...items.map(x => x.c));
+      items.forEach(x => { x.r -= minR; x.c -= minC; });
+      const maxR = Math.max(...items.map(x => x.r));
+      let extraC = 0;
+      for(const [devId, meta] of entryByDev.entries()){
+        if(!placed.has(devId)){
+          items.push({ r: maxR + 1, c: extraC++, deviceId: devId, dir: GRID_DIRS[2], meta });
+        }
+      }
+    }else{
+      let idx = 0;
+      for(const [devId, meta] of entryByDev.entries()){
+        items.push({ r: Math.floor(idx / 2), c: idx % 2, deviceId: devId, dir: GRID_DIRS[2], meta });
+        idx++;
+      }
+    }
+    const cols = Math.max(1, Math.max(...items.map(x => x.c)) + 1);
+    const rows = Math.max(1, Math.max(...items.map(x => x.r)) + 1);
+    const byPos = new Map(items.map(it => [`${it.r},${it.c}`, it]));
+    grid.style.gridTemplateColumns = `repeat(${cols}, minmax(105px, 1fr))`;
+    let html = '';
+    for(let r = 0; r < rows; r++){
+      for(let c = 0; c < cols; c++){
+        const it = byPos.get(`${r},${c}`);
+        if(!it){
+          html += `<div class="gcell" style="opacity:.25;cursor:default">—</div>`;
+          continue;
+        }
+        const { tube: t, memberVid, memberName, color, order } = it.meta;
+        const name = t?.name || it.deviceId;
+        const dir = it.dir || GRID_DIRS[2];
+        const fx = dir.horiz ? !!t?.invert : !!t?.flipRot;
+        const fy = dir.horiz ? !!t?.flipRot : !!t?.invert;
+        const startEdge = dir.horiz ? (dir.inv ? 'right' : 'left') : (dir.inv ? 'bottom' : 'top');
+        const isFocus = memberVid === arrSetFocusVid;
+        html += `<div class="gcell filled start-${startEdge} arr-set-cell ${isFocus ? 'is-focus' : ''}" data-vdev="${escHtml(it.deviceId)}" data-vmember="${escHtml(memberVid)}" data-horiz="${dir.horiz?'1':'0'}" style="--set-clr:${color}" title="${escHtml(memberName)} #${order}: ${escHtml(name)} (click to focus ${escHtml(memberName)})">
+          <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:center">
+            <span class="arr-set-cell-tag" style="background:${color}22;border-color:${color};color:${color}">${escHtml(memberName)} #${order}</span>
+            <span>${escHtml(name)}</span>
+          </div>
+          <span class="gdir">${dir.label} · start ${startEdge}</span>
+          <div class="gflips">
+            <button type="button" class="gflip ${fx?'on':''}" data-vflip="x" title="${dir.horiz?'Flip Length (Invert rings)':'Invert Bar Rotation (3→0)'}">Flip X</button>
+            <button type="button" class="gflip ${fy?'on':''}" data-vflip="y" title="${dir.horiz?'Invert Bar Rotation (3→0)':'Flip Length (Invert rings)'}">Flip Y</button>
+          </div>
+        </div>`;
+      }
+    }
+    grid.innerHTML = html;
+    return;
+  }
+
   const vid = $('#arrVirtSel')?.value || '';
   const { cols, rows, items } = getVirtualGridLayoutItems(vid);
   if(!items.length){
@@ -1955,12 +2427,26 @@ function renderVirtualStageGrid(){
 }
 
 $('#virtStageGrid')?.addEventListener('click', e => {
+  const cell = e.target.closest('[data-vdev]');
+  if(!cell) return;
   const flipBtn = e.target.closest('[data-vflip]');
-  if(!flipBtn) return;
-  const cell = flipBtn.closest('[data-vdev]');
-  const devId = cell?.dataset.vdev;
+  const devId = cell.dataset.vdev;
+  const memberVid = cell.dataset.vmember || '';
+  if(!flipBtn){
+    if(arrActiveSet && memberVid && memberVid !== arrSetFocusVid && arrSetMemberDrafts[memberVid]){
+      syncActiveSetDraftFromControls();
+      arrSetFocusVid = memberVid;
+      applyControlsFromDraft(memberVid, arrSetMemberDrafts[memberVid]);
+      renderArrangerSetBanner();
+      renderArrangerTubes();
+    }
+    return;
+  }
   if(!devId) return;
-  const t = arrState.find(x => x.deviceId === devId);
+  const targetTubes = (arrActiveSet && memberVid && arrSetMemberDrafts[memberVid])
+    ? arrSetMemberDrafts[memberVid].tubes
+    : arrState;
+  const t = targetTubes.find(x => x.deviceId === devId);
   if(!t) return;
   const horiz = cell.dataset.horiz === '1';
   const axis = flipBtn.dataset.vflip;
@@ -1973,8 +2459,25 @@ $('#virtStageGrid')?.addEventListener('click', e => {
 });
 
 $('#arrVirtSel')?.addEventListener('change', e => loadArrangerFromVirtual(e.target.value));
+$('#arrVirtSearchIn')?.addEventListener('input', e => {
+  arrVirtSearch = e.target.value || '';
+  refreshArranger();
+});
+function stepArrangerVirtual(delta){
+  const sel = $('#arrVirtSel');
+  if(!sel) return;
+  const vals = [...sel.options].map(o => o.value).filter(Boolean);
+  if(vals.length < 2) return;
+  const idx = vals.indexOf(sel.value);
+  const next = vals[((idx < 0 ? 0 : idx) + delta + vals.length) % vals.length];
+  sel.value = next;
+  sel.dispatchEvent(new Event('change'));
+}
+$('#arrVirtPrevBtn')?.addEventListener('click', () => stepArrangerVirtual(-1));
+$('#arrVirtNextBtn')?.addEventListener('click', () => stepArrangerVirtual(1));
 ['#arrMapping', '#arrRows', '#arrGrouping'].forEach(sel => {
   $(sel)?.addEventListener('change', () => {
+    syncActiveSetDraftFromControls();
     if(typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview();
   });
 });
@@ -2002,7 +2505,7 @@ $('#arrInvertAlt')?.addEventListener('click', ()=>{
 });
 
 $('#virtActiveBtn')?.addEventListener('click', async () => {
-  const vid = $('#arrVirtSel')?.value;
+  const vid = arrActiveSet ? arrSetFocusVid : $('#arrVirtSel')?.value;
   if(!vid || !virtualsCache[vid]) return;
   const nextActive = !virtualsCache[vid].active;
   try{
@@ -2015,7 +2518,7 @@ $('#virtActiveBtn')?.addEventListener('click', async () => {
 });
 
 $('#virtGroupSel')?.addEventListener('change', e => {
-  const vid = $('#arrVirtSel')?.value;
+  const vid = arrActiveSet ? arrSetFocusVid : $('#arrVirtSel')?.value;
   if(!vid || typeof groups === 'undefined') return;
   groups[vid] = e.target.value;
   localStorage.setItem('ledfx_groups', JSON.stringify(groups));
@@ -2028,9 +2531,8 @@ $('#newVirtBtn')?.addEventListener('click', async () => {
     const res = await api('/virtuals', {method:'POST', body: JSON.stringify({config:{name}})});
     const newId = res.virtual?.id || '';
     await loadVirtuals();
-    if(newId && $('#arrVirtSel')){
-      $('#arrVirtSel').value = newId;
-      loadArrangerFromVirtual(newId);
+    if(newId){
+      selectArrangerVirtual(newId);
     }
     toast(`Created virtual "${name}"`);
   }catch(e){ toast('Create virtual failed: ' + e.message, true); }
@@ -2048,11 +2550,40 @@ $('#delVirtBtn')?.addEventListener('click', async () => {
   }catch(e){ toast('Delete virtual failed: ' + e.message, true); }
 });
 
-$('#arrApplyBtn')?.addEventListener('click', async ()=>{
+async function applyArrangerVirtual(){
+  if(arrActiveSet){
+    syncActiveSetDraftFromControls();
+    for(const mvid of arrActiveSet.members){
+      const draft = arrSetMemberDrafts[mvid];
+      if(!draft || !draft.tubes.some(t => t.included)){
+        const mName = virtualsCache[mvid]?.config?.name || mvid;
+        toast(`Select at least one tube for "${mName}"`, true);
+        return false;
+      }
+    }
+    try{
+      for(const mvid of arrActiveSet.members){
+        const draft = arrSetMemberDrafts[mvid];
+        const segments = buildSegmentsFromTubes(draft.tubes);
+        await api('/virtuals', {
+          method: 'POST',
+          body: JSON.stringify({ id: mvid, config: { rows: draft.rows, grouping: draft.grouping, mapping: draft.mapping } }),
+        });
+        await api(`/virtuals/${mvid}`, { method: 'POST', body: JSON.stringify({ segments }) });
+      }
+      toast(`Updated set "${arrActiveSet.setName}" (${arrActiveSet.members.length} virtuals)`);
+      await loadVirtuals();
+      if(typeof renderLayoutsOverview === 'function') renderLayoutsOverview();
+      return true;
+    }catch(e){
+      toast('Apply set failed: ' + e.message, true);
+      return false;
+    }
+  }
   const vid = $('#arrVirtSel')?.value;
-  if(!vid) return;
+  if(!vid) return false;
   const chosen = arrState.filter(t => t.included);
-  if(!chosen.length){ toast('Select at least one tube', true); return; }
+  if(!chosen.length){ toast('Select at least one tube', true); return false; }
   const rows = Math.max(1, Number($('#arrRows')?.value) || 1);
   const grouping = Math.max(1, Number($('#arrGrouping')?.value) || 1);
   const mapping = $('#arrMapping')?.value || 'span';
@@ -2062,8 +2593,30 @@ $('#arrApplyBtn')?.addEventListener('click', async ()=>{
     await api(`/virtuals/${vid}`, {method:'POST', body:JSON.stringify({segments})});
     toast(`Updated "${vid}" (${chosen.length} tubes, ${segments.length} segs, rows=${rows}, grouping=${grouping})`);
     await loadVirtuals();
+    if(typeof renderLayoutsOverview === 'function') renderLayoutsOverview();
+    return true;
   }catch(e){
     toast('Apply arrangement failed: '+e.message, true);
+    return false;
+  }
+}
+
+$('#arrApplyBtn')?.addEventListener('click', () => { applyArrangerVirtual(); });
+
+$('#arrApplySyncBtn')?.addEventListener('click', async () => {
+  const btn = $('#arrApplySyncBtn');
+  const tplId = btn?.dataset.tplId || '';
+  if(!tplId) return;
+  btn.disabled = true;
+  try{
+    const ok = await applyArrangerVirtual();
+    if(ok && typeof syncParentLayoutToChildren === 'function'){
+      await syncParentLayoutToChildren(tplId);
+      const vid = $('#arrVirtSel')?.value || '';
+      if(vid) renderArrangerTemplateBanner(vid);
+    }
+  }finally{
+    btn.disabled = false;
   }
 });
 

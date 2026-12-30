@@ -1134,6 +1134,24 @@ function renderDesignerSceneList(){
   });
 }
 
+function jumpToVirtualEditor(vid){
+  if(!vid) return;
+  const isDmx = typeof isDmxVirtualId === 'function' && isDmxVirtualId(vid);
+  if(isDmx){
+    document.querySelector('#tabs button[data-t="dmx"]')?.click();
+    return;
+  }
+  document.querySelector('#tabs button[data-t="virtuals"]')?.click();
+  if(typeof virtViewMode !== 'undefined') virtViewMode = 'virtuals';
+  if(typeof syncVirtSubtabs === 'function') syncVirtSubtabs();
+  if(typeof selectArrangerVirtual === 'function'){
+    selectArrangerVirtual(vid);
+  }else if($('#arrVirtSel')){
+    $('#arrVirtSel').value = vid;
+    if(typeof loadArrangerFromVirtual === 'function') loadArrangerFromVirtual(vid);
+  }
+}
+
 function renderDesignerVirtChips(){
   const box = $('#sdVirtChips');
   if(!box) return;
@@ -1202,24 +1220,47 @@ function renderDesignerVirtChips(){
   const layout = layoutsCache[sdLayoutId];
   const layoutVids = Object.keys(layout?.virtuals || {});
   const layoutSet = new Set(layoutVids);
+  const rawVirtualSets = (layout?.virtual_sets && typeof layout.virtual_sets === 'object') ? layout.virtual_sets : {};
+  const validSets = Object.entries(rawVirtualSets)
+    .map(([name, vids]) => [
+      name,
+      (Array.isArray(vids) ? vids : []).filter(vid => typeof vid === 'string' && (vid in (virtualsCache || {}) || layoutSet.has(vid))),
+    ])
+    .filter(([, vids]) => vids.length >= 2);
   const showAll = !!$('#sdShowAllVirtChk')?.checked;
+  const searchEl = $('#sdVirtSearch');
 
+  const draftKeys = Object.keys(sdDraftVirtuals);
+  const draftSet = new Set(draftKeys);
   const extraVids = showAll
     ? Object.keys(virtualsCache || {})
-      .filter(vid => !virtualsCache[vid]?.is_device && !layoutSet.has(vid))
+      .filter(vid => !virtualsCache[vid]?.is_device && !layoutSet.has(vid) && !draftSet.has(vid))
       .sort((a, b) => (virtualsCache[a]?.config?.name || a).localeCompare(virtualsCache[b]?.config?.name || b))
     : [];
 
-  const allVids = [...layoutVids, ...extraVids];
-  if(!allVids.length){
+  const showSearch = showAll || layoutVids.length > 6;
+  if(searchEl){
+    searchEl.hidden = !showSearch;
+    if(!showSearch && searchEl.value) searchEl.value = '';
+  }
+  const q = showSearch ? (searchEl?.value || '').trim().toLowerCase() : '';
+
+  if(!layoutVids.length && !draftKeys.length && !extraVids.length){
     box.innerHTML = layout
       ? '<div class="empty">No virtuals assigned to this layout. Check "Show All Virtuals" to pick others.</div>'
       : '<div class="empty">Select a layout to view virtuals.</div>';
     return;
   }
 
-  const draftKeys = Object.keys(sdDraftVirtuals);
-  box.innerHTML = allVids.map(vid => {
+  const matchesQuery = vid => {
+    if(!q) return true;
+    const vName = String(virtualsCache[vid]?.config?.name || vid).toLowerCase();
+    const meta = typeof getVirtualMeta === 'function' ? getVirtualMeta(vid) : { layouts: [] };
+    const lNames = meta.layouts.map(l => l.name.toLowerCase()).join(' ');
+    return vName.includes(q) || vid.toLowerCase().includes(q) || lNames.includes(q);
+  };
+
+  const renderChip = vid => {
     const inDraft = vid in sdDraftVirtuals;
     const isExtra = !layoutSet.has(vid);
     const vName = virtualsCache[vid]?.config?.name || vid;
@@ -1235,7 +1276,124 @@ function renderDesignerVirtChips(){
       return `<span class="sd-vchip-group">${chipBtn}<button type="button" class="sd-vchip-add" data-sd-add-copy="${escHtml(vid)}" title="Add another copy of ${escHtml(vName)} (auto-clones virtual)">+</button></span>`;
     }
     return chipBtn;
-  }).join('');
+  };
+
+  const sections = [];
+  const matchingSets = validSets.filter(([setName, vids]) => {
+    if(!q) return true;
+    if(setName.toLowerCase().includes(q)) return true;
+    return vids.some(matchesQuery);
+  });
+  if(matchingSets.length){
+    sections.push({ label: `Virtual Sets (${matchingSets.length})`, sets: matchingSets });
+  }
+
+  const inSceneVids = draftKeys.filter(matchesQuery);
+  if(inSceneVids.length){
+    sections.push({ label: `In Scene (${inSceneVids.length})`, vids: inSceneVids });
+  }
+
+  const remLayoutVids = layoutVids.filter(vid => !draftSet.has(vid) && matchesQuery(vid));
+  if(remLayoutVids.length){
+    const lName = layout?.name || sdLayoutId || 'Layout';
+    sections.push({ label: `${lName} (${remLayoutVids.length})`, vids: remLayoutVids });
+  }
+
+  if(showAll && extraVids.length){
+    const otherGroups = new Map();
+    const addOther = (key, label, rank, vid) => {
+      if(!otherGroups.has(key)) otherGroups.set(key, { label, rank, vids: [] });
+      otherGroups.get(key).vids.push(vid);
+    };
+    for(const vid of extraVids){
+      if(!matchesQuery(vid)) continue;
+      const meta = typeof getVirtualMeta === 'function' ? getVirtualMeta(vid) : { layouts: [] };
+      const otherLayouts = meta.layouts.filter(l => l.id !== sdLayoutId);
+      const tpl = otherLayouts.find(l => l.isTemplate);
+      const act = otherLayouts.find(l => l.enabled && !l.isTemplate);
+      const inact = otherLayouts.find(l => !l.enabled && !l.isTemplate);
+      if(tpl) addOther(`tpl:${tpl.id}`, `TPL · ${tpl.name}`, 0, vid);
+      else if(act) addOther(`act:${act.id}`, act.name, 1, vid);
+      else if(inact) addOther(`inact:${inact.id}`, `${inact.name} (inactive)`, 2, vid);
+      else addOther('unassigned', 'Unassigned', 3, vid);
+    }
+    const orderedOther = [...otherGroups.values()].sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label));
+    for(const g of orderedOther){
+      sections.push({ label: `${g.label} (${g.vids.length})`, vids: g.vids, isOther: true });
+    }
+  }
+
+  if(!sections.length){
+    box.innerHTML = '<div class="empty">No virtuals match this filter.</div>';
+    return;
+  }
+
+  const renderSetChip = ([setName, vids]) => {
+    const inCount = vids.filter(vid => vid in sdDraftVirtuals).length;
+    const allIn = inCount === vids.length;
+    const someIn = inCount > 0 && !allIn;
+    const uniqueTubes = new Set();
+    vids.forEach(vid => getVirtualTubeIds(vid).forEach(t => uniqueTubes.add(t)));
+    const tubeCount = uniqueTubes.size;
+    const memberNames = vids.map(vid => virtualsCache[vid]?.config?.name || vid).join(', ');
+    const dotsHtml = inCount > 0
+      ? `<span class="sd-vset-dots">${vids.filter(vid => vid in sdDraftVirtuals).map(vid => `<span class="sd-vdot" style="background:${sdColorAt(draftKeys.indexOf(vid))}"></span>`).join('')}</span>`
+      : '<span class="sd-vset-badge">SET</span>';
+    const countTxt = someIn ? `${inCount}/${vids.length}v · ${tubeCount}t` : `${vids.length}v · ${tubeCount}t`;
+    const actionHint = allIn ? 'click to remove all' : 'click to add all';
+    return `<button type="button" class="sd-vchip sd-vset-chip ${allIn ? 'on' : ''} ${someIn ? 'is-partial' : ''}" data-sd-vset="${escHtml(setName)}" title="${escHtml(`${setName}: ${memberNames} (${actionHint})`) }">
+      ${dotsHtml}<span>${escHtml(setName)}</span><span class="status">${escHtml(countTxt)}</span>
+    </button>`;
+  };
+
+  const useSections = sections.length > 1 || showAll || matchingSets.length > 0;
+  if(!useSections){
+    box.classList.remove('is-grouped');
+    box.innerHTML = sections[0].vids.map(renderChip).join('');
+  }else{
+    box.classList.add('is-grouped');
+    box.innerHTML = sections.map(sec =>
+      `<div class="sd-vchip-sec ${sec.isOther ? 'is-other' : ''} ${sec.sets ? 'is-sets' : ''}">
+        <div class="sd-vchip-sec-lbl">${escHtml(sec.label)}</div>
+        <div class="sd-vchip-sec-row">${sec.sets ? sec.sets.map(renderSetChip).join('') : sec.vids.map(renderChip).join('')}</div>
+      </div>`
+    ).join('');
+  }
+
+  box.querySelectorAll('[data-sd-vset]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const setName = btn.dataset.sdVset;
+      const found = validSets.find(([name]) => name === setName);
+      if(!found) return;
+      const members = found[1];
+      const allIn = members.every(vid => vid in sdDraftVirtuals);
+      if(allIn){
+        members.forEach(vid => { delete sdDraftVirtuals[vid]; });
+        renderDesignerVirtChips();
+        renderDesignerVirtualCards();
+        renderDesignerCoverage();
+        if(sdLiveAuto) await pushDesignerLive(true, members);
+      }else{
+        members.forEach(vid => {
+          if(vid in sdDraftVirtuals) return;
+          delete sdPreservedVirtuals[vid];
+          const liveEff = virtualsCache[vid]?.effect;
+          const type = (liveEff && liveEff.type) || effectTypes[0] || 'fade';
+          sdDraftVirtuals[vid] = {
+            action: 'activate',
+            type,
+            config: JSON.parse(JSON.stringify({ ...defaultEffectConfig(type), ...((liveEff && liveEff.config) || {}) })),
+            muted: false,
+          };
+        });
+        sdLastEditedVid = members[0];
+        renderDesignerVirtChips();
+        renderDesignerVirtualCards();
+        renderDesignerCoverage();
+        if(sdLiveAuto) await pushDesignerLive(true);
+      }
+    });
+  });
 
   box.querySelectorAll('[data-sd-add-copy]').forEach(btn => {
     btn.addEventListener('click', e => {
@@ -1371,6 +1529,7 @@ function renderDesignerVirtualCards(){
           <span class="se-vname">${escHtml(vName)}</span>
           ${isRoleMode ? roleTargetPillHtml : `<span class="status">(${escHtml(vid)})</span>`}
           <span class="status">· ${escHtml(tubeText)}</span>
+          <button type="button" class="btn sd-edit-virt-btn" data-sd-edit-virt="${escHtml(vid)}" title="Open ${escHtml(vName)} in ${typeof isDmxVirtualId === 'function' && isDmxVirtualId(vid) ? 'DMX tab' : 'Tube Virtuals editor'}">Edit ↗</button>
         </div>
         <div class="row2" style="margin:0;gap:8px">
           <button type="button" class="sd-eff-btn" data-sd-eff-btn="${escHtml(vid)}" aria-expanded="false" title="Choose effect (${escHtml(draft.type)})"><span class="sd-eff-btn-name">${escHtml(effMeta.name)}</span><span class="sd-eff-cat ${effMeta.category === 'Tube' ? 'is-tube' : ''}">${escHtml(effMeta.category)}</span><span aria-hidden="true">&#9662;</span></button>
@@ -1548,6 +1707,13 @@ function renderDesignerVirtualCards(){
       e.stopPropagation();
       const vid = btn.dataset.sdEffBtn;
       if(vid) openDesignerEffectPicker(vid, btn);
+    });
+  });
+
+  cardsEl.querySelectorAll('[data-sd-edit-virt]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const vid = btn.dataset.sdEditVirt;
+      if(vid) jumpToVirtualEditor(vid);
     });
   });
 
@@ -1842,14 +2008,16 @@ function renderSceneDesigner({ syncActive = false } = {}){
     sdLayoutId = defId;
   }
 
-  const parentIds = new Set(Object.values(layoutsCache || {}).map(lp => lp?.parent_layout_id).filter(Boolean));
+  const parentIds = typeof getParentTemplateLayoutIds === 'function'
+    ? getParentTemplateLayoutIds()
+    : new Set(Object.values(layoutsCache || {}).map(lp => lp?.parent_layout_id).filter(Boolean));
   const pillsBox = $('#sdLayoutPills');
   if(pillsBox){
     if(!layoutEntries.length){
       pillsBox.innerHTML = '<span class="status">No layouts</span>';
     }else{
       pillsBox.innerHTML = layoutEntries.map(([lid, lp]) => {
-        const isTemplate = !lp?.parent_layout_id && (lp?.enabled === false || parentIds.has(lid));
+        const isTemplate = parentIds.has(lid);
         const activeSid = getActiveSceneForDesignerLayout(lid);
         const activeName = activeSid ? (scenesCache[activeSid]?.name || activeSid) : '';
         const title = activeName ? `Active: ${activeName}` : (lp?.name || lid);
@@ -1858,6 +2026,27 @@ function renderSceneDesigner({ syncActive = false } = {}){
       pillsBox.querySelectorAll('[data-sd-layout]').forEach(btn => {
         btn.addEventListener('click', () => selectDesignerLayout(btn.dataset.sdLayout || ''));
       });
+    }
+  }
+
+  const tplChildBadge = $('#sdTplChildBadge');
+  if(tplChildBadge){
+    if(sdLayoutId && parentIds.has(sdLayoutId)){
+      const children = typeof getChildLayoutsForParent === 'function'
+        ? getChildLayoutsForParent(sdLayoutId)
+        : Object.entries(layoutsCache || {}).filter(([, cp]) => cp?.parent_layout_id === sdLayoutId);
+      const activeChildren = children.filter(([, cp]) => cp.enabled !== false).map(([cid, cp]) => cp.name || cid);
+      tplChildBadge.hidden = false;
+      tplChildBadge.classList.toggle('is-active', activeChildren.length > 0);
+      tplChildBadge.textContent = activeChildren.length
+        ? `Active child: ${activeChildren.join(', ')}`
+        : (children.length ? `${children.length} child layout${children.length === 1 ? '' : 's'} (none active)` : 'Template (no children)');
+      tplChildBadge.title = children.length
+        ? `Inherited by: ${children.map(([cid, cp]) => `${cp.name || cid}${cp.enabled !== false ? ' (Active)' : ''}`).join(', ')}`
+        : 'Template layout with no child layouts yet';
+    }else{
+      tplChildBadge.hidden = true;
+      tplChildBadge.textContent = '';
     }
   }
 
@@ -2110,6 +2299,7 @@ $('#sdAllScenesChk')?.addEventListener('change', () => {
   renderDesignerSceneList();
 });
 $('#sdShowAllVirtChk')?.addEventListener('change', renderDesignerVirtChips);
+$('#sdVirtSearch')?.addEventListener('input', renderDesignerVirtChips);
 
 let _sdNotesSaveT = null;
 async function autoSaveDesignerNotes(targetSceneId, text, force = false){
