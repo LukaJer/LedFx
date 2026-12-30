@@ -70,12 +70,29 @@ class WledInfoEndpoint(RestEndpoint):
         if not isinstance(body, dict):
             return await self.invalid_request("Request body must be a JSON object")
         action = str(body.get("action", "")).strip().lower()
-        if action != "reboot":
-            return await self.invalid_request(
-                f"Unsupported action {action!r}; expected 'reboot'"
-            )
-        try:
-            result = await device.reboot_wled()
-        except ValueError as err:
-            return await self.invalid_request(str(err))
-        return await self.request_success(data=result)
+        if action == "reboot":
+            try:
+                result = await device.reboot_wled()
+            except ValueError as err:
+                return await self.invalid_request(str(err))
+            return await self.request_success(data=result)
+        if action == "provision_tube":
+            raw_name = body.get("device_name")
+            raw_mdns = body.get("mdns_name")
+            raw_ma = body.get("max_current_ma", 0)
+            if isinstance(raw_ma, bool) or not isinstance(raw_ma, (int, float)):
+                return await self.invalid_request(
+                    "max_current_ma must be an integer 0..65000"
+                )
+            try:
+                result = await device.provision_fresh_tube(
+                    device_name=str(raw_name) if raw_name is not None else None,
+                    mdns_name=str(raw_mdns) if raw_mdns is not None else None,
+                    max_current_ma=int(raw_ma),
+                )
+            except ValueError as err:
+                return await self.invalid_request(str(err))
+            return await self.request_success(data=result)
+        return await self.invalid_request(
+            f"Unsupported action {action!r}; expected 'reboot' or 'provision_tube'"
+        )

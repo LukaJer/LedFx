@@ -543,7 +543,7 @@ function syncDropQueueUI(){
     const cols = queuedDropScene && typeof extractSceneColors === 'function'
       ? (extractSceneColors(scenesCache[queuedDropScene.id]) || [])
       : [];
-    sw.innerHTML = cols.length ? cols.slice(0, 4).map(c => `<i style="background:${c}"></i>`).join('') : '';
+    sw.innerHTML = cols.length ? cols.slice(0, 4).map(c => `<i style="background:${escHtml(c)}"></i>`).join('') : '';
     sw.hidden = !cols.length;
   }
   if(txt){
@@ -1325,7 +1325,7 @@ function renderLiveSceneTriggerSelects(){
       const isOn = activeVal === id;
       const cols = typeof extractSceneColors === 'function' ? (extractSceneColors(s) || []) : [];
       const bar = cols.length
-        ? `<span class="live-trig-bar">${cols.slice(0, 4).map(c => `<i style="flex:1;background:${c}"></i>`).join('')}</span>`
+        ? `<span class="live-trig-bar">${cols.slice(0, 4).map(c => `<i style="flex:1;background:${escHtml(c)}"></i>`).join('')}</span>`
         : '';
       return `<button type="button" class="live-trig-tile ${isOn ? 'on' : ''}" data-trig-field="${field}" data-trig-scene="${escHtml(id)}">${bar}<span>${escHtml(s?.name || id)}</span></button>`;
     }).join('');
@@ -1670,7 +1670,7 @@ function renderLivePackEditor(){
         ? `<span style="opacity:.65;font-size:10px;margin-left:2px">&times;${g.items.length}</span>`
         : (isParam ? `<span style="opacity:.65;font-size:10px;margin-left:3px" title="Parametric">&#8734;</span>` : '');
       return `<button type="button" class="pack-pal-chip ${on ? 'on' : ''}" data-pack-grp="${gi}" title="${escHtml(tip)}">
-        <span class="pack-pal-strip">${(rep.colors || []).map(c => `<span style="background:${c}"></span>`).join('')}</span>
+        <span class="pack-pal-strip">${(rep.colors || []).map(c => `<span style="background:${escHtml(c)}"></span>`).join('')}</span>
         <span>${escHtml(g.displayName)}${badge}</span>
       </button>`;
     }).join('');

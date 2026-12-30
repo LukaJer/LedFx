@@ -579,6 +579,9 @@ function connectWS(){
     const melGain = m.mel_gain ?? m.data?.mel_gain;
     const audioVol = m.volume ?? m.data?.volume;
     if(typeof audioVol === 'number' && Number.isFinite(audioVol)) inputAmp = Math.max(0, Math.min(1, audioVol));
+    if(Boolean(m.input_clip ?? m.data?.input_clip) || (typeof audioVol === 'number' && audioVol >= 0.99)){
+      lastClipAt = Date.now();
+    }
     const energyState = m.energy_state ?? m.data?.energy_state;
     const dropNow = Boolean(m.drop_now ?? m.data?.drop_now);
     const bassRatio = m.bass_ratio ?? m.data?.bass_ratio;
@@ -599,11 +602,12 @@ function connectWS(){
     }
   };
 }
-let lastEnergyWidth = '', lastAudioText = '', inputAmp = 0, inputAmpSmooth = 0;
-const eFillEl = $('#eFill'), stAudioEl = $('#stAudio');
+let lastEnergyWidth = '', lastAudioText = '', inputAmp = 0, inputAmpSmooth = 0, lastClipAt = 0, lastClipShown = false;
+const eFillEl = $('#eFill'), stAudioEl = $('#stAudio'), vuClipBadgeEl = $('#vuClipBadge'), topEnergyEl = eFillEl?.parentElement || null;
 setInterval(()=>{
   if(document.hidden) return;
-  const on=Date.now()-lastAudio<2000;
+  const now = Date.now();
+  const on = now - lastAudio < 2000;
   const target = on ? inputAmp : 0;
   const coeff = target > inputAmpSmooth ? 0.45 : 0.14;
   inputAmpSmooth += (target - inputAmpSmooth) * coeff;
@@ -611,6 +615,12 @@ setInterval(()=>{
   const pct = Math.min(100, Math.round(inputAmpSmooth*1000)/10);
   const clipStr = `inset(0 ${(100 - pct).toFixed(1)}% 0 0)`;
   if(eFillEl && clipStr !== lastEnergyWidth){ lastEnergyWidth = clipStr; eFillEl.style.clipPath = clipStr; }
+  const clipping = on && (now - lastClipAt < 1800);
+  if(clipping !== lastClipShown){
+    lastClipShown = clipping;
+    if(vuClipBadgeEl) vuClipBadgeEl.hidden = !clipping;
+    if(topEnergyEl) topEnergyEl.classList.toggle('is-clipping', clipping);
+  }
   const aTxt = on
     ? 'live from LedFx'
     : (ws && ws.readyState === 1 ? 'connected, idle' : (ws && ws.readyState === 0 ? 'connecting…' : 'no stream'));
@@ -791,7 +801,7 @@ function renderMacros(){
   $('#macros').innerHTML = MACROS.map((m,i) => {
     const pal = macroPalette(m);
     const title = `${pal.name} · Speed ${Math.round(m.sp*100)}% · Sens ${Math.round(m.se*100)}%`;
-    return `<div class="macro-wrap"><button class="macro" data-i="${i}" title="${escHtml(title)}" style="background:linear-gradient(135deg,${pal.colors.join(',')})">${escHtml(m.n)}</button><button class="macro-del" data-del="${i}" title="Remove macro">&times;</button></div>`;
+    return `<div class="macro-wrap"><button class="macro" data-i="${i}" title="${escHtml(title)}" style="background:linear-gradient(135deg,${pal.colors.map(escHtml).join(',')})">${escHtml(m.n)}</button><button class="macro-del" data-del="${i}" title="Remove macro">&times;</button></div>`;
   }).join('');
   document.querySelectorAll('#macros .macro').forEach(b => b.addEventListener('click', async () => {
     if(guardLock()) return;

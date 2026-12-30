@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import math
+import re
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -669,6 +670,77 @@ class WLEDDevice(NetworkedDevice):
         fresh = await self.inspect_wled_settings(timeout=timeout)
         fresh["patch_sent"] = patch
         fresh["reboot_recommended"] = reboot_recommended
+        return fresh
+
+    async def provision_fresh_tube(
+        self,
+        *,
+        device_name: str | None = None,
+        mdns_name: str | None = None,
+        max_current_ma: int = 0,
+        timeout: float = 2.5,
+    ) -> dict[str, object]:
+        """Push safe 36px SK6812 RGBW tube defaults + identity to a fresh WLED tube.
+
+        Targets only identity, realtime DDP/gamma flags, LED count/auto-white/ABL,
+        and Wi-Fi sleep — never overwrites Wi-Fi credentials or GPIO pinouts.
+        """
+        clean_name = (device_name or self.name or "WLED Tube").strip()[:32]
+        if not clean_name:
+            clean_name = "WLED Tube"
+        raw_mdns = (mdns_name if mdns_name is not None else clean_name).strip().lower()
+        clean_mdns = re.sub(r"[^a-z0-9-]+", "-", raw_mdns).strip("-")[:32]
+        if not clean_mdns:
+            clean_mdns = "wled-tube"
+        ma = max(0, min(65000, int(max_current_ma)))
+
+        patch: dict[str, object] = {
+            "id": {"name": clean_name, "mdns": clean_mdns},
+            "if": {
+                "live": {
+                    "en": True,
+                    "no-gc": True,
+                    "maxbri": True,
+                    "timeout": 25,
+                }
+            },
+            "hw": {
+                "led": {
+                    "total": 36,
+                    "rgbwm": 0,
+                    "maxpwr": ma,
+                }
+            },
+            "wifi": {"sleep": False},
+        }
+
+        with self.device_lock:
+            destination = self._destination
+            address = self.config.ip_address
+
+        if not destination:
+            destination = await device_api.resolve_destination(
+                self._ledfx.loop, self._ledfx.thread_executor, address
+            )
+
+        await WLED._wled_request(
+            "POST",
+            destination,
+            "json/cfg",
+            timeout=timeout,
+            json_body=patch,
+        )
+        _LOGGER.info(
+            "Device %s: Provisioned fresh WLED tube defaults at %s (name=%s, mdns=%s, maxpwr=%s)",
+            self.name,
+            destination,
+            clean_name,
+            clean_mdns,
+            ma,
+        )
+        fresh = await self.inspect_wled_settings(timeout=timeout)
+        fresh["patch_sent"] = patch
+        fresh["reboot_recommended"] = True
         return fresh
 
     async def reboot_wled(self, *, timeout: float = 2.5) -> dict[str, object]:

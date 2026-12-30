@@ -556,6 +556,7 @@ async function loadScenes(){
     multiPreviewKey = '';
     if(typeof window.clearSceneHoverPreviewCache === 'function') window.clearSceneHoverPreviewCache();
     renderScenes();
+    if(typeof syncSilenceSceneUI === 'function') syncSilenceSceneUI();
   }catch(e){ el.innerHTML = `<div class="empty">Failed to load scenes: ${escHtml(e?.message || e)}</div>`; }
 }
 

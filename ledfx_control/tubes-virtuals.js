@@ -546,6 +546,7 @@ function renderTubeAdvancedPanel(tubes){
           <button type="button" class="btn primary" data-adv-act="save_cal">Save Calibration</button>
         ` : `
           <button type="button" class="btn" data-fw-act="load">Read WLED Info</button>
+          <button type="button" class="btn" data-fw-act="provision" title="Push fresh 36px SK6812 RGBW tube defaults (name, mDNS, DDP receive, no-gc, maxbri, Wi-Fi sleep OFF, ABL)">Provision Tube</button>
           <button type="button" class="btn primary" data-fw-act="write">Write to WLED</button>
           <button type="button" class="btn danger" data-fw-act="reboot">Reboot</button>
         `}
@@ -657,6 +658,42 @@ function renderTubeAdvancedPanel(tubes){
       toast(`Wrote WLED firmware settings to ${name}${info?.reboot_recommended ? ' (reboot recommended for Wi-Fi sleep)' : ''}`);
     }catch(err){
       toast(`Write to ${name} failed: ` + err.message, true);
+    }finally{
+      btn.disabled = false;
+      btn.textContent = prev;
+    }
+  });
+
+  panel.querySelector('[data-fw-act="provision"]')?.addEventListener('click', async e => {
+    const btn = e.currentTarget;
+    const name = devicesCache[id]?.config?.name || id;
+    const mdns = String(name).trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'wled-tube';
+    const maxMa = Math.round(readNumInput(panel.querySelector('[data-fw-field="max_current_ma"]'), 0, 0, 65000));
+    const summary = [
+      `Push fresh-tube WLED defaults to "${name}"?`,
+      `• Name: ${name} · mDNS: ${mdns}.local`,
+      `• 36px SK6812 RGBW (rgbwm=0) · ABL: ${maxMa > 0 ? maxMa + ' mA' : 'OFF (0 mA)'}`,
+      `• DDP Live ON · RT γ OFF (no-gc) · MaxBri ON · Wi-Fi Sleep OFF`,
+      `(Wi-Fi credentials and LED GPIO pinout are untouched.)`,
+    ].join('\n');
+    const ok = typeof uiConfirm === 'function'
+      ? await uiConfirm(summary, { title: 'Provision Fresh WLED Tube', okText: 'Push Defaults' })
+      : confirm(summary);
+    if(!ok) return;
+    btn.disabled = true;
+    const prev = btn.textContent;
+    btn.textContent = 'Provisioning...';
+    try{
+      const res = await api(`/devices/${id}/wled_info`, {
+        method: 'POST',
+        body: JSON.stringify({ action: 'provision_tube', device_name: name, mdns_name: mdns, max_current_ma: maxMa }),
+      });
+      const info = res?.data || res;
+      if(info && typeof info === 'object') wledDiagCache[id] = info;
+      renderPhysicalTubes();
+      toast(`Provisioned ${name} (${mdns}.local) — reboot recommended for mDNS & Wi-Fi sleep`);
+    }catch(err){
+      toast(`Provision ${name} failed: ` + err.message, true);
     }finally{
       btn.disabled = false;
       btn.textContent = prev;

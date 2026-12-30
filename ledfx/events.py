@@ -343,6 +343,7 @@ class GraphUpdateEvent(Event):
         bass_share: float | None = None,
         bass_punch: float | None = None,
         gate_flash_scale: float | None = None,
+        input_clip: bool | None = None,
     ):
         super().__init__(Event.GRAPH_UPDATE)
         self.graph_id = graph_id
@@ -372,6 +373,8 @@ class GraphUpdateEvent(Event):
             self.bass_punch = bass_punch
         if gate_flash_scale is not None:
             self.gate_flash_scale = gate_flash_scale
+        if input_clip:
+            self.input_clip = True
 
 
 class VisualisationUpdateEvent(Event):

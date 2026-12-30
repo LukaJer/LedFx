@@ -512,7 +512,7 @@ window._raveStats = { drops: 0, smoke: 0, strobes: 0, startedAt: Date.now() };
 
   // 4. Blackout panic counter (6 clicks in 10s)
   let boClicks = [];
-  $('#blackoutBtn')?.addEventListener('click', () => {
+  $('#stBlackoutBtn')?.addEventListener('click', () => {
     const now = Date.now();
     boClicks = boClicks.filter(t => now - t < 10000);
     boClicks.push(now);
@@ -523,7 +523,7 @@ window._raveStats = { drops: 0, smoke: 0, strobes: 0, startedAt: Date.now() };
   });
 
   // 5. Triple-click Main tab -> Session Rave Stats
-  $('#dropBtn')?.addEventListener('pointerdown', () => { if(window._raveStats) window._raveStats.drops++; });
+  $('#energyDropBtn')?.addEventListener('pointerdown', () => { if(window._raveStats) window._raveStats.drops++; });
   let mainClicks = [];
   document.querySelector('#tabs button[data-t="main"]')?.addEventListener('click', () => {
     const now = Date.now();
@@ -725,6 +725,125 @@ window._raveStats = { drops: 0, smoke: 0, strobes: 0, startedAt: Date.now() };
   });
 })();
 
+let serverInfo = null;
+let silenceSceneState = { enabled: false, scene_id: null, timeout_seconds: 5, state: 'normal', silence_scene_active: false, timeout_pending: false };
+let _silenceSaveT = null;
+
+function renderBuildVersion(info){
+  const el = $('#stBuildVersion');
+  if(!el) return;
+  if(!info){ el.textContent = '—'; return; }
+  const ver = info.version ? `v${info.version}` : 'LedFx';
+  const rawSha = (info.git_sha || (info.github_sha && info.github_sha !== 'unknown' ? info.github_sha : '') || '').trim();
+  const sha = rawSha ? rawSha.slice(0, 7) : '';
+  const uiTag = (() => {
+    const src = document.querySelector('script[src*="ledfx_control/core.js"]')?.getAttribute('src') || '';
+    const m = src.match(/[?&]v=([^&]+)/);
+    return m ? m[1] : '';
+  })();
+  const parts = [ver];
+  if(sha) parts.push(`git ${sha}`);
+  if(uiTag) parts.push(`UI ${uiTag}`);
+  el.textContent = parts.join(' · ');
+}
+
+function syncSilenceSceneUI(){
+  const st = silenceSceneState || {};
+  const enBtn = $('#silenceEnableBtn');
+  if(enBtn){
+    enBtn.classList.toggle('on', !!st.enabled);
+    enBtn.textContent = st.enabled ? 'Enabled' : 'Disabled';
+  }
+  const sel = $('#silenceSceneSel');
+  if(sel){
+    const curId = st.scene_id || '';
+    const entries = Object.entries(typeof scenesCache === 'object' && scenesCache ? scenesCache : {})
+      .sort((a, b) => String(a[1]?.name || a[0]).localeCompare(String(b[1]?.name || b[0])));
+    const opts = ['<option value="">(None selected)</option>'];
+    let found = !curId;
+    for(const [id, sc] of entries){
+      if(id === curId) found = true;
+      opts.push(`<option value="${escHtml(id)}">${escHtml(sc?.name || id)}</option>`);
+    }
+    if(!found && curId){
+      opts.push(`<option value="${escHtml(curId)}">${escHtml(curId)} (missing)</option>`);
+    }
+    sel.innerHTML = opts.join('');
+    sel.value = curId;
+  }
+  const sl = $('#silenceTimeoutSl');
+  const valEl = $('#silenceTimeoutVal');
+  const secs = Math.max(1, Math.min(120, Math.round(Number(st.timeout_seconds ?? 5))));
+  if(sl) sl.value = String(secs);
+  if(valEl) valEl.textContent = `${secs}s`;
+  const badge = $('#silenceStateBadge');
+  if(badge){
+    if(!st.enabled){
+      badge.textContent = 'Off';
+      badge.style.color = '';
+      badge.style.borderColor = '';
+    }else if(st.silence_scene_active){
+      badge.textContent = 'Active (Silent)';
+      badge.style.color = 'var(--amber)';
+      badge.style.borderColor = 'var(--amber)';
+    }else if(st.timeout_pending){
+      badge.textContent = 'Countdown…';
+      badge.style.color = 'var(--amber)';
+      badge.style.borderColor = '';
+    }else{
+      badge.textContent = 'Armed';
+      badge.style.color = 'var(--ok)';
+      badge.style.borderColor = 'rgba(69,212,131,.45)';
+    }
+  }
+}
+
+async function saveSilenceSceneConfig(patch){
+  silenceSceneState = { ...silenceSceneState, ...patch };
+  syncSilenceSceneUI();
+  if(!HOST) return;
+  try{
+    await api('/config', {
+      method: 'PUT',
+      body: JSON.stringify({
+        silence_scene: {
+          enabled: !!silenceSceneState.enabled,
+          scene_id: silenceSceneState.scene_id || null,
+          timeout_seconds: Number(silenceSceneState.timeout_seconds ?? 5),
+        },
+      }),
+    });
+    const info = await api('/info');
+    if(info?.silence_scene){
+      silenceSceneState = { ...silenceSceneState, ...info.silence_scene };
+      syncSilenceSceneUI();
+    }
+  }catch(e){
+    toast('Failed to save silence scene: ' + e.message, true);
+  }
+}
+
+$('#silenceEnableBtn')?.addEventListener('click', () => {
+  const next = !silenceSceneState.enabled;
+  if(next && !silenceSceneState.scene_id){
+    toast('Pick an Intermission Scene first', true);
+    return;
+  }
+  saveSilenceSceneConfig({ enabled: next });
+});
+$('#silenceSceneSel')?.addEventListener('change', e => {
+  const val = e.target.value || null;
+  saveSilenceSceneConfig({ scene_id: val, enabled: val ? silenceSceneState.enabled : false });
+});
+$('#silenceTimeoutSl')?.addEventListener('input', e => {
+  const secs = Math.max(1, Math.min(120, Math.round(Number(e.target.value) || 5)));
+  silenceSceneState.timeout_seconds = secs;
+  const valEl = $('#silenceTimeoutVal');
+  if(valEl) valEl.textContent = `${secs}s`;
+  clearTimeout(_silenceSaveT);
+  _silenceSaveT = setTimeout(() => saveSilenceSceneConfig({ timeout_seconds: secs }), 260);
+});
+
 let connectRetryT = null;
 async function connect(silent){
   const isSilent = silent === true;
@@ -736,6 +855,12 @@ async function connect(silent){
   localStorage.setItem('ledfx_host', HOST);
   try{
     const info = await api('/info');
+    serverInfo = info;
+    renderBuildVersion(info);
+    if(info?.silence_scene){
+      silenceSceneState = { ...silenceSceneState, ...info.silence_scene };
+      syncSilenceSceneUI();
+    }
     setConnected(true); wsSeen=0; connectWS();
     const hr = new Date().getHours();
     toast((hr >= 3 && hr < 6) ? `Connected to ${info.name} ${info.version} — Still going strong 🌙` : `Connected to ${info.name} ${info.version}`);

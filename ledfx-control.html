@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LedFx Control</title>
-<link rel="stylesheet" href="ledfx_control/control.css?v=sd113">
+<link rel="stylesheet" href="ledfx_control/control.css?v=sd114">
 </head>
 <body>
 <div class="top-energy" title="Input Signal Amplitude (VU Meter — green: good, amber: hot, red: clipping)"><i id="eFill"></i></div>
@@ -15,6 +15,7 @@
         <h1>Led<span>Fx</span> Control</h1>
         <canvas id="hdrSpecCanvas" title="Live audio spectrum (click to open EQ &amp; Spectrum)"></canvas>
       </div>
+      <button type="button" class="hdr-clip-badge" id="vuClipBadge" hidden title="Audio input clipping! Lower mixer output or interface gain (click to open EQ &amp; Spectrum)" onclick="document.querySelector('#tabs button[data-t=eq]')?.click()">CLIP</button>
       <button type="button" class="hdr-gate-pill is-open" id="hdrGatePill" title="Breakdown Gate status (click to open EQ &amp; Spectrum)" onclick="document.querySelector('#tabs button[data-t=eq]')?.click()"><span class="hg-dot"></span><span id="hdrGateTxt">GATE</span></button>
       <div class="hdr-health-strip" id="hdrHealthStrip" hidden aria-label="Tube Hardware Health"></div>
       <button type="button" class="btn sm hdr-util-btn" id="cmdPaletteBtn" title="Quick Command Palette (Ctrl+K or /)">&#8984;K</button>
@@ -1681,6 +1682,47 @@
             <span class="status" id="stAudio">no stream</span>
           </div>
         </div>
+        <div class="live-set-row is-controls">
+          <span class="live-set-lbl">Build / Version</span>
+          <div class="live-set-row-ctrl">
+            <span class="status" id="stBuildVersion" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace">—</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section live-set-card accent-amber">
+      <div class="live-set-hdr">
+        <div>
+          <div class="live-set-title-row">
+            <h2 style="margin:0">Silence / Intermission Scene</h2>
+            <span class="layout-pill" id="silenceStateBadge" style="margin-left:6px">Off</span>
+          </div>
+          <span class="status" style="font-size:11px">Auto-switch to an ambient scene when audio goes silent, and restore when music resumes</span>
+        </div>
+      </div>
+      <div class="live-set-rows">
+        <div class="live-set-row is-controls">
+          <span class="live-set-lbl">Auto Silence Scene</span>
+          <div class="live-set-row-ctrl">
+            <button type="button" class="tgl" id="silenceEnableBtn" title="Enable automatic silence/intermission scene switching">Disabled</button>
+          </div>
+        </div>
+        <div class="live-set-row is-controls">
+          <span class="live-set-lbl">Intermission Scene</span>
+          <div class="live-set-row-ctrl">
+            <select id="silenceSceneSel" style="min-width:200px" title="Scene to activate when audio stays below threshold">
+              <option value="">(None selected)</option>
+            </select>
+          </div>
+        </div>
+        <div class="live-set-row is-controls">
+          <span class="live-set-lbl">Silence Timeout</span>
+          <div class="live-set-row-ctrl" style="gap:10px">
+            <input type="range" id="silenceTimeoutSl" min="1" max="120" step="1" value="5" style="flex:1;min-width:130px" title="Seconds of continuous silence before activating the intermission scene" />
+            <span class="status" id="silenceTimeoutVal" style="min-width:36px;text-align:right;font-variant-numeric:tabular-nums">5s</span>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -1825,24 +1867,24 @@
   </div>
 </div>
 
-<script defer src="ledfx_control/color-utils.js?v=sd113"></script>
-<script defer src="ledfx_control/core.js?v=sd113"></script>
-<script defer src="ledfx_control/effect-layouts.js?v=sd113"></script>
-<script defer src="ledfx_control/scenes-virtuals.js?v=sd113"></script>
-<script defer src="ledfx_control/tubes-virtuals.js?v=sd113"></script>
-<script defer src="ledfx_control/palettes.js?v=sd113"></script>
-<script defer src="ledfx_control/energy-scaling.js?v=sd113"></script>
-<script defer src="ledfx_control/performance.js?v=sd113"></script>
-<script defer src="ledfx_control/hits.js?v=sd113"></script>
-<script defer src="ledfx_control/hit-settings.js?v=sd113"></script>
-<script defer src="ledfx_control/palette-lab.js?v=sd113"></script>
-<script defer src="ledfx_control/audio-eq.js?v=sd113"></script>
-<script defer src="ledfx_control/arranger.js?v=sd113"></script>
-<script defer src="ledfx_control/previews.js?v=sd113"></script>
-<script defer src="ledfx_control/hype-drop.js?v=sd113"></script>
-<script defer src="ledfx_control/setups.js?v=sd113"></script>
-<script defer src="ledfx_control/scene-designer.js?v=sd113"></script>
-<script defer src="ledfx_control/dmx.js?v=sd113"></script>
-<script defer src="ledfx_control/command-palette.js?v=sd113"></script>
+<script defer src="ledfx_control/color-utils.js?v=sd114"></script>
+<script defer src="ledfx_control/core.js?v=sd114"></script>
+<script defer src="ledfx_control/effect-layouts.js?v=sd114"></script>
+<script defer src="ledfx_control/scenes-virtuals.js?v=sd114"></script>
+<script defer src="ledfx_control/tubes-virtuals.js?v=sd114"></script>
+<script defer src="ledfx_control/palettes.js?v=sd114"></script>
+<script defer src="ledfx_control/energy-scaling.js?v=sd114"></script>
+<script defer src="ledfx_control/performance.js?v=sd114"></script>
+<script defer src="ledfx_control/hits.js?v=sd114"></script>
+<script defer src="ledfx_control/hit-settings.js?v=sd114"></script>
+<script defer src="ledfx_control/palette-lab.js?v=sd114"></script>
+<script defer src="ledfx_control/audio-eq.js?v=sd114"></script>
+<script defer src="ledfx_control/arranger.js?v=sd114"></script>
+<script defer src="ledfx_control/previews.js?v=sd114"></script>
+<script defer src="ledfx_control/hype-drop.js?v=sd114"></script>
+<script defer src="ledfx_control/setups.js?v=sd114"></script>
+<script defer src="ledfx_control/scene-designer.js?v=sd114"></script>
+<script defer src="ledfx_control/dmx.js?v=sd114"></script>
+<script defer src="ledfx_control/command-palette.js?v=sd114"></script>
 </body>
 </html>

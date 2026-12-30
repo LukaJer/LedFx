@@ -27,10 +27,8 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 - [ ] **Support for APC40 / WebMIDI controllers** *(Medium–High)* — map pads, faders, and knobs via browser WebMIDI (`navigator.requestMIDIAccess()`).
 - [ ] **Ableton Link / MIDI Clock / Pioneer Pro DJ Link BPM & Phrase Sync** *(High · TBD)* — sample-accurate BPM + 4-beat phase (and 1/4/8/16-bar phrase alignment via Ethernet Pro DJ Link from Pioneer AIO/CDJs, independent of mixer).
 - [ ] **BPM Phase Nudge (`-` / `+` / `Re-Sync`) & Beat-Quantized Scene/Drop Switching** *(High · Low–Medium)* — pitch-bend style phase nudge next to BPM, plus optional downbeat/bar-quantized activation for queued scenes and Drops.
-- [ ] **WLED Fresh-Tube Provisioning (Push Default Config + Name)** *(Low–Medium)* — one-click template push to newly flashed WLED tubes (tube name / mDNS hostname, 36px SK6812 RGBW defaults, DDP sync, `no-gc`, `maxbri`, `wifi.sleep`, ABL current limit) directly from Physical Tubes.
 - [ ] **Setlist / Cue Stack (Ordered Performance Flow)** *(Medium)* — drag-to-order cue list pairing optional Scene + Palette + Master Energy % per cue, stepped via **Next Cue** / hotkey / MIDI.
 - [ ] **Touch / iPad Kiosk Layout ("Performance Deck")** *(Medium–High)* — compact full-screen touch view for running `/control` on a tablet next to the decks (multi-client safe via `LivePerformanceManager`).
-- [ ] **Silence / Intermission Scene Controls in `/control`** *(Low)* — surface the existing backend `SilenceSceneController` (`ledfx/silence_scene.py`) as a quick toggle + scene/timeout picker in Live Settings / Settings for automatic warm ambient lighting between sets.
 - [ ] **Per-scene palette & audio-hue controls** *(Low–Medium · [plans/A6_music_aware_hue_and_scene_color.md](plans/A6_music_aware_hue_and_scene_color.md))* — compact "Color Behavior" block in Scene Designer: per-scene "Use Scene Colors" override, per-scene "Lock Scene BG" toggle, optional preferred palettes, and per-scene **Audio Hue Tracking** (`Off` / `Melodic` / `Energy` / `Both`, `±deg` range, `Melodic Bands` / `Non-BG` / `All` target) with a global mute override in Live Settings.
 - [ ] **Gradient Editor in Palette Lab + Palette Contrast Audit** *(Medium)* — bring the multi-stop gradient editor into `#pane-lab`, plus a live OKLCH `ΔL` contrast indicator between `BG` and each band.
 - [ ] **Energy / Break / Drop / Queue settings & Genre Pack extras** *(Low–Medium)* — Break strip-back targets, Drop boost extras, optional 2s auto-Drop after Break release, **Ambient** Genre Pack, per-pack `onset_method`, and Vibe Macros layering on Variants.
@@ -50,7 +48,6 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 ### Audio, BPM & Effects
 - [ ] **Live hardware verification** *(Needs physical rig)* — verify AGC transitions, sound-to-light feel, Target & Hit pads, and Plan A1 RGBW/gamma on `wledbb00`–`09` ([checklist](plans/A1_rgbw_and_output_gamma.md)).
 - [ ] **Improve BPM detection (autocorrelation / comb-filter tracker)** *(High)* — bias toward `110–180 BPM` electronic tempos to replace noisy `aubio.tempo`.
-- [ ] **Audio `CLIP` warning badge & input noise-floor presets** *(Low)* — peak-level clip indicator on the top VU bar (Booth / Line-In vs. Room Mic PCEN profile toggle is now live in Audio & EQ).
 - [ ] **Beat Gate & Lockout refinements** *(Medium)* — configurable Beat Gate per scene/effect, tighter BPM-grid beat window, double-beat handling brainstorm, and long-term auto beat frequency detection / beat prediction.
 - [ ] **Music-aware audio features (Melodic Centroid + Tonality & Snare/Hat triggers)** *(Medium · [plans/A6_music_aware_hue_and_scene_color.md](plans/A6_music_aware_hue_and_scene_color.md))* — compute log-weighted Melodic Centroid (`250 Hz–6 kHz`, slow rolling baseline delta) + Tonality (spectral flatness/peakiness) in `audio_dsp/` with an EQ tab live meter; feed per-scene Audio/Energy Hue Shift (via `LivePerformanceManager`), and optionally expose `Snare` / `Hi-Hat` triggers (from existing `aubio.drums`) and centroid-driven sparkle height for `tube_*` effects.
 - [ ] **Effect tweaks** *(Low–Medium)* — fix effects that struggle with fast music, clearer mirroring controls in UI, sparkles for `concentric`, more options for `real_strobe`, and finer base pulse settings for `tube_beat_flash`.
@@ -58,7 +55,6 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 
 ### Packaging & Long Term
 - [ ] **Config merger tool & `config/` Git submodule + `git pull` button in Settings** *(Medium)* — diff/merge configs across Linux & Mac rigs and hot-reload from a config repo.
-- [ ] **Show app / build version number in UI** *(Low)* — LedFx version + short git commit hash in Settings.
 - [ ] **Executable / AppImage creator (macOS & Linux)** *(Low–Medium)* — `linux-binary.spec` + `AppImage`, fix `sys._MEIPASS` asset paths in `http_manager.py`, bundle `/control` and seed `config/`.
 - [ ] **Repo housekeeping & going public** *(Medium)* — GPL/fork attribution, `README.md`, scrub personal/local configs, `CONTRIBUTING.md`.
 - [ ] **Long term** — Support mixed WLED devices (strips, matrices) + generalize Tubes → Devices tab; Live Mode toggle (hide setup tabs during a gig); True Live Mode (MIDI-driven modular live layering).

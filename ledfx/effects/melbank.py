@@ -972,6 +972,8 @@ class Melbanks:
         gate_flash_scale = (
             _finite_round(gate_scale_fn(), 3) if callable(gate_scale_fn) else None
         )
+        input_clip_fn = getattr(self._audio, "is_clipping", None)
+        input_clip = bool(input_clip_fn()) if callable(input_clip_fn) else False
         self._ledfx.events.fire_event(
             GraphUpdateEvent(
                 f"melbank_{i}",
@@ -988,5 +990,6 @@ class Melbanks:
                 bass_share=bass_share,
                 bass_punch=bass_punch,
                 gate_flash_scale=gate_flash_scale,
+                input_clip=input_clip,
             )
         )

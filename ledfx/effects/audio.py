@@ -192,6 +192,8 @@ class AudioInputSource:
     # scaled) kept the first frame's filtered volume below min_volume.
     _volume = 0.0
     _volume_filter = ExpFilter(0.0, alpha_decay=0.99, alpha_rise=0.99)
+    _input_peak: float = 0.0
+    _clip_hold_until: float = 0.0
     _autogain_env = 0.1
     _breakdown_hold = False
     _subscriber_threshold = 0
@@ -1729,6 +1731,15 @@ class AudioInputSource:
             neginf=0.0,
         )
 
+        # Measure raw pre-gain peak for ADC/interface clip warning
+        if self._raw_audio_sample.size > 0:
+            raw_peak = float(np.max(np.abs(self._raw_audio_sample)))
+        else:
+            raw_peak = 0.0
+        self._input_peak = raw_peak
+        if raw_peak >= 0.985:
+            self._clip_hold_until = time.monotonic() + 1.5
+
         # Apply manual input gain and optional RMS autogain before volume/FFT
         gain = float(getattr(self._config, "input_gain", 1.0) or 1.0)
         if gain != 1.0:
@@ -1833,6 +1844,14 @@ class AudioInputSource:
         if filtered:
             return self._volume_filter.value
         return self._volume
+
+    def input_peak(self) -> float:
+        """Latest pre-gain raw sample peak in [0, 1+]."""
+        return float(getattr(self, "_input_peak", 0.0))
+
+    def is_clipping(self) -> bool:
+        """True while the pre-gain raw input recently hit >= 0.985 full-scale."""
+        return time.monotonic() < float(getattr(self, "_clip_hold_until", 0.0))
 
     def is_loud(self) -> bool:
         """Whether this block counts as sound: it is louder than min_volume."""
