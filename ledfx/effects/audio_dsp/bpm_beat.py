@@ -203,6 +203,13 @@ class BpmBeatMixin:
 
         # Zero-window-delay time-domain IIR kick trigger (~30-40 ms faster than FFT window)
         # combined with melbank confirmation as a fallback for soft sub kicks.
+        is_laptop_mic = (
+            str(getattr(self._config, "input_profile", "booth"))
+            == "laptop_mic"
+        )
+        raw_low_floor = 0.002 if is_laptop_mic else 0.004
+        mel_low_floor = 0.002 if is_laptop_mic else 0.003
+        iir_rms_floor = 0.004 if is_laptop_mic else 0.008
         iir_rms = float(getattr(self, "_iir_kick_rms", 0.0))
         iir_norm = float(getattr(self, "_iir_kick_norm", 0.0))
         iir_diff = float(getattr(self, "_iir_kick_diff", 0.0))
@@ -210,13 +217,13 @@ class BpmBeatMixin:
         bass_raw_now = float(getattr(self, "_bass_energy_raw", 0.0))
         bass_full_raw_now = float(getattr(self, "_bass_energy_full_raw", 0.0))
         has_raw_low = (
-            iir_rms >= 0.004
-            or bass_env_fast >= 0.004
-            or bass_raw_now >= 0.003
-            or bass_full_raw_now >= 0.003
+            iir_rms >= raw_low_floor
+            or bass_env_fast >= raw_low_floor
+            or bass_raw_now >= mel_low_floor
+            or bass_full_raw_now >= mel_low_floor
         )
         iir_beat_hit = (
-            iir_rms >= 0.008
+            iir_rms >= iir_rms_floor
             and iir_diff >= self.beat_min_percent_diff * 1.1
             and iir_norm >= beat_thresh
         )

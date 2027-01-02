@@ -716,3 +716,106 @@ def test_energy_mode_stays_open_on_quieter_track_with_high_bass_share() -> None:
     assert src.bass_present() is True
 
 
+def test_laptop_mic_profile_rumble_hpf_strips_20hz_and_keeps_kick() -> None:
+    """laptop_mic 45 Hz rumble HPF attenuates 20 Hz desk/fan rumble while passing 140 Hz kick."""
+    from types import SimpleNamespace
+
+    from ledfx.effects.audio_dsp.iir_kick import IirKickMixin
+
+    src = _make_stub_analysis(input_profile="laptop_mic")
+    src._ledfx = SimpleNamespace(silence_scene=None)
+    src._eq_curve = None
+    null_fd = SimpleNamespace(norm=np.zeros(513, dtype=np.float32))
+    src._frequency_domain_null = null_fd
+    src._phase_vocoder = lambda _x: null_fd
+    src.pre_emphasis = None
+    src._mic_rumble_hpf = IirKickMixin._make_highpass_biquad(45.0, MIC_RATE)
+
+    hop = MIC_RATE // 60
+    # Feed 20 Hz rumble for several hops so filter settles
+    rumble_rms = 0.0
+    for i in range(15):
+        t_idx = np.arange(i * hop, (i + 1) * hop, dtype=np.float32) / MIC_RATE
+        src._raw_audio_sample = (0.5 * np.sin(2.0 * np.pi * 20.0 * t_idx)).astype(
+            np.float32
+        )
+        src.pre_process_audio()
+        rumble_rms = float(np.sqrt(np.mean(src._raw_audio_sample**2)))
+    assert rumble_rms < 0.12, f"20 Hz rumble should be heavily attenuated, got {rumble_rms}"
+
+    # Feed 140 Hz kick body — should pass nearly untouched
+    src._mic_rumble_hpf = IirKickMixin._make_highpass_biquad(45.0, MIC_RATE)
+    kick_rms = 0.0
+    for i in range(10):
+        t_idx = np.arange(i * hop, (i + 1) * hop, dtype=np.float32) / MIC_RATE
+        src._raw_audio_sample = (0.5 * np.sin(2.0 * np.pi * 140.0 * t_idx)).astype(
+            np.float32
+        )
+        src.pre_process_audio()
+        kick_rms = float(np.sqrt(np.mean(src._raw_audio_sample**2)))
+    assert kick_rms > 0.30, f"140 Hz kick should pass HPF cleanly, got {kick_rms}"
+
+
+def test_laptop_mic_profile_eq_lifts_iir_kick_rms_and_gate_tolerates_reverb() -> None:
+    """laptop_mic mirrors low-end EQ into IIR kick RMS and tolerates reverb-smeared punch."""
+    from ledfx.api.utils import PERMITTED_KEYS
+
+    assert "input_profile" in PERMITTED_KEYS["audio"]
+
+    hop = MIC_RATE // 60
+    tt = np.arange(hop, dtype=np.float32) / float(MIC_RATE)
+    kick = (0.12 * np.sin(2.0 * np.pi * 120.0 * tt)).astype(np.float32)
+
+    booth = _make_stub_analysis(
+        input_profile="booth",
+        eq_enabled=True,
+        eq_low=10.0,
+        eq_low_mid=4.0,
+        beat_min_freq=70,
+        beat_max_freq=220,
+    )
+    laptop = _make_stub_analysis(
+        input_profile="laptop_mic",
+        eq_enabled=True,
+        eq_low=10.0,
+        eq_low_mid=4.0,
+        beat_min_freq=70,
+        beat_max_freq=220,
+    )
+    for i in range(6):
+        booth._raw_audio_sample = kick.copy()
+        laptop._raw_audio_sample = kick.copy()
+        booth._update_iir_kick_and_bass(now=100.0 + i * (1.0 / 60.0))
+        laptop._update_iir_kick_and_bass(now=100.0 + i * (1.0 / 60.0))
+
+    assert laptop._iir_kick_rms > booth._iir_kick_rms * 1.8, (
+        f"laptop_mic should lift IIR kick RMS via low EQ: "
+        f"laptop={laptop._iir_kick_rms:.4f}, booth={booth._iir_kick_rms:.4f}"
+    )
+
+    # Reverb-smeared room kick: bass_punch = 0.15 closes booth gate after delay
+    # but stays open in laptop_mic mode.
+    for src, expected_open in ((booth, False), (laptop, True)):
+        src._config = AudioConfig(
+            input_profile=src._config.input_profile,
+            beat_bass_gate=True,
+            beat_gate_mode="hybrid",
+            beat_gate_threshold=0.26,
+            beat_gate_delay=1.0,
+        )
+        src._energy_long = 0.10
+        src._bass_ratio = 0.85
+        src._bass_energy_raw = 0.05
+        src._bass_env_fast = 0.03
+        src._bass_share = 0.40
+        src._bass_punch = 0.15
+        src._last_beat_ts = 0.0
+        src._gate_is_open = True
+        src._gate_want_close_since = 0.0
+        with src._get_energy_lock():
+            src._update_gate_state_locked(500.0)
+            src._update_gate_state_locked(501.5)
+        assert src.bass_present() is expected_open
+
+
+

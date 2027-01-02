@@ -110,6 +110,21 @@ class IirKickMixin:
         else:
             bass_rms = kick_rms
 
+        # Built-in laptop mics roll off steeply below ~150 Hz; mirror positive
+        # low-end EQ boost into time-domain IIR kick & bass RMS so kick hits
+        # aren't starved when EQ is compensating for mic roll-off.
+        is_laptop_mic = (
+            str(getattr(self._config, "input_profile", "booth")) == "laptop_mic"
+        )
+        if is_laptop_mic and bool(getattr(self._config, "eq_enabled", False)):
+            eq_low = float(getattr(self._config, "eq_low", 0.0) or 0.0)
+            eq_low_mid = float(getattr(self._config, "eq_low_mid", 0.0) or 0.0)
+            low_db = max(0.0, 0.5 * (eq_low + eq_low_mid))
+            if low_db > 0.05:
+                low_gain = min(4.0, 10.0 ** (low_db / 20.0))
+                kick_rms *= low_gain
+                bass_rms *= low_gain
+
         # BPM-coupled rolling baseline length for kick onset contrast
         eff_bpm = self._effective_bpm()
         if eff_bpm > 0.0:
@@ -168,7 +183,8 @@ class IirKickMixin:
             floor_alpha = 1.0 - math.exp(-dt / floor_tau)
             floor_val = floor_prev + floor_alpha * (bass_rms - floor_prev)
 
-            if fast_val > 0.004:
+            bass_mod_floor = 0.002 if is_laptop_mic else 0.004
+            if fast_val > bass_mod_floor:
                 # 0.0 on flat sustained sine/Reese drone, 0.35..0.85 on kicking drums
                 raw_mod = max(
                     0.0, min(1.0, (fast_val - floor_val) / max(1e-5, fast_val))

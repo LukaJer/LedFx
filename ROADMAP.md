@@ -5,7 +5,7 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 - **Open Bugs:** [BUGS.md](BUGS.md)
 - **Human Brainstorming / Notes:** [THOUGHTS.md](THOUGHTS.md)
 - **Active Design Plans:** [`plans/`](plans/) (`A1`, `A2`, `A3`, `A4`, `A6`, `UI_main_tab_simplification`, `UPSTREAM_feature_reconciliation`)
-- **Reference Docs:** [`docs/fork/`](docs/fork/) (`EFFECT_DESIGN`, `PERFORMANCE`, `LATENCY`, `PALETTE_SLOTS`, `AUDIO_STARTUP`, `SLIDER_READOUTS`, `TUBE_SMOOTHNESS`, `UPSTREAM_SYNC`)
+- **Reference Docs:** [`docs/fork/`](docs/fork/) (`EFFECT_DESIGN`, `COLOR_SCIENCE_AND_CLARITY`, `PERFORMANCE`, `LATENCY`, `PALETTE_SLOTS`, `AUDIO_STARTUP`, `SLIDER_READOUTS`, `TUBE_SMOOTHNESS`, `UPSTREAM_SYNC`)
 
 ---
 

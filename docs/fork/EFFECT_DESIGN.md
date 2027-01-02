@@ -1,6 +1,6 @@
 # Tube Effect Design & Real-World Visuals
 
-Notes and design principles addressing why effects often look crisper and richer in the `/control` UI preview than on the physical **4×9 frosted polycarbonate RGBW WLED tubes** (`wledbb00`–`wledbb09`), plus how to balance high-contrast visuals with practical ambient room lighting.
+Notes and design principles addressing why effects often look crisper and richer in the `/control` UI preview than on the physical **4×9 frosted polycarbonate RGBW WLED tubes** (`wledbb00`–`wledbb09`), plus how to balance high-contrast visuals with practical ambient room lighting. See also [COLOR_SCIENCE_AND_CLARITY.md](COLOR_SCIENCE_AND_CLARITY.md) for ambient-light optics, Plan A1 calibration starting values, and the config/palette contrast audit.
 
 ---
 

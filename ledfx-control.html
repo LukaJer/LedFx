@@ -790,6 +790,11 @@
       <h2 style="margin:0">Audio Spectrum</h2>
       <div class="row2" style="margin:0">
         <select id="audioDevSel" title="Audio Input Device" style="max-width:240px"><option value="">Audio input…</option></select>
+        <select id="inputProfileQuickSel" title="Audio Input Profile: Booth / Line-In, Room Mic (PCEN), or Laptop Mic (45 Hz rumble HPF, mic EQ, 70–220 Hz kick band, PCEN, reverb-tolerant gate)" style="max-width:165px">
+          <option value="booth">Booth / Line-In</option>
+          <option value="room_mic">Room Mic (PCEN)</option>
+          <option value="laptop_mic">Laptop Mic</option>
+        </select>
         <span class="spec-meta" id="specMeta">waiting for audio…</span>
         <span class="agc-readout" id="agcReadout" title="Live AGC multiplier, Melbank gain, and filtered volume vs Min Vol">AGC — · Mel — · Vol —</span>
         <span class="energy-badge" id="eqEnergyBadge">NORMAL · 1.00x</span>
@@ -877,6 +882,7 @@
         <button class="btn eq-pre" data-pre="subboost">Sub Boost</button>
         <button class="btn eq-pre" data-pre="scoop">Scoop</button>
         <button class="btn eq-pre" data-pre="crisp">Crisp Highs</button>
+        <button class="btn eq-pre" data-pre="laptopmic" title="Compensates for built-in laptop mic low-end roll-off (+10 dB @ 60 Hz, +3.5 dB @ 250 Hz, -4 dB @ 1 kHz, +3 dB @ 12 kHz)">Laptop Mic</button>
       </div>
     </div>
     <div class="eq-grid" id="eqGrid">
@@ -1068,9 +1074,10 @@
     <div class="row2" style="margin:0 0 10px;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         <h2 style="margin:0">Tempo &amp; Input Profile</h2>
-        <div class="gate-seg" id="inputProfileSeg" title="Booth / Line-In uses shared melbank gain + optional Autogain. Room Mic enables per-band PCEN and disables Autogain to prevent double-compression.">
+        <div class="gate-seg" id="inputProfileSeg" title="Booth / Line-In uses shared melbank gain + optional Autogain. Room Mic enables per-band PCEN. Laptop Mic enables 45 Hz rumble HPF, mic-compensation EQ, 70–220 Hz kick band, PCEN, and reverb-tolerant gate.">
           <button type="button" class="btn input-profile-btn on" data-profile="booth">Booth / Line-In</button>
-          <button type="button" class="btn input-profile-btn" data-profile="mic">Room Mic (PCEN)</button>
+          <button type="button" class="btn input-profile-btn" data-profile="room_mic">Room Mic (PCEN)</button>
+          <button type="button" class="btn input-profile-btn" data-profile="laptop_mic">Laptop Mic</button>
         </div>
         <div class="audio-ctrl" id="pcenTauWrap" hidden style="margin:0">
           <span class="ac-lbl">PCEN Tau</span>

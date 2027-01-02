@@ -196,6 +196,15 @@ class AudioInputConfig(LedFxModel):
         le=1.0,
         description="Autogain response speed (0.05 = slow/smooth, 1.0 = fast)",
     )
+    input_profile: Literal["booth", "room_mic", "laptop_mic"] = Field(
+        "booth",
+        description=(
+            "Audio input conditioning profile: booth (line-in/mixer), "
+            "room_mic (external mic with PCEN), or laptop_mic (built-in laptop "
+            "microphone with 45 Hz rumble HPF, EQ-aware kick lift, and "
+            "reverb-tolerant breakdown gate)"
+        ),
+    )
 
 
 # Pitch methods LedFx no longer offers. Measured on 2026-12-17 (aubio-ledfx at

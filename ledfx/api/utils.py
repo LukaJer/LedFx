@@ -41,6 +41,7 @@ PERMITTED_KEYS = {
         "autogain",
         "autogain_target",
         "autogain_speed",
+        "input_profile",
     ),
     "silence_scene": ("enabled", "scene_id", "timeout_seconds"),
     "melbanks": (

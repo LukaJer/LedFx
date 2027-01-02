@@ -718,6 +718,7 @@ class AudioInputSource:
         # The callbacks that failed on the last block.
         self._failing_callbacks: set[Callable[[], None]] = set()
         self._eq_curve: NDArray[np.float32] | None = None
+        self._mic_rumble_hpf: object | None = None
         self._autogain_env = 0.1
         self._auto_scale = 1.0
         self._breakdown_hold: bool = False
@@ -894,6 +895,13 @@ class AudioInputSource:
                         mb_norm,
                     )
             self._eq_curve = _build_eq_curve(self._config)
+            if getattr(self._config, "input_profile", "booth") == "laptop_mic":
+                if self._mic_rumble_hpf is None:
+                    self._mic_rumble_hpf = IirKickMixin._make_highpass_biquad(
+                        45.0, MIC_RATE
+                    )
+            else:
+                self._mic_rumble_hpf = None
             if pipeline_changing:
                 self._on_pipeline_config_updated(old_config)
             # Resolve device by name if available (handles index drift across restarts)
@@ -914,6 +922,13 @@ class AudioInputSource:
             if old_config is not None:
                 self._config = old_config
                 self._eq_curve = _build_eq_curve(old_config)
+                if getattr(old_config, "input_profile", "booth") == "laptop_mic":
+                    if self._mic_rumble_hpf is None:
+                        self._mic_rumble_hpf = IirKickMixin._make_highpass_biquad(
+                            45.0, MIC_RATE
+                        )
+                else:
+                    self._mic_rumble_hpf = None
                 if pipeline_changing:
                     self._on_pipeline_config_updated(new_config)
                 if was_active and not AudioInputSource._audio_stream_active:
@@ -1739,6 +1754,19 @@ class AudioInputSource:
         self._input_peak = raw_peak
         if raw_peak >= 0.985:
             self._clip_hold_until = time.monotonic() + 1.5
+
+        # Strip sub-45 Hz desk thumps, DC offset, and laptop fan rumble when
+        # using the built-in Laptop Mic profile.
+        rumble_hpf = getattr(self, "_mic_rumble_hpf", None)
+        if callable(rumble_hpf) and self._raw_audio_sample.size > 0:
+            pcm_in = np.asarray(self._raw_audio_sample, dtype=np.float32)
+            filtered_pcm = np.asarray(rumble_hpf(pcm_in), dtype=np.float32)
+            if np.all(np.isfinite(filtered_pcm)):
+                self._raw_audio_sample = filtered_pcm
+            else:
+                self._mic_rumble_hpf = IirKickMixin._make_highpass_biquad(
+                    45.0, MIC_RATE
+                )
 
         # Apply manual input gain and optional RMS autogain before volume/FFT
         gain = float(getattr(self._config, "input_gain", 1.0) or 1.0)

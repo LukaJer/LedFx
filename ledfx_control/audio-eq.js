@@ -7,13 +7,45 @@ const EQ_BANDS = [
   {key:'eq_high', freq:12000, label:'12 kHz'}
 ];
 const EQ_PRESETS = {
-  flat:     {eq_low:0,   eq_low_mid:0,   eq_mid:0,  eq_high_mid:0,  eq_high:0},
-  basscut:  {eq_low:-12, eq_low_mid:-6,  eq_mid:0,  eq_high_mid:0,  eq_high:0},
-  subboost: {eq_low:8,   eq_low_mid:3,   eq_mid:0,  eq_high_mid:0,  eq_high:2},
-  scoop:    {eq_low:6,   eq_low_mid:2,   eq_mid:-6, eq_high_mid:3,  eq_high:6},
-  crisp:    {eq_low:0,   eq_low_mid:-2,  eq_mid:0,  eq_high_mid:5,  eq_high:8}
+  flat:      {eq_low:0,   eq_low_mid:0,   eq_mid:0,  eq_high_mid:0,  eq_high:0},
+  basscut:   {eq_low:-12, eq_low_mid:-6,  eq_mid:0,  eq_high_mid:0,  eq_high:0},
+  subboost:  {eq_low:8,   eq_low_mid:3,   eq_mid:0,  eq_high_mid:0,  eq_high:2},
+  scoop:     {eq_low:6,   eq_low_mid:2,   eq_mid:-6, eq_high_mid:3,  eq_high:6},
+  crisp:     {eq_low:0,   eq_low_mid:-2,  eq_mid:0,  eq_high_mid:5,  eq_high:8},
+  laptopmic: {eq_low:10,  eq_low_mid:3.5, eq_mid:-4, eq_high_mid:0,  eq_high:3}
 };
-let eqState = {eq_enabled:false, eq_low:0, eq_low_mid:0, eq_mid:0, eq_high_mid:0, eq_high:0, input_gain:1.0, autogain:false, autogain_target:0.5, autogain_speed:0.5, min_volume:0.2, pitch_method:'yinfft', onset_method:'hfc', onset_low_latency:'auto', tempo_method:'default', tempo_range:'auto', tempo_bpm:120, beat_oscillator_source:'beats', beat_advance_ms:0, pitch_tolerance:0.8, delay_ms:0, fft_size:4096, band_power_mode:'mean', beat_min_freq:20, beat_max_freq:100, beat_threshold:0.5, beat_bass_gate:true, beat_gate_threshold:0.35, beat_gate_delay:5.0, beat_gate_dampen:0.2, beat_gate_target:'beat_and_bass', beat_gate_mode:'hybrid', beat_gate_inhibit_sputter:true, beat_gate_inhibit_sparks:false, beat_lockout_pct:65};
+const LAPTOP_MIC_AUDIO_PRESET = {
+  input_profile: 'laptop_mic',
+  autogain: false,
+  eq_enabled: true,
+  eq_low: 10,
+  eq_low_mid: 3.5,
+  eq_mid: -4,
+  eq_high_mid: 0,
+  eq_high: 3,
+  beat_min_freq: 70,
+  beat_max_freq: 220,
+  band_power_mode: 'punch',
+  beat_gate_threshold: 0.26,
+  beat_lockout_pct: 70,
+  min_volume: 0.12
+};
+const BOOTH_RESTORE_DEFAULTS = {
+  eq_enabled: false,
+  eq_low: 0,
+  eq_low_mid: 0,
+  eq_mid: 0,
+  eq_high_mid: 0,
+  eq_high: 0,
+  beat_min_freq: 20,
+  beat_max_freq: 100,
+  band_power_mode: 'mean',
+  beat_gate_threshold: 0.35,
+  beat_lockout_pct: 65,
+  min_volume: 0.2
+};
+let _preLaptopMicSnapshot = null;
+let eqState = {input_profile:'booth', eq_enabled:false, eq_low:0, eq_low_mid:0, eq_mid:0, eq_high_mid:0, eq_high:0, input_gain:1.0, autogain:false, autogain_target:0.5, autogain_speed:0.5, min_volume:0.2, pitch_method:'yinfft', onset_method:'hfc', onset_low_latency:'auto', tempo_method:'default', tempo_range:'auto', tempo_bpm:120, beat_oscillator_source:'beats', beat_advance_ms:0, pitch_tolerance:0.8, delay_ms:0, fft_size:4096, band_power_mode:'mean', beat_min_freq:20, beat_max_freq:100, beat_threshold:0.5, beat_bass_gate:true, beat_gate_threshold:0.35, beat_gate_delay:5.0, beat_gate_dampen:0.2, beat_gate_target:'beat_and_bass', beat_gate_mode:'hybrid', beat_gate_inhibit_sputter:true, beat_gate_inhibit_sparks:false, beat_lockout_pct:65};
 const DEFAULT_BAND_MAX_FREQS = [250, 1000, 3500, 15000];
 function normalizeBandMaxFreqs(raw){
   if(!Array.isArray(raw) || !raw.length) return [...DEFAULT_BAND_MAX_FREQS];
@@ -133,16 +165,30 @@ function syncEqUI(){
   if($('#beatAdvanceSlider')) $('#beatAdvanceSlider').value = Math.round(Number(eqState.beat_advance_ms ?? 0));
   if($('#beatAdvanceVal')) $('#beatAdvanceVal').textContent = `${Math.round(Number(eqState.beat_advance_ms ?? 0))}ms`;
   const isPcen = (melbanksState.normalization || 'gain') === 'pcen';
+  const activeProfile = eqState.input_profile === 'laptop_mic'
+    ? 'laptop_mic'
+    : ((eqState.input_profile === 'room_mic' || isPcen) ? 'room_mic' : 'booth');
   document.querySelectorAll('.input-profile-btn').forEach(b => {
-    b.classList.toggle('on', b.dataset.profile === (isPcen ? 'mic' : 'booth'));
+    b.classList.toggle('on', b.dataset.profile === activeProfile);
   });
+  if($('#inputProfileQuickSel')) $('#inputProfileQuickSel').value = activeProfile;
   if($('#pcenTauWrap')) $('#pcenTauWrap').hidden = !isPcen;
   if($('#pcenTauSlider')) $('#pcenTauSlider').value = Number(melbanksState.pcen_time_constant ?? 0.4);
   if($('#pcenTauVal')) $('#pcenTauVal').textContent = `${Number(melbanksState.pcen_time_constant ?? 0.4).toFixed(2)}s`;
   if($('#inputProfileHint')){
-    $('#inputProfileHint').textContent = isPcen
-      ? (eqState.autogain ? 'PCEN + Autogain both ON (double-compression!)' : 'Room Mic · PCEN per-band active (Autogain OFF)')
-      : (eqState.autogain ? 'Booth · Gain mode + Autogain ON' : 'Booth · Gain mode (Autogain available)');
+    if(activeProfile === 'laptop_mic'){
+      $('#inputProfileHint').textContent = eqState.autogain
+        ? 'Laptop Mic · PCEN + Autogain both ON (double-compression!)'
+        : 'Laptop Mic · 45 Hz HPF + Mic EQ + 70–220 Hz Kick + PCEN';
+    }else if(isPcen){
+      $('#inputProfileHint').textContent = eqState.autogain
+        ? 'PCEN + Autogain both ON (double-compression!)'
+        : 'Room Mic · PCEN per-band active (Autogain OFF)';
+    }else{
+      $('#inputProfileHint').textContent = eqState.autogain
+        ? 'Booth · Gain mode + Autogain ON'
+        : 'Booth · Gain mode (Autogain available)';
+    }
   }
   if($('#pitchMethodSel')) $('#pitchMethodSel').value = eqState.pitch_method || 'yinfft';
   if($('#pitchTolSlider')) $('#pitchTolSlider').value = eqState.pitch_tolerance ?? 0.8;
@@ -285,6 +331,7 @@ async function loadAudioConfig(forceClearDirty = false){
       setUiTargetFps(cfg.visualisation_fps, false);
     }
     const a = cfg.audio || {};
+    if(!dirtyEqKeys.has('input_profile') && typeof a.input_profile === 'string') eqState.input_profile = a.input_profile;
     if(!dirtyEqKeys.has('eq_enabled')) eqState.eq_enabled = Boolean(a.eq_enabled);
     EQ_BANDS.forEach(b=>{
       if(!dirtyEqKeys.has(b.key) && typeof a[b.key] === 'number') eqState[b.key] = a[b.key];
@@ -397,13 +444,18 @@ $('#audioGainSlider')?.addEventListener('dblclick', () => {
 });
 $('#audioAutogainBtn')?.addEventListener('click', () => {
   eqState.autogain = !eqState.autogain;
+  const changedAudio = ['autogain'];
   if(eqState.autogain && melbanksState.normalization === 'pcen'){
     melbanksState.normalization = 'gain';
+    if(eqState.input_profile !== 'booth'){
+      eqState.input_profile = 'booth';
+      changedAudio.push('input_profile');
+    }
     scheduleMelbanksSave('normalization');
     toast('Autogain ON — switched Input Profile to Booth / Line-In (Gain)');
   }
   syncEqUI();
-  scheduleEqSave('autogain');
+  scheduleEqSave(...changedAudio);
 });
 $('#audioAutogainTarget')?.addEventListener('input', e => {
   eqState.autogain_target = Number(e.target.value);
@@ -783,27 +835,77 @@ $('#beatAdvanceSlider')?.addEventListener('dblclick', () => {
   syncEqUI();
   scheduleEqSave('beat_advance_ms');
 });
-document.querySelectorAll('.input-profile-btn').forEach(btn => btn.addEventListener('click', () => {
-  const prof = btn.dataset.profile === 'mic' ? 'mic' : 'booth';
-  if(prof === 'mic'){
+function applyInputProfile(rawProfile){
+  const prof = rawProfile === 'laptop_mic' ? 'laptop_mic' : (rawProfile === 'room_mic' || rawProfile === 'mic' ? 'room_mic' : 'booth');
+  const prevProfile = eqState.input_profile || 'booth';
+  if(prof === 'laptop_mic'){
+    if(prevProfile !== 'laptop_mic'){
+      const audioSnap = {};
+      for(const k of Object.keys(BOOTH_RESTORE_DEFAULTS)) audioSnap[k] = eqState[k];
+      _preLaptopMicSnapshot = {
+        audio: audioSnap,
+        melbanks: {
+          peak_isolation: melbanksState.peak_isolation,
+          pcen_time_constant: melbanksState.pcen_time_constant
+        }
+      };
+    }
+    Object.assign(eqState, LAPTOP_MIC_AUDIO_PRESET);
+    melbanksState.normalization = 'pcen';
+    melbanksState.pcen_time_constant = 0.6;
+    melbanksState.peak_isolation = 0.55;
+    syncEqUI();
+    scheduleEqSave(...Object.keys(LAPTOP_MIC_AUDIO_PRESET));
+    scheduleMelbanksSave('normalization', 'pcen_time_constant', 'peak_isolation');
+    if(HOST){
+      api('/audio/energy/reset', {method:'POST', body:'{}'}).catch(()=>{});
+    }
+    toast('Input Profile → Laptop Mic (45 Hz HPF, Mic EQ, 70–220 Hz Kick, PCEN, Reverb-Tolerant Gate)');
+    return;
+  }
+  const changedAudio = ['input_profile'];
+  const changedMb = ['normalization'];
+  eqState.input_profile = prof;
+  if(prevProfile === 'laptop_mic'){
+    const restoreAudio = _preLaptopMicSnapshot?.audio || BOOTH_RESTORE_DEFAULTS;
+    for(const [k, v] of Object.entries(restoreAudio)){
+      eqState[k] = v;
+      changedAudio.push(k);
+    }
+    melbanksState.peak_isolation = _preLaptopMicSnapshot?.melbanks?.peak_isolation ?? 0.4;
+    melbanksState.pcen_time_constant = _preLaptopMicSnapshot?.melbanks?.pcen_time_constant ?? 0.4;
+    changedMb.push('peak_isolation', 'pcen_time_constant');
+    _preLaptopMicSnapshot = null;
+  }
+  if(prof === 'room_mic'){
     melbanksState.normalization = 'pcen';
     const disabledAg = !!eqState.autogain;
     if(disabledAg){
       eqState.autogain = false;
-      scheduleEqSave('autogain');
+      changedAudio.push('autogain');
     }
     syncEqUI();
-    scheduleMelbanksSave('normalization');
+    scheduleEqSave(...changedAudio);
+    scheduleMelbanksSave(...changedMb);
     toast(disabledAg
       ? 'Input Profile → Room Mic (PCEN enabled, Autogain disabled)'
       : 'Input Profile → Room Mic (PCEN per-band normalization)');
   }else{
     melbanksState.normalization = 'gain';
     syncEqUI();
-    scheduleMelbanksSave('normalization');
-    toast('Input Profile → Booth / Line-In (shared Gain mode)');
+    scheduleEqSave(...changedAudio);
+    scheduleMelbanksSave(...changedMb);
+    toast(prevProfile === 'laptop_mic'
+      ? 'Input Profile → Booth / Line-In (restored Booth EQ, Kick & Gain)'
+      : 'Input Profile → Booth / Line-In (shared Gain mode)');
   }
+}
+document.querySelectorAll('.input-profile-btn').forEach(btn => btn.addEventListener('click', () => {
+  applyInputProfile(btn.dataset.profile);
 }));
+$('#inputProfileQuickSel')?.addEventListener('change', e => {
+  applyInputProfile(e.target.value);
+});
 $('#pcenTauSlider')?.addEventListener('input', e => {
   melbanksState.pcen_time_constant = Number(e.target.value) || 0.4;
   syncEqUI();

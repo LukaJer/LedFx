@@ -99,11 +99,17 @@ class BreakdownGateMixin:
             # _energy_long so ratio & drop comparisons are always apples-to-apples.
             self._bass_energy_raw = bass
             self._bass_energy_full_raw = full_bass_raw
+            is_laptop_mic = (
+                str(getattr(self._config, "input_profile", "booth"))
+                == "laptop_mic"
+            )
+            env_floor = 0.002 if is_laptop_mic else 0.004
+            mel_floor = 0.002 if is_laptop_mic else 0.003
             bass_env_fast = float(getattr(self, "_bass_env_fast", 0.0))
             has_raw_bass = (
-                bass_env_fast >= 0.004
-                or bass >= 0.003
-                or full_bass_raw >= 0.003
+                bass_env_fast >= env_floor
+                or bass >= mel_floor
+                or full_bass_raw >= mel_floor
             )
             raw_share = 0.0
             if has_raw_bass and has_full_mb:
@@ -143,10 +149,11 @@ class BreakdownGateMixin:
             self._bass_share += alpha_share * (raw_share - self._bass_share)
 
             bass_punch = float(getattr(self, "_bass_punch", 0.5))
+            groove_punch_min = 0.14 if is_laptop_mic else 0.25
             groove_present = (
                 has_raw_bass
                 and self._bass_share >= gate_thresh
-                and bass_punch >= 0.25
+                and bass_punch >= groove_punch_min
             )
 
             alpha_short = 1.0 - math.exp(-dt / 1.0)
@@ -262,15 +269,22 @@ class BreakdownGateMixin:
             self._last_beat_ts > 0.0
             and (cur_now - self._last_beat_ts) <= max(1.5, gate_delay)
         )
+        is_laptop_mic = (
+            str(getattr(self._config, "input_profile", "booth"))
+            == "laptop_mic"
+        )
+        env_floor = 0.002 if is_laptop_mic else 0.004
+        mel_floor = 0.002 if is_laptop_mic else 0.003
+        gate_punch_min = 0.12 if is_laptop_mic else 0.20
         bass_punch = float(getattr(self, "_bass_punch", 0.5))
         bass_env_fast = float(getattr(self, "_bass_env_fast", 0.0))
         bass_full_raw = float(getattr(self, "_bass_energy_full_raw", 0.0))
         has_bass_signal = (
-            bass_env_fast >= 0.004
-            or self._bass_energy_raw >= 0.003
-            or bass_full_raw >= 0.003
+            bass_env_fast >= env_floor
+            or self._bass_energy_raw >= mel_floor
+            or bass_full_raw >= mel_floor
         )
-        has_groove = beat_recent or bass_punch >= 0.20
+        has_groove = beat_recent or bass_punch >= gate_punch_min
         ratio_collapsed = (
             self._energy_long >= 0.005 and self._bass_ratio < 0.48
         )

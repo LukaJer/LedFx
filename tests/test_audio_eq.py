@@ -76,7 +76,7 @@ def test_pre_process_audio_applies_eq_in_place():
     src._eq_curve = _build_eq_curve(src._config)
     src._volume_filter = MagicMock()
     src._volume_filter.value = 0.8
-    src._has_volume_measurement = False
+    src._volume_measured_at = None
     src._volume = 0.8
     src._audio_sample_rate = 44100
     src.pre_emphasis = None
