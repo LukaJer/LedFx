@@ -377,5 +377,27 @@
         },
         "id": "rgb-par-11-dmx",
         "type": "dmx_usb"
+    },
+    {
+        "config": {
+            "black_crush": 0.0,
+            "center_offset": 0,
+            "create_segments": false,
+            "icon_name": "wled",
+            "ip_address": "wled-d0ce8c.local",
+            "name": "WLED-D0CE8C",
+            "output_gamma": 1.0,
+            "pixel_count": 41,
+            "refresh_rate": 62,
+            "rgbw_led": false,
+            "sync_mode": "DDP",
+            "temporal_dither": false,
+            "timeout": 1,
+            "white_gain": 1.0,
+            "white_mode": "None",
+            "white_tint": "neutral"
+        },
+        "id": "wled-d0ce8c",
+        "type": "wled"
     }
 ]

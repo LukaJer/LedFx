@@ -19,7 +19,6 @@
       <button type="button" class="hdr-gate-pill is-open" id="hdrGatePill" title="Breakdown Gate status (click to open EQ &amp; Spectrum)" onclick="document.querySelector('#tabs button[data-t=eq]')?.click()"><span class="hg-dot"></span><span id="hdrGateTxt">GATE</span></button>
       <div class="hdr-health-strip" id="hdrHealthStrip" hidden aria-label="Tube Hardware Health"></div>
       <button type="button" class="btn sm hdr-util-btn" id="cmdPaletteBtn" title="Quick Command Palette (Ctrl+K or /)">&#8984;K</button>
-      <button type="button" class="tgl hdr-util-btn" id="compactModeBtn" title="Toggle Compact / Gig Density layout">Compact</button>
       <span class="dot" id="dot" title="Connection status (click to open Settings)" style="cursor:pointer;flex-shrink:0" onclick="document.querySelector('#tabs button[data-t=diag]')?.click()"></span>
     </header>
     <div class="tabs-bar">
@@ -224,7 +223,7 @@
             <button type="button" class="tgl cyc-pill-btn" id="sceneCycleTogglePill" title="Show or hide Scene Cycler controls">Cycle: OFF &#9662;</button>
             <button type="button" class="tgl" id="crossLayoutBtn" title="Show adaptable scenes from other tube layouts (dynamically mapped via semantic roles)">Cross-Layout</button>
             <button class="tgl" id="allScenesBtn" title="Show scenes from all layout tags">All Scenes</button>
-            <button class="btn compact-hide" id="updateSceneBtn" title="Snapshot current live virtual effects back into the selected scene">Update Scene</button>
+            <button class="btn" id="updateSceneBtn" title="Snapshot current live virtual effects back into the selected scene">Update Scene</button>
           </div>
         </div>
         <div class="scene-vibe-bar" id="sceneVibeBar" role="tablist" aria-label="Scene vibe filter"></div>
@@ -257,7 +256,7 @@
         </div>
         <div id="sceneEditorBody"></div>
       </div>
-      <div class="section live-set-card accent-purple compact-hide" id="mainMacrosSec">
+      <div class="section live-set-card accent-purple" id="mainMacrosSec">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
           <h2 style="margin:0" title="One-click mood presets that apply a palette, speed, and audio sensitivity to the active Control Zone &amp; Target group (quantized when QNT != Now). Hover any macro to remove it, or click + Save Current.">Vibe Macros <span style="text-transform:none;font-weight:400">— palette + speed + sensitivity</span></h2>
           <div class="row2" style="margin:0">
@@ -334,7 +333,7 @@
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
           <h2 style="margin:0" title="Hold-to-FX Pads run while held and snap back on release (click the lock icon or Shift+click to latch). Shortcuts: Z Blackout, X Strobe, C Blinder, V Build Up.">Hold-to-FX Pads <span style="text-transform:none;font-weight:400">— hold or latch</span></h2>
           <div class="row2" style="margin:0">
-            <button type="button" class="btn compact-hide" id="openHitLiveSettingsBtn" style="padding:4px 9px;font-size:11px" title="Configure per-layout Hit pad settings in Live Settings">Hit Settings →</button>
+            <button type="button" class="btn" id="openHitLiveSettingsBtn" style="padding:4px 9px;font-size:11px" title="Configure per-layout Hit pad settings in Live Settings">Hit Settings →</button>
           </div>
         </div>
         <div class="hits" id="hits"></div>

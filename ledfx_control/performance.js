@@ -1581,19 +1581,3 @@ $('#palCycleTogglePill')?.addEventListener('click', () => {
   const dc = activeDeckId ? getDeckCycle(activeDeckId) : null;
   updateCyclePillLabel($('#palCycleTogglePill'), row, dc ? dc.on : palCycleOn);
 });
-
-const COMPACT_MODE_KEY = 'ledfx_compact_mode_v1';
-let compactModeOn = localStorage.getItem(COMPACT_MODE_KEY) === '1';
-function applyCompactMode(on){
-  compactModeOn = !!on;
-  document.body.classList.toggle('compact-mode', compactModeOn);
-  const btn = $('#compactModeBtn');
-  if(btn){
-    btn.classList.toggle('on', compactModeOn);
-    btn.setAttribute('aria-pressed', String(compactModeOn));
-  }
-  try{ localStorage.setItem(COMPACT_MODE_KEY, compactModeOn ? '1' : '0'); }catch(_){}
-}
-$('#compactModeBtn')?.addEventListener('click', () => applyCompactMode(!compactModeOn));
-applyCompactMode(compactModeOn);
-window.toggleCompactMode = () => applyCompactMode(!compactModeOn);

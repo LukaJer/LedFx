@@ -2297,9 +2297,6 @@ html, body {
   #hdrSpecCanvas {
     min-width: 28px;
   }
-  #compactModeBtn {
-    display: none;
-  }
   main {
     padding: 12px 10px;
   }
@@ -2493,7 +2490,7 @@ html, body {
   border-color: rgba(56, 189, 248, 0.65);
 }
 
-/* ---- Main Tab UI Simplification & Compact Mode ---- */
+/* ---- Main Tab UI Simplification ---- */
 .hdr-health-strip{display:inline-flex;align-items:center;gap:5px;padding:2px 6px 2px 5px;border-radius:999px;border:1px solid var(--line);background:rgba(255,255,255,.03);flex-shrink:0;max-width:100%;overflow-x:auto;scrollbar-width:none}
 .hdr-health-strip::-webkit-scrollbar{display:none}
 .hdr-health-strip[hidden]{display:none !important}
@@ -2517,9 +2514,6 @@ html, body {
 .hh-meta{font-size:9.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;max-width:170px;overflow:hidden;text-overflow:ellipsis;padding:0 3px;flex-shrink:1}
 .hh-meta.is-bad{color:#fca5a5}
 .hh-meta.is-warn{color:#fcd34d}
-body.compact-mode .hdr-health-strip{gap:3px;padding:2px 4px}
-body.compact-mode .hh-chip{padding:1px 4px;font-size:9px}
-body.compact-mode .hh-meta{display:none}
 .hdr-util-btn{padding:4px 9px !important;font-size:11px !important;line-height:1.2;flex-shrink:0}
 .cyc-pill-btn{padding:4px 9px !important;font-size:11px !important}
 .scene-vibe-bar{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:10px}
@@ -2533,43 +2527,6 @@ body.compact-mode .hh-meta{display:none}
 .scene-star.on{color:#f59e0b}
 .scene-star:hover{transform:scale(1.18);color:#fbbf24}
 .pal-tab-body .pal-box{background:transparent;border:none;padding:0}
-body.compact-mode .compact-hide{display:none !important}
-body.compact-mode header{padding:8px 14px;gap:8px}
-body.compact-mode header h1{font-size:16px}
-body.compact-mode .tabs button{padding:7px 10px;font-size:12px}
-body.compact-mode .hdr-fx-box{padding:5px 10px;gap:4px}
-body.compact-mode .hdr-fx-row{gap:5px}
-body.compact-mode .stc{padding:4px 8px}
-body.compact-mode .stc b{font-size:12px}
-body.compact-mode main{padding:10px 14px 18px}
-body.compact-mode .section{padding:10px 12px;margin-bottom:10px}
-body.compact-mode .section h2{margin-bottom:8px;font-size:11px}
-body.compact-mode .deck-grid{gap:10px}
-body.compact-mode .hype-card{padding:8px 11px;margin-bottom:8px;gap:6px}
-body.compact-mode .lprev-card{padding:10px 12px;gap:8px;border-radius:10px}
-body.compact-mode .lprev-card canvas{height:170px}
-body.compact-mode .scenes{grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:7px}
-body.compact-mode .scene{padding:6px 9px 9px;min-height:44px;font-size:12.5px;gap:4px}
-body.compact-mode .palette{grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:6px}
-body.compact-mode .swatch{padding:5px 7px;border-radius:11px}
-body.compact-mode .swatch .strip2{height:12px}
-body.compact-mode .swatch .bg-bar{height:7px}
-body.compact-mode .scene-vibe-bar{margin-bottom:6px;gap:4px}
-body.compact-mode .vibe-pill{padding:2px 7px;font-size:10.5px}
-body.compact-mode #tubePreviewCanvas{max-height:110px}
-body.compact-mode .pal-hue-bar.is-disabled{display:none}
-body.compact-mode .hit-btn{min-height:32px;padding:6px 9px;font-size:12px}
-body.compact-mode .btn{padding:5px 10px;font-size:12px}
-body.compact-mode input[type="text"],body.compact-mode input:not([type]),body.compact-mode input[type="number"],body.compact-mode input[type="search"],body.compact-mode select{padding:4px 7px;font-size:11.5px}
-body.compact-mode .gcard,body.compact-mode .vcard,body.compact-mode .ag-card,body.compact-mode .cfg-file-card{padding:9px 11px}
-body.compact-mode .virtuals,body.compact-mode .tube-grid{gap:8px}
-body.compact-mode .tube-card{padding:9px 10px}
-body.compact-mode .tube-adv-panel{padding:10px 12px}
-body.compact-mode .sliders{gap:5px;margin-top:6px}
-body.compact-mode .audio-ctrl{gap:6px}
-body.compact-mode .audio-guide{gap:8px}
-body.compact-mode .st-picker{gap:5px;max-height:300px}
-body.compact-mode .st-scard{padding:5px 8px}
 
 /* ---- Quick Command Palette (Ctrl+K) ---- */
 .cmd-pal-backdrop{position:fixed;inset:0;z-index:9500;background:rgba(4,6,12,.72);backdrop-filter:blur(6px);display:flex;align-items:flex-start;justify-content:center;padding:10vh 16px 24px}

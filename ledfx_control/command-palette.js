@@ -53,12 +53,6 @@
         run: () => $('#stWhiteoutBtn')?.click(),
       },
       {
-        title: 'Toggle Compact / Gig Density Mode',
-        sub: 'UI · single-screen live layout',
-        keywords: 'compact gig density live mode minimal',
-        run: () => typeof window.toggleCompactMode === 'function' && window.toggleCompactMode(),
-      },
-      {
         title: 'Master Energy → Chill (20%)',
         sub: 'Energy Snap',
         keywords: 'energy hype chill calm slow 20',
