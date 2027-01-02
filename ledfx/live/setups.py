@@ -809,18 +809,19 @@ class SetupsMixin(_MixinBase):
             synced_set = set(synced_layout_ids)
             changed = False
 
-            # Re-attach any active frame_mirror involving a synced layout
-            for fid, cfg in list(self.zone_sync.items()):
-                if cfg.get("mode") != "frame_mirror":
-                    continue
-                leader = str(cfg.get("leader") or "")
-                if leader and (fid in synced_set or leader in synced_set):
-                    self._attach_frame_mirror_locked(
-                        leader,
-                        fid,
-                        str(cfg.get("transform") or "copy"),
-                    )
-                    changed = True
+            # Re-attach any active frame_mirror involving a synced layout (only when not in Whole-Rig mode)
+            if not self._rig_mode_active:
+                for fid, cfg in list(self.zone_sync.items()):
+                    if cfg.get("mode") != "frame_mirror":
+                        continue
+                    leader = str(cfg.get("leader") or "")
+                    if leader and (fid in synced_set or leader in synced_set):
+                        self._attach_frame_mirror_locked(
+                            leader,
+                            fid,
+                            str(cfg.get("transform") or "copy"),
+                        )
+                        changed = True
 
             # Re-provision Whole-Rig virtuals if the active setup includes any synced layout
             self._invalidate_rig_profile_cache()

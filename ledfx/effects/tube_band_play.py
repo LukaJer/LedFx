@@ -14,6 +14,15 @@ class TubeBandPlayEffect(TubeEffectBase):
 
     NAME = "Tube Band Play"
     RESTART_ON_COLOR_CHANGE: ClassVar[bool] = False
+    HIDDEN_KEYS: ClassVar[list[str]] = [
+        "reactivity",
+        "beat_flash",
+        "color_by_intensity",
+        "gradient",
+        "gradient_roll",
+        "background_color",
+        "background_brightness",
+    ]
 
     class Config(TubeEffectBase.Config):
         mirror: bool = Field(

@@ -1098,6 +1098,12 @@ function syncLiveZonesFromServer(st){
         lastGroupVariant[`__main__::${p.key}`] = gSid;
       }
     }
+    for(const zk of Object.keys(lastDeckScene || {})){
+      if(zk && zk !== '__all__' && !st.activeScenes[zk]){
+        delete lastDeckScene[zk];
+        sceneChanged = true;
+      }
+    }
     for(const [zk, sid] of Object.entries(st.activeScenes)){
       if(zk === '__all__' || !sid) continue;
       if(typeof lastDeckScene === 'object' && lastDeckScene[zk] !== sid){
@@ -1195,6 +1201,8 @@ async function loadLiveState(){
     const migKey = 'ledfx_live_state_migrated_v1';
     if(localStorage.getItem(migKey) !== '1'){
       const hasLegacyLocal = !!(
+        localStorage.getItem('ledfx_hype_state') ||
+        localStorage.getItem('ledfx_keep_palette_map') ||
         localStorage.getItem('ledfx_hype_v1') ||
         localStorage.getItem('ledfx_keep_pal_v1')
       );
@@ -1887,10 +1895,10 @@ async function resetEnergyBaseline(){
     lastDropActive = false;
     lastDropHandledAt = 0;
     handleEnergyTelemetry({ energyState: 'normal', dropNow: false, bassRatio: 1.0 });
-    if(typeof bassShare !== 'undefined') bassShare = 0.5;
-    if(typeof gateFlashScale !== 'undefined') gateFlashScale = 1.0;
+    if(typeof bassShareLive !== 'undefined') bassShareLive = 0.5;
+    if(typeof gateFlashScaleLive !== 'undefined') gateFlashScaleLive = 1.0;
     if(typeof updateBassGateBadge === 'function') updateBassGateBadge(false);
-    if(typeof updateGateAndBeatMeters === 'function') updateGateAndBeatMeters();
+    if(typeof updateGateAndBeatMeters === 'function') updateGateAndBeatMeters(true);
     if(typeof toast === 'function') toast('Gate & energy baseline reset');
   }catch(e){
     if(typeof toast === 'function') toast('Energy reset failed: ' + e.message, true);

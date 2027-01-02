@@ -310,8 +310,20 @@ class ConfigEndpoint(RestEndpoint):
             store.data.setups = reloaded.data.setups
             store.data.setup_cues = reloaded.data.setup_cues
             store.data.active_setup_id = reloaded.data.active_setup_id
+            store.data.audio = reloaded.data.audio
+            store.data.melbanks = reloaded.data.melbanks
+            store.data.auto_reconnect_devices = reloaded.data.auto_reconnect_devices
             self._sync_virtual_segments(reloaded.data.virtuals)
             self._reconfigure_dmx_runtime()
+            audio = getattr(self._ledfx, "audio", None)
+            if audio is not None:
+                if hasattr(audio, "update_config"):
+                    audio.update_config(store.data.audio)
+                if hasattr(audio, "change_melbanks"):
+                    audio.change_melbanks(store.data.melbanks)
+            live_state = getattr(self._ledfx, "live_state", None)
+            if live_state is not None and hasattr(live_state, "sync_from_live_settings"):
+                live_state.sync_from_live_settings(broadcast=True)
             return (
                 None,
                 f"Reloaded {len(store.data.scenes)} scenes, {len(store.data.layout_profiles)} layouts, {len(store.data.palettes)} palettes, and virtual segments from disk.",
@@ -342,6 +354,9 @@ class ConfigEndpoint(RestEndpoint):
             msg = f"Reloaded {len(store.data.genre_packs)} genre packs from {filename}."
         elif filename == DOMAIN_FILES["live_settings"]:
             store.data.live_settings = reloaded.data.live_settings
+            live_state = getattr(self._ledfx, "live_state", None)
+            if live_state is not None and hasattr(live_state, "sync_from_live_settings"):
+                live_state.sync_from_live_settings(broadcast=True)
             msg = f"Reloaded live settings from {filename}."
         elif filename == SETUPS_FILE_NAME:
             store.data.setups = reloaded.data.setups
@@ -351,10 +366,19 @@ class ConfigEndpoint(RestEndpoint):
             store.data.active_layout_id = reloaded.data.active_layout_id
             store.data.active_genre_pack_id = reloaded.data.active_genre_pack_id
             store.data.active_setup_id = reloaded.data.active_setup_id
+            store.data.audio = reloaded.data.audio
+            store.data.melbanks = reloaded.data.melbanks
+            store.data.auto_reconnect_devices = reloaded.data.auto_reconnect_devices
             store.data.dmx.transport = reloaded.data.dmx.transport
             store.data.dmx.com_port = reloaded.data.dmx.com_port
             store.data.dmx.refresh_rate = reloaded.data.dmx.refresh_rate
             self._reconfigure_dmx_runtime()
+            audio = getattr(self._ledfx, "audio", None)
+            if audio is not None:
+                if hasattr(audio, "update_config"):
+                    audio.update_config(store.data.audio)
+                if hasattr(audio, "change_melbanks"):
+                    audio.change_melbanks(store.data.melbanks)
             msg = f"Reloaded local settings from {filename}."
         else:
             return (f"Unknown config file: {filename}", "")
@@ -589,7 +613,11 @@ class ConfigEndpoint(RestEndpoint):
             label = str(raw.get("label") or "").strip()
             safe_lbl = re.sub(r"[^a-zA-Z0-9_-]+", "_", label).strip("_")[:32]
             store = self._ledfx.config_store
-            if not store.read_only and not store.save_now():
+            if store.read_only:
+                return await self.invalid_request(
+                    "Cannot save a snapshot while LedFx is in safe mode (config is unreadable)."
+                )
+            if not store.save_now():
                 return await self.internal_error(WRITE_FAILED)
             bdir = self._backups_dir()
             try:

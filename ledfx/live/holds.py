@@ -246,8 +246,10 @@ class HoldsMixin(_MixinBase):
                         v.release_overlay(oid, fade_ms=fade_ms)
                 self.active_holds.pop(key, None)
 
+                cancelled = bool(p.get("cancel", False))
                 if (
                     pad_id == "buildup"
+                    and not cancelled
                     and buildup_progress >= 0.25
                     and isinstance(prev_hold, dict)
                 ):

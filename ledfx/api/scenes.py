@@ -377,7 +377,12 @@ class ScenesEndpoint(RestEndpoint):
                     # which appear active even when the virtual is not!!!
                     if not isinstance(virtual.active_effect, DummyEffect):
                         effect["type"] = virtual.active_effect.type
-                        effect["config"] = virtual.active_effect.config.as_dict()
+                        base_cfg = getattr(virtual, "base_effect_config", None)
+                        effect["config"] = (
+                            dict(base_cfg)
+                            if isinstance(base_cfg, dict) and base_cfg
+                            else virtual.active_effect.config.as_dict()
+                        )
                     else:
                         _LOGGER.debug("Skipping DummyEffect for virtual %s", virtual.id)
                 snapshot[virtual.id] = effect

@@ -1196,14 +1196,24 @@ let hoverZoneIdx = -1;
   const pickHandle = (r, lx, ly, maxDist) => {
     const handles = getHandles();
     const plotBottom = r.rect.height - 42;
-    const inBobStrip = ly >= plotBottom - 4;
-    const inGraph = ly >= 18 && ly < plotBottom - 4;
-    if(!inBobStrip && !inGraph) return -1;
+    const beatDotY = plotBottom - 4;
+    const nearBeatDots = Math.abs(ly - beatDotY) <= 12;
+    const inBobStrip = ly > plotBottom + 4;
+    const inGraph = ly >= 18 && ly <= plotBottom + 4;
+    if(!inBobStrip && !inGraph && !nearBeatDots) return -1;
+    // Prefer Beat handles when pointer is directly on the Beat dot row
+    if(nearBeatDots){
+      let bestBeat = -1, bestBeatDist = Infinity;
+      for(let idx = 0; idx <= 1; idx++){
+        const dx = Math.abs(lx - r.xForHz(handles[idx]));
+        if(dx < maxDist && dx < bestBeatDist){ bestBeatDist = dx; bestBeat = idx; }
+      }
+      if(bestBeat >= 0) return bestBeat;
+    }
     let best = -1, bestDist = Infinity;
     handles.forEach((hz, idx) => {
       const isBeat = idx <= 1;
       if(inBobStrip && isBeat) return;
-      if(inGraph && !isBeat) return;
       const dx = Math.abs(lx - r.xForHz(hz));
       if(dx < maxDist && dx < bestDist){ bestDist = dx; best = idx; }
     });
@@ -1662,7 +1672,7 @@ $('#stWhiteoutBtn')?.addEventListener('click', toggleWhiteout);
 
 document.addEventListener('keydown', e => {
   if(e.ctrlKey || e.metaKey || e.altKey) return;
-  if(!$('#cmdPalModal')?.hidden) return;
+  if(!$('#cmdPalModal')?.hidden || !$('#uiModal')?.hidden) return;
   const tag = (e.target.tagName || '').toUpperCase();
   if(['INPUT','SELECT','TEXTAREA'].includes(tag) || e.target?.isContentEditable) return;
   if(e.key >= '1' && e.key <= '9'){

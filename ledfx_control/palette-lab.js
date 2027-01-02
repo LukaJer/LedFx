@@ -450,6 +450,26 @@ $('#fullColorBtn')?.addEventListener('click', e => {
   });
 });
 
+function _bakeLabHslIntoBase(){
+  const hShift = Number($('#labHue')?.value || 0);
+  const sScale = Number($('#labSat')?.value ?? 100);
+  const lScale = Number($('#labLight')?.value ?? 100);
+  if(hShift === 0 && sScale === 100 && lScale === 100) return;
+  const pal = buildLabPaletteObj();
+  if(pal.bg) labBgColor = pal.bg;
+  if(Array.isArray(pal.colors) && pal.colors.length >= 4){
+    labBaseColors = pal.colors.slice(0, 4);
+  }
+  if(pal.alt && typeof pal.alt === 'object'){
+    for(const b of Object.keys(labAltColors)){
+      if(pal.alt[b]) labAltColors[b] = pal.alt[b];
+    }
+  }
+  if($('#labHue')) $('#labHue').value = 0;
+  if($('#labSat')) $('#labSat').value = 100;
+  if($('#labLight')) $('#labLight').value = 100;
+}
+
 document.querySelectorAll('#labStops .lab-stop').forEach(el => {
   const band = el.dataset.band;
   const mainWrap = el.querySelector('.lab-stop-main');
@@ -457,9 +477,9 @@ document.querySelectorAll('#labStops .lab-stop').forEach(el => {
   const openStopPop = e => {
     e.preventDefault();
     e.stopPropagation();
+    _bakeLabHslIntoBase();
     const curHex = band === 'bg' ? labBgColor : (labBaseColors[Number(el.dataset.stopIdx)] || '#ff0000');
     openPureColorPopover(mainWrap || el, curHex, hex => {
-      $('#labHue').value = 0; $('#labSat').value = 100; $('#labLight').value = 100;
       if(band === 'bg') labBgColor = hex;
       else labBaseColors[Number(el.dataset.stopIdx)] = hex;
       syncLabUI();
@@ -485,8 +505,8 @@ document.querySelectorAll('#labStops .lab-stop').forEach(el => {
       e.preventDefault();
       e.stopPropagation();
       if(!labAltColors[band]) return;
+      _bakeLabHslIntoBase();
       openPureColorPopover(altInp, labAltColors[band], hex => {
-        $('#labHue').value = 0; $('#labSat').value = 100; $('#labLight').value = 100;
         labAltColors[band] = hex;
         syncLabUI();
       });
@@ -569,7 +589,7 @@ function renderLabFromActivePills(){
 }
 window.renderLabFromActivePills = renderLabFromActivePills;
 renderLabFromActivePills();
-$('#labApply').addEventListener('click', () => applyPalette(buildLabPaletteObj(), false, undefined, { userClick: true }));
+$('#labApply').addEventListener('click', () => applyPalette(buildLabPaletteObj(), false, undefined, { userClick: true, forceDirect: true }));
 function renderLabSavedPalettes(){
   const box = $('#labSavedPalettes'), cnt = $('#labPalCount');
   const q = ($('#labSearch')?.value || '').trim().toLowerCase();
@@ -846,10 +866,8 @@ function renderParamLabSlots(){
   const previewPal = resolveParametricPalette({ kind: 'parametric', slots: plabDraftSlots, default_hue: plabTestHue }, plabTestHue);
   box.innerHTML = PLAB_SLOT_META.map(([k, lbl]) => {
     const sl = plabDraftSlots[k] || { mode: 'hue', dh: 0, s: 100, l: 50, hex: '' };
-    const isFixed = sl.mode === 'fixed' || sl.mode === 'neutral';
-    const fixedHex = sl.mode === 'neutral'
-      ? resolveParametricSlotHex(sl, plabTestHue)
-      : normHex(sl.hex, previewPal[k] || '#ffffff');
+    const mode = sl.mode === 'fixed' ? 'fixed' : (sl.mode === 'neutral' ? 'neutral' : 'hue');
+    const fixedHex = normHex(sl.hex, previewPal[k] || '#ffffff');
     return `
     <div class="plab-slot-row" data-slot="${k}">
       <div class="plab-slot-head">
@@ -860,15 +878,22 @@ function renderParamLabSlots(){
         </div>
       </div>
       <select class="plab-slot-mode" data-plab-mode="${k}">
-        <option value="hue" ${!isFixed?'selected':''}>Follow Hue</option>
-        <option value="fixed" ${isFixed?'selected':''}>Fixed Color</option>
+        <option value="hue" ${mode==='hue'?'selected':''}>Follow Hue</option>
+        <option value="neutral" ${mode==='neutral'?'selected':''}>Neutral (Grey)</option>
+        <option value="fixed" ${mode==='fixed'?'selected':''}>Fixed Color</option>
       </select>
-      ${isFixed ? `
+      ${mode === 'fixed' ? `
         <div class="plab-fixed-wrap se-color-row">
           <button type="button" class="se-color-btn" data-plab-color-btn="${k}" style="background:${fixedHex}" title="Open Color Picker"></button>
           <span class="se-color-hex" data-plab-hex-lbl="${k}">${fixedHex}</span>
           <span class="status">Pinned color (ignores Base Hue)</span>
         </div>
+      ` : (mode === 'neutral' ? `
+        <div class="plab-ctrl">
+          <label><span>Lightness</span><span data-plab-val="${k}:l">${Math.round(sl.l)}%</span></label>
+          <input type="range" data-plab-r="${k}:l" min="0" max="100" step="1" value="${Math.round(sl.l)}">
+        </div>
+        <span class="status">Desaturated neutral (ignores Base Hue)</span>
       ` : `
         <div class="plab-ctrl">
           <label><span>Hue Offset</span><span data-plab-val="${k}:dh">${sl.dh > 0 ? '+' : ''}${Math.round(sl.dh)}°</span></label>
@@ -882,7 +907,7 @@ function renderParamLabSlots(){
           <label><span>Lightness</span><span data-plab-val="${k}:l">${Math.round(sl.l)}%</span></label>
           <input type="range" data-plab-r="${k}:l" min="0" max="100" step="1" value="${Math.round(sl.l)}">
         </div>
-      `}
+      `)}
     </div>`;
   }).join('');
 

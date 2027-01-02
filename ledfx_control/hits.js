@@ -129,16 +129,17 @@ function saveHitSyncMap(skipServer){
   }
 }
 function getSyncedHitZones(){
+  // When Whole-Rig mode is active, target __rig__ exclusively so member zones don't
+  // double-stack overlays or race DDP arbitration against rig-* virtuals.
+  if(window.wholeRigState?.active && isLayoutHitSynced('__rig__')){
+    return ['__rig__'];
+  }
   const enabled = Object.entries(layoutsCache || {})
     .filter(([, p]) => p && p.enabled !== false)
     .map(([id]) => id);
-  const zones = !enabled.length
+  return !enabled.length
     ? ['']
     : (enabled.length === 1 ? [...enabled] : enabled.filter(id => isLayoutHitSynced(id)));
-  if(window.wholeRigState?.active && isLayoutHitSynced('__rig__') && !zones.includes('__rig__')){
-    zones.push('__rig__');
-  }
-  return zones;
 }
 function isHitVisibleForZone(hitId, zoneId){
   const s = getFxPadSettings(zoneId || '__default__');
@@ -438,16 +439,22 @@ function bindHitPadEvents(btn, h, zoneOverride){
 }
 window.bindHitPadEvents = bindHitPadEvents;
 
+let _involuntaryHitRelease = false;
 function releaseMomentaryHits(){
-  for(const btn of document.querySelectorAll('.hit-btn.active')){
-    if(btn.classList.contains('latched')) continue;
-    if(typeof btn._hitRelease === 'function'){
-      btn._hitRelease();
-    }else{
-      btn.classList.remove('active');
-      const prog = btn.querySelector('.hit-prog');
-      if(prog) prog.style.width = '0%';
+  _involuntaryHitRelease = true;
+  try{
+    for(const btn of document.querySelectorAll('.hit-btn.active')){
+      if(btn.classList.contains('latched')) continue;
+      if(typeof btn._hitRelease === 'function'){
+        btn._hitRelease();
+      }else{
+        btn.classList.remove('active');
+        const prog = btn.querySelector('.hit-prog');
+        if(prog) prog.style.width = '0%';
+      }
     }
+  }finally{
+    _involuntaryHitRelease = false;
   }
 }
 window.releaseMomentaryHits = releaseMomentaryHits;
@@ -856,7 +863,7 @@ async function hitUpSingleZone(h, key, btn, effZone, isPrimaryProgress, sharedFi
       await runHoldLiveAction('hold_end', {
         pad_id: 'buildup',
         zone_id: meta.effZone || undefined,
-        params: { fade_ms: 180 },
+        params: { fade_ms: 180, cancel: !!_involuntaryHitRelease },
       });
     }
   }
@@ -1119,7 +1126,7 @@ window.addEventListener('blur', releaseMomentaryHits);
 document.addEventListener('visibilitychange', () => { if(document.hidden) releaseMomentaryHits(); });
 document.addEventListener('keydown', e => {
   if(e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-  if(!$('#cmdPalModal')?.hidden) return;
+  if(!$('#cmdPalModal')?.hidden || !$('#uiModal')?.hidden) return;
   const tag = (e.target?.tagName || '').toUpperCase();
   if(['INPUT','SELECT','TEXTAREA'].includes(tag) || e.target?.isContentEditable) return;
   if($('#pane-main')?.hidden) return;

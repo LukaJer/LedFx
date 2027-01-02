@@ -145,5 +145,15 @@ class DeviceEndpoint(RestEndpoint):
         self._ledfx.config.devices = [
             device for device in self._ledfx.config.devices if device.id != device_id
         ]
+        # Prune deleted device ID from layout profiles so subsequent layout saves don't fail
+        for lp in self._ledfx.config.layout_profiles.values():
+            if device_id in lp.devices:
+                lp.devices = [d for d in lp.devices if d != device_id]
+            if lp.grid_cells:
+                lp.grid_cells = {
+                    k: cell
+                    for k, cell in lp.grid_cells.items()
+                    if getattr(cell, "deviceId", None) != device_id
+                }
         self._ledfx.config_store.request_save()
         return await self.request_success()

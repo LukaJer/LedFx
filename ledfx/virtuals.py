@@ -2561,6 +2561,34 @@ class Virtuals:
             config.devices = [d for d in config.devices if d.id != device_id]
         for scene in config.scenes.values():
             scene.virtuals.pop(virtual_id, None)
+        # Prune deleted virtual (and its device, if any) from layout profiles
+        for lp in config.layout_profiles.values():
+            lp.virtuals.pop(virtual_id, None)
+            if lp.semantic_roles:
+                lp.semantic_roles = {
+                    rk: rv for rk, rv in lp.semantic_roles.items() if rv != virtual_id
+                }
+            if lp.role_map:
+                lp.role_map = {
+                    pk: cv
+                    for pk, cv in lp.role_map.items()
+                    if pk != virtual_id and cv != virtual_id
+                }
+            if lp.virtual_sets:
+                lp.virtual_sets = {
+                    sn: [v for v in vids if v != virtual_id]
+                    for sn, vids in lp.virtual_sets.items()
+                    if any(v != virtual_id for v in vids)
+                }
+            if device_id:
+                if device_id in lp.devices:
+                    lp.devices = [d for d in lp.devices if d != device_id]
+                if lp.grid_cells:
+                    lp.grid_cells = {
+                        k: cell
+                        for k, cell in lp.grid_cells.items()
+                        if getattr(cell, "deviceId", None) != device_id
+                    }
         # remove_from_virtuals may have already destroyed this virtual
         if virtual_id in self._virtuals:
             self.destroy(virtual_id)

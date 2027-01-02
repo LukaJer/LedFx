@@ -384,7 +384,14 @@ def build_elements_patch(
             )
             patch["flash_2_count"] = max(lo, min(hi, _js_round(raw)))
         return patch
-    for k in ("flash_count", "flash_2_count", "bloom_count"):
+    for k in (
+        "flash_count",
+        "flash_2_count",
+        "bloom_count",
+        "element_2_count",
+        "hat_count",
+        "wave_count",
+    ):
         if k in schema_props:
             scaled = scale_from_base(schema_props[k], base_cfg.get(k), val, False)
             if scaled is not None:
@@ -443,6 +450,10 @@ def build_ambience_patch(
             amb_key = "base_brightness"
         elif "ember_brightness" in schema_props:
             amb_key = "ember_brightness"
+        elif "idle_glow" in schema_props:
+            amb_key = "idle_glow"
+        elif "base_level" in schema_props:
+            amb_key = "base_level"
         elif "background_brightness" in schema_props:
             bg_raw = base_cfg.get(
                 "background_color",

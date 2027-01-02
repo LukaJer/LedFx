@@ -21,14 +21,56 @@ function getSyntheticWholeRigProfile(){
     ? wholeRigState.semanticRoles : {};
   const virtuals = {};
   for(const vid of (wholeRigState.virtualIds || [])){
-    virtuals[vid] = { rows: 1, grouping: 1, segments: [] };
+    const v = typeof virtualsCache !== 'undefined' ? virtualsCache[vid] : null;
+    virtuals[vid] = {
+      rows: v?.config?.rows || 1,
+      grouping: v?.config?.grouping || 1,
+      segments: Array.isArray(v?.segments) ? v.segments : [],
+    };
   }
   for(const vid of Object.values(sem)){
-    if(vid && !virtuals[vid]) virtuals[vid] = { rows: 1, grouping: 1, segments: [] };
+    if(vid && !virtuals[vid]){
+      const v = typeof virtualsCache !== 'undefined' ? virtualsCache[vid] : null;
+      virtuals[vid] = {
+        rows: v?.config?.rows || 1,
+        grouping: v?.config?.grouping || 1,
+        segments: Array.isArray(v?.segments) ? v.segments : [],
+      };
+    }
+  }
+  // Collect ordered physical devices from active setup member layouts (falling back to virtual segments)
+  const devSet = new Set();
+  const devices = [];
+  const activeSetup = activeSetupId && setupsCache ? setupsCache[activeSetupId] : null;
+  const memberIds = Array.isArray(activeSetup?.zones)
+    ? activeSetup.zones.map(z => z?.layout_id).filter(Boolean)
+    : Object.keys(typeof layoutsCache !== 'undefined' ? layoutsCache : {});
+  for(const lid of memberIds){
+    const lp = typeof layoutsCache !== 'undefined' ? layoutsCache[lid] : null;
+    if(!lp || lp.enabled === false) continue;
+    const lpDevs = typeof getLayoutDevices === 'function' ? getLayoutDevices(lp) : (lp.devices || []);
+    for(const did of lpDevs){
+      if(did && !devSet.has(did)){
+        devSet.add(did);
+        devices.push(did);
+      }
+    }
+  }
+  if(!devices.length){
+    for(const vspec of Object.values(virtuals)){
+      for(const seg of (vspec.segments || [])){
+        const did = Array.isArray(seg) ? seg[0] : '';
+        if(did && !did.startsWith('gap-') && !devSet.has(did)){
+          devSet.add(did);
+          devices.push(did);
+        }
+      }
+    }
   }
   return {
     name: 'All Rig',
     enabled: true,
+    devices,
     virtuals,
     semantic_roles: sem,
     scene_tag: '',
@@ -121,7 +163,7 @@ function renderMainSetupAndCuesBar(){
   if(!sec) return;
   const setupEntries = Object.entries(setupsCache || {});
   const cueEntries = Object.entries(setupCuesCache || {}).filter(([, c]) =>
-    !c?.setup_id || !activeSetupId || c.setup_id === activeSetupId
+    !c?.setup_id || (activeSetupId && c.setup_id === activeSetupId)
   );
   const enabledCount = typeof getOrderedLayoutEntries === 'function'
     ? getOrderedLayoutEntries(true).length : 0;
@@ -268,7 +310,9 @@ async function openSnapshotCueModal(){
     return;
   }
 
-  const name = prompt('Cue name (captures current scenes & palette across active decks):');
+  const name = typeof uiPrompt === 'function'
+    ? await uiPrompt('Cue name (captures current scenes & palette across active decks):', '', { title: 'Snapshot Rig Cue', okText: 'Save Cue' })
+    : prompt('Cue name (captures current scenes & palette across active decks):');
   if(!name || !name.trim()) return;
 
   const activePal = (ls.activePalette && typeof ls.activePalette === 'object')
@@ -277,7 +321,7 @@ async function openSnapshotCueModal(){
   const syncOverrides = {};
   if(typeof deckZoneSync === 'object' && deckZoneSync){
     for(const [lid, cfg] of Object.entries(deckZoneSync)){
-      if(cfg && cfg.mode && cfg.mode !== 'independent'){
+      if(cfg && cfg.mode){
         syncOverrides[lid] = cfg.mode;
       }
     }

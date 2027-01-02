@@ -1426,7 +1426,10 @@ function renderDesignerVirtChips(){
 }
 
 function buildDesignerMappingBarHtml(vid, draft){
-  const vCfg = { ...(virtualsCache[vid]?.config || {}), ...(draft?.virtual_config || {}) };
+  const resolvedVid = (sdTargetMode === 'roles' && typeof effectiveSemanticRoles === 'function' && sdLayoutId)
+    ? (effectiveSemanticRoles(sdLayoutId)[vid] || vid)
+    : vid;
+  const vCfg = { ...(virtualsCache[resolvedVid]?.config || {}), ...(draft?.virtual_config || {}) };
   const isCustom = !!(draft?.virtual_config && Object.keys(draft.virtual_config).length);
   return `<div class="arr-grid" style="margin-bottom:10px;padding:8px 10px;background:var(--panel2);border:1px solid ${isCustom ? 'var(--amber)' : 'var(--line)'};border-radius:8px">
     <label>Mapping
@@ -1983,6 +1986,7 @@ async function saveDesignerScene(){
     const savedId = res.scene?.id || payload.id || '';
     if(savedId) setLocalSceneNotes(savedId, scene_notes);
     toast(`${payload.id ? 'Updated' : 'Created'} scene "${name}"`);
+    sdLiveSnapshot = null;
     await loadScenes();
     if(savedId) sdSceneId = savedId;
     updateDesignerNotesPreview();
@@ -2107,6 +2111,20 @@ async function selectDesignerLayout(lid){
   const activeSid = getActiveSceneForDesignerLayout(lid);
   if(activeSid && activeSid !== sdSceneId){
     loadDesignerScene(activeSid);
+    return;
+  }
+  // If switching in concrete mode to a layout that has no active scene and doesn't own
+  // the current draft's virtuals, clear the draft instead of pushing another layout's tubes.
+  const targetVirts = layoutsCache[lid]?.virtuals || {};
+  const draftVids = Object.keys(sdDraftVirtuals);
+  if(draftVids.length && !draftVids.some(v => v in targetVirts)){
+    sdSceneId = '';
+    sdDraftVirtuals = {};
+    sdPreservedVirtuals = {};
+    if($('#sdNameIn')) $('#sdNameIn').value = '';
+    if($('#sdTagsIn')) $('#sdTagsIn').value = '';
+    if($('#sdNotesIn')) $('#sdNotesIn').value = '';
+    renderSceneDesigner();
     return;
   }
   renderSceneDesigner();

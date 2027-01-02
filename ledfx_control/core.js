@@ -1381,7 +1381,7 @@ function resolveSceneForLayout(scene, layoutId = '', opts = {}){
 
     const candLayouts = [];
     if(layouts){
-      if(activeLid && layouts[activeLid] && Object.keys(effectiveSemanticRoles(activeLid, layouts)).length){
+      if(activeLid && layouts[activeLid] && layouts[activeLid].enabled !== false && Object.keys(effectiveSemanticRoles(activeLid, layouts)).length){
         candLayouts.push(activeLid);
       }
       if(!candLayouts.length){
@@ -2704,13 +2704,17 @@ $('#saveLayoutBtn').addEventListener('click', async ()=>{
   };
   if(layoutEditingId && layoutsCache[layoutEditingId]) payload.id = layoutEditingId;
   if(!provision_from_parent) payload.semantic_roles = cleanedRoles;
-  if(!provision_from_parent && layoutEditVirtuals.size) payload.virtual_ids = [...layoutEditVirtuals];
+  if(!provision_from_parent && (layoutEditVirtuals.size || (layoutEditingId && layoutsCache[layoutEditingId]))) payload.virtual_ids = [...layoutEditVirtuals];
   if(!provision_from_parent) payload.virtual_sets = layoutEditVirtualSets;
   try{
     const res = await api('/layouts', {method:'POST', body:JSON.stringify(payload)});
     if(res.layout){
       layoutsCache[res.layout.id] = res.layout;
-      activeLayoutId = res.layout.id;
+      if(res.layout.enabled !== false){
+        activeLayoutId = res.layout.id;
+      }else if(activeLayoutId === res.layout.id){
+        activeLayoutId = '';
+      }
       layoutEditingId = res.layout.id;
     }
     if(typeof multiPreviewKey !== 'undefined') multiPreviewKey = '';

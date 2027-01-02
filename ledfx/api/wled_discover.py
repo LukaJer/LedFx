@@ -121,8 +121,10 @@ class WledDiscoverEndpoint(RestEndpoint):
                 )
             device_config: dict[str, object] = {"ip_address": address}
             raw_name = body.get("name")
-            if isinstance(raw_name, str) and raw_name.strip():
-                device_config["name"] = raw_name.strip()
+            if isinstance(raw_name, str):
+                cleaned_name = raw_name.strip()
+                if cleaned_name and cleaned_name.lower() != "wled":
+                    device_config["name"] = cleaned_name
             try:
                 device = await self._ledfx.devices.add_new_device(
                     "wled", device_config
@@ -131,6 +133,7 @@ class WledDiscoverEndpoint(RestEndpoint):
                 return await self.invalid_request(str(err))
 
             provisioned = False
+            provision_error: str | None = None
             if bool(body.get("provision", False)) and isinstance(device, WLEDDevice):
                 try:
                     await device.provision_fresh_tube(
@@ -141,6 +144,7 @@ class WledDiscoverEndpoint(RestEndpoint):
                     )
                     provisioned = True
                 except ValueError as err:
+                    provision_error = str(err)
                     _LOGGER.warning(
                         "Added WLED device %s but provisioning failed: %s",
                         device.id,
@@ -154,6 +158,7 @@ class WledDiscoverEndpoint(RestEndpoint):
                     "ip_address": device.config.ip_address,
                     "online": device.is_online(),
                     "provisioned": provisioned,
+                    "provision_error": provision_error,
                 }
             )
 

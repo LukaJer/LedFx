@@ -274,7 +274,7 @@ function buildElementsPatch(effType, val, baseCfg, schemaOverride){
     }
     return patch;
   }
-  for(const k of ['flash_count','flash_2_count','bloom_count']){
+  for(const k of ['flash_count','flash_2_count','bloom_count','element_2_count','hat_count','wave_count']){
     if(has(k)){ const v = pick(k, false); if(v !== null) patch[k] = Math.max(1, Math.round(v)); }
   }
   return patch;
@@ -313,6 +313,8 @@ function buildAmbiencePatch(effType, energy, baseCfg, opts, restore, schemaOverr
   if(effType !== 'tube_monolith_shadow'){
     if(has('base_brightness')) ambKey = 'base_brightness';
     else if(has('ember_brightness')) ambKey = 'ember_brightness';
+    else if(has('idle_glow')) ambKey = 'idle_glow';
+    else if(has('base_level')) ambKey = 'base_level';
     else if(has('background_brightness')){
       const bgCol = String(baseCfg?.background_color ?? props.background_color?.default ?? '').trim().toLowerCase();
       if(bgCol && bgCol !== '#000000' && bgCol !== '#000' && bgCol !== 'black') ambKey = 'background_brightness';

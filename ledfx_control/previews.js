@@ -1878,7 +1878,8 @@ function drawLayoutPreview(){
     const stripX = x + 6;
     const stripW = Math.max(12, cellW - 12);
     const isOnline = devicesCache[devId]?.online !== false;
-    let frame = isOnline ? visFrames[devId] : null;
+    const hasFreshReal = previewMode === 'real' && visFrames[devId] && (performance.now() - (visFrameAt[devId] || 0)) < 1500;
+    let frame = (isOnline && hasFreshReal) ? visFrames[devId] : null;
     if(!frame && vFrame){
       if(!mappedByDev.has(devId)){
         const devPx = devicesCache[devId]?.config?.pixel_count || Math.max(36, end + 1);

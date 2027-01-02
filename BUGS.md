@@ -8,6 +8,16 @@ Severity: **H** = high (crash, race, data/state corruption, silent breakage), **
 
 Remaining upstream-sync polish items are tracked in [docs/fork/UPSTREAM_SYNC.md](docs/fork/UPSTREAM_SYNC.md).
 
+### Deferred — DMX
+- **DMX device type mismatch (`"dmx"` vs `"dmx_usb"`) breaks DMX isolation** — `ledfx/roles.py:194-203`, `ledfx_control/core.js:1150-1154` — `_device_is_dmx` / `_deviceIsDmx` check `type == "dmx"` while USB-DMX fixtures register as `"dmx_usb"`, so DMX layouts/virtuals without `"dmx"` in ID/name/`scene_tag` can leak into tube role resolution and Whole-Rig setups.
+- **`DmxUniverseManager.stop()` does not zero/flush blackout frame on shutdown** — `ledfx/dmx_universe.py:102-107` — `stop()` immediately sets `_stop_event` and closes serial without calling `blackout()` or sending a final zeroed frame, leaving smoke/strobe/fixtures stuck ON on exit.
+- **Multi-zone DMX fixtures only zero zone 1 on `deactivate()`** — `ledfx/devices/dmx_usb.py:71-83` — Calls `zero_range(start_address, len(channels))` instead of `len(channels) * pixel_count`, leaving zones `2..N` stuck.
+- **DMX Push-mode nudge & swap bugs** — `ledfx_control/dmx.js:865-936`, `ledfx/api/dmx.py:287-291` — Push-right saves fixtures in ascending order so the second fixture's `zero_range()` wipes the first fixture's new channels; Push-left pulls non-colliding downstream devices and collapses gaps; Swap can push multi-channel fixtures past channel 512.
+- **Editing a `color` DMX fixture to non-color leaves an orphaned `dmx_usb` device** — `ledfx/api/dmx.py:293-325` — Linked `dmx_usb` device is kept active and continues overwriting channels.
+- **DMX spotlight preview hijacks empty tube layouts and stays `idle` in `Real` mode** — `ledfx_control/previews.js:1281-1305,1469-1491`, `ledfx_control/performance.js:394-401` — Empty/short tube layouts (`totalPx <= 32`) trigger DMX spotlight preview, while real DMX layouts subscribe to tube devices in `Real` mode instead of DMX virtuals.
+- **`PUT /api/dmx` returns stale `connected`/`error` status, `open_dmx` lacks `serial.flush()`, and DMX tab polls offline** — `ledfx/api/dmx.py:183-191`, `ledfx/dmx_universe.py:78-94,163-168`, `ledfx_control/dmx.js:1423-1431`.
+- **Hot-reloading/importing `dmx.json` doesn't sync linked `dmx_usb` devices or zero removed fixtures** — `ledfx/api/config.py:345-347,454-482`.
+
 ### Low
 - **Pyrefly stale upstream baseline suppressions** — `tools/pyrefly_check.py --error-stale-baseline` — 115 unused upstream suppressions in `pyrefly_errors.json` (plus pre-existing fork typing errors in older modules outside Wave 2).
 

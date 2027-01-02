@@ -23,8 +23,16 @@ Single entry point for active plans, upcoming work, and ideas. Keep completed hi
 - [ ] **Lightweight Playwright Browser Smoke Test for `/control`** *(Low–Medium)* — headless browser check verifying `/control` loads with zero console errors, switches tabs, opens drawers, and decodes binary WS frames cleanly.
 - [ ] **Fix `Libelle` circular vs 2-column tube numbering (tbc)** *(Low–Medium)* — unify ordering or add a circular virtual for `Libelle` 6-tube effects.
 
+### Gig Readiness & Reliability
+- [ ] **Pre-Gig Soundcheck & Rig Verification ("Gig Readiness Check")** *(Medium)* — 1-click modal for the active Rig Setup: 1-by-1 tube & DMX fixture **Identify / Sweep** test, bulk WLED Wi-Fi RSSI & firmware flag audit (`no-gc`, `maxbri`, `wifi.sleep`), and audio headroom / DMX port green-amber-red checklist.
+- [ ] **Offline Audio Test Deck ("Virtual Soundcheck" / Rehearsal Mode)** *(Medium)* — built-in test audio source (local track/loop playback + synthetic 128/140/174 BPM kick, breakdown → buildup → drop, and frequency sweep signals) for deterministic scene/gate/drop tuning without external audio routing.
+- [ ] **Gig Resilience: Crash Recovery, Safe-Zero Shutdown & Crowded Wi-Fi Mode** *(Medium)* — persist last live state (active Setup, scenes, palette, Master Energy) for mid-gig restart recovery; flush zero frames to DMX (especially smoke/strobe) and WLED on `SIGTERM`/`SIGINT`; surface per-tube FPS/jitter in the Health Strip with a 1-click `60 → 30 FPS` "Crowded Wi-Fi Mode" toggle.
+
 ### DJ Controller & Live Performance
 - [ ] **Support for APC40 / WebMIDI controllers** *(Medium–High)* — map pads, faders, and knobs via browser WebMIDI (`navigator.requestMIDIAccess()`).
+- [ ] **Customizable Hotkeys / OSC / Stream Deck Integration** *(Low–Medium)* — remappable keyboard/numpad/macropad shortcuts and a lightweight OSC listener for triggering cues, hits, energy snaps, smoke, and blackout from TouchOSC or Stream Deck.
+- [ ] **DJ-Style Scene Transitions & Stingers** *(Medium)* — selectable per-deck or global transition modes (**Hard Cut**, **Smooth Crossfade** `0.5s–2s`, **Flash/Dip Stinger**) on scene switches.
+- [ ] **DMX Pan/Tilt Movement Engine** *(Medium · if adding moving heads/scanners)* — Pan/Tilt position presets, min/max safety bounds, and beat-synced movement patterns (circle, figure-8, fan, sweep) in the DMX tab.
 - [ ] **Ableton Link / MIDI Clock / Pioneer Pro DJ Link BPM & Phrase Sync** *(High · TBD)* — sample-accurate BPM + 4-beat phase (and 1/4/8/16-bar phrase alignment via Ethernet Pro DJ Link from Pioneer AIO/CDJs, independent of mixer).
 - [ ] **BPM Phase Nudge (`-` / `+` / `Re-Sync`) & Beat-Quantized Scene/Drop Switching** *(High · Low–Medium)* — pitch-bend style phase nudge next to BPM, plus optional downbeat/bar-quantized activation for queued scenes and Drops.
 - [ ] **Setlist / Cue Stack (Ordered Performance Flow)** *(Medium)* — drag-to-order cue list pairing optional Scene + Palette + Master Energy % per cue, stepped via **Next Cue** / hotkey / MIDI.

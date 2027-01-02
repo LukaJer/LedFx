@@ -29,7 +29,13 @@ def resolve_target_virtual_ids(
             if isinstance(vid, str) and ledfx.virtuals.get(vid) is not None
         ]
     if isinstance(layout_id, str) and layout_id.strip():
-        lid = generate_id(layout_id.strip())
+        raw_lid = layout_id.strip()
+        if raw_lid == "__rig__":
+            ls = getattr(ledfx, "live_state", None)
+            if ls is not None and hasattr(ls, "_resolve_scope_virtual_ids"):
+                return list(ls._resolve_scope_virtual_ids("__rig__", include_inactive=False))
+            return []
+        lid = generate_id(raw_lid)
         profile = ledfx.config.layout_profiles.get(lid)
         if profile is not None:
             return [

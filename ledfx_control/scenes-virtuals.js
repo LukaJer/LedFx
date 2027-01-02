@@ -2169,23 +2169,37 @@ async function saveEditedScene(asNew){
     return;
   }
   const orig = scenesCache[editingSceneId];
+  const isPortable = typeof isPortableScene === 'function' && isPortableScene(orig);
   const remappedDraft = {};
   for(const [targetVid, draft] of Object.entries(sceneDraftVirtuals)){
     const srcVid = sceneDraftSourceVid[targetVid] || targetVid;
     remappedDraft[srcVid] = draft;
   }
   const mergedVirtuals = {};
-  for(const [vid, oldEntry] of Object.entries(orig.virtuals || {})){
-    if(sceneReplacedVirtuals.has(vid)){
-      mergedVirtuals[vid] = { action: 'stop' };
-      continue;
+  const mergedRoles = {};
+  if(isPortable){
+    for(const [rk, oldEntry] of Object.entries(orig.roles || {})){
+      mergedRoles[rk] = remappedDraft[rk] ? remappedDraft[rk] : oldEntry;
     }
-    if(remappedDraft[vid]) mergedVirtuals[vid] = remappedDraft[vid];
-    else mergedVirtuals[vid] = oldEntry;
+    for(const [rk, draft] of Object.entries(remappedDraft)){
+      if(!(rk in mergedRoles)) mergedRoles[rk] = draft;
+    }
+  }else{
+    for(const [vid, oldEntry] of Object.entries(orig.virtuals || {})){
+      if(sceneReplacedVirtuals.has(vid)){
+        mergedVirtuals[vid] = { action: 'stop' };
+        continue;
+      }
+      if(remappedDraft[vid]) mergedVirtuals[vid] = remappedDraft[vid];
+      else mergedVirtuals[vid] = oldEntry;
+    }
+    for(const [vid, draft] of Object.entries(remappedDraft)){
+      if(!(vid in mergedVirtuals)) mergedVirtuals[vid] = draft;
+    }
   }
-  for(const [vid, draft] of Object.entries(remappedDraft)){
-    if(!(vid in mergedVirtuals)) mergedVirtuals[vid] = draft;
-  }
+  const targetPayload = isPortable
+    ? { roles: JSON.parse(JSON.stringify(mergedRoles)) }
+    : { virtuals: JSON.parse(JSON.stringify(mergedVirtuals)) };
   try{
     if(asNew){
       const suggested = suggestNextSceneVariantName(orig.name || editingSceneId, activeDeckId);
@@ -2199,7 +2213,7 @@ async function saveEditedScene(asNew){
         body: JSON.stringify({
           name: cleanName,
           scene_tags: orig.scene_tags || '',
-          virtuals: JSON.parse(JSON.stringify(mergedVirtuals)),
+          ...targetPayload,
         }),
       });
       const newId = res.scene?.id;
@@ -2210,7 +2224,7 @@ async function saveEditedScene(asNew){
       if(!(await uiConfirm(`Overwrite scene "${orig.name || editingSceneId}"?`, { title: 'Overwrite Scene', okText: 'Overwrite' }))) return;
       await api('/scenes', {
         method: 'POST',
-        body: JSON.stringify({ id: editingSceneId, virtuals: JSON.parse(JSON.stringify(mergedVirtuals)) }),
+        body: JSON.stringify({ id: editingSceneId, ...targetPayload }),
       });
       for(const vid of Object.keys(mergedVirtuals)) delete activePalettePatch[vid];
       for(const vid of Object.keys(sceneDraftVirtuals)) delete activePalettePatch[vid];

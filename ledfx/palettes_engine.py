@@ -582,6 +582,15 @@ def build_color_patch(
             elif slot in ("low", "low_mid", "high_mid", "high"):
                 patch[color_key] = _pick_band_color(pal, slot, role_map)
 
+    raw_roll = pal.get("roll")
+    if (
+        has("gradient_roll")
+        and isinstance(raw_roll, (int, float))
+        and not isinstance(raw_roll, bool)
+        and math.isfinite(float(raw_roll))
+    ):
+        patch["gradient_roll"] = float(raw_roll)
+
     return patch
 
 

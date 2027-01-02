@@ -598,12 +598,12 @@ class CyclersMixin(_MixinBase):
                         ids = filtered_global
         if self.filter_cycler and ids:
             tier_tags = (
-                {"chill", "ambient", "calm", "breakdown", "slow"}
+                {"chill", "ambient", "calm", "breakdown", "break", "slow", "dark"}
                 if self.hype < 33
                 else (
-                    {"peak", "drop", "hype", "fast", "intense", "strobe"}
+                    {"peak", "drop", "hype", "fast", "intense", "strobe", "dynamic", "hit"}
                     if self.hype > 66
-                    else {"groove", "mid", "normal"}
+                    else {"groove", "mid", "normal", "house", "trippy"}
                 )
             )
             filtered = []

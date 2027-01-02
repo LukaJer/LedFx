@@ -197,6 +197,8 @@ class LivePerformanceManager(
         prev_pack_drive = self.pack_drive_energy
         prev_apply_bg = self.apply_bg
         self.hype = int(ls.hype)
+        if self.hype != 50:
+            self.energy_active = True
         self.scale_speed = bool(ls.scaleSpeed)
         self.scale_sens = bool(ls.scaleSens)
         self.scale_decay = bool(ls.scaleDecay)
@@ -311,9 +313,20 @@ class LivePerformanceManager(
         )
         for key, attr, triggers_recompose in bool_map:
             if key in patch:
-                setattr(self, attr, bool(patch[key]))
+                prev_val = getattr(self, attr)
+                new_val = bool(patch[key])
+                setattr(self, attr, new_val)
                 if triggers_recompose and key.startswith("scale"):
                     self.energy_active = True
+                if (
+                    attr == "auto_breakdown"
+                    and prev_val
+                    and not new_val
+                    and self.auto_break_engaged
+                    and self.break_active
+                ):
+                    self.auto_break_engaged = False
+                    self._set_break_locked(False)
                 prefs_dirty = True
                 if triggers_recompose:
                     needs_recompose = True
@@ -558,6 +571,21 @@ class LivePerformanceManager(
             patch_dict["paramBaseHue"] = {_norm_zone(zone_id): norm_hue_360(bh)}
         return await self.patch_state(patch_dict)
 
+    async def _action_shift_palette(
+        self, _act: str, payload: Mapping[str, object], zone_id: str | None
+    ) -> dict[str, object]:
+        async with self._lock:
+            z_key = _norm_zone(zone_id)
+            steps = int(payload.get("steps", 1)) if isinstance(payload.get("steps"), (int, float)) else 1
+            if z_key not in self.active_palette and GLOBAL_ZONE in self.active_palette:
+                self.active_palette[z_key] = self.active_palette[GLOBAL_ZONE]
+            if z_key in self.active_palette and self.active_palette[z_key]:
+                cur = int(self.palette_rot_offset.get(z_key, 0))
+                self.palette_rot_offset[z_key] = (cur + steps) % 4
+                self._recompose_with_sync_locked(z_key)
+                self.broadcast()
+            return self.snapshot()
+
     async def _action_clear_palette(
         self, _act: str, _payload: Mapping[str, object], zone_id: str | None
     ) -> dict[str, object]:
@@ -635,6 +663,7 @@ class LivePerformanceManager(
             "clear_queue": self._action_clear_queue,
             "fire_queue": self._action_fire_queue,
             "set_palette": self._action_set_palette,
+            "shift_palette": self._action_shift_palette,
             "clear_palette": self._action_clear_palette,
             "set_out_mode": self._action_set_out_mode,
             "set_preview_raw_base": self._action_set_preview_raw_base,

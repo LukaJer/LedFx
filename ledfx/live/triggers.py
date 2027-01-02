@@ -123,6 +123,28 @@ class TriggersMixin(_MixinBase):
                 self.active_palette.clear()
                 self.palette_rot_offset.clear()
                 self.hue_shift.clear()
+            else:
+                # If a global (__all__) palette/hue was set, push it down to other enabled zones
+                # so clearing this zone doesn't fall back to __all__ and override Keep Palette OFF.
+                profiles = getattr(self._ledfx.config, "layout_profiles", None) or {}
+                other_enabled = [
+                    lid
+                    for lid, lp in profiles.items()
+                    if lid != z_key and getattr(lp, "enabled", True)
+                ]
+                if GLOBAL_ZONE in self.active_palette:
+                    g_pal = self.active_palette.pop(GLOBAL_ZONE)
+                    g_rot = self.palette_rot_offset.pop(GLOBAL_ZONE, 0)
+                    for olid in other_enabled:
+                        if olid not in self.active_palette:
+                            self.active_palette[olid] = g_pal
+                            if g_rot:
+                                self.palette_rot_offset[olid] = g_rot
+                if GLOBAL_ZONE in self.hue_shift:
+                    g_hue = self.hue_shift.pop(GLOBAL_ZONE)
+                    for olid in other_enabled:
+                        if olid not in self.hue_shift:
+                            self.hue_shift[olid] = g_hue
 
         # Stop stale overlapping virtuals in this zone so they don't bleed underneath
         target_vids = self._resolve_scene_target_vids(scene_id, zone_id)
@@ -169,9 +191,19 @@ class TriggersMixin(_MixinBase):
             layout_id=zone_id,
         )
         if ok:
+            if z_key == GLOBAL_ZONE:
+                self.active_scenes.clear()
             self.active_scenes[z_key] = scene_id
             if persist:
                 self._clear_hit_scene_for_zone_locked(z_key)
+                # Manual scene activation supersedes active Break/Drop restore snapshots
+                if self.break_active or "break" in self._momentary_restores:
+                    self._momentary_restores.pop("break", None)
+                    self.break_active = False
+                    self.auto_break_engaged = False
+                if self.drop_active or "drop" in self._momentary_restores:
+                    self._momentary_restores.pop("drop", None)
+                    self.drop_active = False
             if zone_id and not _from_sync:
                 self._propagate_scene_link_activation_locked(
                     zone_id,

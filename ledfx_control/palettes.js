@@ -1330,7 +1330,7 @@ async function applyPalette(p, quiet, zoneOverride, opts){
     }
   }
   // Non-destructive backend palette application (zero virtuals.json writes, zero restarts_effect flicker!)
-  const isKnownServerPalette = !!(p?.name && PALETTES.some(x => x.name === p.name));
+  const isKnownServerPalette = !opts?.forceDirect && !!(p?.name && PALETTES.some(x => x.name === p.name));
   if(isKnownServerPalette && typeof window.runLiveAction === 'function'){
     try{
       const payload = {
@@ -1348,6 +1348,13 @@ async function applyPalette(p, quiet, zoneOverride, opts){
     }catch(_liveErr){
       // Fall through to legacy per-virtual path if server unavailable
     }
+  }
+  // For ad-hoc palettes (Full Color / unsaved Palette Lab edits), clear any active server palette
+  // first so LivePerformanceManager's composer does not immediately overwrite the direct color patch.
+  if(typeof window.runLiveAction === 'function'){
+    try{
+      await window.runLiveAction('clear_palette', { zone_id: targetZone || undefined });
+    }catch(_){}
   }
   if(!quiet){
     try{

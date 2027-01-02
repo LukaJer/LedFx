@@ -397,8 +397,9 @@ function computeDesiredVisTargets(){
   // Main / Deck preview
   if(isSim){
     addAllVirtuals();
-  }else if(activeDeckId && layoutsCache?.[activeDeckId] && typeof getLayoutDevices === 'function'){
-    const devs = getLayoutDevices(layoutsCache[activeDeckId]);
+  }else if(activeDeckId && typeof getLayoutDevices === 'function'){
+    const deckProf = typeof getLayoutOrRigProfile === 'function' ? getLayoutOrRigProfile(activeDeckId) : layoutsCache?.[activeDeckId];
+    const devs = deckProf ? getLayoutDevices(deckProf) : [];
     if(devs.length) for(let i = 0; i < devs.length; i++) add(devs[i], true);
     else addAllTubes();
   }else{
@@ -946,13 +947,27 @@ function shiftPaletteColors(zoneOverride){
   if(guardLock()) return;
   const deckId = zoneOverride !== undefined ? zoneOverride : (activeDeckId || '');
   const dc = deckId ? getDeckCycle(deckId) : null;
+  const activePal = (dc && dc.pal) || curPalette;
+  const isKnownServer = !!(activePal?.name && PALETTES.some(x => x.name === activePal.name));
+  if(isKnownServer && typeof window.runLiveAction === 'function'){
+    const nextPal = rotatePaletteBands(activePal);
+    if(nextPal){
+      if(dc) dc.pal = nextPal;
+      if(!deckId || deckId === activeDeckId) curPalette = nextPal;
+      if(typeof syncPaletteDisplay === 'function') syncPaletteDisplay();
+    }
+    window.runLiveAction('shift_palette', { zone_id: deckId || undefined, steps: 1 }).catch(e => {
+      toast('Shift palette failed: ' + e.message, true);
+    });
+    return;
+  }
   const sid = deckId ? lastDeckScene[deckId] : (lastDeckScene[''] || (typeof lastScene !== 'undefined' ? lastScene : ''));
   const sceneCols = sid && typeof extractSceneColors === 'function' ? extractSceneColors(scenesCache[sid]) : null;
-  const base = (dc && dc.pal) || (sceneCols && sceneCols.length > 1 ? { name: scenesCache[sid]?.name || sid, colors: sceneCols } : null) || curPalette || PALETTES[0];
+  const base = activePal || (sceneCols && sceneCols.length > 1 ? { name: scenesCache[sid]?.name || sid, colors: sceneCols } : null) || PALETTES[0];
   const nextPal = rotatePaletteBands(base);
   if(!nextPal) return;
   if(dc) dc.pal = nextPal;
-  applyPalette(nextPal, false, deckId);
+  applyPalette(nextPal, false, deckId, { forceDirect: true });
 }
 $('#shiftPaletteBtn')?.addEventListener('click', () => shiftPaletteColors());
 $('#palHueSlider')?.addEventListener('input', e => applyLivePaletteHueShift(undefined, Number(e.target.value), false));

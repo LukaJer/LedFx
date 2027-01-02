@@ -107,7 +107,7 @@ function getWledTubes(){
   const tubes = typeof getTubeDevices === 'function'
     ? getTubeDevices()
     : Object.entries(devicesCache || {}).filter(([, d]) => d && d.type !== 'dummy');
-  return tubes.filter(([, d]) => d && d.type === 'wled');
+  return tubes.filter(([, d]) => d && (d.type === 'wled' || d.type === 'ddp'));
 }
 
 function syncBulkCalUi(){
@@ -371,7 +371,7 @@ function renderWledFirmwareDrawerHtml(diag){
 
 function renderTubeCalDrawerHtml(d){
   const cfg = d?.config || {};
-  const isRgbwCapable = d?.type === 'wled' || d?.type === 'ddp';
+  const isRgbwCapable = d?.type === 'ddp' || (d?.type === 'wled' && (cfg.sync_mode || 'DDP') === 'DDP');
   const whiteMode = cfg.white_mode || 'None';
   const whiteGainPct = Math.round(Number(cfg.white_gain ?? 1.0) * 100);
   const whiteTint = cfg.white_tint || 'neutral';
@@ -447,7 +447,7 @@ function renderTubeCardHtml(id, d){
         <label>Name<input type="text" data-tube-field="name" value="${escHtml(cfg.name || id)}"></label>
         <label>IP / Host<input type="text" data-tube-field="ip_address" value="${escHtml(cfg.ip_address || '')}"></label>
         <label>Refresh (Hz)<input type="number" min="10" max="120" data-tube-field="refresh_rate" value="${Number(cfg.refresh_rate) || 62}"></label>
-        <label>Center Offset<input type="number" min="0" max="35" data-tube-field="center_offset" value="${Number(cfg.center_offset) || 0}"></label>
+        <label>Center Offset<input type="number" min="0" max="${Math.max(0, (Number(cfg.pixel_count) || 36) - 1)}" data-tube-field="center_offset" value="${Number(cfg.center_offset) || 0}"></label>
         <label>Sync Mode
           <select data-tube-field="sync_mode">
             ${['DDP','UDP','E131'].map(m => `<option value="${m}" ${syncMode===m?'selected':''}>${m}</option>`).join('')}
@@ -465,6 +465,7 @@ function renderTubeCardHtml(id, d){
         <button type="button" class="btn primary" data-tube-act="save">Save</button>
         <button type="button" class="btn" data-tube-act="reconnect">Reconnect</button>
         <button type="button" class="btn" data-tube-act="identify" title="Briefly flash this tube white">Identify</button>
+        <button type="button" class="btn danger" data-tube-act="delete" title="Delete this physical device">Del</button>
       </div>
       ${advCls ? `
       <span class="tube-adv-join" aria-hidden="true">
@@ -646,6 +647,13 @@ function renderTubeAdvancedPanel(tubes){
   panel.querySelector('[data-fw-act="write"]')?.addEventListener('click', async e => {
     const btn = e.currentTarget;
     const name = devicesCache[id]?.config?.name || id;
+    if(!wledDiagCache[id]?.online){
+      const msg = `WLED firmware settings for "${name}" have not been loaded yet.\nWriting now would overwrite WLED settings with form defaults (including ABL = 0 mA).\n\nContinue anyway?`;
+      const ok = typeof uiConfirm === 'function'
+        ? await uiConfirm(msg, { title: 'Write Unloaded WLED Settings?', okText: 'Write Anyway', danger: true })
+        : confirm(msg);
+      if(!ok) return;
+    }
     const settings = readCardFwPayload(panel);
     btn.disabled = true;
     const prev = btn.textContent;
@@ -724,7 +732,7 @@ function wireTubeCardEvents(card){
   const isRgbwCapable = card.dataset.tubeType === 'wled' || card.dataset.tubeType === 'ddp';
 
   card.querySelectorAll('[data-drawer-btn]').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       const tab = btn.dataset.drawerBtn;
       if(activeTubeAdv.id === id && activeTubeAdv.tab === tab){
         activeTubeAdv = { id: null, tab: null };
@@ -734,6 +742,11 @@ function wireTubeCardEvents(card){
       renderPhysicalTubes();
       if(activeTubeAdv.id === id){
         $('#tubeAdvancedPanel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        if(tab === 'fw' && !wledDiagCache[id]?.online && devicesCache[id]?.online !== false){
+          const info = await fetchWledDiag(id);
+          if(info?.online) populateBulkFwFromDiag(info);
+          if(activeTubeAdv.id === id && activeTubeAdv.tab === 'fw') renderPhysicalTubes();
+        }
       }
     });
   });
@@ -793,6 +806,24 @@ function wireTubeCardEvents(card){
     }finally{
       btn.disabled = false;
       btn.textContent = prevText;
+    }
+  });
+  card.querySelector('[data-tube-act="delete"]')?.addEventListener('click', async () => {
+    const name = devicesCache[id]?.config?.name || id;
+    const ok = typeof uiConfirm === 'function'
+      ? await uiConfirm(`Delete physical tube "${name}" (${id})?`, { title: 'Delete Device', okText: 'Delete', danger: true })
+      : confirm(`Delete physical tube "${name}" (${id})?`);
+    if(!ok) return;
+    try{
+      await api(`/devices/${id}`, { method: 'DELETE' });
+      if(activeTubeAdv.id === id) activeTubeAdv = { id: null, tab: null };
+      delete wledDiagCache[id];
+      if(typeof loadDevices === 'function') await loadDevices();
+      if(typeof loadVirtuals === 'function') await loadVirtuals();
+      if(typeof loadLayouts === 'function') await loadLayouts();
+      toast(`Deleted "${name}"`);
+    }catch(err){
+      toast(`Delete failed: ${err.message}`, true);
     }
   });
   card.querySelector('[data-tube-act="reconnect"]')?.addEventListener('click', async e => {
@@ -1111,7 +1142,11 @@ function renderWledDiscoveryPanel(){
           const data = res?.data || res;
           if(typeof loadDevices === 'function') await loadDevices();
           if(typeof loadVirtuals === 'function') await loadVirtuals();
-          toast(`Added ${data?.name || item.wled_name || addr}${data?.provisioned ? ' & provisioned 36px RGBW defaults' : ''}`);
+          if(provision && !data?.provisioned){
+            toast(`Added ${data?.name || item.wled_name || addr}, but provisioning failed: ${data?.provision_error || 'unreachable'}`, true);
+          }else{
+            toast(`Added ${data?.name || item.wled_name || addr}${data?.provisioned ? ' & provisioned 36px RGBW defaults' : ''}`);
+          }
           item.status = 'matched';
           item.matched_device_id = data?.device_id || null;
           item.matched_device_name = data?.name || item.wled_name;
@@ -1440,13 +1475,17 @@ async function pollDeviceHealth(){
       if(prev){
         prev.online = d.online;
         prev.health = d.health;
+        if(Array.isArray(d.active_virtuals)) prev.active_virtuals = d.active_virtuals;
       }else{
         devicesCache[id] = d;
       }
     }
     if(onlineChanged){
       if(typeof invalidateTubeDevicesCache === 'function') invalidateTubeDevicesCache();
-      renderPhysicalTubes();
+      const grid = $('#physicalTubesGrid');
+      const activeEl = document.activeElement;
+      const isEditingCard = !!(grid && activeEl && grid.contains(activeEl) && /^(INPUT|SELECT|TEXTAREA)$/.test(activeEl.tagName));
+      if(!isEditingCard) renderPhysicalTubes();
     }
     renderHeaderHealthStrip();
   }catch(_e){

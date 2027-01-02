@@ -31,6 +31,7 @@ class TubeKickStrobeEffect(TubeEffectBase):
         "reactivity",
         "color_by_intensity",
         "beat_flash",
+        "mirror",
     ]
 
     class Config(TubeEffectBase.Config):

@@ -195,9 +195,11 @@
 
     // 5. Scenes
     if(typeof scenesCache === 'object' && scenesCache){
-      const curSid = typeof getActiveSceneForScope === 'function' ? getActiveSceneForScope(typeof activeDeckId !== 'undefined' ? activeDeckId : '') : '';
+      const deckScope = typeof activeDeckId !== 'undefined' ? activeDeckId : '';
+      const curSid = typeof getActiveSceneForScope === 'function' ? getActiveSceneForScope(deckScope) : '';
       for(const [sid, sc] of Object.entries(scenesCache)){
         if(typeof isSceneHidden === 'function' && isSceneHidden(sid)) continue;
+        if(deckScope && typeof sceneMatchesLayoutFor === 'function' && !sceneMatchesLayoutFor(sc, deckScope)) continue;
         const name = sc?.name || sid;
         const tags = Array.isArray(sc?.scene_tags) ? sc.scene_tags : (typeof sc?.scene_tags === 'string' ? sc.scene_tags.split(',').map(s => s.trim()).filter(Boolean) : []);
         items.push({
@@ -357,7 +359,7 @@
       }
       return;
     }
-    if(e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !inInput){
+    if(e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !inInput && $('#uiModal')?.hidden !== false){
       e.preventDefault();
       openCmdPalette();
     }

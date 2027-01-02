@@ -196,20 +196,27 @@ def apply_genre_pack_audio_tuning(
     Preserves ``active_bpm`` (manual BPM lock) and all unrelated audio settings.
     Returns the dict of actually-changed audio keys (empty if nothing changed).
     """
-    if pack is None or not pack.audio_tuning:
-        return {}
     cfg = getattr(ledfx, "config", None)
     cur_audio = getattr(cfg, "audio", None)
     if cfg is None or cur_audio is None:
         return {}
 
     patch: dict[str, object] = {}
-    for key in GENRE_AUDIO_TUNING_KEYS:
-        if key not in pack.audio_tuning:
-            continue
-        val = pack.audio_tuning[key]
-        if getattr(cur_audio, key, None) != val:
-            patch[key] = val
+    if pack is None:
+        # Switching back to Off / Neutral restores tempo_range to default ("auto")
+        # without clobbering user-calibrated beat frequency bounds.
+        default_tempo = AudioConfig().tempo_range
+        if getattr(cur_audio, "tempo_range", None) != default_tempo:
+            patch["tempo_range"] = default_tempo
+    else:
+        if not pack.audio_tuning:
+            return {}
+        for key in GENRE_AUDIO_TUNING_KEYS:
+            if key not in pack.audio_tuning:
+                continue
+            val = pack.audio_tuning[key]
+            if getattr(cur_audio, key, None) != val:
+                patch[key] = val
     if not patch:
         return {}
 

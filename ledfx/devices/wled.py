@@ -356,6 +356,7 @@ class WLEDDevice(NetworkedDevice):
                     self._ledfx.events.fire_event(DevicesUpdatedEvent(self.id))
                 return
             should_notify = False
+            activated_here = False
             with self.device_lock:
                 if generation != self._generation or address != self.config.ip_address:
                     return
@@ -382,17 +383,21 @@ class WLEDDevice(NetworkedDevice):
                 should_notify = not was_online
                 if self._requested and not self.is_active():
                     super().activate()
+                    activated_here = True
             if should_notify:
                 self._ledfx.events.fire_event(DevicesUpdatedEvent(self.id))
         finally:
             with self.device_lock:
                 self._resolving = False
-        if success_callback is not None:
+        if success_callback is not None and not activated_here:
             success_callback()
 
     async def probe_and_connect(self, timeout: float = 1.8) -> bool:
         """Resolve and actively probe the WLED HTTP endpoint to verify reachability."""
         with self.device_lock:
+            # Advance generation so any concurrent resolve_address() task yields to this probe.
+            self._generation += 1
+            self._cancel_retry()
             address, generation = self.config.ip_address, self._generation
         try:
             destination = await device_api.resolve_destination(
@@ -407,12 +412,11 @@ class WLEDDevice(NetworkedDevice):
             should_notify = False
             with self.device_lock:
                 if generation == self._generation and address == self.config.ip_address:
-                    self._generation += 1
                     self._cancel_retry()
+                    was_online = self._online
                     self._destination = None
                     self._online = False
                     self.mark_offline(str(error))
-                    self._requested = False
                     if self.subdevice is not None:
                         with self.subdevice.device_lock:
                             self.subdevice._online = False
@@ -420,16 +424,20 @@ class WLEDDevice(NetworkedDevice):
                                 self.subdevice.deactivate()
                     if self.is_active():
                         super().deactivate()
-                    should_notify = True
+                    if self._requested:
+                        self._schedule_retry(address, generation)
+                    should_notify = was_online or True
                     _LOGGER.warning("Device %s probe failed: %s", self.name, error)
             if should_notify:
                 self._ledfx.events.fire_event(DevicesUpdatedEvent(self.id))
             return False
 
+        should_notify = False
         with self.device_lock:
             if generation != self._generation or address != self.config.ip_address:
                 return False
             self._cancel_retry()
+            was_online = self._online
             child = self.subdevice
             if child is not None:
                 with child.device_lock:
@@ -447,8 +455,11 @@ class WLEDDevice(NetworkedDevice):
             self._destination = destination
             self._online = True
             self.mark_online()
+            should_notify = not was_online
             if self._requested and not self.is_active():
                 super().activate()
+        if should_notify:
+            self._ledfx.events.fire_event(DevicesUpdatedEvent(self.id))
         return True
 
     async def inspect_wled_settings(self, timeout: float = 2.0) -> dict[str, object]:

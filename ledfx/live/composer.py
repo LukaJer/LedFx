@@ -229,6 +229,10 @@ class ComposerMixin(_MixinBase):
             return True
         if self.energy_active and self.amb_baseline != 0:
             return True
+        if self.energy_active and self.scale_ambience and self.hype < 55:
+            return True
+        if self.energy_active and self.pack_drive_energy and self._get_active_genre_pack() is not None:
+            return True
         if any(bool(v) for v in self.active_palette.values()):
             return True
         if any(abs(int(v)) >= 1 for v in self.hue_shift.values()):

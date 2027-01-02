@@ -807,6 +807,7 @@ $('#arrVirtNextBtn')?.addEventListener('click', () => stepArrangerVirtual(1));
 ['#arrMapping', '#arrRows', '#arrGrouping'].forEach(sel => {
   $(sel)?.addEventListener('change', () => {
     syncActiveSetDraftFromControls();
+    if(typeof renderVirtualStageGrid === 'function') renderVirtualStageGrid();
     if(typeof scheduleVirtualsPreview === 'function') scheduleVirtualsPreview();
   });
 });

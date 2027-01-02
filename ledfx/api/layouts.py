@@ -332,6 +332,24 @@ class LayoutsEndpoint(RestEndpoint):
             if parent_profile.semantic_roles
             else dict[str, str]()
         )
+        # Remap parent stage grid onto child devices when child didn't provide its own grid_cells
+        if (
+            parent_profile.grid_cells
+            and not profile_dict.get("grid_cells")
+            and device_map
+        ):
+            remapped_grid: dict[str, dict[str, object]] = {}
+            for cell_key, cell in parent_profile.grid_cells.items():
+                mapped_dev = device_map.get(cell.deviceId)
+                if mapped_dev:
+                    remapped_grid[cell_key] = {
+                        **cell.model_dump(),
+                        "deviceId": mapped_dev,
+                    }
+            if remapped_grid:
+                profile_dict["grid_cells"] = remapped_grid
+                profile_dict["grid_cols"] = parent_profile.grid_cols
+                profile_dict["grid_rows"] = parent_profile.grid_rows
         return None, created_vids, reused_rollback
 
     def _upsert_child_virtual(
@@ -511,10 +529,13 @@ class LayoutsEndpoint(RestEndpoint):
             child_dict["virtuals"] = new_virtuals
             valid_child_vids = set(new_virtuals.keys())
 
-            # Remap semantic_roles: preserve child-only roles (remapped if isolated),
-            # and apply parent's semantic_roles mapped through new_role_map.
+            # Remap semantic_roles: drop stale parent-derived roles removed on parent,
+            # preserve child-only roles, and apply parent's semantic_roles mapped through new_role_map.
+            old_parent_derived = set(child_profile.role_map.values())
             merged_roles: dict[str, str] = {}
             for rk, old_vid in child_profile.semantic_roles.items():
+                if old_vid in old_parent_derived and rk not in parent_profile.semantic_roles:
+                    continue
                 mapped_old = new_role_map.get(old_vid, old_vid)
                 if mapped_old in valid_child_vids:
                     merged_roles[rk] = mapped_old
@@ -527,7 +548,6 @@ class LayoutsEndpoint(RestEndpoint):
 
             # Sync virtual_sets: drop stale parent-derived sets when deleted/renamed
             # on parent, remap child-only sets through new_role_map, and apply remapped parent sets.
-            old_parent_derived = set(child_profile.role_map.values())
             preserved_child_sets: dict[object, object] = {}
             for set_name, member_vids in child_profile.virtual_sets.items():
                 if not member_vids:
@@ -928,6 +948,20 @@ class LayoutsEndpoint(RestEndpoint):
         profile = self._ledfx.config.layout_profiles.get(layout_id)
         if profile is None:
             return await self.invalid_request(f"Layout '{raw_id}' not found")
+
+        # Prevent enabling a layout whose physical devices conflict with another enabled layout
+        if not profile.enabled and profile.devices:
+            my_devs = set(profile.devices)
+            for other_id, other_prof in self._ledfx.config.layout_profiles.items():
+                if other_id == layout_id or not other_prof.enabled:
+                    continue
+                overlap = my_devs & set(other_prof.devices)
+                if overlap:
+                    return await self.invalid_request(
+                        f"Cannot apply layout '{profile.name}': shares physical tube(s) "
+                        f"{', '.join(sorted(overlap))} with active layout '{other_prof.name}'. "
+                        "Disable the conflicting layout first."
+                    )
 
         applied: list[str] = []
         skipped: list[str] = []
