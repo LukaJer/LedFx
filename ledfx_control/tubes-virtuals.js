@@ -954,6 +954,213 @@ async function checkAllWledFirmware(triggerBtn){
 $('#checkWledFwBtn')?.addEventListener('click', e => checkAllWledFirmware(e.currentTarget));
 $('#bulkFwReadBtn')?.addEventListener('click', e => checkAllWledFirmware(e.currentTarget));
 
+// ── WLED mDNS Discovery & IP-Heal ──
+let wledDiscoveryState = { devices: [], scanOnStartup: false, useMdnsHost: false };
+
+function _pickDiscoveryAddr(item){
+  if(wledDiscoveryState.useMdnsHost && item.hostname) return item.hostname;
+  return item.ip || item.hostname || '';
+}
+
+function renderWledDiscoveryPanel(){
+  const panel = $('#wledDiscoveryPanel');
+  if(!panel) return;
+  const items = wledDiscoveryState.devices || [];
+  const changed = items.filter(d => d.status === 'ip_changed' && d.matched_device_id);
+  const newItems = items.filter(d => d.status === 'new');
+  const summaryParts = [`${items.length} WLED device${items.length === 1 ? '' : 's'} found`];
+  if(changed.length) summaryParts.push(`${changed.length} IP changed`);
+  if(newItems.length) summaryParts.push(`${newItems.length} new`);
+
+  const rowsHtml = items.length ? items.map((d, idx) => {
+    const targetAddr = _pickDiscoveryAddr(d);
+    const metaBits = [];
+    if(d.ip) metaBits.push(d.ip);
+    if(d.hostname && d.hostname !== d.ip) metaBits.push(d.hostname);
+    if(d.pixel_count != null) metaBits.push(`${d.pixel_count}px${d.rgbw_led ? ' RGBW' : ''}`);
+    if(d.wifi_rssi != null) metaBits.push(`${d.wifi_rssi} dBm`);
+    let badgeHtml = '';
+    let actionHtml = '';
+    if(d.status === 'ip_changed'){
+      badgeHtml = `<span class="wd-badge is-warn">IP changed: ${escHtml(d.matched_device_ip || '?')} → ${escHtml(targetAddr)}</span>`;
+      actionHtml = `<button type="button" class="btn primary" data-wd-act="heal" data-wd-idx="${idx}">Update IP (${escHtml(d.matched_device_name || d.matched_device_id)})</button>`;
+    }else if(d.status === 'new'){
+      badgeHtml = `<span class="wd-badge is-new">New Tube</span>`;
+      actionHtml = `
+        <button type="button" class="btn primary" data-wd-act="add" data-wd-idx="${idx}">Add</button>
+        <button type="button" class="btn" data-wd-act="add_provision" data-wd-idx="${idx}" title="Add tube and push 36px SK6812 RGBW defaults">Add &amp; Provision</button>
+      `;
+    }else{
+      const on = d.matched_device_online !== false;
+      badgeHtml = `<span class="wd-badge ${on ? 'is-ok' : 'is-off'}">${on ? 'Matched · Online' : 'Matched · Offline'}</span>`;
+      if(!on && d.matched_device_id){
+        actionHtml = `<button type="button" class="btn" data-wd-act="connect" data-wd-idx="${idx}">Connect</button>`;
+      }
+    }
+    return `
+      <div class="wd-row">
+        <div class="wd-info">
+          <div class="wd-name">${escHtml(d.wled_name || d.hostname || d.ip || 'WLED')} ${badgeHtml}</div>
+          <div class="wd-meta">${escHtml(metaBits.join(' · '))}</div>
+        </div>
+        <div class="wd-actions">${actionHtml}</div>
+      </div>
+    `;
+  }).join('') : `<div class="status" style="padding:4px 0">No WLED devices answered mDNS (_wled._tcp.local.) on this network. Make sure your laptop is on the tubes' Wi-Fi/LAN and mDNS is enabled in WLED Wi-Fi settings.</div>`;
+
+  panel.hidden = false;
+  panel.innerHTML = `
+    <div class="wd-head">
+      <div class="wd-title">mDNS Tube Discovery · <span class="status">${escHtml(summaryParts.join(' · '))}</span></div>
+      <div class="wd-head-actions">
+        <label class="wd-chk" title="Save .local mDNS hostname instead of IPv4 address (prevents DHCP IP drift when mDNS is reliable)">
+          <input type="checkbox" id="wdUseMdnsChk" ${wledDiscoveryState.useMdnsHost ? 'checked' : ''}> Use .local
+        </label>
+        <button type="button" class="tgl ${wledDiscoveryState.scanOnStartup ? 'on' : ''}" id="wdAutoScanBtn" title="Automatically browse mDNS for WLED tubes &amp; auto-heal changed IPs on LedFx startup">Auto-Scan on Startup ${wledDiscoveryState.scanOnStartup ? 'ON' : 'OFF'}</button>
+        ${changed.length > 1 ? `<button type="button" class="btn primary" id="wdHealAllBtn">Update All Changed IPs (${changed.length})</button>` : ''}
+        <button type="button" class="btn" id="wdCloseBtn" title="Hide discovery results">×</button>
+      </div>
+    </div>
+    <div class="wd-list">${rowsHtml}</div>
+  `;
+
+  panel.querySelector('#wdUseMdnsChk')?.addEventListener('change', e => {
+    wledDiscoveryState.useMdnsHost = !!e.currentTarget.checked;
+    renderWledDiscoveryPanel();
+  });
+  panel.querySelector('#wdCloseBtn')?.addEventListener('click', () => {
+    panel.hidden = true;
+  });
+  panel.querySelector('#wdAutoScanBtn')?.addEventListener('click', async e => {
+    const btn = e.currentTarget;
+    const next = !wledDiscoveryState.scanOnStartup;
+    btn.disabled = true;
+    try{
+      await api('/config', {method:'PUT', body: JSON.stringify({scan_on_startup: next})});
+      wledDiscoveryState.scanOnStartup = next;
+      toast(next ? 'WLED auto-discovery on startup enabled' : 'WLED auto-discovery on startup disabled');
+      renderWledDiscoveryPanel();
+    }catch(err){
+      toast('Failed to update scan_on_startup: ' + err.message, true);
+    }finally{
+      btn.disabled = false;
+    }
+  });
+  panel.querySelector('#wdHealAllBtn')?.addEventListener('click', async e => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = `Updating ${changed.length}...`;
+    try{
+      const payload = changed.map(d => ({
+        device_id: d.matched_device_id,
+        address: _pickDiscoveryAddr(d),
+      }));
+      const res = await api('/wled/discover', {
+        method: 'POST',
+        body: JSON.stringify({ action: 'heal_all', items: payload }),
+      });
+      const results = res?.data?.results || [];
+      const okCnt = results.filter(r => r.ok).length;
+      if(typeof loadDevices === 'function') await loadDevices();
+      toast(`Updated ${okCnt}/${payload.length} tube IP(s)`);
+      await scanWledTubes($('#scanWledBtn'));
+    }catch(err){
+      toast('Bulk IP update failed: ' + err.message, true);
+      btn.disabled = false;
+    }
+  });
+  panel.querySelectorAll('[data-wd-act]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const act = btn.dataset.wdAct;
+      const item = items[Number(btn.dataset.wdIdx)];
+      if(!item) return;
+      const addr = _pickDiscoveryAddr(item);
+      const prevText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = act === 'heal' ? 'Updating...' : (act === 'connect' ? 'Connecting...' : 'Adding...');
+      try{
+        if(act === 'heal'){
+          const res = await api('/wled/discover', {
+            method: 'POST',
+            body: JSON.stringify({ action: 'heal', device_id: item.matched_device_id, address: addr }),
+          });
+          const data = res?.data || res;
+          if(typeof loadDevices === 'function') await loadDevices();
+          toast(`Updated ${item.matched_device_name || item.matched_device_id} → ${addr}${data?.online ? ' (online)' : ''}`);
+          item.status = 'matched';
+          item.matched_device_ip = addr;
+          item.matched_device_online = !!data?.online;
+          renderWledDiscoveryPanel();
+        }else if(act === 'connect'){
+          const res = await api(`/devices/${item.matched_device_id}`, {method:'POST', body:'{}'});
+          if(typeof loadDevices === 'function') await loadDevices();
+          item.matched_device_online = res?.online !== false;
+          toast(item.matched_device_online ? `Connected ${item.matched_device_name || item.matched_device_id}` : 'Tube still unreachable', !item.matched_device_online);
+          renderWledDiscoveryPanel();
+        }else if(act === 'add' || act === 'add_provision'){
+          const provision = act === 'add_provision';
+          const res = await api('/wled/discover', {
+            method: 'POST',
+            body: JSON.stringify({
+              action: 'add',
+              address: addr,
+              name: item.wled_name || undefined,
+              provision,
+            }),
+          });
+          const data = res?.data || res;
+          if(typeof loadDevices === 'function') await loadDevices();
+          if(typeof loadVirtuals === 'function') await loadVirtuals();
+          toast(`Added ${data?.name || item.wled_name || addr}${data?.provisioned ? ' & provisioned 36px RGBW defaults' : ''}`);
+          item.status = 'matched';
+          item.matched_device_id = data?.device_id || null;
+          item.matched_device_name = data?.name || item.wled_name;
+          item.matched_device_ip = data?.ip_address || addr;
+          item.matched_device_online = data?.online !== false;
+          renderWledDiscoveryPanel();
+        }
+      }catch(err){
+        toast(`Action failed: ${err.message}`, true);
+        btn.disabled = false;
+        btn.textContent = prevText;
+      }
+    });
+  });
+}
+
+async function scanWledTubes(triggerBtn){
+  const prevText = triggerBtn ? triggerBtn.textContent : '';
+  if(triggerBtn){
+    triggerBtn.disabled = true;
+    triggerBtn.textContent = 'Scanning mDNS...';
+  }
+  try{
+    const res = await api('/wled/discover?timeout=2.5');
+    const data = res?.data || res || {};
+    wledDiscoveryState.devices = Array.isArray(data.devices) ? data.devices : [];
+    wledDiscoveryState.scanOnStartup = !!data.scan_on_startup;
+    renderWledDiscoveryPanel();
+    const changedCnt = wledDiscoveryState.devices.filter(d => d.status === 'ip_changed').length;
+    const newCnt = wledDiscoveryState.devices.filter(d => d.status === 'new').length;
+    if(!wledDiscoveryState.devices.length){
+      toast('No WLED tubes found via mDNS');
+    }else if(changedCnt || newCnt){
+      toast(`Found ${wledDiscoveryState.devices.length} WLED tube(s): ${changedCnt} IP changed, ${newCnt} new`);
+    }else{
+      toast(`Found ${wledDiscoveryState.devices.length} WLED tube(s) — all matched`);
+    }
+  }catch(err){
+    toast('mDNS scan failed: ' + err.message, true);
+  }finally{
+    if(triggerBtn){
+      triggerBtn.disabled = false;
+      triggerBtn.textContent = prevText;
+    }
+  }
+}
+
+$('#scanWledBtn')?.addEventListener('click', e => scanWledTubes(e.currentTarget));
+
 $('#bulkFwApplyBtn')?.addEventListener('click', async e => {
   const onlineTubes = getWledTubes().filter(([, d]) => d && d.online !== false);
   if(!onlineTubes.length){ toast('No online WLED tubes to write to', true); return; }

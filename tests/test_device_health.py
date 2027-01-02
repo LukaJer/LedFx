@@ -138,6 +138,142 @@ class TestDeviceHealthTelemetry(unittest.TestCase):
         self.assertEqual(result["uptime_s"], 3620)
         self.assertTrue(result["wifi_sleep_disabled"])
 
+    def test_wled_resolve_address_probes_http_for_raw_ip(self) -> None:
+        events_fired: list[object] = []
+        ledfx = _make_fake_ledfx()
+        ledfx.events = SimpleNamespace(
+            fire_event=events_fired.append, has_listeners=lambda _t: False
+        )
+        cfg = WLEDDevice.Config(
+            name="WLEDBB02", ip_address="10.135.51.165", pixel_count=36, refresh_rate=45
+        )
+        wled_dev = WLEDDevice(ledfx, cfg)
+        wled_dev._id = "wledbb02"
+
+        # Unreachable raw IP must stay offline even though resolve_destination succeeds.
+        async def _run_offline() -> None:
+            with (
+                patch("ledfx.devices.resolve_destination", return_value="10.135.51.165"),
+                patch(
+                    "ledfx.devices.wled.WLED._wled_request",
+                    new=AsyncMock(side_effect=ValueError("WLED 10.135.51.165: Failed to connect")),
+                ),
+            ):
+                await wled_dev.resolve_address()
+
+        asyncio.run(_run_offline())
+        self.assertFalse(wled_dev.is_online())
+        self.assertFalse(wled_dev.online)
+        self.assertIsNone(wled_dev._destination)
+        self.assertEqual(events_fired, [])
+
+        # Once HTTP /json/info responds, the device transitions online and emits an event.
+        async def _run_online() -> None:
+            with (
+                patch("ledfx.devices.resolve_destination", return_value="10.135.51.165"),
+                patch(
+                    "ledfx.devices.wled.WLED._wled_request",
+                    new=AsyncMock(return_value=b'{"ver":"0.14.4"}'),
+                ),
+            ):
+                await wled_dev.resolve_address()
+
+        asyncio.run(_run_online())
+        self.assertTrue(wled_dev.is_online())
+        self.assertTrue(wled_dev.online)
+        self.assertEqual(wled_dev._destination, "10.135.51.165")
+        self.assertEqual(len(events_fired), 1)
+
+    def test_wled_online_property_tracks_subdevice(self) -> None:
+        ledfx = _make_fake_ledfx()
+        cfg = WLEDDevice.Config(
+            name="WLEDBB03", ip_address="10.135.51.157", pixel_count=36, refresh_rate=45
+        )
+        wled_dev = WLEDDevice(ledfx, cfg)
+        wled_dev._destination = "10.135.51.157"
+        wled_dev._online = True
+        sub = _DummyDevice(ledfx, _DummyDevice.Config(name="sub", refresh_rate=45))
+        sub._online = False
+        wled_dev.subdevice = sub
+        self.assertFalse(wled_dev.online)
+
+    def test_wled_discovery_matching_and_ip_heal(self) -> None:
+        from ledfx.mdns_manager import (
+            find_matching_wled_device,
+            heal_wled_device_address,
+        )
+
+        ledfx = _make_fake_ledfx()
+        saved = {"count": 0}
+        entry = SimpleNamespace(config={})
+        ledfx.config_store = SimpleNamespace(
+            device_entry=lambda did: entry if did == "wledbb00" else None,
+            request_save=lambda: saved.__setitem__("count", saved["count"] + 1),
+        )
+        cfg0 = WLEDDevice.Config(
+            name="WLEDBB00", ip_address="10.135.51.59", pixel_count=36, refresh_rate=45
+        )
+        dev0 = WLEDDevice(ledfx, cfg0)
+        dev0._id = "wledbb00"
+        dev0._type = "wled"
+
+        cfg8 = WLEDDevice.Config(
+            name="WLEDBB08",
+            ip_address="wled-bb08.local",
+            pixel_count=36,
+            refresh_rate=45,
+        )
+        dev8 = WLEDDevice(ledfx, cfg8)
+        dev8._id = "wledbb08"
+        dev8._type = "wled"
+
+        devices = {"wledbb00": dev0, "wledbb08": dev8}
+
+        # Exact IP match -> matched
+        m_dev, status = find_matching_wled_device(
+            devices, ip="10.135.51.59", hostname="wled-bb00.local", wled_name="WLEDBB00"
+        )
+        self.assertIs(m_dev, dev0)
+        self.assertEqual(status, "matched")
+
+        # Exact .local hostname match -> matched
+        m_dev, status = find_matching_wled_device(
+            devices, ip="10.135.51.99", hostname="wled-bb08.local", wled_name="WLEDBB08"
+        )
+        self.assertIs(m_dev, dev8)
+        self.assertEqual(status, "matched")
+
+        # DHCP IP changed for raw-IP tube -> ip_changed (matched by normalized name/hostname)
+        m_dev, status = find_matching_wled_device(
+            devices, ip="10.135.51.201", hostname="wled-bb00.local", wled_name="WLEDBB00"
+        )
+        self.assertIs(m_dev, dev0)
+        self.assertEqual(status, "ip_changed")
+
+        # Unknown tube -> new
+        m_dev, status = find_matching_wled_device(
+            devices, ip="10.135.51.250", hostname="wled-bb10.local", wled_name="WLEDBB10"
+        )
+        self.assertIsNone(m_dev)
+        self.assertEqual(status, "new")
+
+        # Healing updates ip_address in place, persists to config_store, and probes online
+        async def _run_heal() -> bool:
+            with (
+                patch("ledfx.devices.resolve_destination", return_value="10.135.51.201"),
+                patch(
+                    "ledfx.devices.wled.WLED._wled_request",
+                    new=AsyncMock(return_value=b'{"ver":"0.14.4"}'),
+                ),
+            ):
+                return await heal_wled_device_address(ledfx, dev0, "10.135.51.201")
+
+        online = asyncio.run(_run_heal())
+        self.assertTrue(online)
+        self.assertEqual(dev0.config.ip_address, "10.135.51.201")
+        self.assertEqual(entry.config["ip_address"], "10.135.51.201")
+        self.assertEqual(saved["count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

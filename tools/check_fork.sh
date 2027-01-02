@@ -47,6 +47,8 @@ patterns = [
     "ledfx/api/cues.py",
     "ledfx/api/dmx.py",
     "ledfx/api/wled_info.py",
+    "ledfx/api/wled_discover.py",
+    "ledfx/mdns_manager.py",
     "ledfx/api/live_state.py",
     "ledfx/api/live_state_action.py",
     "ledfx/api/overlays.py",

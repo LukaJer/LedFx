@@ -998,6 +998,21 @@
   .tube-card-title .vname{display:flex;align-items:center;gap:7px;font-size:13.5px;font-weight:700;letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .tube-status-dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--bad);box-shadow:0 0 0 2px rgba(224,90,90,.18)}
   .tube-card.is-online .tube-status-dot{background:var(--ok);box-shadow:0 0 0 2px rgba(62,207,142,.2)}
+  .wled-discover-panel{margin:0 0 12px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.025)}
+  .wled-discover-panel .wd-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+  .wled-discover-panel .wd-title{font-size:12.5px;font-weight:700;color:var(--txt)}
+  .wled-discover-panel .wd-head-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .wled-discover-panel .wd-chk{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:var(--muted);cursor:pointer}
+  .wled-discover-panel .wd-list{display:flex;flex-direction:column;gap:6px}
+  .wled-discover-panel .wd-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:7px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.06);background:rgba(0,0,0,.18)}
+  .wled-discover-panel .wd-name{font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .wled-discover-panel .wd-meta{font-size:11px;color:var(--muted);margin-top:2px}
+  .wled-discover-panel .wd-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .wled-discover-panel .wd-badge{font-size:10.5px;font-weight:600;padding:1px 6px;border-radius:999px;border:1px solid transparent}
+  .wled-discover-panel .wd-badge.is-ok{color:var(--ok);background:rgba(62,207,142,.12);border-color:rgba(62,207,142,.3)}
+  .wled-discover-panel .wd-badge.is-warn{color:#f5b942;background:rgba(245,185,66,.12);border-color:rgba(245,185,66,.35)}
+  .wled-discover-panel .wd-badge.is-new{color:#6eb6ff;background:rgba(110,182,255,.12);border-color:rgba(110,182,255,.35)}
+  .wled-discover-panel .wd-badge.is-off{color:var(--bad);background:rgba(255,107,134,.12);border-color:rgba(255,107,134,.3)}
   .tube-card-title .veffect{margin-top:2px;font-size:11px;color:var(--muted);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .tube-meta-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:7px}
   .tube-meta-row .tube-cal-badges{margin-top:0}

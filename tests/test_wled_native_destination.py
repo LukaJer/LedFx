@@ -88,7 +88,10 @@ async def test_parent_dns_replaces_sender_before_unlocked_callback(mode: str) ->
                     assert pool.submit(lock.acquire, True, 1).result(timeout=2)
                     pool.submit(lock.release).result(timeout=2)
 
-        with patch("ledfx.devices.resolve_destination", return_value="127.0.0.2"):
+        with (
+            patch("ledfx.devices.resolve_destination", return_value="127.0.0.2"),
+            patch("ledfx.devices.wled.WLED._wled_request", return_value=b"{}"),
+        ):
             await device.resolve_address(callback)
         device.flush(np.full((1, 3), 2))
         assert new_target.recvfrom(65535)[0]
@@ -106,6 +109,7 @@ async def test_parent_failed_candidate_keeps_endpoint_and_sender(mode: str) -> N
     callback = MagicMock()
     with (
         patch("ledfx.devices.resolve_destination", return_value="127.0.0.2"),
+        patch("ledfx.devices.wled.WLED._wled_request", return_value=b"{}"),
         patch.object(child, "activate", side_effect=OSError("candidate failed")),
         pytest.raises(OSError),
     ):
@@ -133,7 +137,10 @@ async def test_parent_stale_dns_cannot_publish_to_changed_lifecycle(
         return "127.0.0.2"
 
     callback = MagicMock()
-    with patch("ledfx.devices.resolve_destination", side_effect=resolve):
+    with (
+        patch("ledfx.devices.resolve_destination", side_effect=resolve),
+        patch("ledfx.devices.wled.WLED._wled_request", return_value=b"{}"),
+    ):
         pending = asyncio.create_task(device.resolve_address(callback))
         await entered.wait()
         if change == "deactivate":

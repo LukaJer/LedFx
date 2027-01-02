@@ -81,6 +81,7 @@ class WLEDDevice(NetworkedDevice):
         self.device_lock = threading.RLock()
         self._destination = None
         self._online = False
+        self._resolving = False
         self._generation = 0
         self._requested = False
         self._retry_handle: asyncio.TimerHandle | None = None
@@ -259,6 +260,11 @@ class WLEDDevice(NetworkedDevice):
             return self._online and self.subdevice.is_online()
         return self._online
 
+    @property
+    @override
+    def online(self) -> bool:
+        return self.is_online()
+
     @override
     def get_health(self) -> dict[str, object]:
         base = super().get_health()
@@ -312,44 +318,75 @@ class WLEDDevice(NetworkedDevice):
         self, success_callback: Callable[[], object] | None = None
     ) -> None:
         with self.device_lock:
+            if self._resolving:
+                return
+            self._resolving = True
             address, generation = self.config.ip_address, self._generation
         try:
-            destination = await device_api.resolve_destination(
-                self._ledfx.loop, self._ledfx.thread_executor, address
-            )
-        except ValueError as error:
-            with self.device_lock:
-                if generation == self._generation and address == self.config.ip_address:
-                    self._online = False
-                    self.mark_offline(str(error))
-                    _LOGGER.warning("Device %s: %s", self.name, error)
-                    if self._requested:
-                        self._schedule_retry(address, generation, success_callback)
-            return
-        with self.device_lock:
-            if generation != self._generation or address != self.config.ip_address:
+            try:
+                destination = await device_api.resolve_destination(
+                    self._ledfx.loop, self._ledfx.thread_executor, address
+                )
+                if destination is None:
+                    raise ValueError(f"Could not resolve WLED address: {address}")
+                # Actively probe WLED HTTP so raw-IP devices on the LAN are never
+                # marked online without actually responding.
+                await WLED._wled_request(
+                    "GET", destination, "json/info", timeout=1.8
+                )
+            except ValueError as error:
+                should_notify = False
+                with self.device_lock:
+                    if (
+                        generation == self._generation
+                        and address == self.config.ip_address
+                    ):
+                        was_online = self._online
+                        self._destination = None
+                        self._online = False
+                        self.mark_offline(str(error))
+                        if self.subdevice is not None:
+                            with self.subdevice.device_lock:
+                                self.subdevice._online = False
+                        should_notify = was_online
+                        _LOGGER.warning("Device %s: %s", self.name, error)
+                        if self._requested:
+                            self._schedule_retry(address, generation, success_callback)
+                if should_notify:
+                    self._ledfx.events.fire_event(DevicesUpdatedEvent(self.id))
                 return
-            self._cancel_retry()
-            child = self.subdevice
-            if child is not None:
-                # Parent ownership precedes child ownership and its sender lock.
-                with child.device_lock:
-                    previous = child._destination
-                    child._destination = destination
-                    try:
-                        if self._requested and (
-                            previous != destination or child._sender is None
-                        ):
-                            child.activate()
-                    except Exception:
-                        child._destination = previous
-                        raise
-                    child._online = True
-            self._destination = destination
-            self._online = True
-            self.mark_online()
-            if self._requested and not self.is_active():
-                super().activate()
+            should_notify = False
+            with self.device_lock:
+                if generation != self._generation or address != self.config.ip_address:
+                    return
+                self._cancel_retry()
+                was_online = self._online
+                child = self.subdevice
+                if child is not None:
+                    # Parent ownership precedes child ownership and its sender lock.
+                    with child.device_lock:
+                        previous = child._destination
+                        child._destination = destination
+                        try:
+                            if self._requested and (
+                                previous != destination or child._sender is None
+                            ):
+                                child.activate()
+                        except Exception:
+                            child._destination = previous
+                            raise
+                        child._online = True
+                self._destination = destination
+                self._online = True
+                self.mark_online()
+                should_notify = not was_online
+                if self._requested and not self.is_active():
+                    super().activate()
+            if should_notify:
+                self._ledfx.events.fire_event(DevicesUpdatedEvent(self.id))
+        finally:
+            with self.device_lock:
+                self._resolving = False
         if success_callback is not None:
             success_callback()
 

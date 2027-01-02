@@ -438,7 +438,9 @@
         <button class="tgl on" id="autoConnBtn" title="Auto-retry offline tubes in LedFx">Auto-Connect ON</button>
         <button class="btn" id="connOfflineBtn">Connect Offline</button>
         <button class="btn" id="checkWledFwBtn" title="Read-only fetch of /json/info &amp; /json/cfg on WLED tubes to verify realtime gamma &amp; auto-white">Read WLED Info</button>
+        <button class="btn primary" id="scanWledBtn" title="Scan LAN via mDNS (_wled._tcp.local.) to find new WLED tubes or auto-heal changed DHCP IPs">Scan Tubes (mDNS)</button>
       </div>
+      <div class="wled-discover-panel" id="wledDiscoveryPanel" hidden></div>
       <details class="tube-cal-bar" id="tubeBulkCal">
         <summary class="tube-cal-summary">
           <span>Output Calibration &amp; RGBW — All WLED Tubes</span>

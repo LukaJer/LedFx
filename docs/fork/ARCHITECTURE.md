@@ -40,12 +40,13 @@ Files: `ledfx/effects/tube_*.py`, `ledfx/effects/power.py`, `ledfx/effects/rain.
 
 ## 5. Device Output Conditioning, 4-Byte RGBW DDP (`0x1B`) & WLED Firmware API
 
-Files: `ledfx/devices/utils/output_conditioning.py`, `ledfx/devices/utils/ddp_rgbw_sender.py`, `ledfx/devices/{__init__,ddp,wled,udp,e131,dmx_usb}.py`, `ledfx/api/wled_info.py`.
+Files: `ledfx/devices/utils/output_conditioning.py`, `ledfx/devices/utils/ddp_rgbw_sender.py`, `ledfx/devices/{__init__,ddp,wled,udp,e131,dmx_usb}.py`, `ledfx/api/{wled_info,wled_discover}.py`, `ledfx/mdns_manager.py`.
 
 - `Device.Config` adds opt-in float64 output conditioning (`output_gamma`, `black_crush`, 4-phase ordered `temporal_dither` masked to non-zero channels, never mutating upstream pixel buffers).
 - `DDPDevice`/`WLEDDevice` add `white_mode` (`None`/`Zero`/`Accurate`/`Brighter`/`Dual`), `white_gain`, and `white_tint`, switching between 3-byte `DDPSender` (`0x0B`) and 4-byte `DDPRgbwSender` (`0x1B`).
-- `/api/devices/{device_id}/wled_info` exposes `/json/info`+`/json/cfg` diagnostics, allowlisted safe `POST /json/cfg` writes (`no-gc`, `maxbri`, `timeout`, `light.gc.*`, `hw.led.{rgbwm,maxpwr}`, `wifi.sleep`), and reboot.
-- `LedFxConfig.auto_reconnect_devices` (default `True`, in `PERMITTED_KEYS["core"]`) controls background offline retries.
+- `/api/devices/{device_id}/wled_info` exposes `/json/info`+`/json/cfg` diagnostics, allowlisted safe `POST /json/cfg` writes (`no-gc`, `maxbri`, `timeout`, `light.gc.*`, `hw.led.{rgbwm,maxpwr}`, `wifi.sleep`), fresh-tube provisioning, and reboot.
+- `/api/wled/discover` + `ZeroConfRunner.scan_wled_devices()` browse `_wled._tcp.local.` mDNS services, classify discovered tubes (`matched` / `ip_changed` / `new`), heal drifted DHCP IPs in place (`heal_wled_device_address()`), and support 1-click add/provision from the Physical Tubes tab.
+- `LedFxConfig.auto_reconnect_devices` (default `True`, in `PERMITTED_KEYS["core"]`) controls background offline retries; `WLEDDevice.resolve_address()` actively probes `/json/info` before marking raw-IP devices online.
 
 ## 6. Physical Layout Profiles, Genre Packs, Live Settings & 4-Band Palettes
 
